@@ -24,12 +24,11 @@ export function parseDailyPrices(
 ) {
   const result = responseSchema.safeParse(raw);
   if (!result.success || result.data["Meta Data"]["2. Symbol"] !== symbol)
-    throw new Error(
-      "Alpha Vantage did not return daily prices for the selected US listing.",
-    );
+    throw new DailyPriceFailure("TIME_SERIES_DAILY", "invalid_data");
   const prices: DailyPrice[] = [];
   const entries = Object.entries(result.data["Time Series (Daily)"]);
-  if (entries.length > 100) throw new Error("Unexpected daily history length.");
+  if (entries.length > 100)
+    throw new DailyPriceFailure("TIME_SERIES_DAILY", "history_limit");
   for (const [date, bar] of entries) {
     if (date >= todayEastern) continue;
     const [dollars, fraction = ""] = bar["4. close"].split(".");
@@ -38,12 +37,38 @@ export function parseDailyPrices(
     prices.push(DailyPriceSchema.parse({ date, priceMicros: Number(micros) }));
   }
   if (!prices.length)
-    throw new Error("No completed trading date is available.");
+    throw new DailyPriceFailure("TIME_SERIES_DAILY", "no_completed_session");
   return prices.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+type DailyOperation = "TIME_SERIES_DAILY" | "SPLITS";
+export class DailyPriceFailure extends Error {
+  constructor(
+    readonly operation: DailyOperation,
+    readonly reason:
+      | "transport"
+      | "http"
+      | "body"
+      | "notice"
+      | "burst"
+      | "quota"
+      | "key"
+      | "subscription"
+      | "invalid_data"
+      | "history_limit"
+      | "no_completed_session",
+    readonly httpStatus?: number,
+  ) {
+    super(
+      reason === "no_completed_session"
+        ? "No completed trading date is available."
+        : `Daily price request failed (${operation}, ${reason}).`,
+    );
+  }
+}
+
 async function alphaVantageResponse(
-  operation: "TIME_SERIES_DAILY" | "SPLITS",
+  operation: DailyOperation,
   symbol: string,
   apiKey: string,
 ): Promise<unknown> {
@@ -59,11 +84,11 @@ async function alphaVantageResponse(
     redirect: "manual",
     signal: AbortSignal.timeout(12_000),
   });
-  if (!response.ok) throw new Error("The daily price service is unavailable.");
+  if (!response.ok)
+    throw new DailyPriceFailure(operation, "http", response.status);
   // Compact history contains at most 100 bars. Bound the actual transferred body as well.
   const reader = response.body?.getReader();
-  if (!reader)
-    throw new Error("The daily price service returned an empty response.");
+  if (!reader) throw new DailyPriceFailure(operation, "body");
   let bytes = 0;
   const decoder = new TextDecoder();
   let body = "";
@@ -73,11 +98,15 @@ async function alphaVantageResponse(
     bytes += part.value.byteLength;
     if (bytes > 96 * 1024) {
       await reader.cancel();
-      throw new Error("The daily price response exceeded its limit.");
+      throw new DailyPriceFailure(operation, "body");
     }
     body += decoder.decode(part.value, { stream: true });
   }
-  return JSON.parse(body + decoder.decode()) as unknown;
+  try {
+    return JSON.parse(body + decoder.decode()) as unknown;
+  } catch {
+    throw new DailyPriceFailure(operation, "body");
+  }
 }
 
 const providerNotice = z.object({
@@ -130,7 +159,7 @@ export async function fetchDailyPrices(
   let recovered = false;
 
   async function request(
-    operation: "SPLITS" | "TIME_SERIES_DAILY",
+    operation: DailyOperation,
     delayMs = 0,
   ): Promise<unknown> {
     if (Date.now() + delayMs >= endOfDay.getTime())
@@ -139,8 +168,15 @@ export async function fetchDailyPrices(
       await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
     if (Date.now() >= endOfDay.getTime())
       throw new Error("The daily price window has ended.");
-    const response = await alphaVantageResponse(operation, symbol, apiKey);
-    if (!recovered && canRetryBurst(response)) {
+    let response: unknown;
+    try {
+      response = await alphaVantageResponse(operation, symbol, apiKey);
+    } catch (error) {
+      if (error instanceof DailyPriceFailure) throw error;
+      throw new DailyPriceFailure(operation, "transport");
+    }
+    const burst = canRetryBurst(response);
+    if (!recovered && burst) {
       // Two 12-second HTTP deadlines and the normal pause fit in 30s.
       // Preview also gives a throttled local pair time to finish its recovery.
       recovered = true;
@@ -151,6 +187,24 @@ export async function fetchDailyPrices(
           : 30_000 + Math.floor(Math.random() * 20_000);
       return request(operation, backoffMs);
     }
+    if (burst) throw new DailyPriceFailure(operation, "burst");
+    const notice = providerNotice.safeParse(response).data;
+    const message = [notice?.Information, notice?.Note]
+      .filter(Boolean)
+      .join(" ");
+    if (message) {
+      const reason =
+        /invalid.{0,30}(?:key|token)|(?:key|token).{0,30}invalid/iu.test(
+          message,
+        )
+          ? "key"
+          : /premium endpoint|premium api function/iu.test(message)
+            ? "subscription"
+            : /per day|daily.*limit|daily.*quota/iu.test(message)
+              ? "quota"
+              : "notice";
+      throw new DailyPriceFailure(operation, reason);
+    }
     return response;
   }
   const splitResponse = z
@@ -160,7 +214,7 @@ export async function fetchDailyPrices(
     })
     .safeParse(await request("SPLITS"));
   if (!splitResponse.success)
-    throw new Error("Unable to confirm the trading share basis.");
+    throw new DailyPriceFailure("SPLITS", "invalid_data");
   const split = splitResponse.data.data
     .map((s) => s.effective_date)
     .filter((d) => d >= firstSession)

@@ -1,28 +1,54 @@
 import { PLAID_INVESTMENTS_DAILY_SYNC_CRON } from "@keel/connectors";
-import { fetchDailyPrices } from "@keel/connectors/alpha-vantage-daily";
+import {
+  DailyPriceFailure,
+  fetchDailyPrices,
+} from "@keel/connectors/alpha-vantage-daily";
 import { PreviewPersonalFeedSchema } from "@keel/domain/market-close";
 import {
   personalInstrument,
   recordPersonalDailyCloses,
 } from "@keel/database/personal-daily-closes";
 import type { Env } from "./types";
+import { z } from "zod";
 
 const windowKey = "personal-market/daily-window";
+export const PersonalPriceRefreshMessage = z
+  .object({
+    type: z.literal("personal_daily_price_refresh"),
+    messageId: z.uuid(),
+    requestedAt: z.iso.datetime(),
+    gitSha: z.string().regex(/^[a-f0-9]{40}$/u),
+  })
+  .strict();
+
 export async function refreshPreviewDailyPrices(
   controller: Pick<ScheduledController, "cron" | "scheduledTime">,
   env: Env,
 ) {
+  if (controller.cron !== PLAID_INVESTMENTS_DAILY_SYNC_CRON) return;
+  await runPreviewDailyPrices(env, controller.scheduledTime);
+}
+
+export async function runPreviewDailyPrices(env: Env, requestedTime: number) {
   if (
     env.ENVIRONMENT !== "preview" ||
     env.PERSONAL_DAILY_PRICES_ENABLED !== "true" ||
-    controller.cron !== PLAID_INVESTMENTS_DAILY_SYNC_CRON ||
     !env.ALPHA_VANTAGE_PERSONAL_FEED
   )
     return;
   const now = new Date();
   const day = now.toISOString().slice(0, 10);
-  if (new Date(controller.scheduledTime).toISOString().slice(0, 10) !== day)
+  if (
+    new Date(requestedTime).toISOString().slice(0, 10) !== day ||
+    requestedTime > now.getTime()
+  )
     return;
+  let stage = "configuration";
+  let admittedEtag: string | undefined;
+  let status: "unavailable" | "updated" | "current" = "unavailable";
+  let providerFailure:
+    | { operation: string; reason: string; httpStatus?: number | undefined }
+    | undefined;
   try {
     const { listing, apiKey, householdId, exposureId, basisKey } =
       PreviewPersonalFeedSchema.parse(
@@ -30,6 +56,7 @@ export async function refreshPreviewDailyPrices(
       );
     // One rolling, strongly consistent slot for the single configured personal exposure.
     // A lost response spends the slot. Concurrent or redelivered ticks cannot retry the feed.
+    stage = "admission";
     const prior = await env.DOCUMENTS.head(windowKey);
     if (
       prior &&
@@ -41,6 +68,8 @@ export async function refreshPreviewDailyPrices(
       customMetadata: { day },
     });
     if (!admitted) return;
+    admittedEtag = admitted.etag;
+    stage = "target_lookup";
     const instrument = personalInstrument(listing);
     const current = await env.DB.prepare(
       `SELECT l.exposure_id AS registered,h.session_date AS latest
@@ -63,7 +92,11 @@ export async function refreshPreviewDailyPrices(
         listing.identitySourceUrl,
       )
       .first<{ registered: string | null; latest: string | null }>();
-    if (!current) throw new Error("Unconfirmed exposure");
+    if (!current) {
+      stage = "target_mismatch";
+      throw new Error("Unconfirmed exposure");
+    }
+    stage = "provider_history";
     const prices = await fetchDailyPrices(
       listing.ticker,
       apiKey,
@@ -74,9 +107,12 @@ export async function refreshPreviewDailyPrices(
     if (
       !current.latest &&
       !prices.some((price) => price.date === listing.firstSession)
-    )
+    ) {
+      stage = "first_session_missing";
       throw new Error("First session unavailable");
+    }
     if (!current.registered) {
+      stage = "listing_registration";
       await env.DB.prepare(
         `INSERT INTO exposure_market_listings SELECT id,?,?,?,?,?,?,?,'USD' FROM canonical_exposures WHERE id=? AND household_id=? AND canonical_name=? AND exposure_kind='private_company' ON CONFLICT(exposure_id) DO NOTHING`,
       )
@@ -94,6 +130,7 @@ export async function refreshPreviewDailyPrices(
         )
         .run();
     }
+    stage = "record_closes";
     const changed = await recordPersonalDailyCloses(
       env.DB,
       exposureId,
@@ -102,16 +139,31 @@ export async function refreshPreviewDailyPrices(
       now.toISOString(),
       basisKey,
     );
-    console.info(
-      JSON.stringify({
-        event: "personal_daily_prices",
-        status: changed ? "updated" : "current",
-      }),
-    );
-  } catch {
-    // Keep secrets, request URLs and personal portfolio identities out of worker logs.
-    console.error(
-      JSON.stringify({ event: "personal_daily_prices", status: "unavailable" }),
-    );
+    stage = "complete";
+    status = changed ? "updated" : "current";
+  } catch (error) {
+    if (error instanceof DailyPriceFailure) {
+      providerFailure = {
+        operation: error.operation,
+        reason: error.reason,
+        httpStatus: error.httpStatus,
+      };
+    }
+  }
+  // Only fixed stage codes and a numeric HTTP status leave the connector.
+  const receipt = JSON.stringify({
+    event: "personal_daily_prices",
+    day,
+    stage,
+    status,
+    ...providerFailure,
+  });
+  if (status === "unavailable") console.error(receipt);
+  else console.info(receipt);
+  if (admittedEtag) {
+    await env.DOCUMENTS.put(windowKey, receipt, {
+      onlyIf: { etagMatches: admittedEtag },
+      customMetadata: { day },
+    });
   }
 }
