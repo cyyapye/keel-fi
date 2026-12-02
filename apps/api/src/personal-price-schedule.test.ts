@@ -18,6 +18,7 @@ import {
   DailyPriceReceiptSchema,
   personalPriceTargetKey,
   type PersonalPriceMessage,
+  type PersonalListing,
 } from "@keel/domain/market-close";
 import type { z } from "zod";
 import { handlePortfolioWatchQueue } from "./portfolio-watch";
@@ -26,7 +27,7 @@ import type { Env } from "./types";
 it("admits one preview price refresh per day and continues both approved positions across retries and a split", async () => {
   const fixture = legalDocumentTestDatabase();
   const db = fixture.asD1();
-  const listing = {
+  const listing: PersonalListing = {
     company: "Cedar Robotics",
     issuerId: "0000000001",
     ticker: "CDR",
