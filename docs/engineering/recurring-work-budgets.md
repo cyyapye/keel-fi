@@ -1206,6 +1206,18 @@ retains its 60-second deadline. With both disabled, idle-day D1, storage and
 provider costs are zero. No queue messages, additional daily admissions, browser
 polling or authentication calls are added.
 
+The manually dispatched **Refresh Preview daily prices** workflow on main sends
+one private queue message scoped to the deployed revision and current UTC day.
+It competes for the same daily slot as the scheduled invocation. It accepts no
+portfolio inputs and makes no valuation decision. Inspect the private R2
+`personal-market/daily-window` object for the outcome. A plain day means the
+slot was claimed without a terminal receipt. A JSON receipt identifies the
+completed or failing stage and a bounded provider reason when available. The
+final conditional write replaces the same object only while that attempt owns
+it. Budget one additional R2 put per admitted day, one queue message and at most
+one extra admission head per manual invocation. A duplicate may race for
+admission but cannot repeat the provider calls or overwrite a later day.
+
 The local walkthrough replays the cached response after a decision without
 another provider call. Preview checks a single rolling R2 object and writes its
 UTC day conditionally before looking up a household or calling the provider. A
