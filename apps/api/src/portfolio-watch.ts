@@ -35,10 +35,8 @@ import { z } from "zod";
 
 import type { Env } from "./types";
 import { DeploymentSmokeMessageSchema } from "./deployment-smoke";
-import {
-  PersonalPriceRefreshMessage,
-  runPreviewDailyPrices,
-} from "./personal-price-schedule";
+import { PersonalPriceMessage } from "@keel/domain/market-close";
+import { handlePersonalPriceMessage } from "./personal-price-schedule";
 import { processScheduledInvestmentSyncJob } from "./plaid-investments-schedule";
 import { processPlaidHoldingsWebhookJob } from "./plaid-webhook";
 
@@ -871,13 +869,9 @@ export async function handlePortfolioWatchQueue(
   env: Env,
 ): Promise<void> {
   for (const queued of batch.messages) {
-    const priceRefresh = PersonalPriceRefreshMessage.safeParse(queued.body);
+    const priceRefresh = PersonalPriceMessage.safeParse(queued.body);
     if (priceRefresh.success) {
-      if (priceRefresh.data.gitSha === env.DEPLOYED_GIT_SHA)
-        await runPreviewDailyPrices(
-          env,
-          Date.parse(priceRefresh.data.requestedAt),
-        );
+      await handlePersonalPriceMessage(env, priceRefresh.data);
       queued.ack();
       continue;
     }

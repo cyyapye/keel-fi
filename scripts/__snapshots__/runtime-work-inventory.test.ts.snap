@@ -2,6 +2,7 @@
 
 exports[`accounts for every runtime timer, network and queue call in the entrypoint graph 1`] = `
 [
+  ".github/workflows/preview-daily-prices.yml | deployment configuration | dd8a3eeb0adc2ba0",
   ".github/workflows/private-document-backup.yml | deployment configuration | 0fee813a773b9e77",
   "apps/api/src/app.ts | createApp | queue | context.env.INGESTION_QUEUE.sendBatch | 667187b3e793d3ae",
   "apps/api/src/app.ts | discardPrivateObject | storage | bucket.delete | 984b4f530e6644a4",
@@ -12,9 +13,8 @@ exports[`accounts for every runtime timer, network and queue call in the entrypo
   "apps/api/src/deployment-smoke.ts | runDeploymentSmoke | storage | env.DOCUMENTS.get | 81d61a7382f40a86",
   "apps/api/src/deployment-smoke.ts | runDeploymentSmoke | storage | env.DOCUMENTS.head | cca53ff2f9639509",
   "apps/api/src/deployment-smoke.ts | runDeploymentSmoke | storage | env.DOCUMENTS.put | 6ec3574806c7f523",
-  "apps/api/src/personal-price-schedule.ts | runPreviewDailyPrices | storage | env.DOCUMENTS.head | 9e3f1f7238d164c8",
-  "apps/api/src/personal-price-schedule.ts | runPreviewDailyPrices | storage | env.DOCUMENTS.put | 766a660c812b4661",
-  "apps/api/src/personal-price-schedule.ts | runPreviewDailyPrices | storage | env.DOCUMENTS.put | ef5183a5fd61133d",
+  "apps/api/src/personal-price-schedule.ts | handlePersonalPriceMessage | storage | env.DOCUMENTS.head | 46684d726d32f547",
+  "apps/api/src/personal-price-schedule.ts | handlePersonalPriceMessage | storage | env.DOCUMENTS.put | 00237e9f7ba06524",
   "apps/api/src/plaid-cash-flow-sync.ts | module | network | fetch | 0694fbc44c8b06bf",
   "apps/api/src/plaid-cash-flow-sync.ts | request | network | this.fetcher | 681a58fbb4a67394",
   "apps/api/src/plaid-cash-sync.ts | connectCashAccount | storage | input.env.DOCUMENTS.delete | 04a801cc4a273186",
@@ -284,5 +284,8 @@ exports[`accounts for every runtime timer, network and queue call in the entrypo
   "scripts/provider-reconnect-access.ts | startReconnectAccessGateway | timer | setTimeout | 5daf285e9323e922",
   "scripts/provider-reconnect-access.ts | startReconnectAccessGateway | timer | setTimeout | 664cf0df455af005",
   "scripts/provider-reconnect-access.ts | startReconnectAccessGateway | timer | upstream.setTimeout | 6c8c7af871a03b41",
+  "scripts/request-preview-daily-prices.ts | main | network | fetch | 2bfa6903f5ef4feb",
+  "scripts/request-preview-daily-prices.ts | module | timer | setTimeout | 91ca955046b67273",
+  "scripts/request-preview-daily-prices.ts | waitFor | timer | delay | 5de415b3a8ec9bb2",
 ]
 `;
