@@ -830,7 +830,7 @@ describe("Plaid Investments connection state", () => {
       .get();
     vi.useFakeTimers();
     try {
-      vi.setSystemTime(new Date("2026-12-01T12:00:00.000Z"));
+      vi.setSystemTime(Date.now() + 1_000);
       const repeated = await repository.beginSync(accessSubject, fidelity.id);
       await repository.completeSync(accessSubject, repeated.id, {
         discoveredCount: 1,
