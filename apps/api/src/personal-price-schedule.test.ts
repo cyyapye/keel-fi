@@ -8,14 +8,26 @@ import {
 import { legalDocumentTestDatabase } from "../../../scripts/test-support/legal-documents";
 import { seedSamplePricePositions } from "../../../scripts/seed-closing-price";
 import { LINK_DEMO_SUBJECT } from "../../../scripts/seed-position-links";
-import { refreshPreviewDailyPrices } from "./personal-price-schedule";
+import { publishDailyPrices } from "../../../scripts/request-preview-daily-prices";
+import {
+  personalInstrument,
+  recordPersonalDailyCloses,
+} from "@keel/database/personal-daily-closes";
+import {
+  priceWindowKey,
+  DailyPriceReceiptSchema,
+  personalPriceTargetKey,
+  type PersonalPriceMessage,
+  type PersonalListing,
+} from "@keel/domain/market-close";
+import type { z } from "zod";
 import { handlePortfolioWatchQueue } from "./portfolio-watch";
 import type { Env } from "./types";
 
 it("admits one preview price refresh per day and continues both approved positions across retries and a split", async () => {
   const fixture = legalDocumentTestDatabase();
   const db = fixture.asD1();
-  const listing = {
+  const listing: PersonalListing = {
     company: "Cedar Robotics",
     issuerId: "0000000001",
     ticker: "CDR",
@@ -36,32 +48,35 @@ it("admits one preview price refresh per day and continues both approved positio
     basisKey,
     apiKey: "synthetic",
   };
-  let window: string | null = null;
-  let windowDay: string | undefined;
+  const windows = new Map<
+    string,
+    { etag: string; body: string; customMetadata: Record<string, string> }
+  >();
   const bucket = {
-    head: vi.fn(() =>
-      Promise.resolve(
-        window ? { etag: window, customMetadata: { day: windowDay } } : null,
-      ),
-    ),
+    head: vi.fn((key: string) => Promise.resolve(windows.get(key) ?? null)),
     put: vi.fn(
       (
-        _key: string,
+        key: string,
         body: string,
         options: {
           onlyIf: { etagMatches?: string; etagDoesNotMatch?: string };
-          customMetadata: { day: string };
+          customMetadata: Record<string, string>;
         },
       ) => {
+        const current = windows.get(key);
         if (
-          window
-            ? options.onlyIf.etagMatches !== window
+          current
+            ? options.onlyIf.etagMatches !== current.etag
             : options.onlyIf.etagDoesNotMatch !== "*"
         )
           return Promise.resolve(null);
-        window = body;
-        windowDay = options.customMetadata.day;
-        return Promise.resolve({ etag: body });
+        const stored = {
+          body,
+          etag: crypto.randomUUID(),
+          customMetadata: options.customMetadata,
+        };
+        windows.set(key, stored);
+        return Promise.resolve(stored);
       },
     ),
   };
@@ -104,7 +119,10 @@ it("admits one preview price refresh per day and continues both approved positio
     }
     if (outage)
       return Promise.resolve(
-        Response.json({ Information: "Provider unavailable" }),
+        Response.json({
+          Information:
+            "Your daily quota of 25 requests per day has been reached.",
+        }),
       );
     return Promise.resolve(
       Response.json(
@@ -128,30 +146,100 @@ it("admits one preview price refresh per day and continues both approved positio
   vi.stubGlobal("fetch", provider);
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setTimerTickMode("nextTimerAsync");
-  const tick = (day: string, configuration = env) => {
-    const scheduledTime = Date.parse(day + "T13:00:00Z");
-    vi.setSystemTime(scheduledTime);
-    return refreshPreviewDailyPrices(
-      { cron: "0 13 * * *", scheduledTime },
+  type Message = z.infer<typeof PersonalPriceMessage>;
+  const instrument = personalInstrument(listing);
+  const targetKey = await personalPriceTargetKey(config);
+  const scope = (mode: Message["mode"] = "collect") => ({
+    mode,
+    instrument,
+    targetKey,
+    requestedAt: new Date().toISOString(),
+    messageId: crypto.randomUUID(),
+  });
+  async function send(body: Message, configuration = env) {
+    const ack = vi.fn();
+    await handlePortfolioWatchQueue(
+      { messages: [{ body, ack }] } as unknown as MessageBatch,
       configuration,
     );
-  };
+    expect(ack).toHaveBeenCalledOnce();
+  }
+  function receipt(mode: Message["mode"]) {
+    const stored = windows.get(priceWindowKey(mode));
+    return stored
+      ? DailyPriceReceiptSchema.parse(JSON.parse(stored.body))
+      : null;
+  }
+  const collect = () =>
+    publishDailyPrices(
+      scope(),
+      send,
+      () => Promise.resolve(receipt("collect")),
+      async () => {
+        const observed = new Date();
+        return {
+          instrument,
+          observedAt: observed.toISOString(),
+          prices: await fetchDailyPrices(
+            listing.ticker,
+            config.apiKey,
+            observed,
+            listing.firstSession,
+            "preview",
+          ),
+        };
+      },
+      () => Promise.resolve(),
+    );
+  const replay = () =>
+    publishDailyPrices(
+      scope("replay"),
+      async (message) => {
+        if (message.type === "personal_daily_price_delivery") {
+          const successor = { ...env, DEPLOYED_GIT_SHA: "b".repeat(40) };
+          await send(
+            { ...message, gitSha: successor.DEPLOYED_GIT_SHA },
+            successor,
+          );
+          expect(receipt("replay")?.status).toBe("ready");
+          await send(message, successor);
+        } else await send(message);
+      },
+      () => Promise.resolve(receipt("replay")),
+      () =>
+        Promise.resolve({
+          instrument,
+          observedAt: "2026-11-20T10:00:00.000Z",
+          prices: [{ date: listing.firstSession, priceMicros: 67230000 }],
+        }),
+      () => Promise.resolve(),
+    );
+  const day = (date: string) => vi.setSystemTime(new Date(date + "T13:00:00Z"));
   try {
-    await tick("2026-11-19", { ...env, ENVIRONMENT: "production" });
-    await tick("2026-11-19", {
-      ...env,
-      PERSONAL_DAILY_PRICES_ENABLED: "false",
-    });
+    day("2026-11-19");
+    const claim = { ...scope(), type: "personal_daily_price_claim" as const };
+    await send(claim, { ...env, ENVIRONMENT: "production" });
+    await send(claim, { ...env, PERSONAL_DAILY_PRICES_ENABLED: "false" });
+    await send({ ...claim, targetKey: "b".repeat(64) });
+    await send({ ...claim, instrument: "another listing" });
     expect(bucket.head).not.toHaveBeenCalled();
-    await tick("2026-11-19", {
-      ...env,
-      ALPHA_VANTAGE_PERSONAL_FEED: JSON.stringify({
-        ...config,
-        householdId: "unrelated",
-      }),
-    });
-    expect(provider).not.toHaveBeenCalled();
-    expect(JSON.parse(window!)).toMatchObject({
+    await send(
+      {
+        ...claim,
+        targetKey: await personalPriceTargetKey({
+          ...config,
+          householdId: "unrelated",
+        }),
+      },
+      {
+        ...env,
+        ALPHA_VANTAGE_PERSONAL_FEED: JSON.stringify({
+          ...config,
+          householdId: "unrelated",
+        }),
+      },
+    );
+    expect(receipt("collect")).toMatchObject({
       status: "unavailable",
       stage: "target_mismatch",
     });
@@ -167,50 +255,53 @@ it("admits one preview price refresh per day and continues both approved positio
     split = null;
     provider.mockClear();
     requestTimes.length = 0;
-    refuseNextClose = true;
-    const requestedAt = "2026-11-20T13:00:00.000Z";
-    vi.setSystemTime(new Date(requestedAt));
-    const ack = vi.fn();
-    const requestRefresh = (gitSha: string) =>
-      handlePortfolioWatchQueue(
-        {
-          messages: [
-            {
-              body: {
-                type: "personal_daily_price_refresh",
-                gitSha,
-                requestedAt,
-                messageId: crypto.randomUUID(),
-              },
-              ack,
-            },
-          ],
-        } as unknown as MessageBatch,
-        env,
-      );
-    await requestRefresh("b".repeat(40));
-    expect(provider).not.toHaveBeenCalled();
-    await Promise.all([
-      requestRefresh(env.DEPLOYED_GIT_SHA!),
-      tick("2026-11-20"),
-    ]);
-    expect(ack).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(window!)).toMatchObject({
-      status: "updated",
-      stage: "complete",
+    day("2026-11-20");
+    outage = true;
+    await expect(collect()).rejects.toThrow("verified capture");
+    expect(receipt("collect")).toMatchObject({
+      status: "unavailable",
+      operation: "SPLITS",
+      reason: "quota",
     });
-    expect(provider).toHaveBeenCalledTimes(3);
-    expect(requestTimes[2]! - requestTimes[1]!).toBe(120_000);
+    expect(await collect()).toBe("spent");
+    expect(await marketReviewDetail(db, LINK_DEMO_SUBJECT, id)).toBeNull();
+    expect(await replay()).toBe("updated");
+    expect(await collect()).toBe("spent");
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(receipt("collect")?.reason).toBe("quota");
     const first = (await marketReviewDetail(db, LINK_DEMO_SUBJECT, id))!;
     expect(first.choice).toBe(null);
     expect(first.positions).toHaveLength(2);
+    expect(first.positions.every((p) => !p.enrolled)).toBe(true);
+    expect(first.quote.date).toBe(listing.firstSession);
+    // An admitted replay can finish after a different job has initialized the target.
+    expect(
+      await recordPersonalDailyCloses(
+        db,
+        id,
+        listing,
+        [{ date: listing.firstSession, priceMicros: 90000000 }],
+        new Date().toISOString(),
+        basisKey,
+        true,
+      ),
+    ).toBe(false);
     await decideMarketSource(db, LINK_DEMO_SUBJECT, id, {
       requestId: crypto.randomUUID(),
       choice: "follow",
       token: first.token,
     });
     quotes = { ...quotes, "2026-11-20": { "4. close": "62.91" } };
-    await tick("2026-11-21");
+    day("2026-11-21");
+    expect(await replay()).toBe("current");
+    outage = false;
+    refuseNextClose = true;
+    expect((await Promise.all([collect(), collect()])).sort()).toEqual([
+      "spent",
+      "updated",
+    ]);
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(requestTimes[3]! - requestTimes[2]!).toBe(120_000);
     const [next] = await listMarketReviews(db, LINK_DEMO_SUBJECT);
     expect(next?.quote.date).toBe("2026-11-20");
     expect(next?.version).toBe(1);
@@ -220,20 +311,11 @@ it("admits one preview price refresh per day and continues both approved positio
         .map((p) => p.valueMinor)
         .sort((a, b) => a - b),
     ).toEqual([377460, 629100]);
-    outage = true;
-    await tick("2026-11-22");
-    expect(JSON.parse(window!)).toMatchObject({
-      status: "unavailable",
-      operation: "SPLITS",
-      reason: "notice",
-    });
-    await tick("2026-11-22");
-    expect(provider).toHaveBeenCalledTimes(6);
-    outage = false;
     split = "2026-11-23";
     quotes["2026-11-23"] = { "4. close": "31.45" };
-    await tick("2026-11-24");
-    expect(provider).toHaveBeenCalledTimes(8);
+    day("2026-11-24");
+    expect(await collect()).toBe("current");
+    expect(provider).toHaveBeenCalledTimes(6);
     expect(
       (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0]?.quote.date,
     ).toBe("2026-11-20");

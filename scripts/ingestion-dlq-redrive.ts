@@ -9,7 +9,7 @@ import {
 import { z } from "zod";
 
 import { DeploymentSmokeMessageSchema } from "../apps/api/src/deployment-smoke";
-import { PersonalPriceRefreshMessage } from "../apps/api/src/personal-price-schedule";
+import { PersonalPriceMessage } from "../packages/domain/src/market-close";
 
 const CloudflareQueueNameSchema = z
   .string()
@@ -74,7 +74,7 @@ const KnownQueueMessageSchema = z.union([
   PlaidHoldingsWebhookJobMessageSchema,
   PlaidInvestmentsScheduledSyncJobMessageSchema,
   DeploymentSmokeMessageSchema,
-  PersonalPriceRefreshMessage,
+  PersonalPriceMessage,
 ]);
 
 const RuntimeConfigurationSchema = z

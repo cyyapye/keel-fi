@@ -15,6 +15,7 @@ const roots = [
   "scripts/linux-agent-setup-session.ts",
   "scripts/ingestion-dlq-redrive.ts",
   "scripts/private-document-backup-job.ts",
+  "scripts/request-preview-daily-prices.ts",
   "scripts/preview-deployment-smoke.ts",
 ];
 const configuration = ts.readConfigFile("tsconfig.json", (file) =>
@@ -119,6 +120,7 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
     "apps/api/wrangler.jsonc",
     "apps/web/wrangler.jsonc",
     ".github/workflows/private-document-backup.yml",
+    ".github/workflows/preview-daily-prices.yml",
   ]) {
     entries.push(
       `${file} | deployment configuration | ${createHash("sha256")

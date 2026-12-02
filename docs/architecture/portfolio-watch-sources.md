@@ -226,15 +226,24 @@ For a fresh walkthrough, start with `KEEL_PERSONAL_REPLAY_FIRST=1`. Holdings and
 Portfolio Watch show one exposure decision on the first observed session. After
 the choice, the app imports the remaining available sessions from the same
 provider response. Later refreshes follow the ordinary schedule. The walkthrough
-and daily feed use the same persistent valuation and GP records. Preview runs
-the personal feed on the existing Cloudflare Worker trigger at 13:00 UTC. The
-protected Preview environment secret `KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED`
-supplies the API key, confirmed listing, household, canonical exposure, and
-reviewed share-basis key. Removing that deployment input disables the feed on
-the next deployment. A matching listing can collect prices before an eligible
-position follows it. Adoption requires an exposure decision covering positions
-with matching share terms. Additional listings require separate identity
-confirmation.
+and daily feed use the same persistent valuation and GP records. The protected
+**Refresh Preview daily prices** workflow collects verified provider history at
+13:00 UTC. The deployed Worker admits one collection per UTC day and ingests its
+capture from the private queue. The protected Preview environment secret
+`KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED` supplies the API key, confirmed
+listing, household, canonical exposure, and reviewed share-basis key. Removing
+that deployment input disables the feed on the next deployment. A matching
+listing can collect prices before an eligible position follows it. Adoption
+requires an exposure decision covering positions with matching share terms.
+Additional listings require separate identity confirmation.
+
+To initialize an empty listing during a provider outage, temporarily set the
+protected Preview environment secret `KEEL_PREVIEW_DAILY_PRICE_CAPTURE` from an
+existing verified `daily-feed/*.json` capture. Dispatch **Refresh Preview daily
+prices** on main with mode `replay`. Check the private
+`personal-market/daily-replay` receipt and the dated quote in Holdings, then
+remove the temporary secret. The original capture time and the regular
+collection's daily quota admission are preserved.
 
 ## Check cadence
 

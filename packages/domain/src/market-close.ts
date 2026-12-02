@@ -22,6 +22,79 @@ export const DailyPriceSchema = MarketQuoteSchema.pick({
   date: true,
   priceMicros: true,
 });
+export const DailyPriceCaptureSchema = z
+  .object({
+    instrument: z.string().min(1).max(200),
+    observedAt: z.iso.datetime(),
+    prices: DailyPriceSchema.array().min(1).max(100),
+  })
+  .strict()
+  .refine((capture) => {
+    if (!Number.isFinite(Date.parse(capture.observedAt))) return false;
+    const last = easternTradingDate(new Date(capture.observedAt));
+    return (
+      capture.prices.every((row) => row.date < last) &&
+      new Set(capture.prices.map((row) => row.date)).size ===
+        capture.prices.length
+    );
+  }, "Expected unique completed sessions.");
+export const PriceDeploymentSha = z.string().regex(/^[a-f0-9]{40}$/u);
+export const DailyPriceReceiptSchema = z.object({
+  day: z.iso.date(),
+  gitSha: PriceDeploymentSha.optional(),
+  messageId: z.uuid().optional(),
+  status: z.enum(["ready", "current", "updated", "unavailable"]),
+  reason: z.string().max(64).optional(),
+  operation: z.string().max(32).optional(),
+  stage: z.string().max(80),
+});
+
+const personalPriceEnvelope = z.object({
+  messageId: z.uuid(),
+  requestedAt: z.iso.datetime(),
+  targetKey: z.string().regex(/^[a-f0-9]{64}$/u),
+  mode: z.enum(["collect", "replay"]),
+  instrument: z.string().min(1).max(200),
+});
+export const PersonalPriceMessage = z.discriminatedUnion("type", [
+  personalPriceEnvelope
+    .extend({ type: z.literal("personal_daily_price_claim") })
+    .strict(),
+  personalPriceEnvelope
+    .extend({
+      type: z.literal("personal_daily_price_delivery"),
+      gitSha: PriceDeploymentSha,
+      capture: DailyPriceCaptureSchema,
+    })
+    .strict(),
+  personalPriceEnvelope
+    .extend({
+      type: z.literal("personal_daily_price_failure"),
+      gitSha: PriceDeploymentSha,
+      operation: z.enum(["SPLITS", "TIME_SERIES_DAILY", "capture"]),
+      reason: z.enum([
+        "transport",
+        "http",
+        "body",
+        "notice",
+        "burst",
+        "quota",
+        "key",
+        "subscription",
+        "invalid_data",
+        "history_limit",
+        "no_completed_session",
+        "unavailable",
+      ]),
+      httpStatus: z.number().int().min(100).max(599).optional(),
+    })
+    .strict(),
+]);
+export const priceWindowKey = (mode: "collect" | "replay") =>
+  mode === "collect"
+    ? "personal-market/daily-window"
+    : "personal-market/daily-replay";
+
 export type DailyPrice = z.infer<typeof DailyPriceSchema>;
 
 export function easternTradingDate(now: Date) {
@@ -111,6 +184,31 @@ export const PreviewPersonalFeedSchema = z
     listing: PersonalListingSchema,
   })
   .strict();
+
+// Bind a queue admission to the reviewed target across secret rotations and deployments.
+export async function personalPriceTargetKey(
+  config: z.infer<typeof PreviewPersonalFeedSchema>,
+) {
+  const { householdId, exposureId, basisKey, listing } = config;
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([
+      householdId,
+      exposureId,
+      basisKey,
+      listing.company,
+      listing.issuerId,
+      listing.venue,
+      listing.ticker,
+      listing.shareClass,
+      listing.firstSession,
+      listing.identitySourceUrl,
+    ]),
+  );
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), (value) =>
+    value.toString(16).padStart(2, "0"),
+  ).join("");
+}
 
 export function alphaVantageDailyUrl(ticker: string): string {
   const url = new URL("https://www.alphavantage.co/query");

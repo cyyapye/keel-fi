@@ -26,6 +26,7 @@ export async function recordPersonalDailyCloses(
   prices: readonly DailyPrice[],
   observedAt: string,
   basisKey = personalInstrument(listing),
+  onlyIfEmpty = false,
 ) {
   const rows = DailyPriceSchema.array().min(1).max(100).parse(prices);
   const source = alphaVantageDailyUrl(listing.ticker);
@@ -67,7 +68,8 @@ export async function recordPersonalDailyCloses(
       SELECT max(p.revision) FROM exposure_market_closes p WHERE p.exposure_id=? AND p.session_date=h.day)
   )
   INSERT INTO exposure_market_closes(id,exposure_id,session_date,revision,price_micros,units_per_original,source_url,observed_at)
-  SELECT json_array(?,day,revision),?,day,revision,price,1,?,? FROM compared WHERE previous IS NULL OR (previous<>price AND last_seen<?) ORDER BY day`,
+  SELECT json_array(?,day,revision),?,day,revision,price,1,?,? FROM compared WHERE (previous IS NULL OR (previous<>price AND last_seen<?))
+    ${onlyIfEmpty ? "AND NOT EXISTS (SELECT 1 FROM exposure_market_heads WHERE exposure_id=?)" : ""} ORDER BY day`,
     )
     .bind(
       JSON.stringify(rows),
@@ -79,6 +81,7 @@ export async function recordPersonalDailyCloses(
       source,
       timestamp,
       timestamp,
+      ...(onlyIfEmpty ? [exposureId] : []),
     )
     .run();
   return result.meta.changes > 0;

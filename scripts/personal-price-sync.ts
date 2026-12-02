@@ -10,7 +10,7 @@ import {
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { DailyPriceSchema } from "../packages/domain/src/market-close";
+import { DailyPriceCaptureSchema } from "../packages/domain/src/market-close";
 import { fetchDailyPrices } from "../packages/connectors/src/alpha-vantage-daily";
 import {
   personalInstrument,
@@ -19,11 +19,6 @@ import {
 import { readPersonalListing } from "./seed-personal-prices";
 
 import { dailyWindow } from "./personal-price-window";
-const CacheSchema = z.object({
-  instrument: z.string(),
-  observedAt: z.iso.datetime(),
-  prices: DailyPriceSchema.array().min(1).max(100),
-});
 function storedKey() {
   const supplied = process.env.ALPHA_VANTAGE_API_KEY;
   if (supplied) return supplied;
@@ -100,7 +95,9 @@ export async function syncPersonalPrices(
     fetched = true;
   }
   if (!existsSync(cachePath)) return false;
-  const cache = CacheSchema.parse(JSON.parse(readFileSync(cachePath, "utf8")));
+  const cache = DailyPriceCaptureSchema.parse(
+    JSON.parse(readFileSync(cachePath, "utf8")),
+  );
   if (cache.instrument !== instrument)
     throw new Error("The saved prices belong to another listing.");
   const { getPlatformProxy } = await import("wrangler");
