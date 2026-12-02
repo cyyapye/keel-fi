@@ -9,9 +9,14 @@ import { legalDocumentTestDatabase } from "../../../scripts/test-support/legal-d
 import { seedSamplePricePositions } from "../../../scripts/seed-closing-price";
 import { LINK_DEMO_SUBJECT } from "../../../scripts/seed-position-links";
 import { publishDailyPrices } from "../../../scripts/request-preview-daily-prices";
-import { personalInstrument } from "@keel/database/personal-daily-closes";
+import {
+  personalInstrument,
+  recordPersonalDailyCloses,
+} from "@keel/database/personal-daily-closes";
 import {
   priceWindowKey,
+  DailyPriceReceiptSchema,
+  personalPriceTargetKey,
   type PersonalPriceMessage,
 } from "@keel/domain/market-close";
 import type { z } from "zod";
@@ -47,9 +52,9 @@ it("admits one preview price refresh per day and continues both approved positio
     { etag: string; body: string; customMetadata: Record<string, string> }
   >();
   const bucket = {
-    head: vi.fn(async (key: string) => windows.get(key) ?? null),
+    head: vi.fn((key: string) => Promise.resolve(windows.get(key) ?? null)),
     put: vi.fn(
-      async (
+      (
         key: string,
         body: string,
         options: {
@@ -63,14 +68,14 @@ it("admits one preview price refresh per day and continues both approved positio
             ? options.onlyIf.etagMatches !== current.etag
             : options.onlyIf.etagDoesNotMatch !== "*"
         )
-          return null;
+          return Promise.resolve(null);
         const stored = {
           body,
           etag: crypto.randomUUID(),
           customMetadata: options.customMetadata,
         };
         windows.set(key, stored);
-        return stored;
+        return Promise.resolve(stored);
       },
     ),
   };
@@ -142,10 +147,11 @@ it("admits one preview price refresh per day and continues both approved positio
   vi.setTimerTickMode("nextTimerAsync");
   type Message = z.infer<typeof PersonalPriceMessage>;
   const instrument = personalInstrument(listing);
+  const targetKey = await personalPriceTargetKey(config);
   const scope = (mode: Message["mode"] = "collect") => ({
     mode,
     instrument,
-    gitSha: env.DEPLOYED_GIT_SHA!,
+    targetKey,
     requestedAt: new Date().toISOString(),
     messageId: crypto.randomUUID(),
   });
@@ -159,13 +165,15 @@ it("admits one preview price refresh per day and continues both approved positio
   }
   function receipt(mode: Message["mode"]) {
     const stored = windows.get(priceWindowKey(mode));
-    return stored ? JSON.parse(stored.body) : null;
+    return stored
+      ? DailyPriceReceiptSchema.parse(JSON.parse(stored.body))
+      : null;
   }
   const collect = () =>
     publishDailyPrices(
       scope(),
       send,
-      async () => receipt("collect"),
+      () => Promise.resolve(receipt("collect")),
       async () => {
         const observed = new Date();
         return {
@@ -180,19 +188,30 @@ it("admits one preview price refresh per day and continues both approved positio
           ),
         };
       },
-      async () => {},
+      () => Promise.resolve(),
     );
   const replay = () =>
     publishDailyPrices(
       scope("replay"),
-      send,
-      async () => receipt("replay"),
-      async () => ({
-        instrument,
-        observedAt: "2026-11-20T10:00:00.000Z",
-        prices: [{ date: listing.firstSession, priceMicros: 67230000 }],
-      }),
-      async () => {},
+      async (message) => {
+        if (message.type === "personal_daily_price_delivery") {
+          const successor = { ...env, DEPLOYED_GIT_SHA: "b".repeat(40) };
+          await send(
+            { ...message, gitSha: successor.DEPLOYED_GIT_SHA },
+            successor,
+          );
+          expect(receipt("replay")?.status).toBe("ready");
+          await send(message, successor);
+        } else await send(message);
+      },
+      () => Promise.resolve(receipt("replay")),
+      () =>
+        Promise.resolve({
+          instrument,
+          observedAt: "2026-11-20T10:00:00.000Z",
+          prices: [{ date: listing.firstSession, priceMicros: 67230000 }],
+        }),
+      () => Promise.resolve(),
     );
   const day = (date: string) => vi.setSystemTime(new Date(date + "T13:00:00Z"));
   try {
@@ -200,16 +219,25 @@ it("admits one preview price refresh per day and continues both approved positio
     const claim = { ...scope(), type: "personal_daily_price_claim" as const };
     await send(claim, { ...env, ENVIRONMENT: "production" });
     await send(claim, { ...env, PERSONAL_DAILY_PRICES_ENABLED: "false" });
-    await send({ ...claim, gitSha: "b".repeat(40) });
+    await send({ ...claim, targetKey: "b".repeat(64) });
     await send({ ...claim, instrument: "another listing" });
     expect(bucket.head).not.toHaveBeenCalled();
-    await send(claim, {
-      ...env,
-      ALPHA_VANTAGE_PERSONAL_FEED: JSON.stringify({
-        ...config,
-        householdId: "unrelated",
-      }),
-    });
+    await send(
+      {
+        ...claim,
+        targetKey: await personalPriceTargetKey({
+          ...config,
+          householdId: "unrelated",
+        }),
+      },
+      {
+        ...env,
+        ALPHA_VANTAGE_PERSONAL_FEED: JSON.stringify({
+          ...config,
+          householdId: "unrelated",
+        }),
+      },
+    );
     expect(receipt("collect")).toMatchObject({
       status: "unavailable",
       stage: "target_mismatch",
@@ -239,12 +267,24 @@ it("admits one preview price refresh per day and continues both approved positio
     expect(await replay()).toBe("updated");
     expect(await collect()).toBe("spent");
     expect(provider).toHaveBeenCalledTimes(1);
-    expect(receipt("collect").reason).toBe("quota");
+    expect(receipt("collect")?.reason).toBe("quota");
     const first = (await marketReviewDetail(db, LINK_DEMO_SUBJECT, id))!;
     expect(first.choice).toBe(null);
     expect(first.positions).toHaveLength(2);
     expect(first.positions.every((p) => !p.enrolled)).toBe(true);
     expect(first.quote.date).toBe(listing.firstSession);
+    // An admitted replay can finish after a different job has initialized the target.
+    expect(
+      await recordPersonalDailyCloses(
+        db,
+        id,
+        listing,
+        [{ date: listing.firstSession, priceMicros: 90000000 }],
+        new Date().toISOString(),
+        basisKey,
+        true,
+      ),
+    ).toBe(false);
     await decideMarketSource(db, LINK_DEMO_SUBJECT, id, {
       requestId: crypto.randomUUID(),
       choice: "follow",

@@ -1211,10 +1211,12 @@ Preview's scheduled and manual collections share the existing rolling R2
 `personal-market/daily-window` object. The protected main job sends one private
 queue claim for the exact deployment, instrument and UTC day. The Worker checks
 the current slot, checks the household and immutable listing identity by index,
-and conditionally writes the claim. Only the job whose ID the Worker
-acknowledges may contact the provider. Each admitted job sends one further queue
-message with either up to 100 verified sessions or a bounded error code. A
-refusal or interrupted job spends its slot. The Worker never calls the provider.
+and conditionally writes the claim with the serving revision and target
+identity. The publisher echoes the admitted revision on delivery, including
+during a later deployment. Only the job whose ID the Worker acknowledges may
+contact the provider. Each admitted job sends one further queue message with
+either up to 100 verified sessions or a bounded error code. A refusal or
+interrupted job spends its slot. The Worker never calls the provider.
 
 The runner resolves one queue and checks the private R2 receipt up to eight
 times at each of admission and completion, at eight-second intervals and with a
@@ -1222,8 +1224,11 @@ ten-second request deadline. A duplicate claim reads the slot once. Each
 delivered message reads one R2 head and can conditionally write one receipt.
 Successful delivery repeats the indexed target check before taking the usual two
 ingestion round trips. First registration adds one indexed insert. Failed
-provider delivery writes a terminal receipt without reading D1. A split
-withholds prices at and after its effective date.
+provider delivery writes a terminal receipt without reading D1. The private
+queue permits three retries after a handler error, bounding a claim plus
+delivery at eight handler attempts. Each repeats at most the work above. Atomic
+admission still bounds provider access to one collection. A split withholds
+prices at and after its effective date.
 
 An operator can replay a verified, previously captured observation using a
 separate rolling `personal-market/daily-replay` receipt. Replay can initialize

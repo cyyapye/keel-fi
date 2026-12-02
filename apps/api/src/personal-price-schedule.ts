@@ -1,7 +1,9 @@
-import { z } from "zod";
+import type { z } from "zod";
 import {
-  PersonalPriceMessage,
+  type PersonalPriceMessage,
   priceWindowKey,
+  personalPriceTargetKey,
+  PriceDeploymentSha,
   PreviewPersonalFeedSchema,
 } from "@keel/domain/market-close";
 import {
@@ -17,7 +19,7 @@ export async function handlePersonalPriceMessage(env: Env, message: Message) {
     env.ENVIRONMENT !== "preview" ||
     env.PERSONAL_DAILY_PRICES_ENABLED !== "true" ||
     !env.ALPHA_VANTAGE_PERSONAL_FEED ||
-    env.DEPLOYED_GIT_SHA !== message.gitSha
+    !PriceDeploymentSha.safeParse(env.DEPLOYED_GIT_SHA).success
   )
     return;
   const requested = Date.parse(message.requestedAt);
@@ -25,20 +27,29 @@ export async function handlePersonalPriceMessage(env: Env, message: Message) {
   const day = now.toISOString().slice(0, 10);
   if (requested > now.getTime() || message.requestedAt.slice(0, 10) !== day)
     return;
-  const { listing, exposureId, householdId, basisKey } =
-    PreviewPersonalFeedSchema.parse(
-      JSON.parse(env.ALPHA_VANTAGE_PERSONAL_FEED),
-    );
+  const config = PreviewPersonalFeedSchema.parse(
+    JSON.parse(env.ALPHA_VANTAGE_PERSONAL_FEED),
+  );
+  const { listing, exposureId, householdId, basisKey } = config;
   const instrument = personalInstrument(listing);
-  if (message.instrument !== instrument) return;
+  if (
+    message.instrument !== instrument ||
+    message.targetKey !== (await personalPriceTargetKey(config))
+  )
+    return;
 
   const key = priceWindowKey(message.mode);
   const prior = await env.DOCUMENTS.head(key);
-  const { messageId } = message;
+  const { messageId, targetKey } = message;
+  const gitSha =
+    message.type === "personal_daily_price_claim"
+      ? env.DEPLOYED_GIT_SHA!
+      : message.gitSha;
   const metadata = prior?.customMetadata;
   const receipt = (status: string, stage: string, extra?: object) =>
     JSON.stringify({
       event: "personal_daily_prices",
+      gitSha,
       day,
       messageId,
       status,
@@ -48,7 +59,7 @@ export async function handlePersonalPriceMessage(env: Env, message: Message) {
   const write = (body: string, state: string) =>
     env.DOCUMENTS.put(key, body, {
       onlyIf: prior ? { etagMatches: prior.etag } : { etagDoesNotMatch: "*" },
-      customMetadata: { day, messageId, state },
+      customMetadata: { day, messageId, state, targetKey, gitSha },
     });
 
   if (message.type === "personal_daily_price_claim") {
@@ -58,6 +69,8 @@ export async function handlePersonalPriceMessage(env: Env, message: Message) {
     !prior ||
     metadata?.day !== day ||
     metadata.messageId !== messageId ||
+    metadata.targetKey !== targetKey ||
+    metadata.gitSha !== gitSha ||
     metadata.state !== "ready"
   )
     return;
@@ -144,6 +157,7 @@ export async function handlePersonalPriceMessage(env: Env, message: Message) {
     capture.prices,
     capture.observedAt,
     basisKey,
+    message.mode === "replay",
   );
   await write(receipt(changed ? "updated" : "current", "complete"), "complete");
 }

@@ -4,8 +4,10 @@ import { z } from "zod";
 import {
   DailyPriceCaptureSchema,
   PreviewPersonalFeedSchema,
-  PersonalPriceMessage,
+  type PersonalPriceMessage,
+  DailyPriceReceiptSchema,
   priceWindowKey,
+  personalPriceTargetKey,
 } from "../packages/domain/src/market-close";
 import {
   DailyPriceFailure,
@@ -16,7 +18,6 @@ import { createCloudflareQueueRecoveryClient } from "./ingestion-dlq-redrive";
 
 const configSchema = z.object({
   GITHUB_REF: z.literal("refs/heads/main"),
-  GITHUB_SHA: z.string().regex(/^[a-f0-9]{40}$/u),
   CLOUDFLARE_ACCOUNT_ID: z.string().regex(/^[a-f0-9]{32}$/u),
   CLOUDFLARE_API_TOKEN: z.string().min(1),
   KEEL_PREVIEW_QUEUE: z.string().min(1),
@@ -27,14 +28,8 @@ const configSchema = z.object({
   KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED: z.string().min(1),
   KEEL_PREVIEW_DAILY_PRICE_CAPTURE: z.string().max(16000).optional(),
 });
-const receiptSchema = z.object({
-  day: z.iso.date(),
-  messageId: z.uuid().optional(),
-  status: z.enum(["ready", "current", "updated", "unavailable"]),
-  stage: z.string().max(80),
-});
 type Message = z.infer<typeof PersonalPriceMessage>;
-type Receipt = z.infer<typeof receiptSchema>;
+type Receipt = z.infer<typeof DailyPriceReceiptSchema>;
 type ReadReceipt = () => Promise<Receipt | null>;
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -42,7 +37,7 @@ const sleep = (ms: number) =>
 export async function publishDailyPrices(
   scope: Pick<
     Message,
-    "messageId" | "requestedAt" | "gitSha" | "mode" | "instrument"
+    "messageId" | "requestedAt" | "targetKey" | "mode" | "instrument"
   >,
   send: (message: Message) => Promise<void>,
   read: ReadReceipt,
@@ -62,7 +57,7 @@ export async function publishDailyPrices(
       }
       if (state.status === "unavailable")
         throw new Error("The Worker could not complete this price import.");
-      if (!delivered || state.status !== "ready") return state.status;
+      if (!delivered || state.status !== "ready") return state;
     }
     throw new Error(
       "The price import was not acknowledged within its time budget.",
@@ -70,7 +65,11 @@ export async function publishDailyPrices(
   }
   await send({ ...scope, type: "personal_daily_price_claim" });
   const admitted = await waitFor(false);
-  if (admitted !== "ready") return admitted;
+  if (admitted === "spent") return admitted;
+  if (admitted.status !== "ready") return admitted.status;
+  if (!admitted.gitSha)
+    throw new Error("Missing admitted deployment revision.");
+  const gitSha = admitted.gitSha;
   let observation: z.infer<typeof DailyPriceCaptureSchema>;
   try {
     if (new Date().toISOString().slice(0, 10) !== day)
@@ -82,20 +81,27 @@ export async function publishDailyPrices(
     await send({
       ...scope,
       type: "personal_daily_price_failure",
+      gitSha,
       operation:
         error instanceof DailyPriceFailure ? error.operation : "capture",
       reason: error instanceof DailyPriceFailure ? error.reason : "unavailable",
       ...(error instanceof DailyPriceFailure &&
         error.httpStatus !== undefined && { httpStatus: error.httpStatus }),
     });
-    throw new Error("The price source did not produce a verified capture.");
+    throw new Error("The price source did not produce a verified capture.", {
+      cause: error,
+    });
   }
   await send({
     ...scope,
     type: "personal_daily_price_delivery",
+    gitSha,
     capture: observation,
   });
-  return waitFor(true);
+  const completed = await waitFor(true);
+  if (completed === "spent")
+    throw new Error("Price delivery lost its admission.");
+  return completed.status;
 }
 
 async function main() {
@@ -104,9 +110,10 @@ async function main() {
     throw new Error("Daily prices are not configured.");
   }
   const config = configSchema.parse(process.env);
-  const { listing, apiKey } = PreviewPersonalFeedSchema.parse(
+  const feed = PreviewPersonalFeedSchema.parse(
     JSON.parse(config.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED),
   );
+  const { listing, apiKey } = feed;
   const mode = config.KEEL_PRICE_MODE,
     instrument = personalInstrument(listing);
   const client = createCloudflareQueueRecoveryClient({
@@ -119,7 +126,7 @@ async function main() {
     {
       mode,
       instrument,
-      gitSha: config.GITHUB_SHA,
+      targetKey: await personalPriceTargetKey(feed),
       messageId: crypto.randomUUID(),
       requestedAt: new Date().toISOString(),
     },
@@ -138,7 +145,7 @@ async function main() {
       const legacy = z.iso.date().safeParse(body);
       if (legacy.success)
         return { day: legacy.data, status: "unavailable", stage: "admission" };
-      return receiptSchema.parse(JSON.parse(body));
+      return DailyPriceReceiptSchema.parse(JSON.parse(body));
     },
     async () => {
       if (mode === "replay")
