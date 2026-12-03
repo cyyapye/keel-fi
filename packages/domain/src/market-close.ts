@@ -42,8 +42,9 @@ export const PriceDeploymentSha = z.string().regex(/^[a-f0-9]{40}$/u);
 export const DailyPriceReceiptSchema = z.object({
   day: z.iso.date(),
   gitSha: PriceDeploymentSha.optional(),
+  producer: z.literal("cloudflare-cron").optional(),
   messageId: z.uuid().optional(),
-  status: z.enum(["ready", "current", "updated", "unavailable"]),
+  status: z.enum(["ready", "collecting", "current", "updated", "unavailable"]),
   reason: z.string().max(64).optional(),
   operation: z.string().max(32).optional(),
   stage: z.string().max(80),
@@ -187,7 +188,7 @@ export const PreviewPersonalFeedSchema = z
 
 // Bind a queue admission to the reviewed target across secret rotations and deployments.
 export async function personalPriceTargetKey(
-  config: z.infer<typeof PreviewPersonalFeedSchema>,
+  config: Omit<z.infer<typeof PreviewPersonalFeedSchema>, "apiKey">,
 ) {
   const { householdId, exposureId, basisKey, listing } = config;
   const bytes = new TextEncoder().encode(

@@ -226,24 +226,27 @@ For a fresh walkthrough, start with `KEEL_PERSONAL_REPLAY_FIRST=1`. Holdings and
 Portfolio Watch show one exposure decision on the first observed session. After
 the choice, the app imports the remaining available sessions from the same
 provider response. Later refreshes follow the ordinary schedule. The walkthrough
-and daily feed use the same persistent valuation and GP records. The protected
-**Refresh Preview daily prices** workflow collects verified provider history at
-13:00 UTC. The deployed Worker admits one collection per UTC day and ingests its
-capture from the private queue. The protected Preview environment secret
-`KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED` supplies the API key, confirmed
-listing, household, canonical exposure, and reviewed share-basis key. Removing
-that deployment input disables the feed on the next deployment. A matching
-listing can collect prices before an eligible position follows it. Adoption
-requires an exposure decision covering positions with matching share terms.
-Additional listings require separate identity confirmation.
+and daily feed use the same persistent valuation and GP records. The existing
+13:00 UTC Cloudflare Cron Trigger collects the configured instrument, checks
+splits and stores completed closes directly in Preview D1. The Worker claims the
+existing private R2 daily slot before it contacts the provider. The protected
+Preview environment secret `KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED` supplies
+the API key, confirmed listing, household, canonical exposure, and reviewed
+share-basis key. Removing that deployment input disables the feed on the next
+deployment. A matching listing can collect prices before an eligible position
+follows it. Adoption requires an exposure decision covering positions with
+matching share terms. Additional listings require separate identity
+confirmation.
 
-To initialize an empty listing during a provider outage, temporarily set the
-protected Preview environment secret `KEEL_PREVIEW_DAILY_PRICE_CAPTURE` from an
-existing verified `daily-feed/*.json` capture. Dispatch **Refresh Preview daily
-prices** on main with mode `replay`. Check the private
-`personal-market/daily-replay` receipt and the dated quote in Holdings, then
-remove the temporary secret. The original capture time and the regular
-collection's daily quota admission are preserved.
+For recovery of an empty listing during an outage, an authorized operator can
+run `pnpm tsx scripts/replay-preview-daily-prices.ts`. Supply the previously
+verified capture as `KEEL_PREVIEW_DAILY_PRICE_CAPTURE` and its reviewed
+`KEEL_PREVIEW_PRICE_TARGET` (listing, householdId, exposureId and basisKey)
+through the private operator environment. The command uses
+`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `KEEL_PREVIEW_QUEUE` and
+`KEEL_PREVIEW_R2_BUCKET` to submit the capture and check its private receipt.
+Replay makes zero provider calls. Inspect `personal-market/daily-replay` for
+recovery or `personal-market/daily-window` for ordinary collection.
 
 ## Check cadence
 
