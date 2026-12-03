@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { z } from "zod";
 
 describe("post-merge preview deployment workflow", () => {
   it("withholds provider export output on success and failure without hiding failure", async () => {
@@ -82,8 +84,62 @@ describe("post-merge preview deployment workflow", () => {
     const workflowNames = (await readdir(".github/workflows")).filter((name) =>
       /\.ya?ml$/u.test(name),
     );
+    // Admit named repository checks and release operations. New hosted jobs
+    // require an explicit placement review even when they use workflow_dispatch.
+    const hostedJobs: Record<string, string[]> = {
+      "ci.yml": [
+        "native",
+        "quality",
+        "migrations",
+        "browser",
+        "secret-scan",
+        "draft-checks",
+        "draft-layout",
+      ],
+      "linux-test-cleanup.yml": ["lifecycle"],
+      "native-verification.yml": ["required"],
+      "post-merge.yml": [
+        "verify",
+        "secret-scan",
+        "tugling-contract",
+        "deploy-preview",
+      ],
+      "preview-backup-storage-check.yml": ["check"],
+      "preview-daily-prices.yml": ["refresh"],
+      "private-document-backup.yml": ["backup"],
+      "tugling-pilot.yml": ["required"],
+      "tugling.yml": ["pinned-contract", "stable-update-signal"],
+    };
+    expect(workflowNames.sort()).toEqual(Object.keys(hostedJobs).sort());
+    const workflowSchema = z.object({
+      on: z.union([
+        z.string(),
+        z.array(z.string()),
+        z.record(z.string(), z.unknown()),
+      ]),
+      jobs: z.record(z.string(), z.unknown()),
+    });
     for (const name of workflowNames) {
       const source = await readFile(`.github/workflows/${name}`, "utf8");
+      const workflow = workflowSchema.parse(parse(source));
+      expect(Object.keys(workflow.jobs).sort(), name).toEqual(
+        hostedJobs[name]!.sort(),
+      );
+      const triggers =
+        typeof workflow.on === "string"
+          ? [workflow.on]
+          : Array.isArray(workflow.on)
+            ? workflow.on
+            : Object.keys(workflow.on);
+      if (triggers.includes("schedule"))
+        expect(["tugling.yml", "private-document-backup.yml"], name).toContain(
+          name,
+        );
+      if (name === "preview-daily-prices.yml")
+        expect(workflow).toMatchObject({
+          on: "workflow_dispatch",
+          jobs: { refresh: { if: "${{ false }}" } },
+        });
       expect(source, name).not.toMatch(/self-hosted|pull_request_target:/u);
       const jobs = source.split("\njobs:\n")[1];
       expect(jobs, name).toBeDefined();

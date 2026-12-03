@@ -15,6 +15,21 @@
 - Validate every external boundary with Zod and keep production authentication
   fail-closed.
 
+## Where deployed jobs run
+
+- Run recurring application and operational work on Cloudflare. Use the OVH
+  worker for integrations that require persistent private browser sessions or
+  host-only tooling. A provider API key alone belongs in a Cloudflare Worker
+  secret.
+- GitHub Actions owns repository verification and release work. A diagnostic
+  experiment on another host does not authorize moving a deployed job there.
+  Before changing a runtime owner, identify the failure on the existing host,
+  establish why that host cannot meet the requirement, and review the proposed
+  owner and its credentials with the project owner.
+- Include the runtime owner, trigger, failure budget, and how to verify a live
+  run in the recurring-work budget. Required verification checks the GitHub
+  workflow inventory for new jobs and schedules.
+
 ## Read-path architecture
 
 - Keep user-facing read endpoints projection-only. Do not put reconciliation,

@@ -1,6 +1,12 @@
+import { PLAID_INVESTMENTS_DAILY_SYNC_CRON } from "@keel/connectors";
+import {
+  DailyPriceFailure,
+  fetchDailyPrices,
+} from "@keel/connectors/alpha-vantage-daily";
 import type { z } from "zod";
 import {
   type PersonalPriceMessage,
+  DailyPriceCaptureSchema,
   priceWindowKey,
   personalPriceTargetKey,
   PriceDeploymentSha,
@@ -14,23 +20,195 @@ import type { Env } from "./types";
 
 type Message = z.infer<typeof PersonalPriceMessage>;
 
-export async function handlePersonalPriceMessage(env: Env, message: Message) {
+type Feed = z.infer<typeof PreviewPersonalFeedSchema>;
+type Target = { registered: string | null; latest: string | null };
+
+function previewFeed(env: Env) {
   if (
     env.ENVIRONMENT !== "preview" ||
     env.PERSONAL_DAILY_PRICES_ENABLED !== "true" ||
     !env.ALPHA_VANTAGE_PERSONAL_FEED ||
     !PriceDeploymentSha.safeParse(env.DEPLOYED_GIT_SHA).success
   )
+    return null;
+  return PreviewPersonalFeedSchema.parse(
+    JSON.parse(env.ALPHA_VANTAGE_PERSONAL_FEED),
+  );
+}
+
+function readTarget(env: Env, config: Feed) {
+  const { listing, exposureId, householdId, basisKey } = config;
+  const instrument = personalInstrument(listing);
+  return env.DB.prepare(
+    `SELECT l.exposure_id AS registered,h.session_date AS latest
+       FROM canonical_exposures e LEFT JOIN exposure_market_listings l ON l.exposure_id=e.id
+       LEFT JOIN exposure_market_heads h ON h.exposure_id=e.id
+       WHERE e.id=? AND e.household_id=? AND e.canonical_name=? AND e.exposure_kind='private_company'
+       AND (l.exposure_id IS NULL OR (l.instrument_id=? AND l.basis_key=? AND l.first_session=?
+         AND l.ticker=? AND l.venue=? AND l.share_class=? AND l.identity_source_url=? AND l.currency='USD'))`,
+  )
+    .bind(
+      exposureId,
+      householdId,
+      listing.company,
+      instrument,
+      basisKey,
+      listing.firstSession,
+      listing.ticker,
+      listing.venue,
+      listing.shareClass,
+      listing.identitySourceUrl,
+    )
+    .first<Target>();
+}
+
+async function storeCapture(
+  env: Env,
+  config: Feed,
+  current: Target,
+  capture: z.infer<typeof DailyPriceCaptureSchema>,
+  onlyIfEmpty: boolean,
+) {
+  const { listing, exposureId, householdId, basisKey } = config;
+  const instrument = personalInstrument(listing);
+  if (!current.registered) {
+    await env.DB.prepare(
+      `INSERT INTO exposure_market_listings SELECT id,?,?,?,?,?,?,?,'USD' FROM canonical_exposures WHERE id=? AND household_id=? AND canonical_name=? AND exposure_kind='private_company' ON CONFLICT(exposure_id) DO NOTHING`,
+    )
+      .bind(
+        instrument,
+        listing.ticker,
+        listing.venue,
+        listing.shareClass,
+        basisKey,
+        listing.firstSession,
+        listing.identitySourceUrl,
+        exposureId,
+        householdId,
+        listing.company,
+      )
+      .run();
+  }
+  return recordPersonalDailyCloses(
+    env.DB,
+    exposureId,
+    listing,
+    capture.prices,
+    capture.observedAt,
+    basisKey,
+    onlyIfEmpty,
+  );
+}
+
+export async function refreshPreviewDailyPrices(
+  controller: Pick<ScheduledController, "cron" | "scheduledTime">,
+  env: Env,
+) {
+  if (controller.cron !== PLAID_INVESTMENTS_DAILY_SYNC_CRON) return;
+  const config = previewFeed(env);
+  if (!config) return;
+  const now = new Date(),
+    day = now.toISOString().slice(0, 10);
+  if (
+    controller.scheduledTime > now.getTime() ||
+    new Date(controller.scheduledTime).toISOString().slice(0, 10) !== day
+  )
     return;
+  const key = priceWindowKey("collect");
+  const prior = await env.DOCUMENTS.head(key);
+  if (prior && (!prior.customMetadata?.day || prior.customMetadata.day >= day))
+    return;
+  const metadata = {
+    day,
+    gitSha: env.DEPLOYED_GIT_SHA!,
+    producer: "cloudflare-cron",
+    messageId: crypto.randomUUID(),
+  };
+  const receipt = (status: string, stage: string, detail?: object) =>
+    JSON.stringify({
+      event: "personal_daily_prices",
+      ...metadata,
+      status,
+      stage,
+      ...detail,
+    });
+  // A spent or uncertain UTC slot is never reopened, including on deployment or scheduler redelivery.
+  const claim = await env.DOCUMENTS.put(
+    key,
+    receipt("collecting", "admission"),
+    {
+      onlyIf: prior ? { etagMatches: prior.etag } : { etagDoesNotMatch: "*" },
+      customMetadata: metadata,
+    },
+  );
+  if (!claim) return;
+  let stage = "target_lookup";
+  let body: string;
+  try {
+    const current = await readTarget(env, config);
+    if (!current) {
+      stage = "target_mismatch";
+      throw new Error("Unconfirmed price target.");
+    }
+    stage = "provider_history";
+    const { listing, apiKey } = config;
+    const prices = await fetchDailyPrices(
+      listing.ticker,
+      apiKey,
+      now,
+      listing.firstSession,
+      "preview",
+    );
+    stage = "capture_validation";
+    const capture = DailyPriceCaptureSchema.parse({
+      instrument: personalInstrument(listing),
+      observedAt: now.toISOString(),
+      prices,
+    });
+    if (
+      !current.latest &&
+      !capture.prices.some((p) => p.date === listing.firstSession)
+    )
+      throw new Error("Missing first session.");
+    stage = "record_closes";
+    const changed = await storeCapture(env, config, current, capture, false);
+    body = receipt(changed ? "updated" : "current", "complete");
+  } catch (error) {
+    body = receipt(
+      "unavailable",
+      stage,
+      error instanceof DailyPriceFailure
+        ? {
+            operation: error.operation,
+            reason: error.reason,
+            httpStatus: error.httpStatus,
+          }
+        : undefined,
+    );
+    console.error(body);
+  }
+  await env.DOCUMENTS.put(key, body, {
+    onlyIf: { etagMatches: claim.etag },
+    customMetadata: metadata,
+  });
+}
+
+export async function handlePersonalPriceMessage(env: Env, message: Message) {
+  // The deployment may still have a previously admitted delivery in flight. Only the
+  // Worker cron can open a new collection. Saved captures use the separate replay slot.
+  if (
+    message.mode === "collect" &&
+    message.type === "personal_daily_price_claim"
+  )
+    return;
+  const config = previewFeed(env);
+  if (!config) return;
   const requested = Date.parse(message.requestedAt);
   const now = new Date();
   const day = now.toISOString().slice(0, 10);
   if (requested > now.getTime() || message.requestedAt.slice(0, 10) !== day)
     return;
-  const config = PreviewPersonalFeedSchema.parse(
-    JSON.parse(env.ALPHA_VANTAGE_PERSONAL_FEED),
-  );
-  const { listing, exposureId, householdId, basisKey } = config;
+  const { listing } = config;
   const instrument = personalInstrument(listing);
   if (
     message.instrument !== instrument ||
@@ -87,27 +265,7 @@ export async function handlePersonalPriceMessage(env: Env, message: Message) {
     return;
   }
 
-  const current = await env.DB.prepare(
-    `SELECT l.exposure_id AS registered,h.session_date AS latest
-       FROM canonical_exposures e LEFT JOIN exposure_market_listings l ON l.exposure_id=e.id
-       LEFT JOIN exposure_market_heads h ON h.exposure_id=e.id
-       WHERE e.id=? AND e.household_id=? AND e.canonical_name=? AND e.exposure_kind='private_company'
-       AND (l.exposure_id IS NULL OR (l.instrument_id=? AND l.basis_key=? AND l.first_session=?
-         AND l.ticker=? AND l.venue=? AND l.share_class=? AND l.identity_source_url=? AND l.currency='USD'))`,
-  )
-    .bind(
-      exposureId,
-      householdId,
-      listing.company,
-      instrument,
-      basisKey,
-      listing.firstSession,
-      listing.ticker,
-      listing.venue,
-      listing.shareClass,
-      listing.identitySourceUrl,
-    )
-    .first<{ registered: string | null; latest: string | null }>();
+  const current = await readTarget(env, config);
   if (!current) {
     await write(receipt("unavailable", "target_mismatch"), "complete");
     return;
@@ -132,31 +290,11 @@ export async function handlePersonalPriceMessage(env: Env, message: Message) {
     await write(receipt("unavailable", "capture_validation"), "complete");
     return;
   }
-  if (!current.registered) {
-    await env.DB.prepare(
-      `INSERT INTO exposure_market_listings SELECT id,?,?,?,?,?,?,?,'USD' FROM canonical_exposures WHERE id=? AND household_id=? AND canonical_name=? AND exposure_kind='private_company' ON CONFLICT(exposure_id) DO NOTHING`,
-    )
-      .bind(
-        instrument,
-        listing.ticker,
-        listing.venue,
-        listing.shareClass,
-        basisKey,
-        listing.firstSession,
-        listing.identitySourceUrl,
-        exposureId,
-        householdId,
-        listing.company,
-      )
-      .run();
-  }
-  const changed = await recordPersonalDailyCloses(
-    env.DB,
-    exposureId,
-    listing,
-    capture.prices,
-    capture.observedAt,
-    basisKey,
+  const changed = await storeCapture(
+    env,
+    config,
+    current,
+    capture,
     message.mode === "replay",
   );
   await write(receipt(changed ? "updated" : "current", "complete"), "complete");

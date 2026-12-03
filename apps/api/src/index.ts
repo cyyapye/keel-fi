@@ -1,3 +1,4 @@
+import { refreshPreviewDailyPrices } from "./personal-price-schedule";
 import { createApp } from "./app";
 import { handleInvestmentSyncScheduled } from "./plaid-investments-schedule";
 import { handlePortfolioWatchQueue } from "./portfolio-watch";
@@ -11,6 +12,7 @@ async function handleScheduled(
   env: Env,
 ): Promise<void> {
   await Promise.all([
+    refreshPreviewDailyPrices(controller, env),
     handleInvestmentSyncScheduled(controller, env),
     handlePortfolioWatchScheduled(controller, env),
   ]);

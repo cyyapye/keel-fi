@@ -8,7 +8,8 @@ import {
 import { legalDocumentTestDatabase } from "../../../scripts/test-support/legal-documents";
 import { seedSamplePricePositions } from "../../../scripts/seed-closing-price";
 import { LINK_DEMO_SUBJECT } from "../../../scripts/seed-position-links";
-import { publishDailyPrices } from "../../../scripts/request-preview-daily-prices";
+import { replayDailyPrices } from "../../../scripts/replay-preview-daily-prices";
+import worker from "./index";
 import {
   personalInstrument,
   recordPersonalDailyCloses,
@@ -85,6 +86,7 @@ it("admits one preview price refresh per day and continues both approved positio
     ENVIRONMENT: "preview",
     PERSONAL_DAILY_PRICES_ENABLED: "true",
     DB: db,
+    INGESTION_QUEUE: { sendBatch: () => Promise.resolve() },
     DOCUMENTS: bucket,
     ALPHA_VANTAGE_PERSONAL_FEED: JSON.stringify(config),
   } as unknown as Env;
@@ -170,29 +172,14 @@ it("admits one preview price refresh per day and continues both approved positio
       ? DailyPriceReceiptSchema.parse(JSON.parse(stored.body))
       : null;
   }
-  const collect = () =>
-    publishDailyPrices(
-      scope(),
-      send,
-      () => Promise.resolve(receipt("collect")),
-      async () => {
-        const observed = new Date();
-        return {
-          instrument,
-          observedAt: observed.toISOString(),
-          prices: await fetchDailyPrices(
-            listing.ticker,
-            config.apiKey,
-            observed,
-            listing.firstSession,
-            "preview",
-          ),
-        };
-      },
-      () => Promise.resolve(),
-    );
+  const collect = (
+    configuration = env,
+    cron = "0 13 * * *",
+    scheduledTime = Date.now(),
+  ) =>
+    worker.scheduled({ cron, scheduledTime, noRetry: vi.fn() }, configuration);
   const replay = () =>
-    publishDailyPrices(
+    replayDailyPrices(
       scope("replay"),
       async (message) => {
         if (message.type === "personal_daily_price_delivery") {
@@ -206,43 +193,47 @@ it("admits one preview price refresh per day and continues both approved positio
         } else await send(message);
       },
       () => Promise.resolve(receipt("replay")),
-      () =>
-        Promise.resolve({
-          instrument,
-          observedAt: "2026-11-20T10:00:00.000Z",
-          prices: [{ date: listing.firstSession, priceMicros: 67230000 }],
-        }),
+      {
+        instrument,
+        observedAt: "2026-11-20T10:00:00.000Z",
+        prices: [{ date: listing.firstSession, priceMicros: 67230000 }],
+      },
       () => Promise.resolve(),
     );
   const day = (date: string) => vi.setSystemTime(new Date(date + "T13:00:00Z"));
   try {
     day("2026-11-19");
     const claim = { ...scope(), type: "personal_daily_price_claim" as const };
-    await send(claim, { ...env, ENVIRONMENT: "production" });
-    await send(claim, { ...env, PERSONAL_DAILY_PRICES_ENABLED: "false" });
-    await send({ ...claim, targetKey: "b".repeat(64) });
-    await send({ ...claim, instrument: "another listing" });
+    await collect({ ...env, ENVIRONMENT: "production" });
+    await collect({ ...env, PERSONAL_DAILY_PRICES_ENABLED: "false" });
+    await collect(env, "0 * * * *");
+    await collect(env, "0 13 * * *", Date.now() - 86400000);
+    await send(claim);
+    await send({ ...claim, mode: "replay", targetKey: "b".repeat(64) });
+    await send({ ...claim, mode: "replay", instrument: "another listing" });
     expect(bucket.head).not.toHaveBeenCalled();
-    await send(
-      {
-        ...claim,
-        targetKey: await personalPriceTargetKey({
-          ...config,
-          householdId: "unrelated",
-        }),
-      },
-      {
-        ...env,
-        ALPHA_VANTAGE_PERSONAL_FEED: JSON.stringify({
-          ...config,
-          householdId: "unrelated",
-        }),
-      },
-    );
+    await collect({
+      ...env,
+      ALPHA_VANTAGE_PERSONAL_FEED: JSON.stringify({
+        ...config,
+        householdId: "unrelated",
+      }),
+    });
     expect(receipt("collect")).toMatchObject({
       status: "unavailable",
       stage: "target_mismatch",
     });
+    // A receipt written by the retiring collector, even one without a producer tag,
+    // spends the same slot through deployment.
+    day("2026-11-18");
+    windows.set(priceWindowKey("collect"), {
+      etag: "prior",
+      body: "2026-11-18",
+      customMetadata: { day: "2026-11-18" },
+    });
+    await collect();
+    expect(provider).not.toHaveBeenCalled();
+    day("2026-11-19");
     split = listing.firstSession;
     await expect(
       fetchDailyPrices(
@@ -257,16 +248,16 @@ it("admits one preview price refresh per day and continues both approved positio
     requestTimes.length = 0;
     day("2026-11-20");
     outage = true;
-    await expect(collect()).rejects.toThrow("verified capture");
+    await collect();
     expect(receipt("collect")).toMatchObject({
       status: "unavailable",
       operation: "SPLITS",
       reason: "quota",
     });
-    expect(await collect()).toBe("spent");
+    await collect();
     expect(await marketReviewDetail(db, LINK_DEMO_SUBJECT, id)).toBeNull();
     expect(await replay()).toBe("updated");
-    expect(await collect()).toBe("spent");
+    await collect();
     expect(provider).toHaveBeenCalledTimes(1);
     expect(receipt("collect")?.reason).toBe("quota");
     const first = (await marketReviewDetail(db, LINK_DEMO_SUBJECT, id))!;
@@ -296,10 +287,13 @@ it("admits one preview price refresh per day and continues both approved positio
     expect(await replay()).toBe("current");
     outage = false;
     refuseNextClose = true;
-    expect((await Promise.all([collect(), collect()])).sort()).toEqual([
-      "spent",
-      "updated",
-    ]);
+    await Promise.all([collect(), collect()]);
+    expect(receipt("collect")).toMatchObject({
+      status: "updated",
+      stage: "complete",
+      producer: "cloudflare-cron",
+      gitSha: env.DEPLOYED_GIT_SHA,
+    });
     expect(provider).toHaveBeenCalledTimes(4);
     expect(requestTimes[3]! - requestTimes[2]!).toBe(120_000);
     const [next] = await listMarketReviews(db, LINK_DEMO_SUBJECT);
@@ -314,7 +308,8 @@ it("admits one preview price refresh per day and continues both approved positio
     split = "2026-11-23";
     quotes["2026-11-23"] = { "4. close": "31.45" };
     day("2026-11-24");
-    expect(await collect()).toBe("current");
+    await collect();
+    expect(receipt("collect")?.status).toBe("current");
     expect(provider).toHaveBeenCalledTimes(6);
     expect(
       (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0]?.quote.date,

@@ -1185,56 +1185,46 @@ is added.
 ## Personal daily prices
 
 The loopback personal-prices profile checks on startup and at 10:00 UTC. The
-configured personal Preview uses a protected GitHub workflow at 13:00 UTC. Each
-admits one instrument per daily window. Split history and the daily close use
-two provider requests, separated by at least 1.2 seconds. If the provider
-explicitly reports its one-request-per-second limit, local waits a randomized
-30–50 seconds and Preview waits 120 seconds before repeating that request once.
-This gives the two producers distinct recovery times and spreads retries among
-independent local profiles. A competing refresh on the same key has time to
-finish without depending on synchronized clocks. A burst notice may quote the
-daily allowance. Other daily-limit messages, outages and repeated refusals stop
-the refresh. A request may not start past the admitted UTC day. Each HTTP
-request is limited to 96 KiB and 12 seconds. Backfill is bounded to 100
-completed dates. One local profile and one Preview normally spend four of the
-provider's 25 calls per UTC day, at most six on a throttled day, leaving at
-least 19. Each additional independent local profile can spend up to three more.
-Including both waits and the HTTP timeouts, local is bounded to 87.2 seconds and
-Preview to 157.2 seconds. Its 120-second deadline gives the scheduled local
-child over 27 seconds for startup and ingestion after the five-second Keychain
-lookup. Cached replay retains its 60-second deadline. With both disabled,
-idle-day D1, storage and provider costs are zero. The GitHub schedule starts at
-most one ten-minute job per day plus explicit operator dispatches. An
-unconfigured schedule exits during setup.
+configured personal Preview uses its API Worker's 13:00 UTC cron. Each admits
+one instrument per daily window. Split history and the daily close use two
+provider requests, separated by at least 1.2 seconds. If the provider explicitly
+reports its one-request-per-second limit, local waits a randomized 30–50 seconds
+and Preview waits 120 seconds before repeating that request once. This gives the
+two producers distinct recovery times and spreads retries among independent
+local profiles. A competing refresh on the same key has time to finish without
+depending on synchronized clocks. A burst notice may quote the daily allowance.
+Other daily-limit messages, outages and repeated refusals stop the refresh. A
+request may not start past the admitted UTC day. Each HTTP request is limited to
+96 KiB and 12 seconds. Backfill is bounded to 100 completed dates. One local
+profile and one Preview normally spend four of the provider's 25 calls per UTC
+day, at most six on a throttled day, leaving at least 19. Each additional
+independent local profile can spend up to three more. Including both waits and
+the HTTP timeouts, local is bounded to 87.2 seconds and Preview to 157.2
+seconds. Its 120-second deadline gives the scheduled local child over 27 seconds
+for startup and ingestion after the five-second Keychain lookup. Cached replay
+retains its 60-second deadline. With both disabled, idle-day D1, storage and
+provider costs are zero.
 
-Preview's scheduled and manual collections share the existing rolling R2
-`personal-market/daily-window` object. The protected main job sends one private
-queue claim for the exact deployment, instrument and UTC day. The Worker checks
-the current slot, checks the household and immutable listing identity by index,
-and conditionally writes the claim with the serving revision and target
-identity. The publisher echoes the admitted revision on delivery, including
-during a later deployment. Only the job whose ID the Worker acknowledges may
-contact the provider. Each admitted job sends one further queue message with
-either up to 100 verified sessions or a bounded error code. A refusal or
-interrupted job spends its slot. The Worker never calls the provider.
+A scheduled Preview run reads one R2 head and conditionally claims the rolling
+`personal-market/daily-window` before one indexed target lookup or any provider
+request. A duplicate reads only the head. Competing invocations may attempt a
+losing conditional write. Empty targets and provider refusals write one terminal
+receipt. Interrupted attempts still spend the daily slot. Success adds the
+existing two ingestion round trips and one indexed insert on first registration.
+The final conditional put records the Worker revision, producer, UTC day and
+outcome. The ordinary run uses zero queue messages and zero receipt polls.
+Verify the Worker receipt and the matching dated D1 close after deployment. A
+provider refusal retains the most recent verified close.
 
-The runner resolves one queue and checks the private R2 receipt up to eight
-times at each of admission and completion, at eight-second intervals and with a
-ten-second request deadline. A duplicate claim reads the slot once. Each
-delivered message reads one R2 head and can conditionally write one receipt.
-Successful delivery repeats the indexed target check before taking the usual two
-ingestion round trips. First registration adds one indexed insert. Failed
-provider delivery writes a terminal receipt without reading D1. The private
-queue permits three retries after a handler error, bounding a claim plus
-delivery at eight handler attempts. Each repeats at most the work above. Atomic
-admission still bounds provider access to one collection. A split withholds
-prices at and after its effective date.
-
-An operator can replay a verified, previously captured observation using a
-separate rolling `personal-market/daily-replay` receipt. Replay can initialize
-only an empty listing. It preserves the original observation time, has the same
-bounded private queue and receipt costs and consumes zero provider calls.
-Neither replay nor collection records a valuation choice.
+A private operator can initialize an empty listing from a verified capture
+through the separate `personal-market/daily-replay` slot. Replay consumes zero
+provider calls. Budget one queue lookup, two queue messages, and up to eight
+receipt reads per phase, eight seconds apart with a ten-second read deadline.
+Each delivered message reads one R2 head and can conditionally write one
+receipt. Both claim and delivery check the target by index. The private queue
+allows three retries after a handler error, up to eight handler attempts in
+total. The atomic insertion condition prevents replay from revising an already
+populated listing. Neither path records a valuation decision.
 
 The real D1 cost case in `scripts/market-close-d1-cost.test.ts` bounds a
 100-session append at two round trips, under 2,500 rows read and under 1,200

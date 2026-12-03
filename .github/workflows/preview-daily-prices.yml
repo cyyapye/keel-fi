@@ -1,43 +1,13 @@
 name: Refresh Preview daily prices
-on:
-  schedule:
-    - cron: "0 13 * * *"
-  workflow_dispatch:
-    inputs:
-      mode:
-        type: choice
-        description:
-          Collect daily prices or replay a verified capture to initialize an
-          empty listing
-        options: [collect, replay]
-        default: collect
-permissions:
-  contents: read
+
+# Preserve the old workflow and its run history through the first live
+# Cloudflare collection. It has no timer, credentials, or runnable job.
+on: workflow_dispatch
+permissions: {}
+
 jobs:
   refresh:
-    if: github.ref == 'refs/heads/main'
+    if: ${{ false }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment: preview
-    concurrency:
-      group: keel-preview-daily-prices
-      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node-pnpm
-      - name: Publish the verified capture to the deployed Worker
-        run: pnpm tsx scripts/request-preview-daily-prices.ts
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          KEEL_PREVIEW_QUEUE: ${{ secrets.KEEL_PREVIEW_QUEUE }}
-          KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
-          KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED:
-            ${{ secrets.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED }}
-          KEEL_PRICE_MODE: ${{ inputs.mode || 'collect' }}
-          KEEL_PREVIEW_DAILY_PRICE_CAPTURE:
-            ${{ inputs.mode == 'replay' &&
-            secrets.KEEL_PREVIEW_DAILY_PRICE_CAPTURE || '' }}
+      - run: echo "Preview collects daily prices on Cloudflare."
