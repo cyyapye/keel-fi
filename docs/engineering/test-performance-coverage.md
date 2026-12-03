@@ -959,6 +959,9 @@ verification and matched timing trials remain required.
 
 ### Duplicate backup dependency probe
 
+This section records the agreement archive tests at `aad35f49`. They were
+retired with the optional archive.
+
 One real GPG encryption/decryption/tamper smoke remains, including independent
 confirmation that damaged ciphertext emits valid plaintext but fails
 authentication. The second fixed timestamp repeated the identical body and
