@@ -769,10 +769,10 @@ counts are not asserted to equal billable requests.
 
 This is a declared envelope, not a guarantee for arbitrary manual imports, 50
 simultaneously large brokerage updates, more households, repeated manual scans,
-new deployments or backup activation. Those require a new combined budget before
-activation. A 120-position capture measured about 51,000 reads and 7,083 writes
-with all foreign keys and continuity triggers enabled; this is deliberately a
-positive reconnect case, not an empty query. See
+new deployments. Those require a new combined budget before activation. A
+120-position capture measured about 51,000 reads and 7,083 writes with all
+foreign keys and continuity triggers enabled; this is deliberately a positive
+reconnect case, not an empty query. See
 [query and Worker audit](query-and-worker-cost-audit.md) for individual paths
 and regressions. Cloudflare allowances are shared across the entire account:
 [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/).

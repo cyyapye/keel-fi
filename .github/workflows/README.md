@@ -13,9 +13,8 @@ The pause skips receipt/diagnostic artifact uploads, so downloadable traces and
 screenshots are unavailable; console logs and workflow summaries remain. Preview
 deployment stores its encrypted D1 backup, manifest and release record in a
 separate private R2 bucket and does not depend on GitHub artifacts. Upload and
-complete read-back verification remain mandatory before migrations. The
-independent private-document backup workflow is unchanged. No existing artifacts
-are deleted.
+complete read-back verification remain mandatory before migrations. No existing
+artifacts are deleted.
 
 After GitHub confirms quota is available, delete the variable or set it to
 `false` to resume optional bounded diagnostic uploads. Preview deployment can
@@ -147,14 +146,13 @@ retention and spending stops. See the
 ## Disposable Linux workers
 
 The complete native gate includes populated OLD-schema migration cost and
-preservation evidence. Deployment and independent document backup retain their
-existing execution paths. Shared quota admission and its activation requirements
+preservation evidence. Shared quota admission and its activation requirements
 remain in draft PR #340. See [D1 safety](../../docs/deployment/d1-safety.md) for
 the proof scope and deferred runtime boundary.
 
 Every concrete workflow job selects a fresh `ubuntu-24.04` GitHub-hosted VM.
 Verification and protected deployment run in separate jobs and separate VMs.
-Native verification receives no preview or private-backup secrets.
+Native verification receives no preview secrets.
 
 `scripts/ci-disposable-linux.py` prepares only the native verification and
 manual pilot VMs. It rejects other runner environments, operating systems,
@@ -166,8 +164,8 @@ job. The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
-fresh image builds and real kernel isolation probes. Deployment and backup jobs
-do not call the native setup helper or consume its Docker daemon. See the
+fresh image builds and real kernel isolation probes. The deployment job does not
+call the native setup helper or consume its Docker daemon. See the
 [PDF sandbox runbook](../../docs/deployment/pdf-sandbox.md).
 
 The native producer, manual pilot, and receipt consumers use a distinct

@@ -2,7 +2,6 @@
 
 exports[`accounts for every runtime timer, network and queue call in the entrypoint graph 1`] = `
 [
-  ".github/workflows/private-document-backup.yml | deployment configuration | 0fee813a773b9e77",
   ".github/workflows/tugling.yml | deployment configuration | aa3df51de5866ecb",
   "apps/api/src/app.ts | createApp | queue | context.env.INGESTION_QUEUE.sendBatch | 667187b3e793d3ae",
   "apps/api/src/app.ts | discardPrivateObject | storage | bucket.delete | 984b4f530e6644a4",
@@ -232,9 +231,6 @@ exports[`accounts for every runtime timer, network and queue call in the entrypo
   "scripts/preview-deployment-smoke.ts | eventually | timer | delay | 065a0b59d78671ec",
   "scripts/preview-deployment-smoke.ts | request | network | fetchImplementation | 7a10cc31e3940aec",
   "scripts/preview-deployment-smoke.ts | runPreviewDeploymentSmoke | timer | setTimeout | d9f9f1df12436d2f",
-  "scripts/private-document-backup-job.ts | runPrivateDocumentBackupJob | timer | setTimeout | 7dfb099e71da5c5a",
-  "scripts/private-document-backup.ts | gpg | timer | setTimeout | cab0f1aea7f48be6",
-  "scripts/private-document-backup.ts | gpg | timer | setTimeout | cdff082c182b40c6",
   "scripts/private-document-r2.ts | privateR2 | network | client.fetch | e5a7f8e3ecf8885d",
   "scripts/provider-agent-polling.ts | runProviderAgentPolling | timer | setTimeout | 057c9228e72e1282",
   "scripts/provider-agent-polling.ts | runProviderAgentPolling | timer | sleep | 3991e2481b30ec93",

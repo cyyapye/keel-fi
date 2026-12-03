@@ -3,8 +3,6 @@
 This is the minimum for the current owner-only deployment, not a claim of
 managed-service readiness or perfect malware detection. It covers the Sydecar
 and Tokenfolio agreement PDFs, their D1 metadata, and their owner downloads.
-Other R2 objects, such as encrypted provider credentials and raw import files,
-are not included in the PDF recovery archive.
 
 ## Access and original preservation
 
@@ -60,21 +58,12 @@ the exact same original without modifying accepted financial records.
 - Keep production authentication fail-closed and Access restricted to the owner.
 - Agents hold only their provider-scoped machine credentials. Never give them
   the deployment token, backup key, or backup bucket credentials.
-- Backups use a separate D1 read token, an S3 Object Read token restricted to
-  the original bucket, and a different S3 Object Read & Write token restricted
-  to the backup bucket. Cloudflare REST object permissions require broader
-  account access and are intentionally not used for this job.
-- Store secrets in the protected `private-backup` environment, never Git or
-  workflow artifacts. Keep an offline recovery copy of the encryption passphrase
-  separate from R2 and verify the recovery owner can retrieve it.
 
 ## Retention and deletion
 
-Original PDFs have no automatic expiry. Do not apply the backup lifecycle to the
-originals or quarantine prefix. Existing temporary-upload cleanup is separate.
-Backup policy is a daily encrypted recovery point with a proposed 14-day expiry
-on the separate bucket's `daily/` prefix, activated only after owner approval.
-See [backup activation and recovery](../deployment/backup-and-recovery.md).
+Original PDFs have no automatic expiry. Keep the original-document bucket and
+quarantine prefix outside the release backup lifecycle. Existing
+temporary-upload cleanup is separate.
 
 No delete API or automated original deletion is introduced. For an explicit
 owner deletion request, resolve the exact household/document IDs privately,
@@ -85,12 +74,10 @@ rather than silently rewriting it. Distinguish attempted deletion from confirmed
 deletion; do not log `deleted` before R2 absence is confirmed. This requires a
 reviewed operator operation, not a general-purpose SQL snippet.
 
-After confirmed original deletion, older backups can still contain the bytes
-until their 14-day lifecycle runs. Disclose that delay; don't promise immediate
-erasure or silently delete unrelated backups. Audit metadata remains for the
-life of this private deployment unless a separately reviewed retention policy is
-approved. Managed multi-user service launch needs its own retention, account
-deletion, tenant isolation, recovery, and abuse-response review.
+Audit metadata remains for the life of this private deployment unless a
+separately reviewed retention policy is approved. Managed multi-user service
+launch needs its own retention, account deletion, tenant isolation, recovery,
+and abuse-response review.
 
 ## Rollout acceptance
 
@@ -103,11 +90,6 @@ deletion, tenant isolation, recovery, and abuse-response review.
    identity, activate its immutable image, install its daily refresh timer, and
    verify a source update records clean/blocked outcomes without changing
    accepted data.
-5. Approve and configure the separate private backup bucket and 14-day backup
-   lifecycle. Enable the daily workflow only after a private first-run restore
-   and encrypted read-back succeed. A checked-in job is not a live backup.
-6. Inspect failed jobs and timers. A missed run must be treated as a recovery
-   coverage gap, never reported as a successful backup or a missing agreement.
 
 References:
 [R2 data security](https://developers.cloudflare.com/r2/reference/data-security/),

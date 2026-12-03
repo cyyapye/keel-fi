@@ -106,7 +106,6 @@ describe("post-merge preview deployment workflow", () => {
       ],
       "preview-backup-storage-check.yml": ["check"],
       "preview-daily-prices.yml": ["refresh"],
-      "private-document-backup.yml": ["backup"],
       "tugling-pilot.yml": ["required"],
       "tugling.yml": ["pinned-contract", "stable-update-signal"],
     };
@@ -131,10 +130,7 @@ describe("post-merge preview deployment workflow", () => {
           : Array.isArray(workflow.on)
             ? workflow.on
             : Object.keys(workflow.on);
-      if (triggers.includes("schedule"))
-        expect(["tugling.yml", "private-document-backup.yml"], name).toContain(
-          name,
-        );
+      if (triggers.includes("schedule")) expect(name).toBe("tugling.yml");
       if (name === "preview-daily-prices.yml")
         expect(workflow).toMatchObject({
           on: "workflow_dispatch",

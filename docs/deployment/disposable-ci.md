@@ -67,14 +67,10 @@ and
 4. Under release authorization, require the normal encrypted recovery point and
    complete private read-back before migrations. Require exact Worker versions,
    protected smokes, and durable release evidence.
-5. Preserve the private-document backup activation flag and environment. Do not
-   enable a disabled backup or trigger an extra export for this migration.
 
-Keep the document backup cron at `23 10 * * *` and the Tugling signal at
-`17 15 * * 1`. Preserve backup locks, retention, recovery objects, artifact
-limits, and `KEEL_PAUSE_ARTIFACT_UPLOADS`. A skipped private backup does not
-prove an active backup works. Do not broaden Cloudflare Access or network
-policies to make a hosted check pass.
+Keep the Tugling signal at `17 15 * * 1`. Preserve backup locks, retention,
+recovery objects, artifact limits, and `KEEL_PAUSE_ARTIFACT_UPLOADS`. Do not
+broaden Cloudflare Access or network policies to make a hosted check pass.
 
 ## Remove persistent runner access
 
@@ -92,7 +88,7 @@ policies to make a hosted check pass.
    offline registration still permits future host access.
 7. Re-enable Actions only after main contains the verified hosted revision.
 8. Recheck expected visibility, main SHA, environment policy, read-only token
-   defaults, backup activation, schedules, and queued work.
+   defaults, schedules, and queued work.
 
 Use these read-only checks and retain their results privately.
 
