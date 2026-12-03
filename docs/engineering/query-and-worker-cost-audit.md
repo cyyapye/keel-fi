@@ -3,8 +3,8 @@
 This audit covers Keel-owned SQL factories in the API and database package,
 their referenced views and integrity triggers, the API/web Worker entrypoints,
 browser requests and timers, provider agents, the daily schedulers and queue
-consumers, and the optional backup and deployment jobs. Production transports
-remain fail-closed. All executable fixtures use fabricated data.
+consumers, and the protected deployment job. Production transports remain
+fail-closed. All executable fixtures use fabricated data.
 
 ## Why the earlier fix was insufficient
 
@@ -125,7 +125,7 @@ Per-position evidence admission is also measured in bytes, not characters.
   storage, queue and timer call sites. Review the caller's loop and retry bounds
   before accepting a snapshot change; a call-site hash is not a cost estimate.
   It also covers Linux setup, explicit dead-letter recovery, Worker deployment
-  configuration and the optional backup schedule.
+  configuration and Preview deployment storage.
 - Browser tests verify the timer is actually wired into the screen. A standalone
   helper test alone cannot detect an old effect left in the component.
 
@@ -144,11 +144,9 @@ future dataset or dependency implementation.
 
 The inventory excludes test-only fixtures, local seed SQL and historical
 migration backfills from recurring runtime costs. Explicit
-deployments/migrations need their own one-time read/write reserve. Backups are a
-separate bounded, operator-enabled workload: one D1 export, at most 4,096 source
-PDFs / 1 GiB, and one encrypted archive upload plus read-back. Do not enable
-backups or another deployment without adding them to the shared account
-envelope.
+deployments/migrations need their own one-time read/write reserve. Include the
+mandatory D1 export and encrypted backup upload and read-back in the shared
+account budget for each Preview release.
 
 ## Lessons to enforce
 

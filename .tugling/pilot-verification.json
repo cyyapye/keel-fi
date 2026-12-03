@@ -27,7 +27,6 @@
         ".codex/skills/keel-d1-safety/SKILL.md",
         "AGENTS.md",
         ".github/workflows/post-merge.yml",
-        ".github/workflows/private-document-backup.yml",
         "scripts/lint-typecheck.mjs",
         "scripts/lint-ui-css.mjs",
         "scripts/lint-ui-css.test.ts",
@@ -145,7 +144,7 @@
         "scripts/portfolio-watch-activity.test.ts",
         "scripts/runtime-work-inventory.test.ts",
         "scripts/pdf-sandbox.test.ts",
-        "scripts/private-document-backup.test.ts",
+        "scripts/preview-deployment-storage.test.ts",
         "scripts/preview-deployment-workflow.test.ts",
         "scripts/preview-deployment-evidence.test.ts",
         "packages/database/src/automatic-investment-review.test.ts",
@@ -536,7 +535,7 @@
     },
     {
       "id": "document-resource-and-artifact-bounds",
-      "description": "Preserve reader/scanner isolation, input/output/time limits, bounded document capture/cache and backup count/bytes, integrity and exact owned cleanup. Enforce bounded GitHub bundles, retention and aggregate artifact admission without deleting backups or foreign evidence.",
+      "description": "Preserve reader/scanner isolation, input/output/time limits, bounded document capture/cache, integrity and exact owned cleanup. Enforce release backup storage limits, bounded GitHub bundles, retention and aggregate artifact admission without deleting backups or foreign evidence.",
       "sources": [
         "docs/deployment/pdf-sandbox.md",
         "docs/deployment/backup-and-recovery.md",

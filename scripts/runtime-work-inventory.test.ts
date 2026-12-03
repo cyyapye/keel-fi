@@ -14,7 +14,7 @@ const roots = [
   "scripts/provider-portfolio-mac-agent.ts",
   "scripts/linux-agent-setup-session.ts",
   "scripts/ingestion-dlq-redrive.ts",
-  "scripts/private-document-backup-job.ts",
+  "scripts/preview-deployment-storage.ts",
   "scripts/replay-preview-daily-prices.ts",
   "scripts/preview-deployment-smoke.ts",
 ];
@@ -119,7 +119,6 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
   for (const file of [
     "apps/api/wrangler.jsonc",
     "apps/web/wrangler.jsonc",
-    ".github/workflows/private-document-backup.yml",
     ".github/workflows/tugling.yml",
   ]) {
     entries.push(
