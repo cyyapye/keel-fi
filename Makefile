@@ -50,6 +50,7 @@ export npm_config_cache npm_config_prefer_offline npm_config_update_notifier WRA
 help:
 	@echo "Keel developer commands"
 	@echo "  make bootstrap     Install dependencies, bind the PDF runtime, seed D1 and install Chromium"
+	@echo "  make bootstrap-cloud  Prepare dependencies, Chromium and synthetic D1 for Codex Cloud"
 	@echo "  make dev           Seed default local data and start API + web"
 	@echo "  make dev SCENARIO=empty-holdings  Start a named data scenario"
 	@echo "  make dev-up        Build and start the Docker development stack"
@@ -59,6 +60,7 @@ help:
 	@echo "  make dev-logs      Follow Docker development service logs"
 	@echo "  make dev-build     Rebuild Docker development images"
 	@echo "  make verify        Run the complete local verification suite"
+	@echo "  make verify-cloud  Run Cloud checks and defer live PDF verification to GitHub Actions"
 	@echo "  make pilot-verify  Run the isolated Tugling pilot required gate (TUGLING_PILOT_SOURCE required)"
 	@echo "  make pdf-sandbox-build   Build the PDF reader using a provisioned rootless Docker socket"
 	@echo "  make pdf-sandbox-register  Share this checkout's existing PDF runtime with future worktrees"
@@ -99,6 +101,16 @@ bootstrap-ci:
 	node scripts/check-toolchain.mjs
 	$(PNPM) install --frozen-lockfile
 	$(PNPM) exec playwright install chromium
+
+.PHONY: bootstrap-cloud verify-cloud
+# The managed Cloud workspace retains these tool directories between setup and task shells.
+bootstrap-cloud verify-cloud: export XDG_DATA_HOME ?= /workspace/keel-tools/data
+bootstrap-cloud verify-cloud: export XDG_CACHE_HOME ?= /workspace/keel-tools/cache
+bootstrap-cloud verify-cloud: export XDG_CONFIG_HOME ?= /workspace/keel-tools/config
+bootstrap-cloud verify-cloud: export PLAYWRIGHT_BROWSERS_PATH ?= /workspace/keel-tools/browsers
+
+bootstrap-cloud: bootstrap-ci
+	$(MAKE) db-verify
 
 dev:
 	KEEL_LOCAL_SCENARIO="$(SCENARIO)" $(PNPM) dev
@@ -269,6 +281,11 @@ verify:
 	$(MAKE) pdf-sandbox-verify
 	$(MAKE) check
 	$(MAKE) e2e
+
+verify-cloud:
+	$(MAKE) check
+	$(MAKE) e2e
+	@echo "Cloud checks passed. Live PDF capture and sandbox isolation are deferred to the GitHub Actions Complete native gate for the tested revision."
 
 pilot-validate:
 	@python3 -I scripts/tugling-pilot.py validate

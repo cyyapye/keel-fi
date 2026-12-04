@@ -368,9 +368,14 @@ describe("portfolio agent platform runtime", () => {
             tsxCli: "/bin/true",
           }),
         );
-        const result = spawnSync("systemd-analyze", ["verify", unitPath], {
-          encoding: "utf8",
-        });
+        const result = spawnSync(
+          "systemd-analyze",
+          ["--user", "verify", unitPath],
+          {
+            encoding: "utf8",
+            env: { ...process.env, XDG_RUNTIME_DIR: directory },
+          },
+        );
         expect(result.stderr).toBe("");
         expect(result.status).toBe(0);
       } finally {

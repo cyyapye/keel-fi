@@ -98,6 +98,10 @@ Load the applicable guidance when the task crosses its boundary:
 
 - A fresh Codex worktree is prepared by `.codex/environments/environment.toml`.
   Run `make bootstrap` manually if setup needs to be repaired or repeated.
+- In a managed Codex Cloud environment, use `make bootstrap-cloud` for setup and
+  `make verify-cloud` for task verification. Report live PDF capture and
+  isolation as deferred until GitHub Actions passes the Complete native gate for
+  the revision being verified.
 - Start the frontend and backend together with `make dev`. Use the URLs it
   prints because linked worktrees receive deterministic, isolated ports.
 - When the user says "clean up worktree" or makes a similar local-runtime
