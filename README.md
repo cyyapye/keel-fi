@@ -295,6 +295,14 @@ Run the complete local PR-equivalent verification with:
 make verify
 ```
 
+For the managed Codex Cloud environment, set the Keel setup command to
+`make -C /workspace/keel-fi bootstrap-cloud`. It installs the locked
+dependencies and Chromium, then seeds and checks the synthetic D1 scenario. Run
+`make verify-cloud` in task shells. It runs `make check` and `make e2e`,
+including PDF unit tests. Live provider-document capture, scanning and sandbox
+isolation are verified by the GitHub Actions **Complete native gate** for the
+tested revision.
+
 Focused targets are available while iterating:
 
 | Command          | Scope                                                      |

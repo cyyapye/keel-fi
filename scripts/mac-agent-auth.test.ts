@@ -291,8 +291,9 @@ describe("Mac agent authorization", () => {
         recursive: true,
       });
       await writeFile(providerFile, `${JSON.stringify(authorization)}\n`, {
-        mode: 0o644,
+        mode: 0o600,
       });
+      await chmod(providerFile, 0o644);
 
       expect(() =>
         readMacAgentAuthorization(keelOrigin, "tokenfolio", options),
