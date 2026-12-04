@@ -212,13 +212,15 @@ it("admits one preview price refresh per day and continues both approved positio
     await send({ ...claim, mode: "replay", targetKey: "b".repeat(64) });
     await send({ ...claim, mode: "replay", instrument: "another listing" });
     expect(bucket.head).not.toHaveBeenCalled();
-    await collect({
-      ...env,
-      ALPHA_VANTAGE_PERSONAL_FEED: JSON.stringify({
-        ...config,
-        householdId: "unrelated",
+    await expect(
+      collect({
+        ...env,
+        ALPHA_VANTAGE_PERSONAL_FEED: JSON.stringify({
+          ...config,
+          householdId: "unrelated",
+        }),
       }),
-    });
+    ).rejects.toThrow("target_mismatch");
     expect(receipt("collect")).toMatchObject({
       status: "unavailable",
       stage: "target_mismatch",
@@ -248,11 +250,17 @@ it("admits one preview price refresh per day and continues both approved positio
     requestTimes.length = 0;
     day("2026-11-20");
     outage = true;
-    await collect();
+    await expect(collect()).rejects.toThrow("provider_history");
     expect(receipt("collect")).toMatchObject({
       status: "unavailable",
       operation: "SPLITS",
       reason: "quota",
+      providerNotice:
+        "Your daily quota of 25 requests per day has been reached.",
+      httpStatus: 200,
+      providerRequests: 1,
+      expectedSession: listing.firstSession,
+      latestSession: null,
     });
     await collect();
     expect(await marketReviewDetail(db, LINK_DEMO_SUBJECT, id)).toBeNull();
@@ -292,6 +300,9 @@ it("admits one preview price refresh per day and continues both approved positio
       status: "updated",
       stage: "complete",
       producer: "cloudflare-cron",
+      providerRequests: 3,
+      expectedSession: "2026-11-20",
+      latestSession: "2026-11-20",
       gitSha: env.DEPLOYED_GIT_SHA,
     });
     expect(provider).toHaveBeenCalledTimes(4);
@@ -308,12 +319,40 @@ it("admits one preview price refresh per day and continues both approved positio
     split = "2026-11-23";
     quotes["2026-11-23"] = { "4. close": "31.45" };
     day("2026-11-24");
-    await collect();
-    expect(receipt("collect")?.status).toBe("current");
+    await expect(collect()).rejects.toThrow("missing_session");
+    expect(receipt("collect")).toMatchObject({
+      status: "unavailable",
+      stage: "freshness",
+      expectedSession: "2026-11-23",
+      latestSession: "2026-11-20",
+      providerRequests: 2,
+    });
     expect(provider).toHaveBeenCalledTimes(6);
     expect(
       (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0]?.quote.date,
     ).toBe("2026-11-20");
+    // A complete response can lag without a split, too. Keep verified backfill
+    // even when a later session is missing, including across a holiday.
+    split = null;
+    delete quotes["2026-11-23"];
+    quotes["2026-11-24"] = { "4. close": "63.17" };
+    day("2026-11-27");
+    await expect(collect()).rejects.toThrow("missing_session");
+    expect(receipt("collect")).toMatchObject({
+      expectedSession: "2026-11-25",
+      latestSession: "2026-11-24",
+    });
+    expect(
+      (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0]?.quote.date,
+    ).toBe("2026-11-24");
+    day("2026-11-30");
+    quotes["2026-11-27"] = { "4. close": "64.09" };
+    await collect();
+    expect(receipt("collect")).toMatchObject({
+      status: "updated",
+      expectedSession: "2026-11-27",
+      latestSession: "2026-11-27",
+    });
   } finally {
     vi.unstubAllGlobals();
     vi.useRealTimers();

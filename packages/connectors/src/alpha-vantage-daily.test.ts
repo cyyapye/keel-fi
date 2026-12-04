@@ -120,8 +120,36 @@ it("recovers a shared-key burst once while respecting the daily quota and UTC wi
       await expect(refresh("CDR", "preview")).rejects.toThrow();
       expect(provider).toHaveBeenCalledTimes(1);
     }
+    problem =
+      "Rate limit. Key synthetic. See https://example.test/query?apikey=synthetic or help@example.test.";
+    const refusal = await refresh("CDR", "preview").catch(
+      (error: unknown) => error,
+    );
+    expect(refusal).toMatchObject({
+      message: "Daily price request failed (SPLITS, rate_limit_notice).",
+      privateNotice: "Rate limit. Key [redacted]. See [redacted] or [redacted]",
+    });
     problem = undefined;
     vi.setSystemTime(new Date("2025-10-03T15:00:00Z"));
+    for (const [message, reason] of [
+      ["Your daily quota of 25 requests per day has been reached.", "quota"],
+      [
+        "Our standard API rate limit is 25 requests per day.",
+        "rate_limit_notice",
+      ],
+      ["Your daily quota has not been exceeded.", "rate_limit_notice"],
+      ["This is a premium endpoint.", "subscription"],
+    ] as const) {
+      provider.mockClear();
+      problem = message;
+      await expect(refresh("CDR", "preview")).rejects.toMatchObject({
+        operation: "SPLITS",
+        reason,
+        httpStatus: 200,
+      });
+      expect(provider).toHaveBeenCalledTimes(1);
+    }
+    problem = undefined;
     // The provider appends the plan allowance even to its retryable burst notice.
     burstNotice =
       "Thank you for using Alpha Vantage! Please consider spreading out your free API requests more sparingly (1 request per second). " +

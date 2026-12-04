@@ -7,6 +7,7 @@ import type { z } from "zod";
 import {
   type PersonalPriceMessage,
   DailyPriceCaptureSchema,
+  easternTradingDate,
   priceWindowKey,
   personalPriceTargetKey,
   PriceDeploymentSha,
@@ -17,6 +18,7 @@ import {
   recordPersonalDailyCloses,
 } from "@keel/database/personal-daily-closes";
 import type { Env } from "./types";
+import { previousUsEquitySession } from "./us-equity-sessions";
 
 type Message = z.infer<typeof PersonalPriceMessage>;
 
@@ -128,6 +130,7 @@ export async function refreshPreviewDailyPrices(
     JSON.stringify({
       event: "personal_daily_prices",
       ...metadata,
+      startedAt: now.toISOString(),
       status,
       stage,
       ...detail,
@@ -143,6 +146,10 @@ export async function refreshPreviewDailyPrices(
   );
   if (!claim) return;
   let stage = "target_lookup";
+  let providerRequests = 0;
+  let latestSession: string | null = null;
+  const expectedSession = previousUsEquitySession(easternTradingDate(now));
+  let failure: string | undefined;
   let body: string;
   try {
     const current = await readTarget(env, config);
@@ -150,6 +157,7 @@ export async function refreshPreviewDailyPrices(
       stage = "target_mismatch";
       throw new Error("Unconfirmed price target.");
     }
+    latestSession = current.latest;
     stage = "provider_history";
     const { listing, apiKey } = config;
     const prices = await fetchDailyPrices(
@@ -158,6 +166,7 @@ export async function refreshPreviewDailyPrices(
       now,
       listing.firstSession,
       "preview",
+      () => providerRequests++,
     );
     stage = "capture_validation";
     const capture = DailyPriceCaptureSchema.parse({
@@ -172,25 +181,61 @@ export async function refreshPreviewDailyPrices(
       throw new Error("Missing first session.");
     stage = "record_closes";
     const changed = await storeCapture(env, config, current, capture, false);
-    body = receipt(changed ? "updated" : "current", "complete");
+    // The connector sorts these split-safe bars by session. D1 appends history
+    // from firstSession onward and keeps the newest accepted head.
+    const newest = capture.prices.at(-1)!.date;
+    if (
+      newest >= listing.firstSession &&
+      (!latestSession || newest > latestSession)
+    )
+      latestSession = newest;
+    stage = "freshness";
+    if (
+      !expectedSession ||
+      newest !== expectedSession ||
+      latestSession !== expectedSession
+    ) {
+      failure = expectedSession ? "missing_session" : "unknown_calendar";
+      body = receipt("unavailable", stage, {
+        reason: failure,
+        expectedSession,
+        providerSession: newest,
+        latestSession,
+        providerRequests,
+      });
+    } else {
+      body = receipt(changed ? "updated" : "current", "complete", {
+        expectedSession,
+        latestSession,
+        providerRequests,
+      });
+    }
   } catch (error) {
-    body = receipt(
-      "unavailable",
-      stage,
+    failure =
       error instanceof DailyPriceFailure
+        ? `${stage} ${error.operation} ${error.reason}`
+        : stage;
+    body = receipt("unavailable", stage, {
+      expectedSession,
+      latestSession,
+      providerRequests,
+      ...(error instanceof DailyPriceFailure
         ? {
             operation: error.operation,
             reason: error.reason,
             httpStatus: error.httpStatus,
+            providerNotice: error.privateNotice,
           }
-        : undefined,
-    );
-    console.error(body);
+        : {}),
+    });
   }
-  await env.DOCUMENTS.put(key, body, {
+  const completed = await env.DOCUMENTS.put(key, body, {
     onlyIf: { etagMatches: claim.etag },
     customMetadata: metadata,
   });
+  if (!completed) throw new Error("Daily price receipt lost its claim.");
+  if (failure)
+    throw new Error(`Daily price collection failed (${day}, ${failure}).`);
 }
 
 export async function handlePersonalPriceMessage(env: Env, message: Message) {
