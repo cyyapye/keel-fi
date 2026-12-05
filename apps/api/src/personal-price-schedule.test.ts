@@ -402,6 +402,19 @@ it("admits one preview price refresh per day and continues both approved positio
         .bind(id, "2026-11-26", "2026-11-29")
         .first<number>("matches"),
     ).toBe(0);
+    // Friday is still the expected session on both sides of Eastern midnight.
+    // A delayed duplicate must keep its original slot and leave the cron eligible.
+    delete quotes["2026-11-26"];
+    delete quotes["2026-11-29"];
+    quotes["2026-12-04"] = { "4. close": "64.11" };
+    vi.setSystemTime(new Date("2026-12-06T02:00:00Z"));
+    const weekend = { ...recover(), expectedSession: "2026-12-04" };
+    await send(weekend);
+    const calls = provider.mock.calls.length;
+    vi.setSystemTime(new Date("2026-12-06T12:00:00Z"));
+    await send(weekend);
+    expect(provider).toHaveBeenCalledTimes(calls);
+    expect(receipt("collect")?.day).toBe("2026-11-30");
   } finally {
     vi.unstubAllGlobals();
     vi.useRealTimers();

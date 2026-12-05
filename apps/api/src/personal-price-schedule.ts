@@ -154,7 +154,8 @@ async function collectPreviewPrices(
   if (recovery && recovery.expectedSession !== expectedSession) return;
   // Before Eastern midnight a pull targets the preceding session. Preserve the
   // morning cron's slot for the session that becomes eligible at midnight.
-  const eveningCatchUp = recovery && easternDay !== day;
+  const eveningCatchUp =
+    recovery && easternTradingDate(new Date(recovery.requestedAt)) !== day;
   const key = priceWindowKey(eveningCatchUp ? "recovery" : "collect");
   const prior = await env.DOCUMENTS.head(key);
   if (prior && (!prior.customMetadata?.day || prior.customMetadata.day >= day))
