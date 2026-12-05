@@ -660,7 +660,12 @@ function remoteBrowserHtml(
       screen.addEventListener("pointerdown", closeKeyboard, true);
       window.addEventListener("pagehide", closeKeyboard);
       input.addEventListener("keydown", event => {
-        if (!event.isComposing && event.keyCode !== 229 && Object.hasOwn(special, event.key)) {
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key === "Escape" || (event.key === "Tab" && event.shiftKey)) {
+          event.preventDefault();
+          closeKeyboard();
+          toggle.focus();
+        } else if (Object.hasOwn(special, event.key)) {
           event.preventDefault();
           rfb.sendKey(special[event.key], event.key);
         }

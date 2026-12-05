@@ -282,6 +282,14 @@ test(
         ),
       );
       await expect(sentKeys).toHaveText("61 40 101f4a1 ff08 ff0d ff08");
+      for (const exitKey of ["Escape", "Shift+Tab"]) {
+        await page.keyboard.press(exitKey);
+        await expect(showKeyboard).toBeFocused();
+        await expect(input).toBeHidden();
+        await page.keyboard.press("Enter");
+        await expect(input).toBeFocused();
+      }
+      await expect(sentKeys).toHaveText("61 40 101f4a1 ff08 ff0d ff08");
       for (const socket of sockets) socket.destroy();
       await expect(
         page.getByText(/This reconnect session has ended/),
