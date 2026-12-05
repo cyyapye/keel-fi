@@ -55,6 +55,18 @@ it("admits one preview price refresh per day and continues both approved positio
   >();
   const bucket = {
     head: vi.fn((key: string) => Promise.resolve(windows.get(key) ?? null)),
+    get: vi.fn((key: string) => {
+      const stored = windows.get(key);
+      return Promise.resolve(
+        stored
+          ? {
+              ...stored,
+              size: stored.body.length,
+              json: () => Promise.resolve(JSON.parse(stored.body) as unknown),
+            }
+          : null,
+      );
+    }),
     put: vi.fn(
       (
         key: string,
@@ -166,7 +178,7 @@ it("admits one preview price refresh per day and continues both approved positio
     );
     expect(ack).toHaveBeenCalledOnce();
   }
-  function receipt(mode: Message["mode"]) {
+  function receipt(mode: Message["mode"] | "recovery") {
     const stored = windows.get(priceWindowKey(mode));
     return stored
       ? DailyPriceReceiptSchema.parse(JSON.parse(stored.body))
@@ -345,6 +357,42 @@ it("admits one preview price refresh per day and continues both approved positio
     expect(
       (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0]?.quote.date,
     ).toBe("2026-11-24");
+    const failedMessageId = receipt("collect")!.messageId!;
+    const recover = () => ({
+      ...scope(),
+      mode: "collect" as const,
+      type: "personal_daily_price_recovery" as const,
+      failedMessageId,
+      gitSha: env.DEPLOYED_GIT_SHA!,
+    });
+    const before = provider.mock.calls.length;
+    await send(recover());
+    expect(receipt("recovery")).toBeNull();
+    vi.setSystemTime(new Date("2026-11-28T02:00:00Z"));
+    const request = recover();
+    await send({ ...request, gitSha: "b".repeat(40) });
+    await send({ ...request, failedMessageId: crypto.randomUUID() });
+    await send({ ...request, targetKey: "b".repeat(64) });
+    expect(provider).toHaveBeenCalledTimes(before);
+    quotes["2026-11-25"] = { "4. close": "63.55" };
+    await Promise.all([
+      send(request),
+      send({ ...request, messageId: crypto.randomUUID() }),
+    ]);
+    await send(request);
+    expect(provider).toHaveBeenCalledTimes(before + 2);
+    expect(receipt("recovery")).toMatchObject({
+      producer: "cloudflare-operator",
+      status: "updated",
+      failedMessageId,
+      expectedSession: "2026-11-25",
+      latestSession: "2026-11-25",
+      providerRequests: 2,
+    });
+    expect(receipt("collect")?.messageId).toBe(failedMessageId);
+    const recovered = (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0];
+    expect(recovered?.quote.date).toBe("2026-11-25");
+    expect(recovered?.version).toBe(1);
     day("2026-11-30");
     quotes["2026-11-27"] = { "4. close": "64.09" };
     await collect();

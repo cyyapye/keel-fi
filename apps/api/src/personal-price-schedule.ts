@@ -7,6 +7,7 @@ import type { z } from "zod";
 import {
   type PersonalPriceMessage,
   DailyPriceCaptureSchema,
+  DailyPriceReceiptSchema,
   easternTradingDate,
   priceWindowKey,
   personalPriceTargetKey,
@@ -21,6 +22,7 @@ import type { Env } from "./types";
 import { previousUsEquitySession } from "./us-equity-sessions";
 
 type Message = z.infer<typeof PersonalPriceMessage>;
+type Recovery = Extract<Message, { type: "personal_daily_price_recovery" }>;
 
 type Feed = z.infer<typeof PreviewPersonalFeedSchema>;
 type Target = { registered: string | null; latest: string | null };
@@ -116,15 +118,51 @@ export async function refreshPreviewDailyPrices(
     new Date(controller.scheduledTime).toISOString().slice(0, 10) !== day
   )
     return;
-  const key = priceWindowKey("collect");
+  await collectPreviewPrices(env, config, now);
+}
+
+async function collectPreviewPrices(
+  env: Env,
+  config: Feed,
+  now: Date,
+  recovery?: Recovery,
+) {
+  const day = now.toISOString().slice(0, 10);
+  const key = priceWindowKey(recovery ? "recovery" : "collect");
   const prior = await env.DOCUMENTS.head(key);
   if (prior && (!prior.customMetadata?.day || prior.customMetadata.day >= day))
     return;
+  if (recovery) {
+    // A private operator can recover yesterday's failed run after the UTC
+    // budget rolls over. Leave the next scheduled collection its own slot.
+    const previousDay = new Date(now.getTime() - 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const scheduled = await env.DOCUMENTS.get(priceWindowKey("collect"));
+    if (
+      !scheduled ||
+      scheduled.size > 4096 ||
+      scheduled.customMetadata?.day !== previousDay ||
+      scheduled.customMetadata?.messageId !== recovery.failedMessageId
+    )
+      return;
+    const parsed = DailyPriceReceiptSchema.safeParse(await scheduled.json());
+    if (
+      !parsed.success ||
+      parsed.data.day !== previousDay ||
+      parsed.data.producer !== "cloudflare-cron" ||
+      parsed.data.messageId !== recovery.failedMessageId ||
+      parsed.data.status !== "unavailable" ||
+      !["provider_history", "freshness"].includes(parsed.data.stage)
+    )
+      return;
+  }
   const metadata = {
     day,
     gitSha: env.DEPLOYED_GIT_SHA!,
-    producer: "cloudflare-cron",
-    messageId: crypto.randomUUID(),
+    producer: recovery ? "cloudflare-operator" : "cloudflare-cron",
+    messageId: recovery?.messageId ?? crypto.randomUUID(),
+    ...(recovery ? { failedMessageId: recovery.failedMessageId } : {}),
   };
   const receipt = (status: string, stage: string, detail?: object) =>
     JSON.stringify({
@@ -234,8 +272,11 @@ export async function refreshPreviewDailyPrices(
     customMetadata: metadata,
   });
   if (!completed) throw new Error("Daily price receipt lost its claim.");
-  if (failure)
-    throw new Error(`Daily price collection failed (${day}, ${failure}).`);
+  if (failure) {
+    const message = `Daily price collection failed (${day}, ${failure}).`;
+    if (!recovery) throw new Error(message);
+    console.error(message);
+  }
 }
 
 export async function handlePersonalPriceMessage(env: Env, message: Message) {
@@ -260,6 +301,11 @@ export async function handlePersonalPriceMessage(env: Env, message: Message) {
     message.targetKey !== (await personalPriceTargetKey(config))
   )
     return;
+  if (message.type === "personal_daily_price_recovery") {
+    if (message.gitSha === env.DEPLOYED_GIT_SHA)
+      await collectPreviewPrices(env, config, now, message);
+    return;
+  }
 
   const key = priceWindowKey(message.mode);
   const prior = await env.DOCUMENTS.head(key);
