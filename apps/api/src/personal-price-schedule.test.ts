@@ -1,4 +1,3 @@
-import { fetchDailyPrices } from "@keel/connectors/alpha-vantage-daily";
 import { expect, it, vi } from "vitest";
 import {
   listMarketReviews,
@@ -19,6 +18,7 @@ import {
   priceWindowKey,
   DailyPriceReceiptSchema,
   personalPriceTargetKey,
+  DailyPriceCaptureSchema,
   type PersonalPriceMessage,
   type PersonalListing,
 } from "@keel/domain/market-close";
@@ -74,7 +74,7 @@ it("admits one preview price refresh per day and continues both approved positio
           return Promise.resolve(null);
         const stored = {
           body,
-          etag: crypto.randomUUID(),
+          etag: body,
           customMetadata: options.customMetadata,
         };
         windows.set(key, stored);
@@ -89,7 +89,7 @@ it("admits one preview price refresh per day and continues both approved positio
     DB: db,
     INGESTION_QUEUE: { sendBatch: () => Promise.resolve() },
     DOCUMENTS: bucket,
-    ALPHA_VANTAGE_PERSONAL_FEED: JSON.stringify(config),
+    MASSIVE_PERSONAL_FEED: JSON.stringify(config),
   } as unknown as Env;
   let quotes: Record<string, { "4. close": string }> = {
     "2026-11-19": { "4. close": "67.23" },
@@ -97,57 +97,83 @@ it("admits one preview price refresh per day and continues both approved positio
   let split: string | null = null,
     outage = false;
   let refuseSplit = false;
-  let lastRequestAt = -Infinity;
-  let refuseNextClose = false;
-  const requestTimes: number[] = [];
+  let backfillOutage = false;
+  let wrongIssuer = false;
+  let overrideDate: string | undefined;
   const provider = vi.fn((url: URL, init: RequestInit) => {
-    // Match workerd, which rejects redirect: "error" before making a request.
-    if (init.redirect === "error") throw new TypeError("Invalid redirect");
-    const now = Date.now();
-    requestTimes.push(now);
-    const rateLimited = now - lastRequestAt < 1_000;
-    lastRequestAt = now;
-    if (rateLimited)
-      return Promise.resolve(Response.json({ Information: "Rate limited" }));
-    if (
-      refuseNextClose &&
-      url.searchParams.get("function") === "TIME_SERIES_DAILY"
-    ) {
-      refuseNextClose = false;
+    expect(url.origin).toBe("https://api.massive.com");
+    expect(init.redirect).toBe("manual");
+    expect(init.headers).toEqual({ Authorization: "Bearer synthetic" });
+    expect(url.search).not.toContain(config.apiKey);
+    if (url.pathname.startsWith("/v3/reference/tickers/"))
       return Promise.resolve(
         Response.json({
-          Information:
-            "You exceeded the limit of 1 request per second (your daily quota is 25 requests).",
+          status: "OK",
+          results: {
+            ticker: listing.ticker,
+            primary_exchange: "XNAS",
+            cik: wrongIssuer ? "655" : listing.issuerId,
+            type: "CS",
+            market: "stocks",
+            currency_name: "usd",
+            locale: "us",
+          },
+        }),
+      );
+    if (url.pathname === "/stocks/v1/splits") {
+      if (refuseSplit)
+        return Promise.resolve(new Response(null, { status: 429 }));
+      return Promise.resolve(
+        Response.json({
+          status: "OK",
+          results: split
+            ? [{ ticker: listing.ticker, execution_date: split }]
+            : [],
         }),
       );
     }
-    if (
-      outage ||
-      (refuseSplit && url.searchParams.get("function") === "SPLITS")
-    )
+    if (url.pathname.startsWith("/v2/aggs/")) {
+      if (backfillOutage)
+        return Promise.resolve(new Response(null, { status: 503 }));
+      const to = url.pathname.split("/").at(-1)!;
+      const from = url.pathname.split("/").at(-2)!;
+      expect(url.searchParams.get("adjusted")).toBe("false");
+      const results = Object.entries(quotes)
+        .filter(([date]) => date >= from && date <= to)
+        .map(([date, q]) => ({
+          t: Date.parse(date + "T05:00:00Z"),
+          c: Number(q["4. close"]),
+        }));
       return Promise.resolve(
         Response.json({
-          Information:
-            "Your daily quota of 25 requests per day has been reached.",
+          status: "OK",
+          ticker: listing.ticker,
+          adjusted: false,
+          resultsCount: results.length,
+          results,
         }),
       );
+    }
+    expect(url.pathname.split("/").slice(0, 4)).toEqual([
+      "",
+      "v1",
+      "open-close",
+      listing.ticker,
+    ]);
+    expect(url.searchParams.get("adjusted")).toBe("false");
+    const date = url.pathname.split("/").at(-1)!;
+    if (outage || !quotes[date])
+      return Promise.resolve(
+        new Response(null, { status: outage ? 429 : 404 }),
+      );
     return Promise.resolve(
-      Response.json(
-        url.searchParams.get("function") === "SPLITS"
-          ? {
-              symbol: listing.ticker,
-              data: split
-                ? [{ effective_date: split, split_factor: "2.0" }]
-                : [],
-            }
-          : {
-              "Meta Data": {
-                "2. Symbol": listing.ticker,
-                "5. Time Zone": "US/Eastern",
-              },
-              "Time Series (Daily)": quotes,
-            },
-      ),
+      Response.json({
+        status: "OK",
+        symbol: listing.ticker,
+        from: overrideDate ?? date,
+        close: Number(quotes[date]["4. close"]),
+        afterHours: 999,
+      }),
     );
   });
   vi.stubGlobal("fetch", provider);
@@ -220,7 +246,7 @@ it("admits one preview price refresh per day and continues both approved positio
     await expect(
       collect({
         ...env,
-        ALPHA_VANTAGE_PERSONAL_FEED: JSON.stringify({
+        MASSIVE_PERSONAL_FEED: JSON.stringify({
           ...config,
           householdId: "unrelated",
         }),
@@ -240,30 +266,16 @@ it("admits one preview price refresh per day and continues both approved positio
     });
     await collect();
     expect(provider).not.toHaveBeenCalled();
-    day("2026-11-19");
-    split = listing.firstSession;
-    await expect(
-      fetchDailyPrices(
-        listing.ticker,
-        "synthetic",
-        new Date("2026-11-20T13:00:00Z"),
-        listing.firstSession,
-      ),
-    ).rejects.toThrow("No completed trading date");
-    split = null;
-    provider.mockClear();
-    requestTimes.length = 0;
     day("2026-11-20");
     outage = true;
     await expect(collect()).rejects.toThrow("provider_history");
     expect(receipt("collect")).toMatchObject({
       status: "unavailable",
-      operation: "TIME_SERIES_DAILY",
-      reason: "quota",
-      providerNotice:
-        "Your daily quota of 25 requests per day has been reached.",
-      httpStatus: 200,
-      providerRequests: 1,
+      operation: "DAILY_CLOSE",
+      reason: "http",
+      httpStatus: 429,
+      provider: "Massive",
+      providerRequests: 2,
       expectedSession: listing.firstSession,
       latestSession: null,
     });
@@ -271,8 +283,8 @@ it("admits one preview price refresh per day and continues both approved positio
     expect(await marketReviewDetail(db, LINK_DEMO_SUBJECT, id)).toBeNull();
     expect(await replay()).toBe("updated");
     await collect();
-    expect(provider).toHaveBeenCalledTimes(1);
-    expect(receipt("collect")?.reason).toBe("quota");
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(receipt("collect")?.httpStatus).toBe(429);
     const first = (await marketReviewDetail(db, LINK_DEMO_SUBJECT, id))!;
     expect(first.choice).toBe(null);
     expect(first.positions).toHaveLength(2);
@@ -299,21 +311,23 @@ it("admits one preview price refresh per day and continues both approved positio
     day("2026-11-21");
     expect(await replay()).toBe("current");
     outage = false;
-    refuseNextClose = true;
+
     await Promise.all([collect(), collect()]);
     expect(receipt("collect")).toMatchObject({
       status: "updated",
       stage: "complete",
       producer: "cloudflare-cron",
-      providerRequests: 3,
+      providerRequests: 4,
       expectedSession: "2026-11-20",
       latestSession: "2026-11-20",
       gitSha: env.DEPLOYED_GIT_SHA,
     });
-    expect(provider).toHaveBeenCalledTimes(4);
-    expect(requestTimes[2]! - requestTimes[1]!).toBe(120_000);
+    expect(provider).toHaveBeenCalledTimes(6);
     const [next] = await listMarketReviews(db, LINK_DEMO_SUBJECT);
     expect(next?.quote.date).toBe("2026-11-20");
+    expect(next?.quote.sourceUrl).toContain(
+      "api.massive.com/v1/open-close/CDR/2026-11-20",
+    );
     expect(next?.version).toBe(1);
     expect(
       next?.positions
@@ -330,9 +344,9 @@ it("admits one preview price refresh per day and continues both approved positio
       stage: "freshness",
       expectedSession: "2026-11-23",
       latestSession: "2026-11-20",
-      providerRequests: 2,
+      providerRequests: 4,
     });
-    expect(provider).toHaveBeenCalledTimes(6);
+    expect(provider).toHaveBeenCalledTimes(10);
     expect(await latestPersonalDailyCloses(db, LINK_DEMO_SUBJECT, id)).toEqual([
       {
         exposureId: id,
@@ -340,6 +354,7 @@ it("admits one preview price refresh per day and continues both approved positio
         date: "2026-11-23",
         priceMicros: 31_450_000,
         verification: "pending",
+        provider: "Massive",
       },
     ]);
     expect(await latestPersonalDailyCloses(db, "other household")).toEqual([]);
@@ -349,11 +364,11 @@ it("admits one preview price refresh per day and continues both approved positio
     day("2026-11-25");
     refuseSplit = true;
     quotes["2026-11-24"] = { "4. close": "32.00" };
-    await expect(collect()).rejects.toThrow("SPLITS quota");
+    await expect(collect()).rejects.toThrow("SPLITS http");
     expect(receipt("collect")).toMatchObject({
       observedSession: "2026-11-24",
       latestSession: "2026-11-20",
-      providerRequests: 2,
+      providerRequests: 3,
     });
     expect(await latestPersonalDailyCloses(db, LINK_DEMO_SUBJECT)).toEqual([
       {
@@ -362,6 +377,7 @@ it("admits one preview price refresh per day and continues both approved positio
         date: "2026-11-24",
         priceMicros: 32_000_000,
         verification: "pending",
+        provider: "Massive",
       },
     ]);
     const frozen = (await marketReviewDetail(db, LINK_DEMO_SUBJECT, id))!;
@@ -371,25 +387,22 @@ it("admits one preview price refresh per day and continues both approved positio
       frozen.version,
     ]).toEqual(["2026-11-20", [377460, 629100], 1]);
     refuseSplit = false;
-    // A complete response can lag without a split, too. Keep verified backfill
-    // even when a later session is missing, including across a holiday.
     split = null;
-    delete quotes["2026-11-23"];
-    quotes["2026-11-24"] = { "4. close": "63.17" };
+    // A ticker can be reassigned. A matching symbol with another issuer must
+    // never reach either the observed quote or the existing valuation.
+    wrongIssuer = true;
     day("2026-11-27");
-    await expect(collect()).rejects.toThrow("missing_session");
+    await expect(collect()).rejects.toThrow("TICKER_IDENTITY invalid_data");
     expect(receipt("collect")).toMatchObject({
       expectedSession: "2026-11-25",
-      latestSession: "2026-11-24",
+      latestSession: "2026-11-20",
+      providerRequests: 1,
     });
     expect(
       (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0]?.quote.date,
-    ).toBe("2026-11-24");
-    expect(
-      await latestPersonalDailyCloses(db, LINK_DEMO_SUBJECT),
-    ).toMatchObject([
-      { date: "2026-11-24", priceMicros: 63_170_000, verification: "verified" },
-    ]);
+    ).toBe("2026-11-20");
+    wrongIssuer = false;
+    quotes["2026-11-20"] = { "4. close": "62.92" };
     const failedMessageId = receipt("collect")!.messageId!;
     const recover = () => ({
       ...scope(),
@@ -413,53 +426,103 @@ it("admits one preview price refresh per day and continues both approved positio
       send({ ...request, messageId: crypto.randomUUID() }),
     ]);
     await send(request);
-    expect(provider).toHaveBeenCalledTimes(before + 2);
+    expect(provider).toHaveBeenCalledTimes(before + 4);
     expect(receipt("recovery")).toMatchObject({
       producer: "cloudflare-operator",
       status: "updated",
       targetKey,
       expectedSession: "2026-11-25",
       latestSession: "2026-11-25",
-      providerRequests: 2,
+      providerRequests: 4,
     });
     expect(receipt("collect")?.messageId).toBe(failedMessageId);
+    const historical = await db
+      .prepare(
+        "SELECT price_micros,source_url FROM exposure_market_closes WHERE exposure_id=? AND session_date=? ORDER BY revision DESC LIMIT 1",
+      )
+      .bind(id, "2026-11-24")
+      .first();
+    expect(historical).toMatchObject({
+      price_micros: 32000000,
+      source_url:
+        "https://api.massive.com/v2/aggs/ticker/CDR/range/1/day/2026-11-24/2026-11-24?adjusted=false",
+    });
+    expect(
+      await db
+        .prepare(
+          "SELECT price_micros FROM exposure_market_closes WHERE exposure_id=? AND session_date='2026-11-20' ORDER BY revision DESC LIMIT 1",
+        )
+        .bind(id)
+        .first<number>("price_micros"),
+    ).toBe(62920000);
     const recovered = (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0];
     expect(recovered?.quote.date).toBe("2026-11-25");
     expect(recovered?.version).toBe(1);
     day("2026-11-30");
     quotes["2026-11-27"] = { "4. close": "64.09" };
-    quotes["2026-11-29"] = { "4. close": "121.99" };
-    quotes["2026-11-26"] = { "4. close": "117.18" };
-    await expect(collect()).rejects.toThrow("invalid_session");
+    overrideDate = "2026-11-26";
+    await expect(collect()).rejects.toThrow("DAILY_CLOSE invalid_data");
     expect(receipt("collect")).toMatchObject({
       status: "unavailable",
       expectedSession: "2026-11-27",
-      latestSession: "2026-11-27",
+      latestSession: "2026-11-25",
     });
     const final = (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0];
-    expect(final?.quote.date).toBe("2026-11-27");
-    expect(final?.quote.priceMicros).toBe(64090000);
-    expect(
-      await db
-        .prepare(
-          "SELECT count(*) AS matches FROM exposure_market_closes WHERE exposure_id=? AND session_date IN (?,?)",
-        )
-        .bind(id, "2026-11-26", "2026-11-29")
-        .first<number>("matches"),
-    ).toBe(0);
-    // Friday is still the expected session on both sides of Eastern midnight.
-    // A delayed duplicate must keep its original slot and leave the cron eligible.
-    delete quotes["2026-11-26"];
-    delete quotes["2026-11-29"];
+    expect(final?.quote.date).toBe("2026-11-25");
+    expect(final?.quote.priceMicros).toBe(63550000);
+    overrideDate = undefined;
+    backfillOutage = true;
+    day("2026-12-01");
+    quotes["2026-11-30"] = { "4. close": "62.32" };
+    await collect();
+    expect(receipt("collect")).toMatchObject({
+      latestSession: "2026-11-30",
+      status: "updated",
+      backfillFailure: { reason: "http", httpStatus: 503 },
+    });
+    expect((await listMarketReviews(db, LINK_DEMO_SUBJECT))[0]).toMatchObject({
+      version: 1,
+      choice: "follow",
+      quote: { date: "2026-11-30", priceMicros: 62320000 },
+    });
+    backfillOutage = false;
     quotes["2026-12-04"] = { "4. close": "64.11" };
     vi.setSystemTime(new Date("2026-12-06T02:00:00Z"));
+    vi.setSystemTime(new Date("2026-12-06T04:59:45Z"));
     const weekend = { ...recover(), expectedSession: "2026-12-04" };
     await send(weekend);
     const calls = provider.mock.calls.length;
+    vi.setSystemTime(new Date("2026-12-06T05:00:05Z"));
+    await send({ ...recover(), expectedSession: "2026-12-04" });
+    expect(provider).toHaveBeenCalledTimes(calls);
     vi.setSystemTime(new Date("2026-12-06T12:00:00Z"));
     await send(weekend);
     expect(provider).toHaveBeenCalledTimes(calls);
-    expect(receipt("collect")?.day).toBe("2026-11-30");
+    expect(receipt("collect")?.day).toBe("2026-12-01");
+    // Both previously empty daily windows try to reserve the same expired
+    // provider guard, using a delayed evening delivery and a morning request.
+    quotes["2026-12-11"] = { "4. close": "65.30" };
+    vi.setSystemTime(new Date("2026-12-13T04:59:50Z"));
+    const evening = { ...recover(), expectedSession: "2026-12-11" };
+    vi.setSystemTime(new Date("2026-12-13T05:00:10Z"));
+    const morning = { ...recover(), expectedSession: "2026-12-11" };
+    const previousCalls = provider.mock.calls.length;
+    await Promise.all([send(evening), send(morning)]);
+    expect(provider).toHaveBeenCalledTimes(previousCalls + 4);
+    expect(
+      [receipt("collect")?.messageId, receipt("recovery")?.messageId].filter(
+        (id) => id === evening.messageId || id === morning.messageId,
+      ),
+    ).toHaveLength(1);
+    expect(
+      DailyPriceCaptureSchema.safeParse({
+        instrument,
+        observedAt: new Date().toISOString(),
+        prices: [
+          { date: "2026-12-11", priceMicros: 65300000, massiveBar: true },
+        ],
+      }).success,
+    ).toBe(false);
   } finally {
     vi.unstubAllGlobals();
     vi.useRealTimers();

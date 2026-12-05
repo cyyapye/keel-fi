@@ -45,7 +45,6 @@ const FixtureSchema = z.object({
       sha256: z.string(),
     }),
   ),
-  triggers: z.array(z.object({ name: z.string(), sql: z.string() })),
   objects: z.array(SchemaObject),
   foreignKeys: z.array(
     z.object({
@@ -309,8 +308,12 @@ async function buildFixture(
   target: Frontier,
   captureOld?: (fixture: PopulatedMigrationFixture) => void,
 ) {
+  const withObservations = target === "0100-observations" || target === "0101";
   const frontier =
-    target === "0100" || target === "0099" || target === "0098-market"
+    withObservations ||
+    target === "0100" ||
+    target === "0099" ||
+    target === "0098-market"
       ? "0098"
       : target;
   const oldFiles = migrationFiles("0088");
@@ -600,11 +603,16 @@ async function buildFixture(
         ),
       );
     }
-    if (target === "0098-market" || target === "0099" || target === "0100") {
+    if (
+      target === "0098-market" ||
+      target === "0099" ||
+      target === "0100" ||
+      withObservations
+    ) {
       if (captureOld) captureOld(snapshotFixture("0098"));
       seedMarketDecisions(db, history);
     }
-    if (target === "0099" || target === "0100") {
+    if (target === "0099" || target === "0100" || withObservations) {
       statements.clear();
       if (captureOld) captureOld(snapshotFixture("0098-market"));
       db.exec(
@@ -614,7 +622,7 @@ async function buildFixture(
         ),
       );
     }
-    if (target === "0100") {
+    if (target === "0100" || withObservations) {
       statements.clear();
       if (captureOld) captureOld(snapshotFixture("0099"));
       db.exec(
@@ -623,6 +631,29 @@ async function buildFixture(
           "utf8",
         ),
       );
+    }
+    if (withObservations) {
+      if (captureOld) captureOld(snapshotFixture("0100"));
+      db.exec(`INSERT INTO canonical_exposures
+        (id,household_id,exposure_kind,canonical_name,resolution_method,evidence_sha256,created_by_user_id,created_at,immutable)
+        SELECT 'quote-'||row_number() OVER (ORDER BY p.id),h.id,'unresolved','Synthetic price '||row_number() OVER (ORDER BY p.id),'unresolved',hex(zeroblob(32)),h.owner_user_id,'2026-08-20',1
+        FROM holding_positions p JOIN households h ON h.id=p.household_id WHERE p.provider='wefunder';
+        INSERT INTO exposure_market_listings
+        SELECT id,id,'SYN','Exchange','Common','original','2026-08-20','https://example.invalid/listing','USD'
+        FROM canonical_exposures WHERE id LIKE 'quote-%'`);
+      const insert = db.prepare(`INSERT INTO exposure_market_observations
+        SELECT exposure_id,first_session,strftime('%Y-%m-%dT%H:%M:%fZ',first_session,'+1 day','+'||?1||' minutes'),10000000+?1
+        FROM exposure_market_listings`);
+      for (let index = 0; index < history; index++) insert.run({ "1": index });
+      if (target === "0101") {
+        if (captureOld) captureOld(snapshotFixture("0100-observations"));
+        db.exec(
+          readFileSync(
+            "packages/database/migrations/0101_daily_close_source.sql",
+            "utf8",
+          ),
+        );
+      }
     }
     return snapshotFixture(target);
   } finally {
@@ -657,11 +688,6 @@ async function buildFixture(
         sha256: migrationDigest(canonicalRows(rows)),
       };
     });
-    const triggers = db
-      .prepare(
-        "SELECT name,sql FROM sqlite_master WHERE type='trigger' ORDER BY name",
-      )
-      .all();
     const foreignKeys = names.flatMap((child) =>
       db
         .prepare(`PRAGMA foreign_key_list(${identifier(child)})`)
@@ -717,7 +743,6 @@ async function buildFixture(
       mainPositions: 120,
       unrelatedPositions: 120,
       tables,
-      triggers,
       foreignKeys,
       objects,
       counts,
@@ -906,19 +931,22 @@ const runtimeOptions = {
 };
 
 function populatedMigrationBootstrap(fixture: PopulatedMigrationFixture) {
+  const triggers = fixture.objects.filter(
+    (object) => object.type === "trigger",
+  );
   return JSON.stringify({
     kind: "bootstrap",
     batches: [
       ...migrationFiles(fixture.frontier).map((file) =>
         unstable_splitSqlQuery(readFileSync(file, "utf8")),
       ),
-      fixture.triggers.map(({ name }) => `DROP TRIGGER ${identifier(name)}`),
+      triggers.map(({ name }) => `DROP TRIGGER ${identifier(name)}`),
       [
         "PRAGMA defer_foreign_keys=ON",
         ...fixtureInserts(fixture),
         "PRAGMA defer_foreign_keys=OFF",
       ],
-      fixture.triggers.map(({ sql }) => sql),
+      triggers.map(({ sql }) => z.string().parse(sql)),
     ],
   });
 }
@@ -1354,15 +1382,17 @@ if (
       "0098-market",
       "0099",
       "0100",
+      "0100-observations",
+      "0101",
       "both",
     ])
     .parse(process.argv[4]);
   if (frontier === "both") {
     const fixtures: Partial<Record<Frontier, string>> = {};
-    const terminal = await buildFixture(history, "0100", (fixture) => {
+    const terminal = await buildFixture(history, "0101", (fixture) => {
       fixtures[fixture.frontier] = packFixture(fixture);
     });
-    console.log(JSON.stringify({ ...fixtures, "0100": packFixture(terminal) }));
+    console.log(JSON.stringify({ ...fixtures, "0101": packFixture(terminal) }));
   } else {
     console.log(JSON.stringify(await buildFixture(history, frontier)));
   }

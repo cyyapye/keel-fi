@@ -48,7 +48,7 @@ export function ClosingPriceComparison({
   ticker,
   shareClass,
   price,
-  dailyClose = false,
+  dailyClose,
   observation,
   date,
   following,
@@ -64,7 +64,7 @@ export function ClosingPriceComparison({
   company: string;
   ticker: string;
   shareClass: string;
-  dailyClose?: boolean;
+  dailyClose?: string | undefined;
   observation?: ObservedDailyClose | undefined;
   price: string;
   date: string;
@@ -157,7 +157,8 @@ export function ClosingPriceComparison({
           </Text>
           <Text as="span" variant="supporting">
             {ticker} · {shareClass}
-            {dailyClose && " · Alpha Vantage"}
+            {(observation?.provider ?? dailyClose) &&
+              ` · ${observation?.provider ?? dailyClose}`}
             {observation?.verification === "pending" &&
               ` · Close-based estimates use ${price}/share from ${formatDate(date)} while the share basis is being verified.`}
           </Text>

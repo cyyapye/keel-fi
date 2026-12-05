@@ -55,6 +55,7 @@ function environment(root: string): NodeJS.ProcessEnv {
       "https://keel-preview.example.com/holdings",
     KEEL_PREVIEW_PLAID_SECRET: "synthetic-plaid-secret",
     KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED: syntheticDailyFeed,
+    KEEL_PREVIEW_MASSIVE_API_KEY: "synthetic-massive-key",
     KEEL_PREVIEW_BRAVE_SEARCH_API_KEY: "synthetic-website-search-key",
     KEEL_PREVIEW_QUEUE: "keel-preview-ingestion",
     KEEL_PREVIEW_QUEUE_DLQ: "keel-preview-ingestion-dlq",
@@ -176,7 +177,7 @@ describe("preview deployment configuration", () => {
           "ACCESS_AUD",
           "ACCESS_TEAM_DOMAIN",
           "DEPLOYMENT_SMOKE_TOKEN",
-          "ALPHA_VANTAGE_PERSONAL_FEED",
+          "MASSIVE_PERSONAL_FEED",
           "BRAVE_SEARCH_API_KEY",
           "CONNECTOR_CREDENTIAL_KEY",
           "PLAID_CLIENT_ID",
@@ -211,7 +212,10 @@ describe("preview deployment configuration", () => {
       },
       assets: { run_worker_first: true },
     });
-    expect(apiSecrets).toEqual({
+    expect({
+      ...apiSecrets,
+      MASSIVE_PERSONAL_FEED: JSON.parse(apiSecrets.MASSIVE_PERSONAL_FEED),
+    }).toEqual({
       ACCESS_AUD: "synthetic-preview-audience",
       ACCESS_TEAM_DOMAIN: "team.example.com",
       CONNECTOR_CREDENTIAL_KEY: "a".repeat(43),
@@ -220,7 +224,10 @@ describe("preview deployment configuration", () => {
       PLAID_ENVIRONMENT: "sandbox",
       PLAID_REDIRECT_URI: "https://keel-preview.example.com/holdings",
       PLAID_SECRET: "synthetic-plaid-secret",
-      ALPHA_VANTAGE_PERSONAL_FEED: syntheticDailyFeed,
+      MASSIVE_PERSONAL_FEED: {
+        ...JSON.parse(syntheticDailyFeed),
+        apiKey: "synthetic-massive-key",
+      },
       BRAVE_SEARCH_API_KEY: "synthetic-website-search-key",
     });
     expect(JSON.stringify([apiConfig, webConfig])).not.toContain(
@@ -235,6 +242,10 @@ describe("preview deployment configuration", () => {
     expect((await stat(paths.apiSecretsPath)).mode & 0o777).toBe(0o600);
     expect((await stat(paths.backupPassphrasePath)).mode & 0o777).toBe(0o600);
     const disabled = environment(root);
+    delete disabled.KEEL_PREVIEW_MASSIVE_API_KEY;
+    await expect(writePreviewDeploymentFiles(disabled, root)).rejects.toThrow(
+      "KEEL_PREVIEW_MASSIVE_API_KEY",
+    );
     delete disabled.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED;
     await writePreviewDeploymentFiles(disabled, root);
     expect(

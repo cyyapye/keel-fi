@@ -209,7 +209,7 @@ it("bounds the close review projection for 120 exposures across same-session rev
     for (const count of [2, 24]) {
       await db
         .prepare(
-          `INSERT OR IGNORE INTO exposure_market_observations
+          `INSERT OR IGNORE INTO exposure_market_observations(exposure_id,session_date,observed_at,price_micros)
         SELECT l.exposure_id,'2026-11-20',strftime('%Y-%m-%dT%H:%M:%fZ','2026-11-21', '+'||r.value||' minutes'),50000000+r.value
         FROM exposure_market_listings l CROSS JOIN json_each(?) r WHERE l.exposure_id LIKE 'daily-%'`,
         )
@@ -309,6 +309,13 @@ it("bounds the close review projection for 120 exposures across same-session rev
         instrumentId: instrument,
       }),
     ).rejects.toThrow();
+    await expect(
+      recordOfficialClose(db, {
+        ...q,
+        sourceUrl:
+          "https://api.massive.com/v1/open-close/CDR/2025-01-02?adjusted=false",
+      }),
+    ).rejects.toThrow("cannot supply an official close");
     for (const repeat of [false, true]) {
       measured.reset();
       expect(await importPrices(days, "2025-05-01T13:00:00Z")).toBe(!repeat);

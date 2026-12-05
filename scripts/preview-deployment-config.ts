@@ -50,6 +50,9 @@ const OptionalEnvironmentValue = <T extends z.ZodTypeAny>(schema: T) =>
     schema.optional(),
   );
 const OptionalWatchEnvironmentShape = {
+  KEEL_PREVIEW_MASSIVE_API_KEY: OptionalEnvironmentValue(
+    z.string().trim().min(1).max(256),
+  ),
   KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED: OptionalEnvironmentValue(
     z
       .string()
@@ -86,6 +89,24 @@ const OptionalPlaidEnvironmentShape = {
     z.string().min(1).max(512),
   ),
 } as const;
+
+function validatePriceCredential(
+  value: {
+    KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED?: string | undefined;
+    KEEL_PREVIEW_MASSIVE_API_KEY?: string | undefined;
+  },
+  ctx: z.RefinementCtx,
+) {
+  if (
+    value.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED &&
+    !value.KEEL_PREVIEW_MASSIVE_API_KEY
+  )
+    ctx.addIssue({
+      code: "custom",
+      message:
+        "The configured personal target requires KEEL_PREVIEW_MASSIVE_API_KEY.",
+    });
+}
 
 function validateCompletePlaidEnvironment(
   value: Partial<Record<keyof typeof OptionalPlaidEnvironmentShape, unknown>>,
@@ -144,6 +165,7 @@ export const PreviewDeploymentEnvironmentSchema = z
     ...OptionalPlaidEnvironmentShape,
     ...OptionalWatchEnvironmentShape,
   })
+  .superRefine(validatePriceCredential)
   .superRefine(validateCompletePlaidEnvironment)
   .superRefine((value, ctx) => {
     const writeId = value.KEEL_PREVIEW_AGENT_GOAL_WRITE_SERVICE_SUBJECT;
@@ -183,6 +205,7 @@ const PreviewApiSecretsEnvironmentSchema = z
     ...OptionalPlaidEnvironmentShape,
     ...OptionalWatchEnvironmentShape,
   })
+  .superRefine(validatePriceCredential)
   .superRefine(validateCompletePlaidEnvironment);
 
 type PreviewDeploymentEnvironment = z.infer<
@@ -243,7 +266,10 @@ function apiConfiguration(configuration: PreviewDeploymentEnvironment) {
     vars: {
       ENVIRONMENT: "preview",
       PERSONAL_DAILY_PRICES_ENABLED: String(
-        Boolean(configuration.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED),
+        Boolean(
+          configuration.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED &&
+          configuration.KEEL_PREVIEW_MASSIVE_API_KEY,
+        ),
       ),
       DEPLOYED_GIT_SHA: configuration.GITHUB_SHA,
       ...(configuration.KEEL_PREVIEW_AGENT_READ_SERVICE_SUBJECT
@@ -275,9 +301,10 @@ function apiConfiguration(configuration: PreviewDeploymentEnvironment) {
         "ACCESS_AUD",
         "ACCESS_TEAM_DOMAIN",
         "DEPLOYMENT_SMOKE_TOKEN",
-        ...(configuration.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED === undefined
+        ...(!configuration.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED ||
+        !configuration.KEEL_PREVIEW_MASSIVE_API_KEY
           ? []
-          : ["ALPHA_VANTAGE_PERSONAL_FEED"]),
+          : ["MASSIVE_PERSONAL_FEED"]),
         ...(configuration.KEEL_PREVIEW_BRAVE_SEARCH_API_KEY === undefined
           ? []
           : ["BRAVE_SEARCH_API_KEY"]),
@@ -461,11 +488,18 @@ export async function writePreviewApiSecrets(
         ACCESS_TEAM_DOMAIN: configuration.KEEL_PREVIEW_ACCESS_TEAM_DOMAIN,
         DEPLOYMENT_SMOKE_TOKEN:
           configuration.KEEL_PREVIEW_DEPLOYMENT_SMOKE_TOKEN,
-        ...(configuration.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED === undefined
+        ...(!configuration.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED ||
+        !configuration.KEEL_PREVIEW_MASSIVE_API_KEY
           ? {}
           : {
-              ALPHA_VANTAGE_PERSONAL_FEED:
-                configuration.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED,
+              MASSIVE_PERSONAL_FEED: JSON.stringify({
+                ...PreviewPersonalFeedSchema.parse(
+                  JSON.parse(
+                    configuration.KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED,
+                  ),
+                ),
+                apiKey: configuration.KEEL_PREVIEW_MASSIVE_API_KEY,
+              }),
             }),
         ...(configuration.KEEL_PREVIEW_BRAVE_SEARCH_API_KEY === undefined
           ? {}

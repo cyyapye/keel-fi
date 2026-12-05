@@ -1483,6 +1483,8 @@
     "scripts/populated-migration-d1-cost.test.ts :: populated OLD-schema D1 migration safety > certifies investment-history-v1 from populated 0094_app_access.sql at 24 captures",
     "scripts/populated-migration-d1-cost.test.ts :: populated OLD-schema D1 migration safety > certifies market-proxy-basis-v1 from populated 0098_exposure_closing_prices.sql at 12 captures",
     "scripts/populated-migration-d1-cost.test.ts :: populated OLD-schema D1 migration safety > certifies market-proxy-basis-v1 from populated 0098_exposure_closing_prices.sql at 24 captures",
+    "scripts/populated-migration-d1-cost.test.ts :: populated OLD-schema D1 migration safety > certifies daily-close-source-v1 from populated 0100_observed_daily_closes.sql at 12 captures",
+    "scripts/populated-migration-d1-cost.test.ts :: populated OLD-schema D1 migration safety > certifies daily-close-source-v1 from populated 0100_observed_daily_closes.sql at 24 captures",
     "scripts/populated-migration-d1-cost.test.ts :: populated OLD-schema D1 migration safety > certifies observed-daily-closes-v1 from populated 0099_market_proxy_basis.sql at 12 captures",
     "scripts/populated-migration-d1-cost.test.ts :: populated OLD-schema D1 migration safety > certifies observed-daily-closes-v1 from populated 0099_market_proxy_basis.sql at 24 captures",
     "scripts/populated-migration-d1-cost.test.ts :: populated OLD-schema D1 migration safety > certifies price-metadata-continuation-v1 from populated 0096_economics_snapshot_lookup.sql at 12 captures",

@@ -23,27 +23,39 @@ export const DailyPriceSchema = MarketQuoteSchema.pick({
   priceMicros: true,
 });
 export const ObservedDailyCloseSchema = DailyPriceSchema.extend({
+  provider: z.enum(["Alpha Vantage", "Massive"]).default("Alpha Vantage"),
   verification: z.enum(["pending", "verified"]),
   exposureId: z.string().min(1),
   ticker: z.string().min(1),
 });
 export type ObservedDailyClose = z.infer<typeof ObservedDailyCloseSchema>;
-export const DailyPriceCaptureSchema = z
+export const CapturedPriceSchema = DailyPriceSchema.extend({
+  massiveBar: z.literal(true).optional(),
+});
+const captureShape = z
   .object({
     instrument: z.string().min(1).max(200),
     observedAt: z.iso.datetime(),
-    prices: DailyPriceSchema.array().min(1).max(100),
+    prices: CapturedPriceSchema.array().min(1).max(100),
   })
-  .strict()
-  .refine((capture) => {
-    if (!Number.isFinite(Date.parse(capture.observedAt))) return false;
-    const last = easternTradingDate(new Date(capture.observedAt));
-    return (
-      capture.prices.every((row) => row.date < last) &&
-      new Set(capture.prices.map((row) => row.date)).size ===
-        capture.prices.length
-    );
-  }, "Expected unique completed sessions.");
+  .strict();
+function completedSessions(capture: z.infer<typeof captureShape>) {
+  if (!Number.isFinite(Date.parse(capture.observedAt))) return false;
+  const last = easternTradingDate(new Date(capture.observedAt));
+  return (
+    capture.prices.every((row) => row.date < last) &&
+    new Set(capture.prices.map((row) => row.date)).size ===
+      capture.prices.length
+  );
+}
+export const ProviderDailyCaptureSchema = captureShape.refine(
+  completedSessions,
+  "Expected unique completed sessions.",
+);
+// Cached replay is solely the original Alpha Vantage format. Reject all provider markers.
+export const DailyPriceCaptureSchema = captureShape
+  .extend({ prices: DailyPriceSchema.strict().array().min(1).max(100) })
+  .refine(completedSessions, "Expected unique completed sessions.");
 export const PriceDeploymentSha = z.string().regex(/^[a-f0-9]{40}$/u);
 export const DailyPriceReceiptSchema = z.object({
   day: z.iso.date(),
@@ -60,7 +72,14 @@ export const DailyPriceReceiptSchema = z.object({
   operation: z.string().max(32).optional(),
   httpStatus: z.number().int().min(100).max(599).optional(),
   providerNotice: z.string().max(512).optional(),
-  providerRequests: z.number().int().min(0).max(3).optional(),
+  provider: z.literal("Massive").optional(),
+  backfillFailure: z
+    .object({
+      reason: z.string().max(64),
+      httpStatus: z.number().int().min(100).max(599).optional(),
+    })
+    .optional(),
+  providerRequests: z.number().int().min(0).max(5).optional(),
   expectedSession: z.iso.date().optional(),
   providerSession: z.iso.date().optional(),
   observedSession: z.iso.date().optional(),
@@ -118,10 +137,13 @@ export const PersonalPriceMessage = z.discriminatedUnion("type", [
     })
     .strict(),
 ]);
+export const massiveRequestWindowMs = 60_000;
 export const priceWindowKey = (mode: "collect" | "replay" | "recovery") =>
   mode === "collect"
-    ? "personal-market/daily-window"
-    : `personal-market/daily-${mode}`;
+    ? "personal-market/massive-daily-window"
+    : mode === "recovery"
+      ? "personal-market/massive-daily-recovery"
+      : "personal-market/daily-replay";
 
 export type DailyPrice = z.infer<typeof DailyPriceSchema>;
 
@@ -251,10 +273,21 @@ export function alphaVantageDailyUrl(ticker: string): string {
   return url.toString();
 }
 
+export function massiveDailyUrl(ticker: string, date: string) {
+  return `https://api.massive.com/v1/open-close/${encodeURIComponent(ticker)}/${date}?adjusted=false`;
+}
+
+export function massiveBarsUrl(ticker: string, from: string, to = from) {
+  return `https://api.massive.com/v2/aggs/ticker/${encodeURIComponent(ticker)}/range/1/day/${from}/${to}?adjusted=false`;
+}
+
 export function dailyCloseProvider(
-  quote: Pick<MarketQuote, "ticker" | "sourceUrl">,
+  quote: Pick<MarketQuote, "ticker" | "date" | "sourceUrl">,
 ) {
   return quote.sourceUrl === alphaVantageDailyUrl(quote.ticker)
     ? "Alpha Vantage"
-    : undefined;
+    : quote.sourceUrl === massiveDailyUrl(quote.ticker, quote.date) ||
+        quote.sourceUrl === massiveBarsUrl(quote.ticker, quote.date)
+      ? "Massive"
+      : undefined;
 }

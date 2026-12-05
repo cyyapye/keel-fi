@@ -1918,7 +1918,7 @@ function ExposureView({
                   )}
                   {observation && (
                     <p className="exposure-group__quote">
-                      {observation.ticker} close · Alpha Vantage
+                      {observation.ticker} close · {observation.provider}
                       {observation.verification === "pending" &&
                         (marketReview?.choice === "follow"
                           ? ` · Close-based estimates use ${formatSharePrice(marketReview.quote.priceMicros)}/share from ${formatDate(marketReview.quote.date)}`

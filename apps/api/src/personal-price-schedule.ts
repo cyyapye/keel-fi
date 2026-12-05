@@ -1,14 +1,15 @@
 import { PLAID_INVESTMENTS_DAILY_SYNC_CRON } from "@keel/connectors";
 import {
   DailyPriceFailure,
-  fetchDailyPrices,
-} from "@keel/connectors/alpha-vantage-daily";
+  fetchMassiveDailyClose,
+} from "@keel/connectors/massive-daily";
 import type { z } from "zod";
 import {
   type PersonalPriceMessage,
-  DailyPriceCaptureSchema,
+  ProviderDailyCaptureSchema,
   easternTradingDate,
   priceWindowKey,
+  massiveRequestWindowMs,
   personalPriceTargetKey,
   PriceDeploymentSha,
   PreviewPersonalFeedSchema,
@@ -34,13 +35,11 @@ function previewFeed(env: Env) {
   if (
     env.ENVIRONMENT !== "preview" ||
     env.PERSONAL_DAILY_PRICES_ENABLED !== "true" ||
-    !env.ALPHA_VANTAGE_PERSONAL_FEED ||
+    !env.MASSIVE_PERSONAL_FEED ||
     !PriceDeploymentSha.safeParse(env.DEPLOYED_GIT_SHA).success
   )
     return null;
-  return PreviewPersonalFeedSchema.parse(
-    JSON.parse(env.ALPHA_VANTAGE_PERSONAL_FEED),
-  );
+  return PreviewPersonalFeedSchema.parse(JSON.parse(env.MASSIVE_PERSONAL_FEED));
 }
 
 function readTarget(env: Env, config: Feed) {
@@ -98,8 +97,9 @@ async function storeCapture(
   env: Env,
   config: Feed,
   current: Target,
-  capture: z.infer<typeof DailyPriceCaptureSchema>,
+  capture: z.infer<typeof ProviderDailyCaptureSchema>,
   onlyIfEmpty: boolean,
+  provider: "Alpha Vantage" | "Massive",
 ) {
   const { listing, exposureId, basisKey } = config;
   const listed = capture.prices.filter(
@@ -122,6 +122,7 @@ async function storeCapture(
     capture.observedAt,
     basisKey,
     onlyIfEmpty,
+    provider,
   );
   return {
     changed,
@@ -168,6 +169,24 @@ async function collectPreviewPrices(
   const prior = await env.DOCUMENTS.head(key);
   if (prior && (!prior.customMetadata?.day || prior.customMetadata.day >= day))
     return;
+  // Daily and evening slots share the provider's rolling five-per-minute quota.
+  // Compare-and-swap admits one request group. After the 60s dispatch deadline,
+  // allow the last 12s HTTP request and a full idle minute before another group.
+  const cooldownKey = "personal-market/massive-quota";
+  const cooldown = await env.DOCUMENTS.head(cooldownKey);
+  const next = Date.parse(cooldown?.customMetadata?.nextAllowed ?? "");
+  if (cooldown && (!Number.isFinite(next) || now.getTime() < next)) return;
+  const admitted = await env.DOCUMENTS.put(cooldownKey, crypto.randomUUID(), {
+    onlyIf: cooldown
+      ? { etagMatches: cooldown.etag }
+      : { etagDoesNotMatch: "*" },
+    customMetadata: {
+      nextAllowed: new Date(
+        now.getTime() + massiveRequestWindowMs + 12_000 + 60_000,
+      ).toISOString(),
+    },
+  });
+  if (!admitted) return;
   const metadata = {
     day,
     gitSha: env.DEPLOYED_GIT_SHA!,
@@ -179,6 +198,7 @@ async function collectPreviewPrices(
     JSON.stringify({
       event: "personal_daily_prices",
       ...metadata,
+      provider: "Massive",
       startedAt: now.toISOString(),
       expectedSession,
       status,
@@ -210,20 +230,18 @@ async function collectPreviewPrices(
     latestSession = current.latest;
     stage = "provider_history";
     const { listing, apiKey } = config;
-    const prices = await fetchDailyPrices(
-      listing.ticker,
+    if (!expectedSession || expectedSession < listing.firstSession) {
+      stage = "expected_session";
+      throw new Error("No eligible session.");
+    }
+    const { prices, backfillFailure } = await fetchMassiveDailyClose(
+      listing,
       apiKey,
+      expectedSession,
+      current.latest,
       now,
-      listing.firstSession,
-      "preview",
       () => providerRequests++,
-      async (bars) => {
-        const newest = bars.findLast(
-          (bar) =>
-            bar.date >= listing.firstSession &&
-            isUsEquitySession(bar.date) === true,
-        );
-        if (!newest) return;
+      async (newest) => {
         stage = "record_observation";
         await registerListing(env, config, current);
         await recordObservedDailyClose(
@@ -233,13 +251,14 @@ async function collectPreviewPrices(
           config.basisKey,
           newest,
           now.toISOString(),
+          "Massive",
         );
         observedSession = newest.date;
         stage = "provider_history";
       },
     );
     stage = "capture_validation";
-    const capture = DailyPriceCaptureSchema.parse({
+    const capture = ProviderDailyCaptureSchema.parse({
       instrument: personalInstrument(listing),
       observedAt: now.toISOString(),
       prices,
@@ -250,7 +269,14 @@ async function collectPreviewPrices(
     )
       throw new Error("Missing first session.");
     stage = "record_closes";
-    const stored = await storeCapture(env, config, current, capture, false);
+    const stored = await storeCapture(
+      env,
+      config,
+      current,
+      capture,
+      false,
+      "Massive",
+    );
     // The connector sorts these split-safe bars by session. D1 appends history
     // from firstSession onward and keeps the newest accepted head.
     const newest = stored.latest;
@@ -276,6 +302,7 @@ async function collectPreviewPrices(
         latestSession,
         observedSession,
         providerRequests,
+        backfillFailure,
       });
     }
   } catch (error) {
@@ -418,6 +445,7 @@ export async function handlePersonalPriceMessage(env: Env, message: Message) {
     current,
     capture,
     message.mode === "replay",
+    "Alpha Vantage",
   );
   await write(
     stored.invalidSession
