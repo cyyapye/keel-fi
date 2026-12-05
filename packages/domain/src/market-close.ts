@@ -43,7 +43,10 @@ export const DailyPriceReceiptSchema = z.object({
   day: z.iso.date(),
   gitSha: PriceDeploymentSha.optional(),
   producer: z.enum(["cloudflare-cron", "cloudflare-operator"]).optional(),
-  failedMessageId: z.uuid().optional(),
+  targetKey: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/u)
+    .optional(),
   startedAt: z.iso.datetime().optional(),
   messageId: z.uuid().optional(),
   status: z.enum(["ready", "collecting", "current", "updated", "unavailable"]),
@@ -71,7 +74,7 @@ export const PersonalPriceMessage = z.discriminatedUnion("type", [
       type: z.literal("personal_daily_price_recovery"),
       mode: z.literal("collect"),
       gitSha: PriceDeploymentSha,
-      failedMessageId: z.uuid(),
+      expectedSession: z.iso.date(),
     })
     .strict(),
   personalPriceEnvelope

@@ -12,7 +12,6 @@ exports[`accounts for every runtime timer, network and queue call in the entrypo
   "apps/api/src/deployment-smoke.ts | runDeploymentSmoke | storage | env.DOCUMENTS.get | 81d61a7382f40a86",
   "apps/api/src/deployment-smoke.ts | runDeploymentSmoke | storage | env.DOCUMENTS.head | cca53ff2f9639509",
   "apps/api/src/deployment-smoke.ts | runDeploymentSmoke | storage | env.DOCUMENTS.put | 6ec3574806c7f523",
-  "apps/api/src/personal-price-schedule.ts | collectPreviewPrices | storage | env.DOCUMENTS.get | 31dba565b7d61753",
   "apps/api/src/personal-price-schedule.ts | collectPreviewPrices | storage | env.DOCUMENTS.head | 46684d726d32f547",
   "apps/api/src/personal-price-schedule.ts | collectPreviewPrices | storage | env.DOCUMENTS.put | 429be5aa48ccb89d",
   "apps/api/src/personal-price-schedule.ts | collectPreviewPrices | storage | env.DOCUMENTS.put | 87c317107cd9d6f4",

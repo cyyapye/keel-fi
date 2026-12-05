@@ -55,18 +55,6 @@ it("admits one preview price refresh per day and continues both approved positio
   >();
   const bucket = {
     head: vi.fn((key: string) => Promise.resolve(windows.get(key) ?? null)),
-    get: vi.fn((key: string) => {
-      const stored = windows.get(key);
-      return Promise.resolve(
-        stored
-          ? {
-              ...stored,
-              size: stored.body.length,
-              json: () => Promise.resolve(JSON.parse(stored.body) as unknown),
-            }
-          : null,
-      );
-    }),
     put: vi.fn(
       (
         key: string,
@@ -362,7 +350,7 @@ it("admits one preview price refresh per day and continues both approved positio
       ...scope(),
       mode: "collect" as const,
       type: "personal_daily_price_recovery" as const,
-      failedMessageId,
+      expectedSession: "2026-11-25",
       gitSha: env.DEPLOYED_GIT_SHA!,
     });
     const before = provider.mock.calls.length;
@@ -371,7 +359,7 @@ it("admits one preview price refresh per day and continues both approved positio
     vi.setSystemTime(new Date("2026-11-28T02:00:00Z"));
     const request = recover();
     await send({ ...request, gitSha: "b".repeat(40) });
-    await send({ ...request, failedMessageId: crypto.randomUUID() });
+    await send({ ...request, expectedSession: "2026-11-24" });
     await send({ ...request, targetKey: "b".repeat(64) });
     expect(provider).toHaveBeenCalledTimes(before);
     quotes["2026-11-25"] = { "4. close": "63.55" };
@@ -384,7 +372,7 @@ it("admits one preview price refresh per day and continues both approved positio
     expect(receipt("recovery")).toMatchObject({
       producer: "cloudflare-operator",
       status: "updated",
-      failedMessageId,
+      targetKey,
       expectedSession: "2026-11-25",
       latestSession: "2026-11-25",
       providerRequests: 2,
@@ -395,12 +383,25 @@ it("admits one preview price refresh per day and continues both approved positio
     expect(recovered?.version).toBe(1);
     day("2026-11-30");
     quotes["2026-11-27"] = { "4. close": "64.09" };
-    await collect();
+    quotes["2026-11-29"] = { "4. close": "121.99" };
+    quotes["2026-11-26"] = { "4. close": "117.18" };
+    await expect(collect()).rejects.toThrow("invalid_session");
     expect(receipt("collect")).toMatchObject({
-      status: "updated",
+      status: "unavailable",
       expectedSession: "2026-11-27",
       latestSession: "2026-11-27",
     });
+    const final = (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0];
+    expect(final?.quote.date).toBe("2026-11-27");
+    expect(final?.quote.priceMicros).toBe(64090000);
+    expect(
+      await db
+        .prepare(
+          "SELECT count(*) AS matches FROM exposure_market_closes WHERE exposure_id=? AND session_date IN (?,?)",
+        )
+        .bind(id, "2026-11-26", "2026-11-29")
+        .first<number>("matches"),
+    ).toBe(0);
   } finally {
     vi.unstubAllGlobals();
     vi.useRealTimers();

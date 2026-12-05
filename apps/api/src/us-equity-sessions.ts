@@ -40,6 +40,15 @@ const holidays: Record<string, readonly string[]> = {
   ],
 };
 
+export function isUsEquitySession(date: string): boolean | undefined {
+  const yearHolidays = holidays[date.slice(0, 4)];
+  if (!yearHolidays) return undefined;
+  const weekday = new Date(date + "T00:00:00Z").getUTCDay();
+  return (
+    weekday !== 0 && weekday !== 6 && !yearHolidays.includes(date.slice(5))
+  );
+}
+
 // The morning collector can use only sessions before today's Eastern date.
 export function previousUsEquitySession(
   todayEastern: string,
@@ -48,13 +57,8 @@ export function previousUsEquitySession(
   for (;;) {
     cursor.setUTCDate(cursor.getUTCDate() - 1);
     const date = cursor.toISOString().slice(0, 10);
-    const yearHolidays = holidays[date.slice(0, 4)];
-    if (!yearHolidays) return undefined;
-    if (
-      cursor.getUTCDay() !== 0 &&
-      cursor.getUTCDay() !== 6 &&
-      !yearHolidays.includes(date.slice(5))
-    )
-      return date;
+    const session = isUsEquitySession(date);
+    if (session === undefined) return undefined;
+    if (session) return date;
   }
 }

@@ -1230,22 +1230,26 @@ extend it before 2029. An unknown calendar fails the freshness check. A
 deployment, a triggered cron or a passing synthetic test alone cannot establish
 live feed recovery.
 
-An authorized operator can request one catch-up through the private ingestion
-queue when the previous UTC day's cron ended in a provider or freshness failure.
-Send a `personal_daily_price_recovery` message with mode `collect`, the current
-deployment SHA, target key, instrument, UTC request time, unique message ID and
-the failed cron's message ID. The Worker checks the exact failed receipt and
-conditionally claims `personal-market/daily-recovery`. A duplicate, lost
-acknowledgement or interrupted attempt cannot start more provider requests. The
-cron keeps its original slot. A recovery uses the same provider calls, burst
-policy, duration and D1 budget as the cron. Admission costs one R2 head, one
-bounded cron receipt read and two conditional writes. One queue lookup and one
-push start the operation. Redeliveries after admission read at most one R2 head
-each. Each of the queue's three retries before admission can repeat its two
-bounded R2 reads. Preview with recovery spends at most six provider requests per
-UTC day, or nine including one local profile. On a successful operator receipt,
-verify the deployment SHA, both session dates, the D1 head and the Holdings
-quote.
+An operator can request a pull through the private ingestion queue for the
+current reviewed target. Send a `personal_daily_price_recovery` message with
+mode `collect`, the deployed Git SHA, target digest, instrument, unique message
+ID, UTC request time and exact expected session. The Worker checks the current
+target, revision and preceding Eastern-date session before admission. These
+values bind the operator's request independently of previous cron receipts. Once
+the Eastern date has rolled over the pull shares the regular cron's slot.
+Between UTC and Eastern midnight it can catch up the preceding session once in
+`personal-market/daily-recovery`. The regular slot remains available for the
+newer session the following morning. Each spent or uncertain slot is final.
+
+One queue lookup and one push start the operation. A pull has the same R2,
+provider, duration and D1 budgets as the cron. The queue permits three retries
+after a handler error. Redelivery after admission reads at most one R2 head.
+Preview with an evening catch-up spends at most six provider requests per UTC
+day, or nine including one local profile. Check the operator receipt's target
+digest, deployment SHA and expected session, then verify the D1 head and
+signed-in Holdings quote. Ingestion excludes weekend, holiday and unverified
+session dates before writing any prices. A malformed history can retain valid
+backfill and still fail its freshness check.
 
 A private operator can initialize an empty listing from a verified capture
 through the separate `personal-market/daily-replay` slot. Replay consumes zero

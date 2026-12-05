@@ -7,7 +7,6 @@ import type { z } from "zod";
 import {
   type PersonalPriceMessage,
   DailyPriceCaptureSchema,
-  DailyPriceReceiptSchema,
   easternTradingDate,
   priceWindowKey,
   personalPriceTargetKey,
@@ -19,7 +18,10 @@ import {
   recordPersonalDailyCloses,
 } from "@keel/database/personal-daily-closes";
 import type { Env } from "./types";
-import { previousUsEquitySession } from "./us-equity-sessions";
+import {
+  isUsEquitySession,
+  previousUsEquitySession,
+} from "./us-equity-sessions";
 
 type Message = z.infer<typeof PersonalPriceMessage>;
 type Recovery = Extract<Message, { type: "personal_daily_price_recovery" }>;
@@ -75,6 +77,17 @@ async function storeCapture(
 ) {
   const { listing, exposureId, householdId, basisKey } = config;
   const instrument = personalInstrument(listing);
+  const listed = capture.prices.filter(
+    (row) => row.date >= listing.firstSession,
+  );
+  const prices = listed.filter((row) => isUsEquitySession(row.date) === true);
+  const invalidSession = prices.length !== listed.length;
+  if (
+    !prices.length ||
+    (!current.latest &&
+      !prices.some((row) => row.date === listing.firstSession))
+  )
+    return { changed: false, latest: undefined, invalidSession: true };
   if (!current.registered) {
     await env.DB.prepare(
       `INSERT INTO exposure_market_listings SELECT id,?,?,?,?,?,?,?,'USD' FROM canonical_exposures WHERE id=? AND household_id=? AND canonical_name=? AND exposure_kind='private_company' ON CONFLICT(exposure_id) DO NOTHING`,
@@ -93,15 +106,23 @@ async function storeCapture(
       )
       .run();
   }
-  return recordPersonalDailyCloses(
+  const changed = await recordPersonalDailyCloses(
     env.DB,
     exposureId,
     listing,
-    capture.prices,
+    prices,
     capture.observedAt,
     basisKey,
     onlyIfEmpty,
   );
+  return {
+    changed,
+    latest: prices.reduce(
+      (date, row) => (row.date > date ? row.date : date),
+      prices[0]!.date,
+    ),
+    invalidSession,
+  };
 }
 
 export async function refreshPreviewDailyPrices(
@@ -128,47 +149,29 @@ async function collectPreviewPrices(
   recovery?: Recovery,
 ) {
   const day = now.toISOString().slice(0, 10);
-  const key = priceWindowKey(recovery ? "recovery" : "collect");
+  const easternDay = easternTradingDate(now);
+  const expectedSession = previousUsEquitySession(easternDay);
+  if (recovery && recovery.expectedSession !== expectedSession) return;
+  // Before Eastern midnight a pull targets the preceding session. Preserve the
+  // morning cron's slot for the session that becomes eligible at midnight.
+  const eveningCatchUp = recovery && easternDay !== day;
+  const key = priceWindowKey(eveningCatchUp ? "recovery" : "collect");
   const prior = await env.DOCUMENTS.head(key);
   if (prior && (!prior.customMetadata?.day || prior.customMetadata.day >= day))
     return;
-  if (recovery) {
-    // A private operator can recover yesterday's failed run after the UTC
-    // budget rolls over. Leave the next scheduled collection its own slot.
-    const previousDay = new Date(now.getTime() - 86_400_000)
-      .toISOString()
-      .slice(0, 10);
-    const scheduled = await env.DOCUMENTS.get(priceWindowKey("collect"));
-    if (
-      !scheduled ||
-      scheduled.size > 4096 ||
-      scheduled.customMetadata?.day !== previousDay ||
-      scheduled.customMetadata?.messageId !== recovery.failedMessageId
-    )
-      return;
-    const parsed = DailyPriceReceiptSchema.safeParse(await scheduled.json());
-    if (
-      !parsed.success ||
-      parsed.data.day !== previousDay ||
-      parsed.data.producer !== "cloudflare-cron" ||
-      parsed.data.messageId !== recovery.failedMessageId ||
-      parsed.data.status !== "unavailable" ||
-      !["provider_history", "freshness"].includes(parsed.data.stage)
-    )
-      return;
-  }
   const metadata = {
     day,
     gitSha: env.DEPLOYED_GIT_SHA!,
     producer: recovery ? "cloudflare-operator" : "cloudflare-cron",
     messageId: recovery?.messageId ?? crypto.randomUUID(),
-    ...(recovery ? { failedMessageId: recovery.failedMessageId } : {}),
+    targetKey: await personalPriceTargetKey(config),
   };
   const receipt = (status: string, stage: string, detail?: object) =>
     JSON.stringify({
       event: "personal_daily_prices",
       ...metadata,
       startedAt: now.toISOString(),
+      expectedSession,
       status,
       stage,
       ...detail,
@@ -186,7 +189,6 @@ async function collectPreviewPrices(
   let stage = "target_lookup";
   let providerRequests = 0;
   let latestSession: string | null = null;
-  const expectedSession = previousUsEquitySession(easternTradingDate(now));
   let failure: string | undefined;
   let body: string;
   try {
@@ -218,22 +220,18 @@ async function collectPreviewPrices(
     )
       throw new Error("Missing first session.");
     stage = "record_closes";
-    const changed = await storeCapture(env, config, current, capture, false);
+    const stored = await storeCapture(env, config, current, capture, false);
     // The connector sorts these split-safe bars by session. D1 appends history
     // from firstSession onward and keeps the newest accepted head.
-    const newest = capture.prices.at(-1)!.date;
-    if (
-      newest >= listing.firstSession &&
-      (!latestSession || newest > latestSession)
-    )
+    const newest = stored.latest;
+    if (newest && (!latestSession || newest > latestSession))
       latestSession = newest;
     stage = "freshness";
-    if (
-      !expectedSession ||
-      newest !== expectedSession ||
-      latestSession !== expectedSession
-    ) {
-      failure = expectedSession ? "missing_session" : "unknown_calendar";
+    if (!expectedSession) failure = "unknown_calendar";
+    else if (stored.invalidSession) failure = "invalid_session";
+    else if (newest !== expectedSession || latestSession !== expectedSession)
+      failure = "missing_session";
+    if (failure) {
       body = receipt("unavailable", stage, {
         reason: failure,
         expectedSession,
@@ -242,7 +240,7 @@ async function collectPreviewPrices(
         providerRequests,
       });
     } else {
-      body = receipt(changed ? "updated" : "current", "complete", {
+      body = receipt(stored.changed ? "updated" : "current", "complete", {
         expectedSession,
         latestSession,
         providerRequests,
@@ -281,7 +279,7 @@ async function collectPreviewPrices(
 
 export async function handlePersonalPriceMessage(env: Env, message: Message) {
   // The deployment may still have a previously admitted delivery in flight. Only the
-  // Worker cron can open a new collection. Saved captures use the separate replay slot.
+  // private Worker pull and the cron can start collection. Replay uses a separate slot.
   if (
     message.mode === "collect" &&
     message.type === "personal_daily_price_claim"
@@ -381,12 +379,17 @@ export async function handlePersonalPriceMessage(env: Env, message: Message) {
     await write(receipt("unavailable", "capture_validation"), "complete");
     return;
   }
-  const changed = await storeCapture(
+  const stored = await storeCapture(
     env,
     config,
     current,
     capture,
     message.mode === "replay",
   );
-  await write(receipt(changed ? "updated" : "current", "complete"), "complete");
+  await write(
+    stored.invalidSession
+      ? receipt("unavailable", "capture_validation")
+      : receipt(stored.changed ? "updated" : "current", "complete"),
+    "complete",
+  );
 }
