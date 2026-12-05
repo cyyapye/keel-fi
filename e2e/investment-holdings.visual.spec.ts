@@ -1741,7 +1741,7 @@ test("valuation readback lands quietly on the exposure and aligns its quote with
   await page.goto(`/holdings?exposure=${exposureId}`);
   await expect(group.getByText(/\$25.00\/share · Aug 19, 2026/u)).toBeVisible();
   await expect(group.getByText(/BCN close · Alpha Vantage/u)).toContainText(
-    "Estimates use $50.00/share from Aug 18, 2026",
+    "Close-based estimates use $50.00/share from Aug 18, 2026",
   );
   await captureDesignReview(
     page,

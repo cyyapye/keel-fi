@@ -1921,7 +1921,7 @@ function ExposureView({
                       {observation.ticker} close · Alpha Vantage
                       {observation.verification === "pending" &&
                         (marketReview?.choice === "follow"
-                          ? ` · Estimates use ${formatSharePrice(marketReview.quote.priceMicros)}/share from ${formatDate(marketReview.quote.date)}`
+                          ? ` · Close-based estimates use ${formatSharePrice(marketReview.quote.priceMicros)}/share from ${formatDate(marketReview.quote.date)}`
                           : " · Pending share-basis verification")}
                     </p>
                   )}
