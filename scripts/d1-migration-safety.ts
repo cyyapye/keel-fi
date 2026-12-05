@@ -453,15 +453,22 @@ export function readMigrationSafetyRegistry(root = process.cwd()) {
       "Baseline must cover the exact terminal checked-in migration frontier",
     );
   if (
-    registry.baseline.id !== "observed-daily-closes-schema-v1" ||
-    registry.baseline.frontier !== "0100_observed_daily_closes.sql" ||
+    registry.baseline.id !== "daily-close-source-schema-v1" ||
+    registry.baseline.frontier !== "0101_daily_close_source.sql" ||
     registry.baseline.fixture !== "public-holding-history-v1"
   )
     throw new Error(
       "New baseline frontier needs an implemented fixture and canonical runner, not a metadata-only approval",
     );
   if (
-    registry.cases.length !== 11 ||
+    registry.cases.length !== 12 ||
+    registry.cases[11]?.id !== "daily-close-source-v1" ||
+    registry.cases[11].frontier !== "0100_observed_daily_closes.sql" ||
+    registry.cases[11].fixture !== "public-holding-history-v1" ||
+    !same(
+      registry.cases[11].migrations.map((m) => m.name),
+      ["0101_daily_close_source.sql"],
+    ) ||
     registry.cases[10]?.id !== "observed-daily-closes-v1" ||
     registry.cases[10].frontier !== "0099_market_proxy_basis.sql" ||
     registry.cases[10].fixture !== "public-holding-history-v1" ||
@@ -669,6 +676,16 @@ export function validateMigrationSafetyReceipt(
       );
     validateFootprint(actual.scenarios, review.histories, false);
     if (
+      review.id === "daily-close-source-v1" &&
+      actual.scenarios.some(
+        (s) =>
+          (s.tableRows.exposure_market_observations ?? 0) < 240 * s.history,
+      )
+    )
+      throw new Error(
+        "Daily close provenance needs populated observation history",
+      );
+    if (
       (review.id === "public-source-reviews-v1" ||
         review.id === "public-inventory-v1") &&
       actual.scenarios.some(
@@ -711,7 +728,8 @@ export function validateMigrationSafetyReceipt(
           scenario.rowsRead > review.maxRowsRead ||
           scenario.rowsWritten > review.maxRowsWritten ||
           scenario.inboundForeignKeyPlans !==
-            (review.id === "market-proxy-basis-v1"
+            (review.id === "market-proxy-basis-v1" ||
+            review.id === "daily-close-source-v1"
               ? "nullable-column-and-trigger-no-table-dml"
               : review.id === "public-source-reviews-v1" ||
                   review.id === "public-inventory-v1" ||

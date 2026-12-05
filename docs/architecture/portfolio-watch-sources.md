@@ -155,7 +155,7 @@ ingestion and valuation logic as a trusted close event.
    pricing requires a compatible documented basis. Private units without a
    conversion ratio can track price changes from a reviewed SPV value using the
    proxy decision above. Keep the share quantity unknown in that case.
-3. Use Alpha Vantage for the delayed daily-price pilot. Request the compact
+3. The loopback pilot uses Alpha Vantage. Request the compact
    `TIME_SERIES_DAILY` history and take the raw `4. close` for a completed
    trading date. An offer price, intraday trade or price inferred from a
    brokerage balance is ineligible. Record the provider, session date and price
@@ -228,18 +228,25 @@ the choice, the app imports the remaining available sessions from the same
 provider response. Later refreshes follow the ordinary schedule. The walkthrough
 and daily feed use the same persistent valuation and GP records. The existing
 13:00 UTC Cloudflare Cron Trigger collects the configured instrument and records
-the latest completed raw close in Preview D1 before checking splits. Holdings
-can display that dated observation independently. Only verified pre-split
-history advances the SPV valuation price. A confirmed split requires a
+the latest completed regular-session Massive close in Preview D1 before checking
+splits. Holdings can display that dated observation independently. Only verified
+pre-split history advances the SPV valuation price. A confirmed split requires a
 reconciled share basis before those estimates can advance past it. The Worker
-claims the existing private R2 daily slot before it contacts the provider. The
-protected Preview environment secret `KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED`
-supplies the API key, confirmed listing, household, canonical exposure, and
-reviewed share-basis key. Removing that deployment input disables the feed on
-the next deployment. A matching listing can collect prices before an eligible
-position follows it. Adoption requires an exposure decision covering positions
-with matching share terms. Additional listings require separate identity
-confirmation.
+claims its private Massive R2 daily slot before it contacts the provider. The
+protected Preview environment retains its confirmed target in
+`KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED`. Deployment replaces the legacy
+credential with `KEEL_PREVIEW_MASSIVE_API_KEY` and installs the resulting
+`MASSIVE_PERSONAL_FEED` Worker secret. A configured target requires a Massive
+key at deployment preflight. Each daily run uses the
+[dated ticker overview](https://massive.com/docs/rest/stocks/tickers/ticker-overview),
+[unadjusted daily ticker summary](https://massive.com/docs/rest/stocks/aggregates/daily-ticker-summary)
+and
+[split history](https://massive.com/docs/rest/stocks/corporate-actions/splits).
+The stable listing identity preserves the reviewed share basis and existing
+position decisions. Each observation and verified revision retains its source. A
+matching listing can collect prices before an eligible position follows it.
+Adoption requires an exposure decision covering positions with matching share
+terms. Additional listings require separate identity confirmation.
 
 For recovery of an empty listing during an outage, an authorized operator can
 run `pnpm tsx scripts/replay-preview-daily-prices.ts`. Supply the previously
@@ -249,7 +256,8 @@ through the private operator environment. The command uses
 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `KEEL_PREVIEW_QUEUE` and
 `KEEL_PREVIEW_R2_BUCKET` to submit the capture and check its private receipt.
 Replay makes zero provider calls. Inspect `personal-market/daily-replay` for
-recovery or `personal-market/daily-window` for ordinary collection.
+cached Alpha Vantage replay or `personal-market/massive-daily-window` for
+ordinary collection.
 
 ## Check cadence
 

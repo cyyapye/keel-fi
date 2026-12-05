@@ -127,6 +127,17 @@ const triggerUpgrades = [
     tables: 167,
     schemaObjects: 840,
   },
+  {
+    id: "daily-close-source-v1",
+    frontier: "0100_observed_daily_closes.sql",
+    oldFixture: "0100-observations",
+    newFixture: "0101",
+    migration: "0101_daily_close_source.sql",
+    statements: 1,
+    changedNames: ["exposure_market_observations"],
+    tables: 167,
+    schemaObjects: 840,
+  },
 ] as const;
 const completedRegressions = new Set<number>();
 const baselineScenarios: MigrationSafetyBaselineScenario[] = [];
@@ -735,10 +746,14 @@ describe("populated OLD-schema D1 migration safety", () => {
           ),
         );
         expect(pending).toHaveLength(upgrade.statements);
+        const sourceUpgrade = review.id === "daily-close-source-v1";
         const proxyUpgrade = review.id === "market-proxy-basis-v1";
         expect(
           pending.every(
             (sql) =>
+              (sourceUpgrade &&
+                sql.replace(/--[^\n]*/gu, "").trim() ===
+                  "ALTER TABLE exposure_market_observations ADD COLUMN source_url TEXT;") ||
               (proxyUpgrade &&
                 sql.replace(/--[^\n]*/gu, "").trim() ===
                   "ALTER TABLE exposure_market_members ADD COLUMN proxy_basis_json TEXT") ||
@@ -774,7 +789,17 @@ describe("populated OLD-schema D1 migration safety", () => {
         expect(
           manualSnapshot[snapshots.columns.indexOf("realized_value_minor")],
         ).toBeNull();
-        if (proxyUpgrade) {
+        if (sourceUpgrade) {
+          const name = "exposure_market_observations";
+          const before = fixture.tables.find((t) => t.name === name)!;
+          const after = terminal.tables.find((t) => t.name === name)!;
+          expect(before.rows.length).toBeGreaterThanOrEqual(240 * history);
+          expect(after.columns).toEqual([...before.columns, "source_url"]);
+          expect(after.rows).toEqual(before.rows.map((row) => [...row, null]));
+          expect(terminal.tables.filter((t) => t.name !== name)).toEqual(
+            fixture.tables.filter((t) => t.name !== name),
+          );
+        } else if (proxyUpgrade) {
           const member = "exposure_market_members";
           const oldMembers = fixture.tables.find((t) => t.name === member)!;
           const newMembers = terminal.tables.find((t) => t.name === member)!;
@@ -817,16 +842,16 @@ describe("populated OLD-schema D1 migration safety", () => {
         const changedNames = new Set<string>(upgrade.changedNames);
         if (review.id === "economics-snapshot-lookup-v1") {
           const name = "holding_position_economics_proposals_integrity_insert";
-          const prior = fixture.triggers.find(
+          const prior = fixture.objects.find(
             (trigger) => trigger.name === name,
           )!;
-          const next = terminal.triggers.find(
+          const next = terminal.objects.find(
             (trigger) => trigger.name === name,
           )!;
           const lookup = "FROM holding_import_applications candidate\n";
-          expect(prior.sql.split(lookup)).toHaveLength(2);
+          expect(prior.sql!.split(lookup)).toHaveLength(2);
           expect(next.sql).toBe(
-            prior.sql.replace(
+            prior.sql!.replace(
               lookup,
               "FROM holding_import_applications candidate INDEXED BY holding_import_applications_position_applied_idx\n",
             ),
@@ -1069,7 +1094,7 @@ describe("populated OLD-schema D1 migration safety", () => {
             inboundForeignKeyPlans:
               review.id === "observed-daily-closes-v1"
                 ? "indexed-new-tables-no-parent-rebuild"
-                : proxyUpgrade
+                : proxyUpgrade || sourceUpgrade
                   ? "nullable-column-and-trigger-no-table-dml"
                   : review.id === "price-metadata-continuation-v1"
                     ? "indexed-current-head-backfill-no-parent-rebuild"
@@ -1104,14 +1129,14 @@ describe("populated OLD-schema D1 migration safety", () => {
     it(`certifies the unchanged applied-schema baseline with no pending SQL at ${history} captures`, async () => {
       if (
         registry.baseline.fixture !== "public-holding-history-v1" ||
-        registry.baseline.frontier !== "0100_observed_daily_closes.sql" ||
-        registry.cases.length !== 11 ||
+        registry.baseline.frontier !== "0101_daily_close_source.sql" ||
+        registry.cases.length !== 12 ||
         registry.cases[0]?.id !== "distribution-reviews-v1"
       )
         throw new Error(
           "New frontier needs an implemented baseline and OLD-schema upgrade runner, not a metadata-only approval",
         );
-      const fixture = await populatedMigrationFixture(history, "0100");
+      const fixture = await populatedMigrationFixture(history, "0101");
       const runtime = await populatedMigrationDatabase(fixture);
       let scenario: MigrationSafetyBaselineScenario;
       try {

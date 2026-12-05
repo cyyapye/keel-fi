@@ -367,7 +367,9 @@ export async function recordOfficialClose(db: D1Database, raw: unknown) {
   const q = OfficialCloseSchema.parse(raw);
   if (
     q.instrumentId.startsWith(personalDailyInstrumentPrefix) ||
-    new URL(q.sourceUrl).hostname === "www.alphavantage.co"
+    ["www.alphavantage.co", "api.massive.com", "api.polygon.io"].includes(
+      new URL(q.sourceUrl).hostname,
+    )
   )
     throw new Error("A daily-price source cannot supply an official close.");
   if (Date.parse(q.observedAt) > Date.now())

@@ -135,7 +135,7 @@ export function MarketCloseReview({
               setError("");
             }}
             observation={observation}
-            dailyClose={Boolean(dailyCloseProvider(review.quote))}
+            dailyClose={dailyCloseProvider(review.quote)}
             company={review.name}
             ticker={review.quote.ticker}
             shareClass={review.quote.shareClass}

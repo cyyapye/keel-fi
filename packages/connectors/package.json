@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./massive-daily": "./src/massive-daily.ts",
     "./alpha-vantage-daily": "./src/alpha-vantage-daily.ts"
   },
   "scripts": {

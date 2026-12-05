@@ -16,6 +16,7 @@ const roots = [
   "scripts/ingestion-dlq-redrive.ts",
   "scripts/preview-deployment-storage.ts",
   "scripts/replay-preview-daily-prices.ts",
+  "scripts/personal-price-sync.ts",
   "scripts/preview-deployment-smoke.ts",
 ];
 const configuration = ts.readConfigFile("tsconfig.json", (file) =>

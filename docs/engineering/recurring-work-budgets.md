@@ -1184,32 +1184,32 @@ is added.
 
 ## Personal daily prices
 
-The loopback personal-prices profile checks on startup and at 10:00 UTC. The
-configured personal Preview uses its API Worker's 13:00 UTC cron. Each admits
-one instrument per daily window. The raw daily close is fetched first, then
-split history. A successful pair uses two provider requests, separated by at
-least 1.2 seconds. If the provider explicitly reports its one-request-per-second
-limit, local waits a randomized 30–50 seconds and Preview waits 120 seconds
-before repeating that request once. This gives the two producers distinct
-recovery times and spreads retries among independent local profiles. A competing
-refresh on the same key has time to finish without depending on synchronized
-clocks. A burst notice may quote the daily allowance. Other daily-limit
-messages, outages and repeated refusals stop the refresh. A request may not
-start past the admitted UTC day. Each HTTP request is limited to 96 KiB and 12
-seconds. Backfill is bounded to 100 completed dates. One local profile and one
-Preview normally spend four of the provider's 25 calls per UTC day, at most six
-on a throttled day, leaving at least 19. Each additional independent local
-profile can spend up to three more. Including both waits and the HTTP timeouts,
-local is bounded to 87.2 seconds and Preview to 157.2 seconds. Its 120-second
-deadline gives the scheduled local child over 27 seconds for startup and
-ingestion after the five-second Keychain lookup. Cached replay retains its
-60-second deadline. With both disabled, idle-day D1, storage and provider costs
-are zero.
+The loopback personal-prices profile uses its own Alpha Vantage credential on
+startup and at 10:00 UTC. It requests up to 100 daily bars and split history,
+with a 1.2-second pause and at most one 30–50 second randomized burst retry. The
+maximum is three requests per local profile per UTC day.
 
-A scheduled Preview run reads one R2 head and conditionally claims the rolling
-`personal-market/daily-window` before one indexed target lookup or any provider
-request. A duplicate reads only the head. Competing invocations may attempt a
-losing conditional write. Empty targets and provider refusals write one terminal
+The personal Preview API Worker's 13:00 UTC cron uses Massive Stocks Basic. The
+Worker requests the dated ticker identity, then the unadjusted regular session
+close, then splits and a bounded unadjusted daily-bar history. The identity must
+match the reviewed issuer, ticker, US exchange and USD common stock. The dated
+close is recorded before the split check. An empty listing also needs its
+first-session close, which costs one additional request when the dates differ.
+The ceiling is four requests and 48 seconds of provider time per pull, each
+limited to 12 seconds and 96 KiB. HTTP errors, including 429, spend the slot
+with no provider retry. Split coverage must connect the new session to the
+previously verified share basis within the plan's two-year history. A split or
+coverage gap holds the valuation at the last verified close. Disabled feeds
+spend zero provider calls.
+
+A scheduled Preview run reads its R2 window head and conditionally claims the
+rolling `personal-market/massive-daily-window` before one indexed target lookup
+or any provider request. A second R2 head and conditional write on a shared
+Massive key space request groups at least 132 seconds apart across both UTC and
+Eastern window boundaries. Each group stops dispatch after 60 seconds. A
+cooldown leaves the daily slot available for a later request. A duplicate of a
+spent slot reads only its head. Competing invocations may attempt a losing
+conditional write. Empty targets and provider refusals write one terminal
 receipt. Interrupted attempts still spend the daily slot. Success adds the
 existing two ingestion round trips and one indexed insert on first registration.
 Preview stores at most one new raw observation per pull (one indexed insert and
@@ -1220,15 +1220,12 @@ developer shell.
 
 The final conditional put records the Worker revision, start time, provider
 request count, expected US equity session, observed session when available and
-latest split-verified valuation session. The private receipt includes the
-failing operation, available HTTP status and up to 512 characters of the
-provider notice with the request key, URLs and email addresses redacted. The
-scheduled error omits the provider text. The ordinary run uses zero queue
-messages and zero receipt polls. A provider refusal or missing expected close
-fails the scheduled invocation after the other scheduled workloads settle. A
-notice quoting a plan allowance alone does not establish quota exhaustion or
-earn a retry. The last verified close remains available and verified backfill
-can be saved on a stale response.
+latest split-verified valuation session. The private receipt names the provider,
+failing operation, reason and available HTTP status. Ordinary collection uses
+zero queue messages and zero receipt polls. A provider refusal or missing
+expected close fails the scheduled invocation after the other scheduled
+workloads settle. The original provider's receipts and immutable history remain
+independently identifiable.
 
 Verify each live repair against a Cloudflare-produced receipt, the dated D1 head
 and the same quote in signed-in Holdings. At the 13:00 UTC run the expected date
@@ -1246,18 +1243,18 @@ target, revision and preceding Eastern-date session before admission. These
 values bind the operator's request independently of previous cron receipts. Once
 the Eastern date has rolled over the pull shares the regular cron's slot.
 Between UTC and Eastern midnight it can catch up the preceding session once in
-`personal-market/daily-recovery`. The regular slot remains available for the
-newer session the following morning. Each spent or uncertain slot is final.
+`personal-market/massive-daily-recovery`. The regular slot remains available for
+the newer session the following morning. Each spent or uncertain slot is final.
 
 One queue lookup and one push start the operation. A pull has the same R2,
 provider, duration and D1 budgets as the cron. The queue permits three retries
 after a handler error. Redelivery after admission reads at most one R2 head.
-Preview with an evening catch-up spends at most six provider requests per UTC
-day, or nine including one local profile. Check the operator receipt's target
-digest, deployment SHA and expected session, then verify the D1 head and
-signed-in Holdings quote. Ingestion excludes weekend, holiday and unverified
-session dates before writing any prices. A malformed history can retain valid
-backfill and still fail its freshness check.
+Preview with an evening catch-up spends at most ten Massive requests per UTC
+day. The ordinary four-request run fits the five-per-minute Basic quota. Check
+the operator receipt's target digest, deployment SHA and expected session, then
+verify the D1 head and signed-in Holdings quote. The dated summary must match
+the exact expected session; an unexpected date never reaches the observation or
+valuation head.
 
 A private operator can initialize an empty listing from a verified capture
 through the separate `personal-market/daily-replay` slot. Replay consumes zero

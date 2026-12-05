@@ -1638,6 +1638,7 @@ test("valuation readback lands quietly on the exposure and aligns its quote with
       ticker: quote.ticker,
       date: quote.date,
       priceMicros: quote.priceMicros,
+      provider: "Alpha Vantage",
       verification: "verified",
     },
   ];
@@ -1735,12 +1736,13 @@ test("valuation readback lands quietly on the exposure and aligns its quote with
       ticker: quote.ticker,
       date: "2026-08-19",
       priceMicros: 25_000_000,
+      provider: "Massive",
       verification: "pending",
     },
   ];
   await page.goto(`/holdings?exposure=${exposureId}`);
   await expect(group.getByText(/\$25.00\/share · Aug 19, 2026/u)).toBeVisible();
-  await expect(group.getByText(/BCN close · Alpha Vantage/u)).toContainText(
+  await expect(group.getByText(/BCN close · Massive/u)).toContainText(
     "Close-based estimates use $50.00/share from Aug 18, 2026",
   );
   await captureDesignReview(
@@ -1753,6 +1755,7 @@ test("valuation readback lands quietly on the exposure and aligns its quote with
     (route) => route.fulfill({ json: respond() }),
   );
   await change.click();
+  await expect(page.locator(".valuation-comparison")).toContainText("Massive");
   await expect(
     page.getByText(
       /Close-based estimates use \$50.00\/share from Aug 18, 2026/u,
@@ -1782,6 +1785,7 @@ test("valuation readback lands quietly on the exposure and aligns its quote with
       ticker: quote.ticker,
       date: quote.date,
       priceMicros: quote.priceMicros,
+      provider: "Alpha Vantage",
       verification: "verified",
     },
   ];
