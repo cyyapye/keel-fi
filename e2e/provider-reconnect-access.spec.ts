@@ -82,6 +82,9 @@ test(
         .map((index) => `import { ready${index} } from "./part-${index}.js";`)
         .join("\n") +
         `export default class SyntheticRFB extends EventTarget {
+        sendKey(keysym) {
+          document.querySelector("#synthetic-keys").textContent += keysym.toString(16) + " ";
+        }
         constructor(target, url, options) {
           super();
           if (![${modules.map((index) => `ready${index}`).join(",")}].every(Boolean))
@@ -89,6 +92,9 @@ test(
           const stream = new WebSocket(url, options.wsProtocols || []);
           stream.addEventListener("open", () => {
             target.textContent = "Synthetic authenticated viewer";
+            const keys = document.createElement("output");
+            keys.id = "synthetic-keys";
+            target.append(keys);
             this.dispatchEvent(new Event("connect"));
             // noVNC decodes compressed frames and cursors through data images.
             const frame = new Image();
@@ -236,7 +242,7 @@ test(
         outgoing.end();
       });
       await page.goto(`${origin}/${web.accessToken}.html`);
-      await expect(page.getByRole("status")).toHaveCount(0);
+      await expect(page.getByText("Opening Tokenfolio…")).toBeHidden();
       await expect(
         page.getByText("Synthetic authenticated viewer"),
       ).toBeVisible();
@@ -249,6 +255,48 @@ test(
       ).toEqual([255, 0, 0, 255]);
       expect(requestedProtocols).toEqual(["binary"]);
       expect(requestedModules).toEqual(["/core/rfb.js"]);
+      const showKeyboard = page.getByRole("button", { name: "Show keyboard" });
+      const input = page.getByLabel("Type into the selected remote field");
+      await frame.tap();
+      await showKeyboard.tap();
+      await expect(input).toBeFocused();
+      // Mobile IMEs and password-manager paste can commit text without keydown.
+      await page.keyboard.insertText("a@💡");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("Enter");
+      const sentKeys = page.locator("#synthetic-keys");
+      await expect(sentKeys).toHaveText("61 40 101f4a1 ff08 ff0d");
+      await expect(input).toHaveValue(" ");
+      await page.getByRole("button", { name: "Hide keyboard" }).tap();
+      await expect(input).toBeHidden();
+      await expect(input).toHaveValue("");
+      await showKeyboard.tap();
+      await expect(input).toBeFocused();
+      // Phone keyboards can express deletion solely as an editing operation.
+      await input.evaluate((field) =>
+        field.dispatchEvent(
+          new InputEvent("beforeinput", {
+            inputType: "deleteContentBackward",
+            cancelable: true,
+          }),
+        ),
+      );
+      await expect(sentKeys).toHaveText("61 40 101f4a1 ff08 ff0d ff08");
+      for (const exitKey of ["Escape", "Shift+Tab"]) {
+        await page.keyboard.press(exitKey);
+        await expect(showKeyboard).toBeFocused();
+        await expect(input).toBeHidden();
+        await page.keyboard.press("Enter");
+        await expect(input).toBeFocused();
+      }
+      await expect(sentKeys).toHaveText("61 40 101f4a1 ff08 ff0d ff08");
+      for (const socket of sockets) socket.destroy();
+      await expect(
+        page.getByText(/This reconnect session has ended/),
+      ).toBeVisible();
+      await expect(frame).toBeHidden();
+      await expect(input).toBeHidden();
+      await expect(input).toHaveValue("");
     } finally {
       await gateway?.close();
       for (const socket of sockets) socket.destroy();

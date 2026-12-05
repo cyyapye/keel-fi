@@ -587,16 +587,27 @@ function remoteBrowserHtml(
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
     <meta name="referrer" content="no-referrer">
     ${REMOTE_BROWSER_READY_MARKER}
     <title>Reconnect ${label}</title>
     <style>
-      html, body, #screen { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #f7f4ee; }
-      #status { position: fixed; inset: 0; display: grid; place-items: center; color: #262139; font: 600 16px system-ui, sans-serif; }
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #f7f4ee; }
+      body { display: flex; flex-direction: column; font: 16px system-ui, sans-serif; color: #262139; }
+      #screen { flex: 1; min-height: 0; }
+      #keyboard-tools { position: relative; padding: 4px 8px; border-bottom: 1px solid #d3cfc8; }
+      #keyboard-toggle { min-height: 44px; padding: 0 14px; border: 1px solid #706b78; border-radius: 6px; background: white; color: inherit; font: inherit; }
+      #keyboard-tools:focus-within #keyboard-toggle { outline: 2px solid #54446d; outline-offset: 1px; }
+      #keyboard-input { position: absolute; top: 6px; left: 8px; width: 1px; height: 1px; opacity: 0; pointer-events: none; font-size: 16px; }
+      #status { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; background: #f7f4ee; color: #262139; font: 600 16px system-ui, sans-serif; }
+      [hidden] { display: none !important; }
     </style>
   </head>
   <body>
+    <div id="keyboard-tools" hidden>
+      <button type="button" id="keyboard-toggle" aria-controls="keyboard-input" aria-expanded="false">Show keyboard</button>
+      <input id="keyboard-input" type="password" inputmode="text" enterkeyhint="enter" aria-label="Type into the selected remote field" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" tabindex="-1" hidden>
+    </div>
     <div id="screen"></div>
     <div id="status" role="status">Opening ${label}…</div>
     <script type="module" nonce="${scriptNonce}">
@@ -610,12 +621,96 @@ function remoteBrowserHtml(
       rfb.scaleViewport = true;
       rfb.resizeSession = true;
       rfb.viewOnly = false;
-      rfb.addEventListener("connect", () => status.remove());
+      const tools = document.querySelector("#keyboard-tools");
+      const toggle = document.querySelector("#keyboard-toggle");
+      const input = document.querySelector("#keyboard-input");
+      function fitKeyboardViewport() {
+        document.body.style.height = !input.hidden && window.visualViewport
+          ? window.visualViewport.height + "px" : "";
+      }
+      window.visualViewport?.addEventListener("resize", fitKeyboardViewport);
+      // One disposable space lets phone IMEs delete backwards even after a
+      // committed edit has been sent and cleared from the local field.
+      const pad = " ";
+      const special = { Backspace: 0xff08, Tab: 0xff09, Enter: 0xff0d, Delete: 0xffff };
+      function closeKeyboard() {
+        input.hidden = true;
+        input.value = "";
+        toggle.textContent = "Show keyboard";
+        toggle.setAttribute("aria-expanded", "false");
+        fitKeyboardViewport();
+      }
+      toggle.addEventListener("click", () => {
+        if (!input.hidden) {
+          closeKeyboard();
+          toggle.focus();
+          return;
+        }
+        input.hidden = false;
+        input.value = pad;
+        toggle.textContent = "Hide keyboard";
+        toggle.setAttribute("aria-expanded", "true");
+        input.focus({ preventScroll: true });
+        input.setSelectionRange(1, 1);
+        fitKeyboardViewport();
+      });
+      // Safari can blur the input before the toggle's click. Only an explicit
+      // toggle or a tap back into the desktop changes its expanded state.
+      input.addEventListener("blur", () => { input.value = ""; });
+      screen.addEventListener("pointerdown", closeKeyboard, true);
+      window.addEventListener("pagehide", closeKeyboard);
+      input.addEventListener("keydown", event => {
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key === "Escape" || (event.key === "Tab" && event.shiftKey)) {
+          event.preventDefault();
+          closeKeyboard();
+          toggle.focus();
+        } else if (Object.hasOwn(special, event.key)) {
+          event.preventDefault();
+          rfb.sendKey(special[event.key], event.key);
+        }
+      });
+      const editKeys = {
+        deleteContentBackward: "Backspace", deleteContentForward: "Delete",
+        insertParagraph: "Enter", insertLineBreak: "Enter",
+      };
+      input.addEventListener("beforeinput", event => {
+        if (!event.cancelable || event.isComposing || !Object.hasOwn(editKeys, event.inputType)) return;
+        event.preventDefault();
+        const key = editKeys[event.inputType];
+        rfb.sendKey(special[key], key);
+      });
+      function flushInput(event) {
+        if (input.hidden) return;
+        const value = input.value;
+        input.value = pad;
+        input.setSelectionRange(1, 1);
+        if (event && Object.hasOwn(editKeys, event.inputType)) {
+          const key = editKeys[event.inputType];
+          rfb.sendKey(special[key], key);
+          return;
+        }
+        const text = event?.data ?? (value.startsWith(pad) ? value.slice(1) : value);
+        for (const character of text) {
+          const point = character.codePointAt(0);
+          if (point >= 32) rfb.sendKey(point <= 255 ? point : 0x01000000 + point);
+        }
+      }
+      input.addEventListener("input", event => { if (!event.isComposing) flushInput(event); });
+      input.addEventListener("compositionend", () => setTimeout(flushInput, 0));
+      rfb.addEventListener("connect", () => {
+        status.hidden = true;
+        tools.hidden = !(navigator.maxTouchPoints || matchMedia("(any-pointer: coarse)").matches);
+      });
       rfb.addEventListener("credentialsrequired", () => {
         rfb.sendCredentials({ password: ${JSON.stringify(password)} });
       });
       rfb.addEventListener("disconnect", () => {
+        closeKeyboard();
+        tools.hidden = true;
+        screen.hidden = true;
         status.textContent = "This reconnect session has ended. You can close this window.";
+        status.hidden = false;
       });
     </script>
   </body>

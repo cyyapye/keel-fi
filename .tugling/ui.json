@@ -25,6 +25,7 @@
     "playwright.config.ts",
     "scripts/browser-test-lanes.ts",
     "scripts/browser-test-server.ts",
+    "scripts/provider-browser-reconnect.ts",
     "scripts/browser-test-readiness.ts",
     "scripts/lint-typecheck.mjs",
     "scripts/lint-ui-css.mjs",
