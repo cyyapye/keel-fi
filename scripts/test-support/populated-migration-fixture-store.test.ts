@@ -55,7 +55,6 @@ it("rejects stale, changed, unowned and incomplete expected migration inputs bef
           .digest("hex"),
       },
     ],
-    triggers: [],
     objects: [],
     foreignKeys: [],
     counts: { synthetic_rows: values.length },

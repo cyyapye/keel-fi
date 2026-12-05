@@ -312,6 +312,7 @@ it("bounds the close review projection for 120 exposures across same-session rev
     await expect(
       recordOfficialClose(db, {
         ...q,
+        exposureId: revised.exposureId,
         sourceUrl:
           "https://api.massive.com/v1/open-close/CDR/2025-01-02?adjusted=false",
       }),
