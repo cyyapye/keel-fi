@@ -42,11 +42,22 @@ export const PriceDeploymentSha = z.string().regex(/^[a-f0-9]{40}$/u);
 export const DailyPriceReceiptSchema = z.object({
   day: z.iso.date(),
   gitSha: PriceDeploymentSha.optional(),
-  producer: z.literal("cloudflare-cron").optional(),
+  producer: z.enum(["cloudflare-cron", "cloudflare-operator"]).optional(),
+  targetKey: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/u)
+    .optional(),
+  startedAt: z.iso.datetime().optional(),
   messageId: z.uuid().optional(),
   status: z.enum(["ready", "collecting", "current", "updated", "unavailable"]),
   reason: z.string().max(64).optional(),
   operation: z.string().max(32).optional(),
+  httpStatus: z.number().int().min(100).max(599).optional(),
+  providerNotice: z.string().max(512).optional(),
+  providerRequests: z.number().int().min(0).max(3).optional(),
+  expectedSession: z.iso.date().optional(),
+  providerSession: z.iso.date().optional(),
+  latestSession: z.iso.date().nullable().optional(),
   stage: z.string().max(80),
 });
 
@@ -58,6 +69,14 @@ const personalPriceEnvelope = z.object({
   instrument: z.string().min(1).max(200),
 });
 export const PersonalPriceMessage = z.discriminatedUnion("type", [
+  personalPriceEnvelope
+    .extend({
+      type: z.literal("personal_daily_price_recovery"),
+      mode: z.literal("collect"),
+      gitSha: PriceDeploymentSha,
+      expectedSession: z.iso.date(),
+    })
+    .strict(),
   personalPriceEnvelope
     .extend({ type: z.literal("personal_daily_price_claim") })
     .strict(),
@@ -80,6 +99,7 @@ export const PersonalPriceMessage = z.discriminatedUnion("type", [
         "notice",
         "burst",
         "quota",
+        "rate_limit_notice",
         "key",
         "subscription",
         "invalid_data",
@@ -91,10 +111,10 @@ export const PersonalPriceMessage = z.discriminatedUnion("type", [
     })
     .strict(),
 ]);
-export const priceWindowKey = (mode: "collect" | "replay") =>
+export const priceWindowKey = (mode: "collect" | "replay" | "recovery") =>
   mode === "collect"
     ? "personal-market/daily-window"
-    : "personal-market/daily-replay";
+    : `personal-market/daily-${mode}`;
 
 export type DailyPrice = z.infer<typeof DailyPriceSchema>;
 

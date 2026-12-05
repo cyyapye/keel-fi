@@ -52,12 +52,14 @@ export class DailyPriceFailure extends Error {
       | "notice"
       | "burst"
       | "quota"
+      | "rate_limit_notice"
       | "key"
       | "subscription"
       | "invalid_data"
       | "history_limit"
       | "no_completed_session",
     readonly httpStatus?: number,
+    readonly privateNotice?: string,
   ) {
     super(
       reason === "no_completed_session"
@@ -71,7 +73,7 @@ async function alphaVantageResponse(
   operation: DailyOperation,
   symbol: string,
   apiKey: string,
-): Promise<unknown> {
+) {
   const url = new URL("https://www.alphavantage.co/query");
   url.search = new URLSearchParams({
     function: operation,
@@ -103,7 +105,10 @@ async function alphaVantageResponse(
     body += decoder.decode(part.value, { stream: true });
   }
   try {
-    return JSON.parse(body + decoder.decode()) as unknown;
+    return {
+      data: JSON.parse(body + decoder.decode()) as unknown,
+      status: response.status,
+    };
   } catch {
     throw new DailyPriceFailure(operation, "body");
   }
@@ -123,6 +128,42 @@ const statedAllowance =
 
 const statedBurst =
   /^(?:you (?:have )?(?:exceeded|reached) (?:the|your) (?:API |rate )?limit of|please limit (?:requests )?to) (?:1|one) (?:API )?(?:request|call) per second$/iu;
+
+// An advertised allowance alone says nothing about remaining requests.
+const exhaustedQuota =
+  /^(?:(?:your |the )?daily (?:quota|limit)(?: of \d+ (?:requests|calls)(?: per day)?)? (?:has been |is )?(?:exhausted|reached|exceeded)|you (?:have )?(?:used all of|exhausted|reached|exceeded) your daily (?:quota|limit)(?: of \d+ (?:requests|calls))?|all \d+ (?:requests|calls) per 24 hours have been used)$/iu;
+
+// Only the private operator receipt gets the excerpt. Do not include it in
+// Error.message, Worker logs, or a price observation.
+function privateNoticeExcerpt(parts: (string | undefined)[], apiKey: string) {
+  return parts
+    .filter(Boolean)
+    .join(" ")
+    .replaceAll(apiKey, "[redacted]")
+    .replace(/\b(?:apikey|api_key|token)\s*=\s*\S+/giu, "[redacted]")
+    .trim()
+    .split(/\s+/u)
+    .map((word) => (/https?:\/\/|@/iu.test(word) ? "[redacted]" : word))
+    .join(" ")
+    .slice(0, 512);
+}
+
+function noticeReason(message: string, burst: boolean) {
+  if (burst) return "burst";
+  if (/invalid.{0,30}(?:key|token)|(?:key|token).{0,30}invalid/iu.test(message))
+    return "key";
+  if (/premium endpoint|premium api function/iu.test(message))
+    return "subscription";
+  if (
+    message
+      .split(/[.!?;\n]+/u)
+      .some((sentence) => exhaustedQuota.test(sentence.trim()))
+  )
+    return "quota";
+  if (/per day|daily.*(?:limit|quota)|rate limit/iu.test(message))
+    return "rate_limit_notice";
+  return "notice";
+}
 
 function canRetryBurst(response: unknown) {
   const notice = providerNotice.safeParse(response);
@@ -153,6 +194,7 @@ export async function fetchDailyPrices(
   now: Date,
   firstSession: string,
   feed: "local" | "preview" = "local",
+  onRequest?: (operation: DailyOperation) => void,
 ) {
   const endOfDay = new Date(now);
   endOfDay.setUTCHours(24, 0, 0, 0);
@@ -168,13 +210,15 @@ export async function fetchDailyPrices(
       await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
     if (Date.now() >= endOfDay.getTime())
       throw new Error("The daily price window has ended.");
-    let response: unknown;
+    let result: Awaited<ReturnType<typeof alphaVantageResponse>>;
     try {
-      response = await alphaVantageResponse(operation, symbol, apiKey);
+      onRequest?.(operation);
+      result = await alphaVantageResponse(operation, symbol, apiKey);
     } catch (error) {
       if (error instanceof DailyPriceFailure) throw error;
       throw new DailyPriceFailure(operation, "transport");
     }
+    const response = result.data;
     const burst = canRetryBurst(response);
     if (!recovered && burst) {
       // Two 12-second HTTP deadlines and the normal pause fit in 30s.
@@ -187,23 +231,21 @@ export async function fetchDailyPrices(
           : 30_000 + Math.floor(Math.random() * 20_000);
       return request(operation, backoffMs);
     }
-    if (burst) throw new DailyPriceFailure(operation, "burst");
     const notice = providerNotice.safeParse(response).data;
-    const message = [notice?.Information, notice?.Note]
+    const parts = [notice?.Information, notice?.Note];
+    const message = parts
+      .map((part) =>
+        part?.replace(providerGreeting, "").replace(upgradeFooter, "").trim(),
+      )
       .filter(Boolean)
       .join(" ");
-    if (message) {
-      const reason =
-        /invalid.{0,30}(?:key|token)|(?:key|token).{0,30}invalid/iu.test(
-          message,
-        )
-          ? "key"
-          : /premium endpoint|premium api function/iu.test(message)
-            ? "subscription"
-            : /per day|daily.*limit|daily.*quota/iu.test(message)
-              ? "quota"
-              : "notice";
-      throw new DailyPriceFailure(operation, reason);
+    if (notice?.Information || notice?.Note) {
+      throw new DailyPriceFailure(
+        operation,
+        noticeReason(message, burst),
+        result.status,
+        feed === "preview" ? privateNoticeExcerpt(parts, apiKey) : undefined,
+      );
     }
     return response;
   }

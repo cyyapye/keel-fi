@@ -1211,10 +1211,45 @@ request. A duplicate reads only the head. Competing invocations may attempt a
 losing conditional write. Empty targets and provider refusals write one terminal
 receipt. Interrupted attempts still spend the daily slot. Success adds the
 existing two ingestion round trips and one indexed insert on first registration.
-The final conditional put records the Worker revision, producer, UTC day and
-outcome. The ordinary run uses zero queue messages and zero receipt polls.
-Verify the Worker receipt and the matching dated D1 close after deployment. A
-provider refusal retains the most recent verified close.
+The final conditional put records the Worker revision, start time, provider
+request count, expected US equity session and latest stored session. The private
+receipt includes the failing operation, available HTTP status and up to 512
+characters of the provider notice with the request key, URLs and email addresses
+redacted. The scheduled error omits the provider text. The ordinary run uses
+zero queue messages and zero receipt polls. A provider refusal or missing
+expected close fails the scheduled invocation after the other scheduled
+workloads settle. A notice quoting a plan allowance alone does not establish
+quota exhaustion or earn a retry. The last verified close remains available and
+verified backfill can be saved on a stale response.
+
+Verify each live repair against a Cloudflare-produced receipt, the dated D1 head
+and the same quote in signed-in Holdings. At the 13:00 UTC run the expected date
+is the preceding US equity session. Early closes count, weekends and published
+full-day closures do not. Update the calendar for exceptional closures and
+extend it before 2029. An unknown calendar fails the freshness check. A
+deployment, a triggered cron or a passing synthetic test alone cannot establish
+live feed recovery.
+
+An operator can request a pull through the private ingestion queue for the
+current reviewed target. Send a `personal_daily_price_recovery` message with
+mode `collect`, the deployed Git SHA, target digest, instrument, unique message
+ID, UTC request time and exact expected session. The Worker checks the current
+target, revision and preceding Eastern-date session before admission. These
+values bind the operator's request independently of previous cron receipts. Once
+the Eastern date has rolled over the pull shares the regular cron's slot.
+Between UTC and Eastern midnight it can catch up the preceding session once in
+`personal-market/daily-recovery`. The regular slot remains available for the
+newer session the following morning. Each spent or uncertain slot is final.
+
+One queue lookup and one push start the operation. A pull has the same R2,
+provider, duration and D1 budgets as the cron. The queue permits three retries
+after a handler error. Redelivery after admission reads at most one R2 head.
+Preview with an evening catch-up spends at most six provider requests per UTC
+day, or nine including one local profile. Check the operator receipt's target
+digest, deployment SHA and expected session, then verify the D1 head and
+signed-in Holdings quote. Ingestion excludes weekend, holiday and unverified
+session dates before writing any prices. A malformed history can retain valid
+backfill and still fail its freshness check.
 
 A private operator can initialize an empty listing from a verified capture
 through the separate `personal-market/daily-replay` slot. Replay consumes zero

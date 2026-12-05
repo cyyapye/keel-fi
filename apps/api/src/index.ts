@@ -11,11 +11,14 @@ async function handleScheduled(
   controller: ScheduledController,
   env: Env,
 ): Promise<void> {
-  await Promise.all([
+  const workloads = await Promise.allSettled([
     refreshPreviewDailyPrices(controller, env),
     handleInvestmentSyncScheduled(controller, env),
     handlePortfolioWatchScheduled(controller, env),
   ]);
+  for (const workload of workloads) {
+    if (workload.status === "rejected") throw workload.reason;
+  }
 }
 
 export default {
