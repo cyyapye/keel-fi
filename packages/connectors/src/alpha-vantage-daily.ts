@@ -195,6 +195,7 @@ export async function fetchDailyPrices(
   firstSession: string,
   feed: "local" | "preview" = "local",
   onRequest?: (operation: DailyOperation) => void,
+  observePrices?: (prices: readonly DailyPrice[]) => Promise<void>,
 ) {
   const endOfDay = new Date(now);
   endOfDay.setUTCHours(24, 0, 0, 0);
@@ -249,12 +250,19 @@ export async function fetchDailyPrices(
     }
     return response;
   }
+  const prices = parseDailyPrices(
+    await request("TIME_SERIES_DAILY"),
+    symbol,
+    easternTradingDate(now),
+  );
+  // Persist raw market evidence before split verification can fail or time out.
+  await observePrices?.(prices);
   const splitResponse = z
     .object({
       symbol: z.literal(symbol),
       data: z.array(z.object({ effective_date: z.iso.date() })).max(500),
     })
-    .safeParse(await request("SPLITS"));
+    .safeParse(await request("SPLITS", 1_200));
   if (!splitResponse.success)
     throw new DailyPriceFailure("SPLITS", "invalid_data");
   const split = splitResponse.data.data
@@ -262,10 +270,10 @@ export async function fetchDailyPrices(
     .filter((d) => d >= firstSession)
     .sort()[0];
   // After a split, raw prices and the original share allocation use different units.
-  const cutoff = easternTradingDate(now);
-  return parseDailyPrices(
-    await request("TIME_SERIES_DAILY", 1_200),
-    symbol,
-    split && split < cutoff ? split : cutoff,
-  );
+  const verified = split
+    ? prices.filter((price) => price.date < split)
+    : prices;
+  if (!verified.length)
+    throw new DailyPriceFailure("SPLITS", "no_completed_session");
+  return verified;
 }

@@ -22,6 +22,12 @@ export const DailyPriceSchema = MarketQuoteSchema.pick({
   date: true,
   priceMicros: true,
 });
+export const ObservedDailyCloseSchema = DailyPriceSchema.extend({
+  verification: z.enum(["pending", "verified"]),
+  exposureId: z.string().min(1),
+  ticker: z.string().min(1),
+});
+export type ObservedDailyClose = z.infer<typeof ObservedDailyCloseSchema>;
 export const DailyPriceCaptureSchema = z
   .object({
     instrument: z.string().min(1).max(200),
@@ -57,6 +63,7 @@ export const DailyPriceReceiptSchema = z.object({
   providerRequests: z.number().int().min(0).max(3).optional(),
   expectedSession: z.iso.date().optional(),
   providerSession: z.iso.date().optional(),
+  observedSession: z.iso.date().optional(),
   latestSession: z.iso.date().nullable().optional(),
   stage: z.string().max(80),
 });
@@ -171,6 +178,10 @@ export const MarketReviewSchema = z.object({
       enrolled: z.boolean(),
     }),
   ),
+});
+export const MarketCloseReadSchema = z.object({
+  reviews: MarketReviewSchema.array(),
+  observations: ObservedDailyCloseSchema.array(),
 });
 export type MarketReview = z.infer<typeof MarketReviewSchema>;
 export const MarketDecisionInput = z

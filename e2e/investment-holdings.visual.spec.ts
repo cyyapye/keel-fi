@@ -1606,35 +1606,44 @@ test("valuation readback lands quietly on the exposure and aligns its quote with
     shareBasis: { key: "common", unitsPerOriginal: 1 },
     date: "2026-08-18",
     priceMicros: 50_000_000,
-    sourceUrl: "https://example.com/first-close",
+    sourceUrl:
+      "https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol=BCN",
   };
-  await page.route("**/api/exposure-closes", (route) =>
-    route.fulfill({
-      json: [
-        {
-          exposureId,
-          name: "Beacon Robotics",
-          quote,
-          firstDate: quote.date,
-          firstPriceMicros: quote.priceMicros,
-          read: true,
-          readVersion: 1,
-          version: 1,
-          choice: "follow",
-          token: "saved",
-          positions: [
-            {
-              id: "position_invested_amount_8",
-              name: "Synthetic Beacon SPV",
-              quantityMicros: 1_000_000,
-              valueMinor: 5000,
-              previousMinor: 4000,
-              enrolled: true,
-            },
-          ],
-        },
-      ],
-    }),
+  const review = {
+    exposureId,
+    name: "Beacon Robotics",
+    quote,
+    firstDate: quote.date,
+    firstPriceMicros: quote.priceMicros,
+    read: true,
+    readVersion: 1,
+    version: 1,
+    choice: "follow",
+    token: "saved",
+    positions: [
+      {
+        id: "position_invested_amount_8",
+        name: "Synthetic Beacon SPV",
+        quantityMicros: 1_200_000_000,
+        valueMinor: 6_000_000,
+        previousMinor: 4_000_000,
+        enrolled: true,
+      },
+    ],
+  };
+  let reviews = [review];
+  let observations = [
+    {
+      exposureId,
+      ticker: quote.ticker,
+      date: quote.date,
+      priceMicros: quote.priceMicros,
+      verification: "verified",
+    },
+  ];
+  const respond = () => ({ reviews, observations });
+  await page.route("**/api/exposure-closes?observations=1", (route) =>
+    route.fulfill({ json: respond() }),
   );
   await page.goto(`/holdings?exposure=${exposureId}`);
   const group = page.getByRole("listitem", {
@@ -1663,6 +1672,11 @@ test("valuation readback lands quietly on the exposure and aligns its quote with
     Math.abs(quoteCenter - (await change.evaluate(textCenter))),
   ).toBeLessThanOrEqual(2);
 
+  await captureDesignReview(
+    page,
+    "verified-close-reference.png",
+    '[data-exposure-id="' + exposureId + '"]',
+  );
   const positionRow = page
     .getByRole("list", { name: "Beacon Robotics positions" })
     .getByRole("listitem")
@@ -1714,4 +1728,70 @@ test("valuation readback lands quietly on the exposure and aligns its quote with
   // Click the row padding, outside its text and chevron.
   await positionRow.click({ position: { x: 3, y: 3 } });
   await expect(page).toHaveURL((url) => url.pathname + url.search === href);
+  // A close may be visible before the share basis used for estimates is verified.
+  observations = [
+    {
+      exposureId,
+      ticker: quote.ticker,
+      date: "2026-08-19",
+      priceMicros: 25_000_000,
+      verification: "pending",
+    },
+  ];
+  await page.goto(`/holdings?exposure=${exposureId}`);
+  await expect(group.getByText(/\$25.00\/share · Aug 19, 2026/u)).toBeVisible();
+  await expect(group.getByText(/BCN close · Alpha Vantage/u)).toContainText(
+    "Close-based estimates use $50.00/share from Aug 18, 2026",
+  );
+  await captureDesignReview(
+    page,
+    "observed-close-holdings.png",
+    '[data-exposure-id="' + exposureId + '"]',
+  );
+  await page.route(
+    "**/api/exposure-closes/" + exposureId + "?observations=1",
+    (route) => route.fulfill({ json: respond() }),
+  );
+  await change.click();
+  await expect(
+    page.getByText(
+      /Close-based estimates use \$50.00\/share from Aug 18, 2026/u,
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Position values" }),
+  ).toContainText("$60,000");
+  await captureDesignReview(
+    page,
+    "observed-close-review.png",
+    ".valuation-comparison",
+  );
+  await page.getByRole("combobox", { name: "Source for 1 position" }).click();
+  await expect(
+    page.getByRole("option", { name: "Follow BCN daily closes" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "Restore prior sources" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  // A verified quote stays visible even when there are no eligible positions.
+  reviews = [];
+  observations = [
+    {
+      exposureId,
+      ticker: quote.ticker,
+      date: quote.date,
+      priceMicros: quote.priceMicros,
+      verification: "verified",
+    },
+  ];
+  await page.goto(`/holdings?exposure=${exposureId}`);
+  await expect(group.getByText(/\$50.00\/share · Aug 18, 2026/u)).toBeVisible();
+  await expect(group.getByText("BCN close · Alpha Vantage")).toBeVisible();
+  await expect(change).toHaveCount(0);
+  await captureDesignReview(
+    page,
+    "verified-without-eligible-positions.png",
+    '[data-exposure-id="' + exposureId + '"]',
+  );
 });

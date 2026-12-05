@@ -29,7 +29,7 @@ function renderExposures(
 ) {
   return renderToStaticMarkup(
     <InvestmentHoldings
-      market={{ reviews: null, error: "" }}
+      market={{ reviews: null, observations: [], error: "" }}
       acceptedCashAccounts={[]}
       activeExposureTab={activeExposureTab}
       data={data}

@@ -1,5 +1,8 @@
 import type { ComponentProps } from "react";
-import type { CloseProxyBasis } from "@keel/domain/market-close";
+import type {
+  CloseProxyBasis,
+  ObservedDailyClose,
+} from "@keel/domain/market-close";
 import {
   Field,
   Select,
@@ -46,6 +49,7 @@ export function ClosingPriceComparison({
   shareClass,
   price,
   dailyClose = false,
+  observation,
   date,
   following,
   positions,
@@ -61,6 +65,7 @@ export function ClosingPriceComparison({
   ticker: string;
   shareClass: string;
   dailyClose?: boolean;
+  observation?: ObservedDailyClose | undefined;
   price: string;
   date: string;
   following: boolean;
@@ -144,10 +149,17 @@ export function ClosingPriceComparison({
         </Field>
         <div className="valuation-comparison__quote">
           <Text as="strong" variant="primary">
-            {price}/share · <time dateTime={date}>{formatDate(date)}</time>
+            {observation ? formatSharePrice(observation.priceMicros) : price}
+            /share ·{" "}
+            <time dateTime={observation?.date ?? date}>
+              {formatDate(observation?.date ?? date)}
+            </time>
           </Text>
           <Text as="span" variant="supporting">
             {ticker} · {shareClass}
+            {dailyClose && " · Alpha Vantage"}
+            {observation?.verification === "pending" &&
+              ` · Close-based estimates use ${price}/share from ${formatDate(date)} while the share basis is being verified.`}
           </Text>
         </div>
       </div>
@@ -227,7 +239,7 @@ export function ClosingPriceComparison({
       </table>
       <Text as="span" variant="supporting">
         {choice === "follow"
-          ? `${indexNote}Future closes update ${positions.length === 1 ? "this position" : "these positions"} automatically.`
+          ? `${indexNote}${observation?.verification === "pending" ? "Verified closes" : "Future closes"} update ${positions.length === 1 ? "this position" : "these positions"} automatically.`
           : `Each position uses its ${following ? "prior" : "current"} valuation source.`}
       </Text>
     </div>

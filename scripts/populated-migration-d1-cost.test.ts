@@ -112,6 +112,21 @@ const triggerUpgrades = [
     tables: 166,
     schemaObjects: 837,
   },
+  {
+    id: "observed-daily-closes-v1",
+    frontier: "0099_market_proxy_basis.sql",
+    oldFixture: "0099",
+    newFixture: "0100",
+    migration: "0100_observed_daily_closes.sql",
+    statements: 3,
+    changedNames: [
+      "exposure_market_observations",
+      "exposure_market_observations_no_delete",
+      "exposure_market_observations_no_update",
+    ],
+    tables: 167,
+    schemaObjects: 840,
+  },
 ] as const;
 const completedRegressions = new Set<number>();
 const baselineScenarios: MigrationSafetyBaselineScenario[] = [];
@@ -781,6 +796,17 @@ describe("populated OLD-schema D1 migration safety", () => {
           expect(terminal.tables.filter((t) => t.name !== member)).toEqual(
             fixture.tables.filter((t) => t.name !== member),
           );
+        } else if (review.id === "observed-daily-closes-v1") {
+          expect(
+            terminal.tables.find(
+              (t) => t.name === "exposure_market_observations",
+            )?.rows,
+          ).toEqual([]);
+          expect(
+            terminal.tables.filter(
+              (t) => t.name !== "exposure_market_observations",
+            ),
+          ).toEqual(fixture.tables);
         } else {
           expect(
             terminal.tables.filter(
@@ -1040,11 +1066,14 @@ describe("populated OLD-schema D1 migration safety", () => {
             rowsWritten: cost.rowsWritten,
             measuredFromFirstStatement: true,
             counterSource: "local-workerd-d1-meta",
-            inboundForeignKeyPlans: proxyUpgrade
-              ? "nullable-column-and-trigger-no-table-dml"
-              : review.id === "price-metadata-continuation-v1"
-                ? "indexed-current-head-backfill-no-parent-rebuild"
-                : "not-applicable-trigger-only-no-table-dml",
+            inboundForeignKeyPlans:
+              review.id === "observed-daily-closes-v1"
+                ? "indexed-new-tables-no-parent-rebuild"
+                : proxyUpgrade
+                  ? "nullable-column-and-trigger-no-table-dml"
+                  : review.id === "price-metadata-continuation-v1"
+                    ? "indexed-current-head-backfill-no-parent-rebuild"
+                    : "not-applicable-trigger-only-no-table-dml",
             completeSequence: "preparation-through-cleanup",
             physicalIntegrity: "unsupported-in-local-d1",
           });
@@ -1075,14 +1104,14 @@ describe("populated OLD-schema D1 migration safety", () => {
     it(`certifies the unchanged applied-schema baseline with no pending SQL at ${history} captures`, async () => {
       if (
         registry.baseline.fixture !== "public-holding-history-v1" ||
-        registry.baseline.frontier !== "0099_market_proxy_basis.sql" ||
-        registry.cases.length !== 10 ||
+        registry.baseline.frontier !== "0100_observed_daily_closes.sql" ||
+        registry.cases.length !== 11 ||
         registry.cases[0]?.id !== "distribution-reviews-v1"
       )
         throw new Error(
           "New frontier needs an implemented baseline and OLD-schema upgrade runner, not a metadata-only approval",
         );
-      const fixture = await populatedMigrationFixture(history, "0099");
+      const fixture = await populatedMigrationFixture(history, "0100");
       const runtime = await populatedMigrationDatabase(fixture);
       let scenario: MigrationSafetyBaselineScenario;
       try {
@@ -1194,8 +1223,8 @@ describe("populated OLD-schema D1 migration safety", () => {
           ],
         );
         expect(preservation).toEqual({
-          tablesPreserved: 166,
-          schemaObjectsPreserved: 837,
+          tablesPreserved: 167,
+          schemaObjectsPreserved: 840,
           foreignKeyViolations: 0,
         });
         scenario = MigrationSafetyBaselineScenarioSchema.parse({

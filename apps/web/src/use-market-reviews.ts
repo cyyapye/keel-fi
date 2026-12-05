@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
 import {
+  MarketCloseReadSchema,
   MarketReviewSchema,
+  type ObservedDailyClose,
   type MarketReview,
 } from "@keel/domain/market-close";
 import { requestKeel } from "./api-request";
-export function useMarketReviews(id?: string | null, scope?: "active") {
+export function useMarketReviews(
+  id?: string | null,
+  scope?: "active",
+  includeObservations = false,
+) {
   const [reviews, setReviews] = useState<MarketReview[] | null>(null);
+  const [observations, setObservations] = useState<ObservedDailyClose[]>([]);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -13,10 +20,14 @@ export function useMarketReviews(id?: string | null, scope?: "active") {
     const controller = new AbortController();
     async function read() {
       try {
+        const query = new URLSearchParams();
+        if (scope) query.set("scope", scope);
+        if (includeObservations) query.set("observations", "1");
+        const path = id
+          ? "/api/exposure-closes/" + encodeURIComponent(id)
+          : "/api/exposure-closes";
         const response = await requestKeel(
-          id
-            ? `/api/exposure-closes/${encodeURIComponent(id)}${scope ? "?scope=active" : ""}`
-            : "/api/exposure-closes",
+          path + (query.size ? "?" + query.toString() : ""),
           {
             signal: controller.signal,
           },
@@ -25,9 +36,16 @@ export function useMarketReviews(id?: string | null, scope?: "active") {
           throw new Error(
             "Closing-price reviews could not be loaded. Reload to try again.",
           );
-        const rows = MarketReviewSchema.array().parse(await response.json());
+        const data: unknown = await response.json();
+        const result = includeObservations
+          ? MarketCloseReadSchema.parse(data)
+          : {
+              reviews: MarketReviewSchema.array().parse(data),
+              observations: [],
+            };
         if (!controller.signal.aborted) {
-          setReviews(rows);
+          setReviews(result.reviews);
+          setObservations(result.observations);
           setError("");
         }
       } catch (err) {
@@ -48,6 +66,11 @@ export function useMarketReviews(id?: string | null, scope?: "active") {
       controller.abort();
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [id, revision, scope]);
-  return { reviews, error, refresh: () => setRevision((n) => n + 1) };
+  }, [id, revision, scope, includeObservations]);
+  return {
+    reviews,
+    observations,
+    error,
+    refresh: () => setRevision((n) => n + 1),
+  };
 }

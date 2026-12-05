@@ -83,8 +83,8 @@ export const MigrationSafetyBaselineScenarioSchema = z
   .object({
     ...commonScenario,
     history: z.literal(24),
-    tablesPreserved: z.literal(166),
-    schemaObjectsPreserved: z.literal(837),
+    tablesPreserved: z.literal(167),
+    schemaObjectsPreserved: z.literal(840),
     validation: z.literal("applied-schema-preservation"),
     migrationMeasurement: z.literal("not-applicable-no-pending-sql"),
     inboundForeignKeyPlans: z.literal("observed-existing-index-and-scan-plans"),
@@ -223,6 +223,7 @@ export const IMPLEMENTED_BASELINE_TABLES: readonly string[] = [
   "exposure_market_listings",
   "exposure_market_members",
   "exposure_market_news_reads",
+  "exposure_market_observations",
   "forecast_outputs",
   "forecast_snapshots",
   "goal_forecast_snapshots",
@@ -350,7 +351,7 @@ const digest = (value: string | Uint8Array) =>
 const same = (left: unknown, right: unknown) =>
   JSON.stringify(left) === JSON.stringify(right);
 const baselineTableNamesDigest =
-  "0988dde5656c47b75087ec3e2d0473e3ac62231fd19c2b33d1894288281d6140";
+  "f469dff426220812732c4031f52c71ace9616d2a5cb0e3b3a3026ad794b46f01";
 const safetySources = [
   "package.json",
   "pnpm-lock.yaml",
@@ -452,15 +453,22 @@ export function readMigrationSafetyRegistry(root = process.cwd()) {
       "Baseline must cover the exact terminal checked-in migration frontier",
     );
   if (
-    registry.baseline.id !== "market-proxy-basis-schema-v1" ||
-    registry.baseline.frontier !== "0099_market_proxy_basis.sql" ||
+    registry.baseline.id !== "observed-daily-closes-schema-v1" ||
+    registry.baseline.frontier !== "0100_observed_daily_closes.sql" ||
     registry.baseline.fixture !== "public-holding-history-v1"
   )
     throw new Error(
       "New baseline frontier needs an implemented fixture and canonical runner, not a metadata-only approval",
     );
   if (
-    registry.cases.length !== 10 ||
+    registry.cases.length !== 11 ||
+    registry.cases[10]?.id !== "observed-daily-closes-v1" ||
+    registry.cases[10].frontier !== "0099_market_proxy_basis.sql" ||
+    registry.cases[10].fixture !== "public-holding-history-v1" ||
+    !same(
+      registry.cases[10].migrations.map((m) => m.name),
+      ["0100_observed_daily_closes.sql"],
+    ) ||
     registry.cases[9]?.id !== "market-proxy-basis-v1" ||
     registry.cases[9].frontier !== "0098_exposure_closing_prices.sql" ||
     registry.cases[9].fixture !== "public-holding-history-v1" ||
@@ -686,7 +694,8 @@ export function validateMigrationSafetyReceipt(
         "Price metadata migration needs populated main and unrelated quote histories",
       );
     if (
-      review.id === "market-proxy-basis-v1" &&
+      (review.id === "market-proxy-basis-v1" ||
+        review.id === "observed-daily-closes-v1") &&
       actual.scenarios.some(
         (s) =>
           (s.tableRows.exposure_market_members ?? 0) < 240 ||
@@ -709,6 +718,7 @@ export function validateMigrationSafetyReceipt(
                   review.id === "price-metadata-continuation-v1"
                 ? "indexed-current-head-backfill-no-parent-rebuild"
                 : review.id === "app-access-v1" ||
+                    review.id === "observed-daily-closes-v1" ||
                     review.id === "exposure-closing-prices-v1" ||
                     review.id === "investment-history-v1"
                   ? "indexed-new-tables-no-parent-rebuild"

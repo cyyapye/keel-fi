@@ -28,7 +28,7 @@ import {
 const now = new Date("2026-09-01T12:00:00.000Z");
 const gitSha = "a".repeat(40);
 const pending: string[] = [];
-const futureMigration = "0100_unmeasured.sql";
+const futureMigration = "0101_unmeasured.sql";
 const immutableFrontier = "0089_manual_holdings.sql";
 const distributionFrontier = "0090_distribution_reviews.sql";
 const sourceFrontier = "0091_public_source_reviews.sql";
@@ -39,7 +39,8 @@ const investmentFrontier = "0095_investment_history.sql";
 const economicsFrontier = "0096_economics_snapshot_lookup.sql";
 const metadataFrontier = "0097_price_metadata_continuation.sql";
 const closeFrontier = "0098_exposure_closing_prices.sql";
-const frontier = "0099_market_proxy_basis.sql";
+const proxyFrontier = "0099_market_proxy_basis.sql";
+const frontier = "0100_observed_daily_closes.sql";
 const temporaryRoots: string[] = [];
 function isolatedRegistry() {
   const root = mkdtempSync(join(tmpdir(), "keel-migration-contract-"));
@@ -104,7 +105,7 @@ function receipt(): MigrationSafetyReceipt {
     generatedAt: now.toISOString(),
     baseline: {
       kind: "baseline",
-      id: "market-proxy-basis-schema-v1",
+      id: "observed-daily-closes-schema-v1",
       frontier,
       pending: [],
       scenarios: [
@@ -114,8 +115,8 @@ function receipt(): MigrationSafetyReceipt {
           unrelatedPositions: 120,
           fixtureHash: "d".repeat(64),
           tableRows: tableRows(24),
-          tablesPreserved: 166,
-          schemaObjectsPreserved: 837,
+          tablesPreserved: 167,
+          schemaObjectsPreserved: 840,
           foreignKeyViolations: 0,
           immutableProbes: 3,
           validation: "applied-schema-preservation",
@@ -143,9 +144,14 @@ function receipt(): MigrationSafetyReceipt {
         history,
         fixtureHash: (history === 12 ? "c" : "d").repeat(64),
         tableRows:
-          review.id === "market-proxy-basis-v1"
+          review.id === "market-proxy-basis-v1" ||
+          review.id === "observed-daily-closes-v1"
             ? {
-                ...tableRows(history as 12 | 24),
+                ...Object.fromEntries(
+                  Object.entries(tableRows(history as 12 | 24)).filter(
+                    ([name]) => name !== "exposure_market_observations",
+                  ),
+                ),
                 exposure_market_members: 240,
                 exposure_market_closes: 240 + history,
               }
@@ -177,7 +183,8 @@ function receipt(): MigrationSafetyReceipt {
                     ),
                   ),
         tablesPreserved:
-          review.id === "market-proxy-basis-v1"
+          review.id === "market-proxy-basis-v1" ||
+          review.id === "observed-daily-closes-v1"
             ? 166
             : review.id === "exposure-closing-prices-v1"
               ? 160
@@ -210,6 +217,7 @@ function receipt(): MigrationSafetyReceipt {
                 review.id === "price-metadata-continuation-v1"
               ? "indexed-current-head-backfill-no-parent-rebuild"
               : review.id === "app-access-v1" ||
+                  review.id === "observed-daily-closes-v1" ||
                   review.id === "exposure-closing-prices-v1" ||
                   review.id === "investment-history-v1"
                 ? "indexed-new-tables-no-parent-rebuild"
@@ -329,16 +337,21 @@ describe("populated D1 migration evidence", () => {
       {
         id: "market-proxy-basis-v1",
         frontier: closeFrontier,
+        migrations: [{ name: proxyFrontier }],
+      },
+      {
+        id: "observed-daily-closes-v1",
+        frontier: proxyFrontier,
         migrations: [{ name: frontier }],
       },
     ]);
     expect(registry.baseline).toMatchObject({
       kind: "baseline",
-      id: "market-proxy-basis-schema-v1",
+      id: "observed-daily-closes-schema-v1",
       frontier,
       pending: [],
     });
-    expect(IMPLEMENTED_BASELINE_TABLES).toHaveLength(166);
+    expect(IMPLEMENTED_BASELINE_TABLES).toHaveLength(167);
   });
 
   it("refuses a registry that attempts to approve rewritten applied history", () => {
@@ -413,7 +426,7 @@ describe("populated D1 migration evidence", () => {
     const admitted = admit(evidence);
     expect(admitted).toMatchObject({
       kind: "baseline",
-      caseId: "market-proxy-basis-schema-v1",
+      caseId: "observed-daily-closes-schema-v1",
       migrationCost: null,
       footprint: { households: 2, holding_position_snapshots: 6241 },
     });
@@ -433,13 +446,13 @@ describe("populated D1 migration evidence", () => {
     ).toMatchObject({ rowsRead: 10, rowsWritten: 4 });
     expect(
       admit(evidence, {
-        frontier: closeFrontier,
+        frontier: proxyFrontier,
         pending: [frontier],
         gitSha,
       }),
     ).toMatchObject({
       kind: "upgrade",
-      caseId: "market-proxy-basis-v1",
+      caseId: "observed-daily-closes-v1",
       migrationCost: { rowsRead: 10, rowsWritten: 4 },
     });
     // An older target has several pending migrations; no individual case claims that complete sequence.
@@ -456,6 +469,7 @@ describe("populated D1 migration evidence", () => {
           economicsFrontier,
           metadataFrontier,
           closeFrontier,
+          proxyFrontier,
           frontier,
         ],
         gitSha,
@@ -509,6 +523,7 @@ describe("populated D1 migration evidence", () => {
           economicsFrontier,
           metadataFrontier,
           closeFrontier,
+          proxyFrontier,
           frontier,
         ],
         gitSha,

@@ -310,7 +310,9 @@ async function buildFixture(
   captureOld?: (fixture: PopulatedMigrationFixture) => void,
 ) {
   const frontier =
-    target === "0099" || target === "0098-market" ? "0098" : target;
+    target === "0100" || target === "0099" || target === "0098-market"
+      ? "0098"
+      : target;
   const oldFiles = migrationFiles("0088");
   const db = new DatabaseSync(":memory:");
   const statements = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
@@ -598,16 +600,26 @@ async function buildFixture(
         ),
       );
     }
-    if (target === "0098-market" || target === "0099") {
+    if (target === "0098-market" || target === "0099" || target === "0100") {
       if (captureOld) captureOld(snapshotFixture("0098"));
       seedMarketDecisions(db, history);
     }
-    if (target === "0099") {
+    if (target === "0099" || target === "0100") {
       statements.clear();
       if (captureOld) captureOld(snapshotFixture("0098-market"));
       db.exec(
         readFileSync(
           "packages/database/migrations/0099_market_proxy_basis.sql",
+          "utf8",
+        ),
+      );
+    }
+    if (target === "0100") {
+      statements.clear();
+      if (captureOld) captureOld(snapshotFixture("0099"));
+      db.exec(
+        readFileSync(
+          "packages/database/migrations/0100_observed_daily_closes.sql",
           "utf8",
         ),
       );
@@ -1341,15 +1353,16 @@ if (
       "0098",
       "0098-market",
       "0099",
+      "0100",
       "both",
     ])
     .parse(process.argv[4]);
   if (frontier === "both") {
     const fixtures: Partial<Record<Frontier, string>> = {};
-    const terminal = await buildFixture(history, "0099", (fixture) => {
+    const terminal = await buildFixture(history, "0100", (fixture) => {
       fixtures[fixture.frontier] = packFixture(fixture);
     });
-    console.log(JSON.stringify({ ...fixtures, "0099": packFixture(terminal) }));
+    console.log(JSON.stringify({ ...fixtures, "0100": packFixture(terminal) }));
   } else {
     console.log(JSON.stringify(await buildFixture(history, frontier)));
   }

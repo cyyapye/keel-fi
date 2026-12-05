@@ -7,12 +7,20 @@ import {
   listMarketReviews,
   setMarketNewsRead,
 } from "@keel/database/market-close";
+import { latestPersonalDailyCloses } from "@keel/database/personal-daily-closes";
 import type { AppEnvironment } from "./app";
 
 export function registerMarketCloseRoutes(app: Hono<AppEnvironment>) {
   app.get("/api/exposure-closes", async (c) => {
     c.header("Cache-Control", "private, no-store");
-    return c.json(await listMarketReviews(c.env.DB, c.get("identity").subject));
+    const subject = c.get("identity").subject;
+    const reviews = listMarketReviews(c.env.DB, subject);
+    if (c.req.query("observations") !== "1") return c.json(await reviews);
+    const [rows, observations] = await Promise.all([
+      reviews,
+      latestPersonalDailyCloses(c.env.DB, subject),
+    ]);
+    return c.json({ reviews: rows, observations });
   });
   app.get("/api/exposure-closes/:id", async (c) => {
     c.header("Cache-Control", "private, no-store");
@@ -28,7 +36,16 @@ export function registerMarketCloseRoutes(app: Hono<AppEnvironment>) {
       c.req.param("id"),
       scope.data,
     );
-    return c.json(review ? [review] : []);
+    const reviews = review ? [review] : [];
+    if (c.req.query("observations") !== "1") return c.json(reviews);
+    return c.json({
+      reviews,
+      observations: await latestPersonalDailyCloses(
+        c.env.DB,
+        c.get("identity").subject,
+        c.req.param("id"),
+      ),
+    });
   });
   app.post("/api/exposure-closes/:id/read", async (c) => {
     const identity = c.get("identity");

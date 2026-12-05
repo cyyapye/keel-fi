@@ -16,6 +16,7 @@ import {
 import {
   personalInstrument,
   recordPersonalDailyCloses,
+  recordObservedDailyClose,
 } from "@keel/database/personal-daily-closes";
 import type { Env } from "./types";
 import {
@@ -68,28 +69,11 @@ function readTarget(env: Env, config: Feed) {
     .first<Target>();
 }
 
-async function storeCapture(
-  env: Env,
-  config: Feed,
-  current: Target,
-  capture: z.infer<typeof DailyPriceCaptureSchema>,
-  onlyIfEmpty: boolean,
-) {
+async function registerListing(env: Env, config: Feed, current: Target) {
   const { listing, exposureId, householdId, basisKey } = config;
   const instrument = personalInstrument(listing);
-  const listed = capture.prices.filter(
-    (row) => row.date >= listing.firstSession,
-  );
-  const prices = listed.filter((row) => isUsEquitySession(row.date) === true);
-  const invalidSession = prices.length !== listed.length;
-  if (
-    !prices.length ||
-    (!current.latest &&
-      !prices.some((row) => row.date === listing.firstSession))
-  )
-    return { changed: false, latest: undefined, invalidSession: true };
   if (!current.registered) {
-    await env.DB.prepare(
+    const inserted = await env.DB.prepare(
       `INSERT INTO exposure_market_listings SELECT id,?,?,?,?,?,?,?,'USD' FROM canonical_exposures WHERE id=? AND household_id=? AND canonical_name=? AND exposure_kind='private_company' ON CONFLICT(exposure_id) DO NOTHING`,
     )
       .bind(
@@ -105,7 +89,31 @@ async function storeCapture(
         listing.company,
       )
       .run();
+    if (!inserted.meta.changes && !(await readTarget(env, config))?.registered)
+      throw new Error("Unconfirmed price target.");
+    current.registered = exposureId;
   }
+}
+async function storeCapture(
+  env: Env,
+  config: Feed,
+  current: Target,
+  capture: z.infer<typeof DailyPriceCaptureSchema>,
+  onlyIfEmpty: boolean,
+) {
+  const { listing, exposureId, basisKey } = config;
+  const listed = capture.prices.filter(
+    (row) => row.date >= listing.firstSession,
+  );
+  const prices = listed.filter((row) => isUsEquitySession(row.date) === true);
+  const invalidSession = prices.length !== listed.length;
+  if (
+    !prices.length ||
+    (!current.latest &&
+      !prices.some((row) => row.date === listing.firstSession))
+  )
+    return { changed: false, latest: undefined, invalidSession: true };
+  await registerListing(env, config, current);
   const changed = await recordPersonalDailyCloses(
     env.DB,
     exposureId,
@@ -189,6 +197,7 @@ async function collectPreviewPrices(
   if (!claim) return;
   let stage = "target_lookup";
   let providerRequests = 0;
+  let observedSession: string | undefined;
   let latestSession: string | null = null;
   let failure: string | undefined;
   let body: string;
@@ -208,6 +217,26 @@ async function collectPreviewPrices(
       listing.firstSession,
       "preview",
       () => providerRequests++,
+      async (bars) => {
+        const newest = bars.findLast(
+          (bar) =>
+            bar.date >= listing.firstSession &&
+            isUsEquitySession(bar.date) === true,
+        );
+        if (!newest) return;
+        stage = "record_observation";
+        await registerListing(env, config, current);
+        await recordObservedDailyClose(
+          env.DB,
+          config.exposureId,
+          listing,
+          config.basisKey,
+          newest,
+          now.toISOString(),
+        );
+        observedSession = newest.date;
+        stage = "provider_history";
+      },
     );
     stage = "capture_validation";
     const capture = DailyPriceCaptureSchema.parse({
@@ -238,12 +267,14 @@ async function collectPreviewPrices(
         expectedSession,
         providerSession: newest,
         latestSession,
+        observedSession,
         providerRequests,
       });
     } else {
       body = receipt(stored.changed ? "updated" : "current", "complete", {
         expectedSession,
         latestSession,
+        observedSession,
         providerRequests,
       });
     }
@@ -255,6 +286,7 @@ async function collectPreviewPrices(
     body = receipt("unavailable", stage, {
       expectedSession,
       latestSession,
+      observedSession,
       providerRequests,
       ...(error instanceof DailyPriceFailure
         ? {

@@ -25,7 +25,18 @@ const browserLane = resolveBrowserTestLane({
   e2eDirectory: browserTestDirectory(repositoryRoot),
   lane: process.env.KEEL_BROWSER_LANE,
 });
-const localPorts = resolveDevPorts();
+const testServerEnvironment = {
+  KEEL_E2E_ISOLATED: "1",
+  KEEL_LOCAL_SCENARIO: "default",
+  ...(browserLane.lane === "all" && {
+    KEEL_LOCAL_PERSIST_TO: fileURLToPath(
+      new URL("./.keel-local/e2e", import.meta.url),
+    ),
+  }),
+};
+const localPorts = resolveDevPorts({
+  env: { ...process.env, ...testServerEnvironment },
+});
 const webPort =
   browserLane.lane === "all"
     ? localPorts.webPort
@@ -71,12 +82,13 @@ export default defineConfig({
     },
   ],
   webServer: {
+    // Developer profiles can read a live provider key from the OS keychain.
+    env: testServerEnvironment,
     command:
       browserLane.lane === "all"
         ? "pnpm dev"
         : "node --import tsx scripts/browser-test-server.ts",
-    reuseExistingServer:
-      !process.env.CI && process.env.KEEL_E2E_ISOLATED !== "1",
+    reuseExistingServer: false,
     timeout: 120_000,
     // Development lanes finish Vite's module graph before Playwright starts a
     // browser. Every stateful lane also waits for its synthetic API projection
