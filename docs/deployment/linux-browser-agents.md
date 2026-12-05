@@ -246,8 +246,8 @@ HTTPS browser directly from Keel and completes only the provider sign-in and
 second Keel sign-in.
 
 On a phone, tap the field in the remote browser, then tap **Show keyboard**.
-Typing goes to the selected field. Tap **Hide keyboard** to see the full
-remote screen again.
+Typing goes to the selected field. Tap **Hide keyboard** to see the full remote
+screen again.
 
 The service creates a fresh private X display containing only the selected
 provider's Chrome profile. X11, Chrome DevTools, the VNC server, and the web
