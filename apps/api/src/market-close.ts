@@ -7,7 +7,7 @@ import {
   listMarketReviews,
   setMarketNewsRead,
 } from "@keel/database/market-close";
-import { unappliedDailyCloses } from "@keel/database/personal-daily-closes";
+import { latestPersonalDailyCloses } from "@keel/database/personal-daily-closes";
 import type { AppEnvironment } from "./app";
 
 export function registerMarketCloseRoutes(app: Hono<AppEnvironment>) {
@@ -18,7 +18,7 @@ export function registerMarketCloseRoutes(app: Hono<AppEnvironment>) {
     if (c.req.query("observations") !== "1") return c.json(await reviews);
     const [rows, observations] = await Promise.all([
       reviews,
-      unappliedDailyCloses(c.env.DB, subject),
+      latestPersonalDailyCloses(c.env.DB, subject),
     ]);
     return c.json({ reviews: rows, observations });
   });
@@ -40,7 +40,7 @@ export function registerMarketCloseRoutes(app: Hono<AppEnvironment>) {
     if (c.req.query("observations") !== "1") return c.json(reviews);
     return c.json({
       reviews,
-      observations: await unappliedDailyCloses(
+      observations: await latestPersonalDailyCloses(
         c.env.DB,
         c.get("identity").subject,
         c.req.param("id"),

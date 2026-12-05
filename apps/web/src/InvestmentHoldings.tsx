@@ -1892,30 +1892,38 @@ function ExposureView({
               )}
               <CollapsibleContent>
                 <div className="exposure-group__positions">
+                  {(observation ||
+                    (marketReview && marketReview.choice !== null)) && (
+                    <ActionGroup wrap>
+                      {observation ? (
+                        <span className="exposure-group__quote">
+                          {formatSharePrice(observation.priceMicros)}/share ·{" "}
+                          {formatDate(observation.date)}
+                        </span>
+                      ) : (
+                        marketReview?.choice === "follow" && (
+                          <span className="exposure-group__quote">
+                            {formatSharePrice(marketReview.quote.priceMicros)}
+                            /share · {formatDate(marketReview.quote.date)}
+                          </span>
+                        )
+                      )}
+                      {marketReview && marketReview.choice !== null && (
+                        <MarketReviewLink
+                          review={marketReview}
+                          compact={marketReview.choice === "follow"}
+                        />
+                      )}
+                    </ActionGroup>
+                  )}
                   {observation && (
                     <p className="exposure-group__quote">
-                      {observation.ticker} close{" "}
-                      {formatSharePrice(observation.priceMicros)}/share ·{" "}
-                      {formatDate(observation.date)}
-                      {" · "}
-                      {marketReview?.choice === "follow"
-                        ? `Estimates use ${formatSharePrice(marketReview.quote.priceMicros)}/share from ${formatDate(marketReview.quote.date)}`
-                        : "Pending share-basis verification"}
+                      {observation.ticker} close · Alpha Vantage
+                      {observation.verification === "pending" &&
+                        (marketReview?.choice === "follow"
+                          ? ` · Estimates use ${formatSharePrice(marketReview.quote.priceMicros)}/share from ${formatDate(marketReview.quote.date)}`
+                          : " · Pending share-basis verification")}
                     </p>
-                  )}
-                  {marketReview && marketReview.choice !== null && (
-                    <ActionGroup wrap>
-                      {marketReview.choice === "follow" && !observation && (
-                        <span className="exposure-group__quote">
-                          {formatSharePrice(marketReview.quote.priceMicros)}
-                          /share · {formatDate(marketReview.quote.date)}
-                        </span>
-                      )}
-                      <MarketReviewLink
-                        review={marketReview}
-                        compact={marketReview.choice === "follow"}
-                      />
-                    </ActionGroup>
                   )}
                   {currentSharePrice !== null && (
                     <p className="exposure-group__quote">

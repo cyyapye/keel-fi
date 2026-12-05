@@ -157,8 +157,9 @@ export function ClosingPriceComparison({
           </Text>
           <Text as="span" variant="supporting">
             {ticker} · {shareClass}
-            {observation &&
-              ` · Estimates use ${price}/share from ${formatDate(date)} while the share basis is being verified.`}
+            {dailyClose && " · Alpha Vantage"}
+            {observation?.verification === "pending" &&
+              ` · Close-based estimates use ${price}/share from ${formatDate(date)} while the share basis is being verified.`}
           </Text>
         </div>
       </div>
@@ -238,7 +239,7 @@ export function ClosingPriceComparison({
       </table>
       <Text as="span" variant="supporting">
         {choice === "follow"
-          ? `${indexNote}${observation ? "Verified closes" : "Future closes"} update ${positions.length === 1 ? "this position" : "these positions"} automatically.`
+          ? `${indexNote}${observation?.verification === "pending" ? "Verified closes" : "Future closes"} update ${positions.length === 1 ? "this position" : "these positions"} automatically.`
           : `Each position uses its ${following ? "prior" : "current"} valuation source.`}
       </Text>
     </div>

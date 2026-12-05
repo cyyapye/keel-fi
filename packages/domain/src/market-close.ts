@@ -23,6 +23,7 @@ export const DailyPriceSchema = MarketQuoteSchema.pick({
   priceMicros: true,
 });
 export const ObservedDailyCloseSchema = DailyPriceSchema.extend({
+  verification: z.enum(["pending", "verified"]),
   exposureId: z.string().min(1),
   ticker: z.string().min(1),
 });

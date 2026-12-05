@@ -127,26 +127,36 @@ export async function recordObservedDailyClose(
     .run();
 }
 
-// Return only observations that differ from the last close cleared for valuation.
-// An empty verified history still permits a dated informational quote in Holdings.
-export async function unappliedDailyCloses(
+// Read the newest usable evidence for display independently of any enrollment.
+export async function latestPersonalDailyCloses(
   db: D1Database,
   subject: string,
   exposure?: string,
 ) {
-  const sql = `SELECT e.id exposureId,l.ticker,o.session_date date,o.price_micros priceMicros
+  const sql = `WITH quotes AS (
+    SELECT e.id exposureId,l.ticker,o.session_date rawDay,o.price_micros rawPrice,
+      h.session_date verifiedDay,q.price_micros verifiedPrice,
+      o.session_date IS NOT NULL AND (h.session_date IS NULL OR o.session_date>h.session_date OR
+        (o.session_date=h.session_date AND o.price_micros<>q.price_micros AND o.observed_at>=q.observed_at)) AS pending
     FROM users u JOIN households hh ON hh.owner_user_id=u.id
     JOIN canonical_exposures e ON e.household_id=hh.id
     CROSS JOIN exposure_market_listings l ON l.exposure_id=e.id
-    CROSS JOIN exposure_market_observations o ON o.exposure_id=l.exposure_id AND (o.session_date,o.observed_at)=(
+    LEFT JOIN exposure_market_observations o ON o.exposure_id=l.exposure_id AND (o.session_date,o.observed_at)=(
       SELECT latest.session_date,latest.observed_at FROM exposure_market_observations latest
       WHERE latest.exposure_id=l.exposure_id ORDER BY latest.session_date DESC,latest.observed_at DESC LIMIT 1)
-    LEFT JOIN exposure_market_heads h ON h.exposure_id=e.id LEFT JOIN exposure_market_closes q ON q.id=h.quote_id
-    WHERE u.access_subject=? AND (h.session_date IS NULL OR o.session_date>h.session_date OR
-      (o.session_date=h.session_date AND o.price_micros<>q.price_micros AND o.observed_at>=q.observed_at))`;
-  const query =
-    exposure === undefined
-      ? db.prepare(sql).bind(subject)
-      : db.prepare(sql + " AND e.id=?").bind(subject, exposure);
+    LEFT JOIN exposure_market_heads h ON h.exposure_id=l.exposure_id LEFT JOIN exposure_market_closes q ON q.id=h.quote_id
+    WHERE u.access_subject=? AND l.instrument_id GLOB ?
+    ${exposure === undefined ? "" : "AND e.id=?"}
+  ) SELECT exposureId,ticker,CASE WHEN pending THEN rawDay ELSE verifiedDay END date,
+    CASE WHEN pending THEN rawPrice ELSE verifiedPrice END priceMicros,
+    CASE WHEN pending THEN 'pending' ELSE 'verified' END verification
+    FROM quotes WHERE rawDay IS NOT NULL OR verifiedDay IS NOT NULL`;
+  const query = db
+    .prepare(sql)
+    .bind(
+      subject,
+      personalDailyInstrumentPrefix + "*",
+      ...(exposure === undefined ? [] : [exposure]),
+    );
   return ObservedDailyCloseSchema.array().parse((await query.all()).results);
 }

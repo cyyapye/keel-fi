@@ -28,6 +28,11 @@ const browserLane = resolveBrowserTestLane({
 const testServerEnvironment = {
   KEEL_E2E_ISOLATED: "1",
   KEEL_LOCAL_SCENARIO: "default",
+  ...(browserLane.lane === "all" && {
+    KEEL_LOCAL_PERSIST_TO: fileURLToPath(
+      new URL("./.keel-local/e2e", import.meta.url),
+    ),
+  }),
 };
 const localPorts = resolveDevPorts({
   env: { ...process.env, ...testServerEnvironment },

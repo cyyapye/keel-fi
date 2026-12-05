@@ -1213,9 +1213,10 @@ losing conditional write. Empty targets and provider refusals write one terminal
 receipt. Interrupted attempts still spend the daily slot. Success adds the
 existing two ingestion round trips and one indexed insert on first registration.
 Preview stores at most one new raw observation per pull (one indexed insert and
-first-time registration). Holdings requests the latest unapplied observation
-with one extra household-scoped, indexed D1 query. Browser test servers use the
-default synthetic profile regardless of the developer shell.
+first-time registration). Holdings requests the latest personal daily quote and
+its verification status with one extra household-scoped, indexed D1 query.
+Browser test servers use the default synthetic profile regardless of the
+developer shell.
 
 The final conditional put records the Worker revision, start time, provider
 request count, expected US equity session, observed session when available and

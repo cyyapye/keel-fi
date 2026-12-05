@@ -13,7 +13,7 @@ import worker from "./index";
 import {
   personalInstrument,
   recordPersonalDailyCloses,
-  unappliedDailyCloses,
+  latestPersonalDailyCloses,
 } from "@keel/database/personal-daily-closes";
 import {
   priceWindowKey,
@@ -333,15 +333,16 @@ it("admits one preview price refresh per day and continues both approved positio
       providerRequests: 2,
     });
     expect(provider).toHaveBeenCalledTimes(6);
-    expect(await unappliedDailyCloses(db, LINK_DEMO_SUBJECT, id)).toEqual([
+    expect(await latestPersonalDailyCloses(db, LINK_DEMO_SUBJECT, id)).toEqual([
       {
         exposureId: id,
         ticker: listing.ticker,
         date: "2026-11-23",
         priceMicros: 31_450_000,
+        verification: "pending",
       },
     ]);
-    expect(await unappliedDailyCloses(db, "other household")).toEqual([]);
+    expect(await latestPersonalDailyCloses(db, "other household")).toEqual([]);
     expect(
       (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0]?.quote.date,
     ).toBe("2026-11-20");
@@ -354,12 +355,13 @@ it("admits one preview price refresh per day and continues both approved positio
       latestSession: "2026-11-20",
       providerRequests: 2,
     });
-    expect(await unappliedDailyCloses(db, LINK_DEMO_SUBJECT)).toEqual([
+    expect(await latestPersonalDailyCloses(db, LINK_DEMO_SUBJECT)).toEqual([
       {
         exposureId: id,
         ticker: listing.ticker,
         date: "2026-11-24",
         priceMicros: 32_000_000,
+        verification: "pending",
       },
     ]);
     const frozen = (await marketReviewDetail(db, LINK_DEMO_SUBJECT, id))!;
@@ -383,7 +385,11 @@ it("admits one preview price refresh per day and continues both approved positio
     expect(
       (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0]?.quote.date,
     ).toBe("2026-11-24");
-    expect(await unappliedDailyCloses(db, LINK_DEMO_SUBJECT)).toEqual([]);
+    expect(
+      await latestPersonalDailyCloses(db, LINK_DEMO_SUBJECT),
+    ).toMatchObject([
+      { date: "2026-11-24", priceMicros: 63_170_000, verification: "verified" },
+    ]);
     const failedMessageId = receipt("collect")!.messageId!;
     const recover = () => ({
       ...scope(),

@@ -1,8 +1,9 @@
 import {
   personalInstrument,
+  personalDailyInstrumentPrefix,
   recordPersonalDailyCloses,
   recordObservedDailyClose,
-  unappliedDailyCloses,
+  latestPersonalDailyCloses,
 } from "../packages/database/src/personal-daily-closes";
 import { expect, it } from "vitest";
 import { createCostFixtureDatabase } from "./test-support/cost-database";
@@ -177,24 +178,56 @@ it("bounds the close review projection for 120 exposures across same-session rev
     expect(measured.cost.rowsRead).toBeLessThan(10000);
     expect(measured.cost.rowsWritten).toBe(0);
 
-    // Grow same-session revisions behind every displayed quote, with a separate household read.
+    // Two real tenant scopes grow independent same-session histories. Official listings
+    // in the first household also exercise the personal-feed boundary.
+    await db.batch([
+      db
+        .prepare(
+          "INSERT INTO users VALUES ('quote-owner','other-quotes','quotes@example.test','Other owner',?)",
+        )
+        .bind(q.observedAt),
+      db
+        .prepare(
+          "INSERT INTO households VALUES ('quote-household','quote-owner','Other household','USD',?)",
+        )
+        .bind(q.observedAt),
+      db
+        .prepare(
+          `INSERT INTO canonical_exposures(id,household_id,exposure_kind,canonical_name,resolution_method,evidence_sha256,created_by_user_id,created_at,immutable)
+        SELECT 'daily-'||id,household_id,'unresolved',canonical_name||' daily','unresolved',evidence_sha256,'usr_demo',?,1 FROM canonical_exposures WHERE id LIKE 'cost-exposure-%'
+        UNION ALL SELECT 'daily-other','quote-household','unresolved','Other issuer','unresolved',lower(hex(randomblob(32))),'quote-owner',?,1`,
+        )
+        .bind(q.observedAt, q.observedAt),
+      db
+        .prepare(
+          `INSERT INTO exposure_market_listings
+        SELECT id,?||id,'CDR','Demo Exchange','Common','common',?,'https://example.test/listing','USD' FROM canonical_exposures WHERE id LIKE 'daily-%'`,
+        )
+        .bind(personalDailyInstrumentPrefix, q.date),
+    ]);
+    expect(await latestPersonalDailyCloses(db, "other-quotes")).toEqual([]);
     for (const count of [2, 24]) {
       await db
         .prepare(
           `INSERT OR IGNORE INTO exposure_market_observations
         SELECT l.exposure_id,'2026-11-20',strftime('%Y-%m-%dT%H:%M:%fZ','2026-11-21', '+'||r.value||' minutes'),50000000+r.value
-        FROM exposure_market_listings l CROSS JOIN json_each(?) r WHERE l.exposure_id LIKE 'cost-exposure-%'`,
+        FROM exposure_market_listings l CROSS JOIN json_each(?) r WHERE l.exposure_id LIKE 'daily-%'`,
         )
         .bind(JSON.stringify(Array.from({ length: count }, (_, i) => i + 1)))
         .run();
       measured.reset();
-      const observed = await unappliedDailyCloses(
+      const observed = await latestPersonalDailyCloses(
         measured.database,
         COST_SUBJECT,
       );
       expect(observed).toHaveLength(120);
       expect(
-        observed.every((row) => row.priceMicros === 50000000 + count),
+        observed.every(
+          (row) =>
+            row.exposureId !== "daily-other" &&
+            row.priceMicros === 50000000 + count &&
+            row.verification === "pending",
+        ),
       ).toBe(true);
       expect(measured.cost.roundTrips).toBe(1);
       expect(measured.cost.rowsRead).toBeLessThan(1600);
@@ -202,7 +235,7 @@ it("bounds the close review projection for 120 exposures across same-session rev
       const [projection] = measured.byQuery.keys();
       const plan = await db
         .prepare("EXPLAIN QUERY PLAN " + projection)
-        .bind(COST_SUBJECT)
+        .bind(COST_SUBJECT, personalDailyInstrumentPrefix + "*")
         .all<{ detail: string }>();
       expect(
         plan.results.filter((r) =>
@@ -211,7 +244,18 @@ it("bounds the close review projection for 120 exposures across same-session rev
       ).toEqual([]);
       measured.reset();
       expect(
-        await unappliedDailyCloses(measured.database, "unrelated-subject"),
+        await latestPersonalDailyCloses(measured.database, "other-quotes"),
+      ).toMatchObject([
+        { exposureId: "daily-other", priceMicros: 50000000 + count },
+      ]);
+      expect(measured.cost.rowsRead).toBeLessThan(15);
+      measured.reset();
+      expect(
+        await latestPersonalDailyCloses(
+          measured.database,
+          "other-quotes",
+          "daily-cost-exposure-0",
+        ),
       ).toEqual([]);
       expect(measured.cost.rowsRead).toBeLessThan(15);
     }
@@ -291,7 +335,7 @@ it("bounds the close review projection for 120 exposures across same-session rev
       expect(measured.cost.rowsWritten).toBe(repeat ? 0 : 1);
     }
     expect(
-      await unappliedDailyCloses(db, COST_SUBJECT, exposure),
+      await latestPersonalDailyCloses(db, COST_SUBJECT, exposure),
     ).toMatchObject([{ date: last.date, priceMicros: 51_000_000 }]);
     await expect(
       db
