@@ -36,7 +36,7 @@ it("recovers a shared-key burst once while respecting the daily quota and UTC wi
   const provider = vi.fn(async (url: URL) => {
     const symbol = url.searchParams.get("symbol");
     const split = url.searchParams.get("function") === "SPLITS";
-    if (slowPreview && symbol === "ELM" && !split) await delay(2_450);
+    if (slowPreview && symbol === "ELM" && split) await delay(2_450);
     const at = Date.now();
     const operation = split ? "SPLITS" : "TIME_SERIES_DAILY";
     const rejectNext = rejectOperations[0] === operation;
@@ -49,9 +49,9 @@ it("recovers a shared-key burst once while respecting the daily quota and UTC wi
         Information: problem ?? burstNotice,
       });
     if (split) {
-      if (slowPreview && symbol === "ELM") await delay(11_000);
       return Response.json({ symbol, data: [] });
     }
+    if (slowPreview && symbol === "ELM") await delay(11_000);
     return Response.json({
       "Meta Data": { "2. Symbol": symbol, "5. Time Zone": "US/Eastern" },
       "Time Series (Daily)": { "2025-10-01": { "4. close": "48" } },
@@ -100,7 +100,7 @@ it("recovers a shared-key burst once while respecting the daily quota and UTC wi
     expect(provider).toHaveBeenCalledTimes(6);
     provider.mockClear();
     vi.setSystemTime(new Date("2025-10-03T14:00:00Z"));
-    rejectOperations = ["SPLITS", "TIME_SERIES_DAILY"];
+    rejectOperations = ["TIME_SERIES_DAILY", "SPLITS"];
     await expect(refresh("CDR")).rejects.toThrow();
     expect(provider).toHaveBeenCalledTimes(3);
     provider.mockClear();
@@ -126,7 +126,8 @@ it("recovers a shared-key burst once while respecting the daily quota and UTC wi
       (error: unknown) => error,
     );
     expect(refusal).toMatchObject({
-      message: "Daily price request failed (SPLITS, rate_limit_notice).",
+      message:
+        "Daily price request failed (TIME_SERIES_DAILY, rate_limit_notice).",
       privateNotice: "Rate limit. Key [redacted]. See [redacted] or [redacted]",
     });
     problem = undefined;
@@ -143,7 +144,7 @@ it("recovers a shared-key burst once while respecting the daily quota and UTC wi
       provider.mockClear();
       problem = message;
       await expect(refresh("CDR", "preview")).rejects.toMatchObject({
-        operation: "SPLITS",
+        operation: "TIME_SERIES_DAILY",
         reason,
         httpStatus: 200,
       });
@@ -160,6 +161,7 @@ it("recovers a shared-key burst once while respecting the daily quota and UTC wi
       ["preview", 157_200],
     ] as const) {
       provider.mockClear();
+      await delay(1200);
       rejectOperations = ["SPLITS"];
       const start = Date.now();
       await expect(refresh("CDR", feed)).resolves.toEqual(results[0]);

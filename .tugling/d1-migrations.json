@@ -529,12 +529,29 @@
       "histories": [12, 24],
       "maxRowsRead": 4000,
       "maxRowsWritten": 40
+    },
+    {
+      "kind": "upgrade",
+      "id": "observed-daily-closes-v1",
+      "frontier": "0099_market_proxy_basis.sql",
+      "migrations": [
+        {
+          "name": "0100_observed_daily_closes.sql",
+          "sha256": "59c0d19d870d67bf4f6ed489ccbac5388faf6a825357590ccd4a95004d6df4ae"
+        }
+      ],
+      "fixture": "public-holding-history-v1",
+      "mainPositions": 120,
+      "unrelatedPositions": 120,
+      "histories": [12, 24],
+      "maxRowsRead": 2400,
+      "maxRowsWritten": 30
     }
   ],
   "baseline": {
     "kind": "baseline",
-    "id": "market-proxy-basis-schema-v1",
-    "frontier": "0099_market_proxy_basis.sql",
+    "id": "observed-daily-closes-schema-v1",
+    "frontier": "0100_observed_daily_closes.sql",
     "pending": [],
     "fixture": "public-holding-history-v1",
     "mainPositions": 120,

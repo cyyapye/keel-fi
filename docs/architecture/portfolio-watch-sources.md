@@ -227,15 +227,18 @@ Portfolio Watch show one exposure decision on the first observed session. After
 the choice, the app imports the remaining available sessions from the same
 provider response. Later refreshes follow the ordinary schedule. The walkthrough
 and daily feed use the same persistent valuation and GP records. The existing
-13:00 UTC Cloudflare Cron Trigger collects the configured instrument, checks
-splits and stores completed closes directly in Preview D1. The Worker claims the
-existing private R2 daily slot before it contacts the provider. The protected
-Preview environment secret `KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED` supplies
-the API key, confirmed listing, household, canonical exposure, and reviewed
-share-basis key. Removing that deployment input disables the feed on the next
-deployment. A matching listing can collect prices before an eligible position
-follows it. Adoption requires an exposure decision covering positions with
-matching share terms. Additional listings require separate identity
+13:00 UTC Cloudflare Cron Trigger collects the configured instrument and records
+the latest completed raw close in Preview D1 before checking splits. Holdings
+can display that dated observation independently. Only verified pre-split
+history advances the SPV valuation price. A confirmed split requires a
+reconciled share basis before those estimates can advance past it. The Worker
+claims the existing private R2 daily slot before it contacts the provider. The
+protected Preview environment secret `KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED`
+supplies the API key, confirmed listing, household, canonical exposure, and
+reviewed share-basis key. Removing that deployment input disables the feed on
+the next deployment. A matching listing can collect prices before an eligible
+position follows it. Adoption requires an exposure decision covering positions
+with matching share terms. Additional listings require separate identity
 confirmation.
 
 For recovery of an empty listing during an outage, an authorized operator can

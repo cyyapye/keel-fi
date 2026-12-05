@@ -17,6 +17,9 @@ export const test = base.extend({
         `Mocked browser test made an unhandled application API request: ${request.method()} ${url.pathname}${url.search}`,
       );
     });
+    await context.route("**/api/exposure-closes?observations=1", (route) =>
+      route.fulfill({ json: { reviews: [], observations: [] } }),
+    );
     await context.route("**/api/exposure-closes", (route) =>
       route.request().method() === "GET"
         ? route.fulfill({ json: [] })

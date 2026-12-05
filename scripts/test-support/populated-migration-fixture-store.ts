@@ -31,6 +31,7 @@ export const PopulatedFixtureFrontierSchema = z.enum([
   "0098",
   "0098-market",
   "0099",
+  "0100",
 ]);
 export const EncodedMigrationFixturesSchema = z.record(
   PopulatedFixtureFrontierSchema,

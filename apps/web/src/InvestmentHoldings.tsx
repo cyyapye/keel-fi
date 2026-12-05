@@ -1155,7 +1155,7 @@ function PrivateExposureAssignmentForm({
 
 type HoldingsMarket = Pick<
   ReturnType<typeof useMarketReviews>,
-  "reviews" | "error"
+  "reviews" | "error" | "observations"
 >;
 
 export type ExposureTab = "all" | "resolution";
@@ -1228,6 +1228,9 @@ function ExposureView({
   visibleExposureCount: number;
   visiblePositionCounts: ReadonlyMap<string, number>;
 }) {
+  const observationsByExposure = new Map(
+    market.observations.map((row) => [row.exposureId, row]),
+  );
   const marketByExposure = new Map(
     market.reviews?.map((r) => [r.exposureId, r]),
   );
@@ -1728,6 +1731,7 @@ function ExposureView({
             0,
           );
           const marketReview = marketByExposure.get(group.exposure.id);
+          const observation = observationsByExposure.get(group.exposure.id);
           const followsClosingPrice =
             positions.length > 0 &&
             positions.every(
@@ -1888,9 +1892,20 @@ function ExposureView({
               )}
               <CollapsibleContent>
                 <div className="exposure-group__positions">
+                  {observation && (
+                    <p className="exposure-group__quote">
+                      {observation.ticker} close{" "}
+                      {formatSharePrice(observation.priceMicros)}/share ·{" "}
+                      {formatDate(observation.date)}
+                      {" · "}
+                      {marketReview?.choice === "follow"
+                        ? `Estimates use ${formatSharePrice(marketReview.quote.priceMicros)}/share from ${formatDate(marketReview.quote.date)}`
+                        : "Pending share-basis verification"}
+                    </p>
+                  )}
                   {marketReview && marketReview.choice !== null && (
                     <ActionGroup wrap>
-                      {marketReview.choice === "follow" && (
+                      {marketReview.choice === "follow" && !observation && (
                         <span className="exposure-group__quote">
                           {formatSharePrice(marketReview.quote.priceMicros)}
                           /share · {formatDate(marketReview.quote.date)}

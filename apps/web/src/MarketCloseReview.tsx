@@ -52,7 +52,12 @@ export function MarketCloseReview({
     new URLSearchParams(window.location.search).get("scope") === "active"
       ? "active"
       : undefined;
-  const { reviews, error: readError } = useMarketReviews(id, scope);
+  const {
+    reviews,
+    observations,
+    error: readError,
+  } = useMarketReviews(id, scope, true);
+  const observation = observations.find((row) => row.exposureId === id);
   const review = reviews?.find((r) => r.exposureId === id);
   const [draft, setDraft] = useState<{
     token: string;
@@ -129,6 +134,7 @@ export function MarketCloseReview({
               setDraft({ token: review.token, choice: value });
               setError("");
             }}
+            observation={observation}
             dailyClose={Boolean(dailyCloseProvider(review.quote))}
             company={review.name}
             ticker={review.quote.ticker}

@@ -1,6 +1,8 @@
 import {
   personalInstrument,
   recordPersonalDailyCloses,
+  recordObservedDailyClose,
+  unappliedDailyCloses,
 } from "../packages/database/src/personal-daily-closes";
 import { expect, it } from "vitest";
 import { createCostFixtureDatabase } from "./test-support/cost-database";
@@ -175,6 +177,45 @@ it("bounds the close review projection for 120 exposures across same-session rev
     expect(measured.cost.rowsRead).toBeLessThan(10000);
     expect(measured.cost.rowsWritten).toBe(0);
 
+    // Grow same-session revisions behind every displayed quote, with a separate household read.
+    for (const count of [2, 24]) {
+      await db
+        .prepare(
+          `INSERT OR IGNORE INTO exposure_market_observations
+        SELECT l.exposure_id,'2026-11-20',strftime('%Y-%m-%dT%H:%M:%fZ','2026-11-21', '+'||r.value||' minutes'),50000000+r.value
+        FROM exposure_market_listings l CROSS JOIN json_each(?) r WHERE l.exposure_id LIKE 'cost-exposure-%'`,
+        )
+        .bind(JSON.stringify(Array.from({ length: count }, (_, i) => i + 1)))
+        .run();
+      measured.reset();
+      const observed = await unappliedDailyCloses(
+        measured.database,
+        COST_SUBJECT,
+      );
+      expect(observed).toHaveLength(120);
+      expect(
+        observed.every((row) => row.priceMicros === 50000000 + count),
+      ).toBe(true);
+      expect(measured.cost.roundTrips).toBe(1);
+      expect(measured.cost.rowsRead).toBeLessThan(1600);
+      expect(measured.cost.rowsWritten).toBe(0);
+      const [projection] = measured.byQuery.keys();
+      const plan = await db
+        .prepare("EXPLAIN QUERY PLAN " + projection)
+        .bind(COST_SUBJECT)
+        .all<{ detail: string }>();
+      expect(
+        plan.results.filter((r) =>
+          /SCAN (?:o|latest)\b|USE TEMP B-TREE/u.test(r.detail),
+        ),
+      ).toEqual([]);
+      measured.reset();
+      expect(
+        await unappliedDailyCloses(measured.database, "unrelated-subject"),
+      ).toEqual([]);
+      expect(measured.cost.rowsRead).toBeLessThan(15);
+    }
+
     // Personal daily observations must stay isolated from official-close enrollment.
     const listing = {
       company: "Test company",
@@ -234,6 +275,38 @@ it("bounds the close review projection for 120 exposures across same-session rev
     }
     const last = days.at(-1)!;
     const corrected = [{ ...last, priceMicros: 51_000_000 }];
+    const at = "2025-05-03T13:00:00.000Z";
+    for (const repeat of [false, true]) {
+      measured.reset();
+      await recordObservedDailyClose(
+        measured.database,
+        exposure,
+        listing,
+        instrument,
+        corrected[0]!,
+        at,
+      );
+      expect(measured.cost.roundTrips).toBe(1);
+      expect(measured.cost.rowsRead).toBeLessThan(8);
+      expect(measured.cost.rowsWritten).toBe(repeat ? 0 : 1);
+    }
+    expect(
+      await unappliedDailyCloses(db, COST_SUBJECT, exposure),
+    ).toMatchObject([{ date: last.date, priceMicros: 51_000_000 }]);
+    await expect(
+      db
+        .prepare(
+          "UPDATE exposure_market_observations SET price_micros=1 WHERE exposure_id=?",
+        )
+        .bind(exposure)
+        .run(),
+    ).rejects.toThrow(/Immutable/);
+    await expect(
+      db
+        .prepare("DELETE FROM exposure_market_observations WHERE exposure_id=?")
+        .bind(exposure)
+        .run(),
+    ).rejects.toThrow(/Immutable/);
     expect(await importPrices(corrected, "2025-05-03T13:00:00Z")).toBe(true);
     expect(await importPrices([last], "2025-05-02T13:00:00Z")).toBe(false);
     expect(

@@ -1186,24 +1186,25 @@ is added.
 
 The loopback personal-prices profile checks on startup and at 10:00 UTC. The
 configured personal Preview uses its API Worker's 13:00 UTC cron. Each admits
-one instrument per daily window. Split history and the daily close use two
-provider requests, separated by at least 1.2 seconds. If the provider explicitly
-reports its one-request-per-second limit, local waits a randomized 30–50 seconds
-and Preview waits 120 seconds before repeating that request once. This gives the
-two producers distinct recovery times and spreads retries among independent
-local profiles. A competing refresh on the same key has time to finish without
-depending on synchronized clocks. A burst notice may quote the daily allowance.
-Other daily-limit messages, outages and repeated refusals stop the refresh. A
-request may not start past the admitted UTC day. Each HTTP request is limited to
-96 KiB and 12 seconds. Backfill is bounded to 100 completed dates. One local
-profile and one Preview normally spend four of the provider's 25 calls per UTC
-day, at most six on a throttled day, leaving at least 19. Each additional
-independent local profile can spend up to three more. Including both waits and
-the HTTP timeouts, local is bounded to 87.2 seconds and Preview to 157.2
-seconds. Its 120-second deadline gives the scheduled local child over 27 seconds
-for startup and ingestion after the five-second Keychain lookup. Cached replay
-retains its 60-second deadline. With both disabled, idle-day D1, storage and
-provider costs are zero.
+one instrument per daily window. The raw daily close is fetched first, then
+split history. A successful pair uses two provider requests, separated by at
+least 1.2 seconds. If the provider explicitly reports its one-request-per-second
+limit, local waits a randomized 30–50 seconds and Preview waits 120 seconds
+before repeating that request once. This gives the two producers distinct
+recovery times and spreads retries among independent local profiles. A competing
+refresh on the same key has time to finish without depending on synchronized
+clocks. A burst notice may quote the daily allowance. Other daily-limit
+messages, outages and repeated refusals stop the refresh. A request may not
+start past the admitted UTC day. Each HTTP request is limited to 96 KiB and 12
+seconds. Backfill is bounded to 100 completed dates. One local profile and one
+Preview normally spend four of the provider's 25 calls per UTC day, at most six
+on a throttled day, leaving at least 19. Each additional independent local
+profile can spend up to three more. Including both waits and the HTTP timeouts,
+local is bounded to 87.2 seconds and Preview to 157.2 seconds. Its 120-second
+deadline gives the scheduled local child over 27 seconds for startup and
+ingestion after the five-second Keychain lookup. Cached replay retains its
+60-second deadline. With both disabled, idle-day D1, storage and provider costs
+are zero.
 
 A scheduled Preview run reads one R2 head and conditionally claims the rolling
 `personal-market/daily-window` before one indexed target lookup or any provider
@@ -1211,16 +1212,22 @@ request. A duplicate reads only the head. Competing invocations may attempt a
 losing conditional write. Empty targets and provider refusals write one terminal
 receipt. Interrupted attempts still spend the daily slot. Success adds the
 existing two ingestion round trips and one indexed insert on first registration.
+Preview stores at most one new raw observation per pull (one indexed insert and
+first-time registration). Holdings requests the latest unapplied observation
+with one extra household-scoped, indexed D1 query. Browser test servers use the
+default synthetic profile regardless of the developer shell.
+
 The final conditional put records the Worker revision, start time, provider
-request count, expected US equity session and latest stored session. The private
-receipt includes the failing operation, available HTTP status and up to 512
-characters of the provider notice with the request key, URLs and email addresses
-redacted. The scheduled error omits the provider text. The ordinary run uses
-zero queue messages and zero receipt polls. A provider refusal or missing
-expected close fails the scheduled invocation after the other scheduled
-workloads settle. A notice quoting a plan allowance alone does not establish
-quota exhaustion or earn a retry. The last verified close remains available and
-verified backfill can be saved on a stale response.
+request count, expected US equity session, observed session when available and
+latest split-verified valuation session. The private receipt includes the
+failing operation, available HTTP status and up to 512 characters of the
+provider notice with the request key, URLs and email addresses redacted. The
+scheduled error omits the provider text. The ordinary run uses zero queue
+messages and zero receipt polls. A provider refusal or missing expected close
+fails the scheduled invocation after the other scheduled workloads settle. A
+notice quoting a plan allowance alone does not establish quota exhaustion or
+earn a retry. The last verified close remains available and verified backfill
+can be saved on a stale response.
 
 Verify each live repair against a Cloudflare-produced receipt, the dated D1 head
 and the same quote in signed-in Holdings. At the 13:00 UTC run the expected date

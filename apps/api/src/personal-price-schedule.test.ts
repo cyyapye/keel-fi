@@ -13,6 +13,7 @@ import worker from "./index";
 import {
   personalInstrument,
   recordPersonalDailyCloses,
+  unappliedDailyCloses,
 } from "@keel/database/personal-daily-closes";
 import {
   priceWindowKey,
@@ -95,6 +96,7 @@ it("admits one preview price refresh per day and continues both approved positio
   };
   let split: string | null = null,
     outage = false;
+  let refuseSplit = false;
   let lastRequestAt = -Infinity;
   let refuseNextClose = false;
   const requestTimes: number[] = [];
@@ -119,7 +121,10 @@ it("admits one preview price refresh per day and continues both approved positio
         }),
       );
     }
-    if (outage)
+    if (
+      outage ||
+      (refuseSplit && url.searchParams.get("function") === "SPLITS")
+    )
       return Promise.resolve(
         Response.json({
           Information:
@@ -253,7 +258,7 @@ it("admits one preview price refresh per day and continues both approved positio
     await expect(collect()).rejects.toThrow("provider_history");
     expect(receipt("collect")).toMatchObject({
       status: "unavailable",
-      operation: "SPLITS",
+      operation: "TIME_SERIES_DAILY",
       reason: "quota",
       providerNotice:
         "Your daily quota of 25 requests per day has been reached.",
@@ -306,7 +311,7 @@ it("admits one preview price refresh per day and continues both approved positio
       gitSha: env.DEPLOYED_GIT_SHA,
     });
     expect(provider).toHaveBeenCalledTimes(4);
-    expect(requestTimes[3]! - requestTimes[2]!).toBe(120_000);
+    expect(requestTimes[2]! - requestTimes[1]!).toBe(120_000);
     const [next] = await listMarketReviews(db, LINK_DEMO_SUBJECT);
     expect(next?.quote.date).toBe("2026-11-20");
     expect(next?.version).toBe(1);
@@ -328,9 +333,42 @@ it("admits one preview price refresh per day and continues both approved positio
       providerRequests: 2,
     });
     expect(provider).toHaveBeenCalledTimes(6);
+    expect(await unappliedDailyCloses(db, LINK_DEMO_SUBJECT, id)).toEqual([
+      {
+        exposureId: id,
+        ticker: listing.ticker,
+        date: "2026-11-23",
+        priceMicros: 31_450_000,
+      },
+    ]);
+    expect(await unappliedDailyCloses(db, "other household")).toEqual([]);
     expect(
       (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0]?.quote.date,
     ).toBe("2026-11-20");
+    day("2026-11-25");
+    refuseSplit = true;
+    quotes["2026-11-24"] = { "4. close": "32.00" };
+    await expect(collect()).rejects.toThrow("SPLITS quota");
+    expect(receipt("collect")).toMatchObject({
+      observedSession: "2026-11-24",
+      latestSession: "2026-11-20",
+      providerRequests: 2,
+    });
+    expect(await unappliedDailyCloses(db, LINK_DEMO_SUBJECT)).toEqual([
+      {
+        exposureId: id,
+        ticker: listing.ticker,
+        date: "2026-11-24",
+        priceMicros: 32_000_000,
+      },
+    ]);
+    const frozen = (await marketReviewDetail(db, LINK_DEMO_SUBJECT, id))!;
+    expect([
+      frozen.quote.date,
+      frozen.positions.map((p) => p.valueMinor).sort((a, b) => a - b),
+      frozen.version,
+    ]).toEqual(["2026-11-20", [377460, 629100], 1]);
+    refuseSplit = false;
     // A complete response can lag without a split, too. Keep verified backfill
     // even when a later session is missing, including across a holiday.
     split = null;
@@ -345,6 +383,7 @@ it("admits one preview price refresh per day and continues both approved positio
     expect(
       (await listMarketReviews(db, LINK_DEMO_SUBJECT))[0]?.quote.date,
     ).toBe("2026-11-24");
+    expect(await unappliedDailyCloses(db, LINK_DEMO_SUBJECT)).toEqual([]);
     const failedMessageId = receipt("collect")!.messageId!;
     const recover = () => ({
       ...scope(),

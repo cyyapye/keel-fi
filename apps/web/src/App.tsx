@@ -7034,6 +7034,8 @@ function Holdings({
       (!selectedHoldingId || selectedHolding?.purchaseContext)
       ? undefined
       : null,
+    undefined,
+    !selectedHoldingId,
   );
   const activeRoutedPreview =
     routedPreview?.id === requestedImportId ? routedPreview : null;
