@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import {
@@ -115,8 +116,28 @@ export function reconnectAccessKeys(
 export type ReconnectAccessGateway = {
   close: () => Promise<void>;
   failed: () => boolean;
+  attachment: () => symbol | undefined;
   port: number;
 };
+
+export const VIEWER_RECOVERY_MS = 60_000;
+
+export const MAX_VIEWER_ATTEMPTS = 10;
+export const MAX_GATEWAY_REQUESTS = 256;
+
+// A one-way hash chain allows a tab to spend a different proof on every
+// attempt, even if it never learns whether the last upgrade reached us.
+// A previously revealed link cannot be used to derive a future preimage.
+const viewerProtocols = /^binary,\s*keel-v1\.(bind|resume)\.([a-f0-9]{64})$/u;
+
+function provesPossession(commitment: Buffer, proof: Buffer): boolean {
+  let digest = proof;
+  for (let step = 0; step < MAX_VIEWER_ATTEMPTS; step++) {
+    digest = createHash("sha256").update(digest).digest();
+    if (timingSafeEqual(commitment, digest)) return true;
+  }
+  return false;
+}
 
 // One gateway exists only for the current lease. It owns admission and teardown;
 // VNC and websockify never listen on a public interface.
@@ -154,10 +175,14 @@ export async function startReconnectAccessGateway(options: {
   let closed = false;
   let viewerAdmitted = false;
   let viewerEnded = false;
+  let attachment: symbol | undefined;
+  let keyDigest: Buffer | undefined;
+  let accessUntil = expires;
+  let resumeUntil = 0;
+  let viewerTimer: ReturnType<typeof setTimeout> | undefined;
   let requests = 0;
   let verifying = 0;
   const sockets = new Set<Socket>();
-  const timers = new Set<ReturnType<typeof setTimeout>>();
   const track = (socket: Socket) => {
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
@@ -166,7 +191,12 @@ export async function startReconnectAccessGateway(options: {
     incoming: IncomingMessage,
     probe: boolean,
   ): Promise<number | null> => {
-    if (++requests > 256 || verifying >= 8 || closed || Date.now() >= expires)
+    if (
+      ++requests > MAX_GATEWAY_REQUESTS ||
+      verifying >= 8 ||
+      closed ||
+      Date.now() >= expires
+    )
       return null;
     if (incoming.headers.host !== origin.host) return null;
     const token = incoming.headers["cf-access-jwt-assertion"];
@@ -281,33 +311,76 @@ export async function startReconnectAccessGateway(options: {
         incoming.headers["sec-websocket-version"] === "13" &&
         typeof incoming.headers["sec-websocket-key"] === "string" &&
         /^[A-Za-z0-9+/]{22}==$/u.test(incoming.headers["sec-websocket-key"]);
-      const until = validHandshake ? await authenticate(incoming, false) : null;
-      if (until === null || viewerAdmitted || viewer.destroyed) {
+      const protocols = incoming.headers["sec-websocket-protocol"];
+      const binding =
+        typeof protocols === "string" ? viewerProtocols.exec(protocols) : null;
+      const legacy = protocols === undefined || protocols === "binary";
+      const until =
+        validHandshake && (legacy || binding)
+          ? await authenticate(incoming, false)
+          : null;
+      // Check and consume the proof together, after all asynchronous work.
+      // Concurrent handshakes cannot displace an attached viewer or reuse a key.
+      const now = Date.now();
+      const link = binding ? Buffer.from(binding[2]!, "hex") : undefined;
+      const allowed = viewerAdmitted
+        ? until !== null &&
+          now < resumeUntil &&
+          binding?.[1] === "resume" &&
+          keyDigest &&
+          link &&
+          provesPossession(keyDigest, link)
+        : legacy || binding?.[1] === "bind";
+      if (
+        until === null ||
+        now >= until ||
+        now >= accessUntil ||
+        !allowed ||
+        closed ||
+        viewerEnded ||
+        attachment ||
+        viewer.destroyed
+      ) {
         viewer.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
         return;
       }
-      viewerAdmitted = true; // Remains consumed after disconnect; no second viewer or replay.
+      viewerAdmitted = true;
+      attachment = Symbol();
+      keyDigest = link;
+      accessUntil = Math.min(accessUntil, until);
+      resumeUntil = 0;
+      clearTimeout(viewerTimer);
       const backend = createConnection({
         host: "127.0.0.1",
         port: options.backendPort,
       });
       track(backend);
-      const timer = setTimeout(
+      viewerTimer = setTimeout(
         () => {
           viewerEnded = true;
           viewer.destroy();
           backend.destroy();
         },
-        Math.max(0, until - Date.now()),
+        Math.max(0, accessUntil - Date.now()),
       );
-      timer.unref();
-      timers.add(timer);
+      viewerTimer.unref();
       viewer.once("close", () => {
-        viewerEnded = true;
-        clearTimeout(timer);
-        timers.delete(timer);
+        attachment = undefined;
+        clearTimeout(viewerTimer);
         backend.destroy();
+        const dropped = Date.now();
+        if (!keyDigest || closed || viewerEnded || dropped >= accessUntil) {
+          viewerEnded = true;
+          return;
+        }
+        resumeUntil = Math.min(dropped + VIEWER_RECOVERY_MS, accessUntil);
+        viewerTimer = setTimeout(() => {
+          viewerEnded = true;
+          keyDigest = undefined;
+        }, resumeUntil - dropped);
+        viewerTimer.unref();
       });
+      viewer.once("end", () => viewer.destroy());
       backend.once("error", () => viewer.destroy());
       viewer.once("error", () => backend.destroy());
       backend.once("close", () => viewer.destroy());
@@ -340,7 +413,9 @@ export async function startReconnectAccessGateway(options: {
     throw new Error("Reconnect gateway failed to listen.");
   const close = async () => {
     closed = true;
-    for (const timer of timers) clearTimeout(timer);
+    keyDigest = undefined;
+    clearTimeout(viewerTimer);
+    clearTimeout(expiry);
     for (const socket of sockets) socket.destroy();
     if (server.listening)
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -352,6 +427,13 @@ export async function startReconnectAccessGateway(options: {
     Math.max(0, expires - Date.now()),
   );
   expiry.unref();
-  timers.add(expiry);
-  return { close, failed: () => closed || viewerEnded, port: address.port };
+  return {
+    close,
+    attachment: () =>
+      closed || viewerEnded || Date.now() >= accessUntil
+        ? undefined
+        : attachment,
+    failed: () => closed || viewerEnded,
+    port: address.port,
+  };
 }

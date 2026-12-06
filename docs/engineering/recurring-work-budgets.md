@@ -342,7 +342,11 @@ unchanged. The full virtual-day client and actual D1 counter fixtures retain
 their idle, continuous outage and intermittent recovery assertions.
 
 Each lease lasts at most 15 minutes and admits one WebSocket viewer, including
-racing upgrades. A disconnect consumes that admission. The gateway caps JWT
+racing upgrades. A touch viewer can reattach after a dropped stream for at most
+60 seconds, bounded by its original JWT and lease deadlines. The gateway checks
+Access on every upgrade and atomically rotates the tab's single-use key digest.
+The browser clears the selected paste target on app switching and stream loss.
+Desktop disconnects without a registered key end admission. The gateway caps JWT
 verification at 256 allowed-route attempts per lease and eight concurrent
 verifications, with at most 16 inbound TCP connections. Readiness retains the
 30-second startup deadline, three-second request timeout and 250-ms retry
@@ -366,10 +370,19 @@ keys. Budget at most 31 key downloads per 15-minute lease, including a boundary
 request. Neither key downloads nor viewer/probe requests invoke Keel Workers, D1
 or object storage. Their edge/Tunnel traffic is separately counted. The Tunnel
 retains cloudflared's bounded reconnect backoff inside the lease. Gateway expiry
-and established viewer JWT expiry each use one cancellable local timer; HTTP
-backend timeout is three seconds. Closing the gateway destroys sockets. Existing
-five-second server status polling owns cancellation detection and retains its
-180-check ceiling per full lease.
+and established viewer JWT expiry each use one cancellable local timer. A
+disconnected viewer replaces its JWT timer with the earlier recovery or
+authorization deadline. Its open tab makes at most ten automatic upgrade
+attempts per 60-second interruption (0.5, 1, 2, 4, 8 then 10 seconds between
+attempts). Hidden or offline tabs wait for visibility or connectivity. All
+attempts count toward the same 256 verifications per lease. The tab computes 255
+SHA-256 hashes once per viewer. The gateway hashes at most ten times per
+authenticated resume to allow for lost attempts without accepting replay.
+Recovery reuses the existing display, browser and tunnel. The worker skips
+sign-in checks while detached, continuing the existing cancellation and lease
+checks. HTTP backend timeout is three seconds. Closing the gateway destroys
+sockets. Existing five-second server status polling owns cancellation detection
+and retains its 180-check ceiling per full lease.
 
 For three full reconnects, gateway admission adds at most 768 verification
 attempts and 93 JWKS requests, with zero new D1 writes or object operations.

@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { mkdtemp, writeFile, chmod, rm, symlink } from "node:fs/promises";
 import { createServer, request, type Server } from "node:http";
 import type { Socket } from "node:net";
@@ -46,6 +47,7 @@ let keys: Awaited<ReturnType<typeof generateKeyPair>>;
 let jwks: ReturnType<typeof createLocalJWKSet>;
 let gateway: ReconnectAccessGateway | undefined;
 let backend: Server | undefined;
+let backendStream: Socket;
 let temporary: string | undefined;
 const connections = new Set<Socket>();
 const delivered = vi.fn();
@@ -99,6 +101,8 @@ async function start(expiresAt = new Date(Date.now() + 600000).toISOString()) {
     socket.once("close", () => connections.delete(socket));
   });
   backend.on("upgrade", (incoming, socket) => {
+    backendStream = socket as Socket;
+    backendStream.resume();
     delivered(incoming.url);
     const accept = createHash("sha1")
       .update(
@@ -162,6 +166,7 @@ async function upgrade(
   assertion: string,
   route = `/${accessToken}/websockify`,
   origin = config.publicOrigin,
+  protocols = "binary",
 ) {
   return new Promise<{ status: number; socket?: Socket }>((resolve, reject) => {
     const outgoing = request({
@@ -176,6 +181,7 @@ async function upgrade(
         Connection: "Upgrade",
         "Sec-WebSocket-Version": "13",
         "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+        "Sec-WebSocket-Protocol": protocols,
       },
     });
     outgoing.once("upgrade", (response, socket) => {
@@ -189,6 +195,26 @@ async function upgrade(
     outgoing.once("error", reject);
     outgoing.end();
   });
+}
+
+function digest(key: string) {
+  return createHash("sha256").update(key, "hex").digest("hex");
+}
+
+function phoneUpgrade(
+  assertion: string,
+  key: string,
+  kind: "bind" | "resume" = "resume",
+) {
+  const protocols = `binary, keel-v1.${kind}.${key}`;
+  return upgrade(assertion, undefined, undefined, protocols);
+}
+
+async function dropViewer(socket: Socket) {
+  const closed = once(backendStream, "end");
+  socket.destroy();
+  await closed;
+  expect(gateway!.attachment()).toBeUndefined();
 }
 
 describe("authenticated reconnect admission", () => {
@@ -277,6 +303,84 @@ describe("authenticated reconnect admission", () => {
     expect((await get(assertion)).status).toBe(403);
     viewers.find((viewer) => viewer.socket)?.socket?.destroy();
     expect((await upgrade(assertion)).status).toBe(403);
+  });
+
+  it("requires a fresh authorized upgrade and rotates the one-use tab key even under races", async () => {
+    await start();
+    const assertion = await token();
+    const third = randomBytes(32).toString("hex");
+    const second = digest(third);
+    const first = digest(second);
+    const root = digest(first);
+    expect((await phoneUpgrade(assertion, first)).status).toBe(403);
+    const viewer = await phoneUpgrade(assertion, root, "bind");
+    expect(viewer.status).toBe(101);
+    expect((await phoneUpgrade(assertion, first)).status).toBe(403);
+    await dropViewer(viewer.socket!);
+    expect(gateway!.failed()).toBe(false);
+    expect((await get(assertion)).status).toBe(403);
+    expect((await upgrade(assertion)).status).toBe(403);
+    expect((await phoneUpgrade(assertion, first, "bind")).status).toBe(403);
+    expect(
+      (await phoneUpgrade(assertion, randomBytes(32).toString("hex"))).status,
+    ).toBe(403);
+    expect((await phoneUpgrade(assertion, root)).status).toBe(403);
+    for (const denied of [
+      await token({ sub: "other-user" }),
+      await token({ sub: "", common_name: probeClientId }),
+      await token({}, { expires: 1 }),
+      await token({}, { audience: "other" }),
+    ]) {
+      expect((await phoneUpgrade(denied, first)).status).toBe(403);
+    }
+    const fresh = await token({ jti: "new-assertion" });
+    const race = await Promise.all([
+      phoneUpgrade(fresh, first),
+      phoneUpgrade(fresh, first),
+    ]);
+    expect(race.map((r) => r.status).sort()).toEqual([101, 403]);
+    await dropViewer(race.find((r) => r.socket)!.socket!);
+    expect((await phoneUpgrade(fresh, first)).status).toBe(403);
+    // A handoff that never reached the gateway still spent the second key in the tab.
+    expect((await phoneUpgrade(fresh, third)).status).toBe(101);
+    expect(delivered).toHaveBeenCalledTimes(3);
+  });
+
+  it("bounds a disconnected tab by sixty seconds and its original access and lease deadlines", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({
+      now: new Date("2026-09-04T12:00:00Z"),
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    for (const limit of ["recovery", "access", "lease"]) {
+      const cap = limit === "recovery" ? 60000 : 20000;
+      await start(
+        new Date(Date.now() + (limit === "lease" ? cap : 600000)).toISOString(),
+      );
+      const assertion = await token(
+        {},
+        {
+          expires:
+            Math.floor(Date.now() / 1000) + (limit === "access" ? 20 : 600),
+        },
+      );
+      const first = randomBytes(32).toString("hex");
+      const viewer = await phoneUpgrade(assertion, digest(first), "bind");
+      await dropViewer(viewer.socket!);
+      vi.advanceTimersByTime(cap - 1);
+      expect(gateway!.failed()).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(gateway!.failed()).toBe(true);
+      if (limit !== "lease")
+        expect((await phoneUpgrade(await token(), first)).status).toBe(403);
+      await gateway!.close();
+      for (const socket of connections) socket.destroy();
+      await new Promise<void>((resolve) => backend!.close(() => resolve()));
+    }
   });
 
   it("closes an established viewer when its JWT expires before the lease", async ({

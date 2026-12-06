@@ -516,8 +516,10 @@ describe("managed provider browser reconnect", () => {
     const vnc = new PassThrough() as unknown as Socket;
     const viewer = new PassThrough() as unknown as Socket;
     const createConnection = vi.fn(() => vnc);
+    let attachment = Symbol();
     const proxy = await __providerBrowserReconnectTest.startViewerProxy(
       59_123,
+      () => attachment,
       {
         createConnection,
         createServer: (listener: (socket: Socket) => void) => {
@@ -541,6 +543,16 @@ describe("managed provider browser reconnect", () => {
       expect(proxy.connected()).toBe(false);
       vnc.emit("connect");
       expect(proxy.connected()).toBe(true);
+      attachment = Symbol();
+      expect(proxy.connected()).toBe(false);
+      const replacement = new PassThrough() as unknown as Socket;
+      createConnection.mockReturnValueOnce(replacement);
+      acceptViewer(new PassThrough() as unknown as Socket);
+      replacement.emit("connect");
+      vnc.emit("close");
+      expect(proxy.connected()).toBe(true);
+      replacement.destroy();
+      expect(proxy.connected()).toBe(false);
     } finally {
       await proxy.close();
     }
