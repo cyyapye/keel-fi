@@ -56,7 +56,9 @@ For each of `angellist`, `tokenfolio`, and `sydecar`:
    or worker administration access.
 5. Enable Tunnel origin Access JWT validation for this team and audience, in
    addition to the gateway's own verification. Preserve the original public Host
-   header. Use `cloudflared` 2025.4.0 or later for
+   header. Install the
+   [post-quantum tunnel policy](#post-quantum-tunnel-policy). Use `cloudflared`
+   2025.4.0 or later for
    [the token-file option](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/run-parameters/).
 6. Store the tunnel token, readiness credentials, and configuration under the
    corresponding provider's private credential directory. Each file must be
@@ -100,6 +102,55 @@ suffix is omitted); that alone does not establish a matching scope. Preserve the
 provider, audience, tunnel, file ownership and private modes. Configuration is
 loaded for each reconnect, so a correction takes effect on the next attempt.
 
+## Post-quantum tunnel policy
+
+Keel launches each named Tunnel with `--protocol quic` and `--post-quantum`. The
+first flag prevents fallback to HTTP/2. The second requires a post-quantum key
+agreement even if the default QUIC negotiation would fall back to a classical
+exchange. This covers the Linux worker's connection to Cloudflare. The viewer's
+HTTPS connection to Cloudflare and Chrome's connections to providers negotiate
+TLS separately. See the
+[Cloudflare Tunnel parameters](https://developers.cloudflare.com/tunnel/reference/run-parameters/#post-quantum).
+
+For a **system service**, install the checked-in
+[systemd drop-in](../../scripts/keel-provider-reconnect-post-quantum.conf) from
+the verified checkout. On a new host, create the provider's base unit and reload
+systemd first. For an upgrade, use the existing unit. Set the web origin and
+provider below. The instance ID comes from the same function as setup.
+
+```sh
+set -eu
+keel_url=https://keel-preview.example.com
+provider=tokenfolio
+instance=$(node --import tsx --input-type=module -e '
+  import { macAgentInstanceId } from "./scripts/mac-agent-instance.ts"
+  console.log(macAgentInstanceId(new URL(process.argv[1])))
+' "$keel_url")
+unit="keel-${provider}-agent-${instance}.service"
+test "$(systemctl show "$unit" -p User --value)" = "keel-$provider"
+directory="/etc/systemd/system/$unit.d"
+sudo mkdir -p "$directory"
+sudo install -m 0644 scripts/keel-provider-reconnect-post-quantum.conf \
+  "$directory/70-keel-reconnect-post-quantum.conf"
+sudo systemctl daemon-reload
+```
+
+Repeat for `angellist`, `tokenfolio` and `sydecar`. On a new host start each
+service after provisioning its private credentials. On upgrade, follow the
+[release procedure](#release-and-public-distribution-boundaries). For a
+policy-only change, wait for any sign-in, capture or renewal to finish, then run
+`sudo systemctl restart "$unit"` for that idle unit. A running worker picks up
+the new environment when it restarts.
+
+For a **user service**, `make provider-agent-setup` writes both variables. To
+update an existing user unit without repeating sign-in, use the same unit name
+and install the drop-in under
+`${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit.d/` as its owner. Run
+`systemctl --user daemon-reload` and restart the idle unit with
+`systemctl --user restart "$unit"`.
+
+## Verify the system services
+
 After provisioning or changing access, run the read-only check from the worker
 checkout as the Linux operator with sudo access. Pass the Keel **web origin**
 used to identify the installed services. Use a Node installation readable by
@@ -110,14 +161,20 @@ sudo -v
 node --import tsx scripts/provider-reconnect-check.ts https://keel-preview.example.com
 ```
 
-On Preview the standalone copy is
-`/usr/local/libexec/keel-provider-reconnect-check.mjs`. Pass it to the worker's
-Node executable with the same web origin.
+Use the checker from the same revision as the worker. It runs as each provider
+in the active service's environment, validates machine authorization and
+reconnect configuration, and requires `TUNNEL_POST_QUANTUM=true` and
+`TUNNEL_TRANSPORT_PROTOCOL=quic`. It exercises the installed client's argument
+parser with local help and an empty token file. It prints only the provider name
+and PASS or FAIL, and exits nonzero if any provider fails. For a failure, check
+the drop-in, restart status, service PATH, client version and private file
+permissions. Keep tokens and service environments private.
 
-The check uses each active service's environment and provider identity to read
-the same machine authorization and reconnect configuration as a live attempt. It
-prints only the provider name and PASS or FAIL, and exits nonzero if any
-provider fails. Resolve any failure before testing that the live browser opens.
+For a live check, open a managed reconnect through Holdings. Confirm the viewer
+opens through Access, complete sign-in and check the next provider update. If
+local checks pass but the viewer fails to open, verify outbound UDP 7844 from
+the worker namespace and the named Tunnel route. Keep both transport
+requirements enabled while troubleshooting.
 
 Synthetic configuration shape (replace privately; never commit the populated
 configuration):
@@ -143,10 +200,11 @@ token. Use separate tokens, audiences, files and UIDs for each provider.
 The gateway validates signature, issuer, audience, token type, issued-at and
 expiry on both HTTP and WebSocket upgrade. D1 supplies the requesting user's
 Access subject; email matching is insufficient. HTTP and WebSocket paths are
-bound to the current lease nonce. At most one viewer is admitted; disconnect
-does not release admission. A new reconnect is required after a disconnect. The
-socket closes at JWT or lease expiry, whichever comes first. Keel cancellation
-is detected by the existing five-second status polling; blocked provider
+bound to the current lease nonce. At most one viewer is admitted. After a drop,
+the same open touch tab can resume for up to 60 seconds with a fresh Access
+check and a single-use proof, bounded by the original deadlines. The socket
+closes at JWT or lease expiry, whichever comes first. Keel cancellation is
+detected by the existing five-second status polling; blocked provider
 verification can delay that observation. Gateway expiry closes the stream
 independently of that polling. Access revocation alone does not instantly close
 an established WebSocket; the 15-minute lease bounds it. Cloudflare terminates

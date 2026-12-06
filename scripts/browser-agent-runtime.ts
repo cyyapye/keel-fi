@@ -6,6 +6,7 @@ import path from "node:path";
 
 import type { MacAgentTarget } from "../packages/domain/src/index";
 import { macAgentInstanceId } from "./mac-agent-instance";
+import { reconnectTunnelEnvironment } from "./provider-reconnect-tunnel";
 
 export type SupportedAgentPlatform = "darwin" | "linux";
 
@@ -517,6 +518,9 @@ export function buildSystemdAgentService(
     if (!path.isAbsolute(setting.slice(separator + 1))) {
       throw new Error("Linux agent environment paths must be absolute.");
     }
+  }
+  for (const [key, value] of Object.entries(reconnectTunnelEnvironment)) {
+    environment.push(`${key}=${value}`);
   }
   const environmentLines = environment
     .map((setting) => `Environment=${systemdQuote(setting)}`)

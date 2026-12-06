@@ -56,14 +56,17 @@ Install:
 - Google Chrome Stable (preferred) or a supported Chromium package; and
 - `xvfb`, `x11vnc`, `xauth`, `novnc`, and `websockify` from the Linux
   distribution; and
-- `cloudflared` on the service `PATH` for the temporary outbound HTTPS
-  connection.
+- `cloudflared` on the service `PATH` with support for `--protocol quic`,
+  `--post-quantum` and `--token-file`. Setup checks the installed command before
+  opening Chrome for sign-in.
 
-If the worker uses default-deny egress, allow outbound TCP and UDP port `7844`
-only to Cloudflare's documented Tunnel endpoints. HTTPS port `443` alone can
-allocate a temporary hostname, but it cannot establish the tunnel connection.
-Keep all inbound ports closed. On the hardened `keel-agents` namespace, install
-the checked-in rule helper and systemd drop-in:
+Allow outbound **UDP port 7844** to Cloudflare's documented Tunnel endpoints.
+Every managed reconnect requires QUIC with post-quantum key exchange. If UDP is
+blocked or negotiation fails, the viewer stays unavailable. The existing
+namespace helper also permits TCP 7844 to those endpoints. Keel pins QUIC on
+every launch to prevent HTTP/2 fallback. Keep all inbound ports closed. On the
+hardened `keel-agents` namespace, install the checked-in rule helper and systemd
+drop-in:
 
 ```sh
 sudo install -m 0755 scripts/linux-agent-cloudflare-egress.sh \
@@ -182,6 +185,11 @@ service unless it uses the exact provider user and group, the `/opt/keel-fi`
 checkout, exactly its private app and credential directories as writable paths,
 and both sibling homes as inaccessible paths.
 
+Before starting the system services, install the
+[reconnect tunnel policy](private-worker-access.md#post-quantum-tunnel-policy)
+for each provider and origin. The same steps cover existing system services.
+Keel writes both settings automatically when it installs a user service.
+
 When replacing a shared `keel-agent` identity, create all three provider homes
 first, then migrate one stopped provider at a time. Move that provider's exact
 origin-scoped app directory and credential directory into its new home, change
@@ -199,7 +207,19 @@ legacy state parents; never leave duplicate credentials or profiles behind.
 
 ## Set up one provider
 
-From the worker checkout, run the same command shown in Holdings. For example:
+For a **system service**, run the headless setup entry point from the verified
+checkout as the matching provider identity. Use a system-wide Node executable
+that the provider can run. This example uses the dependencies already installed
+by the deployment user and needs neither a login shell nor lingering.
+
+```sh
+cd /opt/keel-fi
+sudo -H -u keel-tokenfolio -- node --import tsx scripts/linux-agent-setup-session.ts \
+  --provider tokenfolio --keel-url https://keel-preview.example.com
+```
+
+For a **user service**, run the command shown in Holdings from the checkout as
+the user who will own the service. For example:
 
 ```sh
 make provider-agent-setup PROVIDER=tokenfolio KEEL_URL=https://keel-preview.example.com
@@ -226,9 +246,10 @@ Return to the worker Terminal and press Enter. In the private desktop:
 3. Return to the worker Terminal and press Enter when both pages are ready.
 
 Setup prints a one-time VNC password, closes the interactive browser, verifies
-both sessions in headless mode, stores the scoped machine credential, installs
-the `systemd` service, and stops the temporary VNC desktop. The VNC port is
-never exposed publicly; the password file disappears with the temporary desktop.
+both sessions in headless mode, stores the scoped machine credential, reuses the
+active administrator service or installs a user service, and stops the temporary
+VNC desktop. The VNC port is never exposed publicly; the password file
+disappears with the temporary desktop.
 
 Repeat setup for each provider and Keel origin that the worker should maintain.
 Preview and production remain isolated. A worker cannot reach a developer's

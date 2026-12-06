@@ -334,12 +334,16 @@ must update both long-running provider clients and their private account
 bindings; an API/web release alone does not activate this behavior.
 
 The provider worker owns one named Tunnel and one loopback authentication
-gateway only while an existing reconnect lease is active. D1's unique active
-provider constraint and the provider-specific fixed loopback port exclude
-duplicate owners. No gateway, key fetch, readiness probe or viewer timer runs
-while idle. Idle-day and unattended provider-failure-day API/D1 ceilings remain
-unchanged. The full virtual-day client and actual D1 counter fixtures retain
-their idle, continuous outage and intermittent recovery assertions.
+gateway only while an existing reconnect lease is active. Each launch pins
+post-quantum QUIC with no alternate transport or extra retry loop. Setup and the
+operator's configuration check each run one local `cloudflared` help command per
+provider with a three-second timeout. This adds no scheduled work, network calls
+or D1 operations. D1's unique active provider constraint and the
+provider-specific fixed loopback port exclude duplicate owners. No gateway, key
+fetch, readiness probe or viewer timer runs while idle. Idle-day and unattended
+provider-failure-day API/D1 ceilings remain unchanged. The full virtual-day
+client and actual D1 counter fixtures retain their idle, continuous outage and
+intermittent recovery assertions.
 
 Each lease lasts at most 15 minutes and admits one WebSocket viewer, including
 racing upgrades. A touch viewer can reattach after a dropped stream for at most
