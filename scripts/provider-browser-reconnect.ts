@@ -39,6 +39,9 @@ import { macAgentApi } from "./mac-agent-auth";
 import {
   loadReconnectAccess,
   startReconnectAccessGateway,
+  MAX_GATEWAY_REQUESTS,
+  MAX_VIEWER_ATTEMPTS,
+  VIEWER_RECOVERY_MS,
   type ReconnectAccessGateway,
 } from "./provider-reconnect-access";
 
@@ -246,12 +249,14 @@ async function waitForPort(port: number, process: ChildProcess): Promise<void> {
 
 async function startViewerProxy(
   vncPort: number,
+  currentAttachment: ReconnectAccessGateway["attachment"],
   network: ViewerProxyNetwork = {
     createConnection: (options) => createConnection(options),
     createServer: (listener) => createServer(listener),
   },
 ): Promise<ViewerProxy> {
-  let connected = false;
+  let connected:
+    { attachment: symbol; viewer: Socket; vnc: Socket } | undefined;
   let failed = false;
   const sockets = new Set<Socket>();
   const track = (socket: Socket) => {
@@ -259,6 +264,11 @@ async function startViewerProxy(
     socket.once("close", () => sockets.delete(socket));
   };
   const server: Server = network.createServer((viewer) => {
+    const attachment = currentAttachment();
+    if (!attachment) {
+      viewer.destroy();
+      return;
+    }
     const vnc = network.createConnection({
       host: "127.0.0.1",
       port: vncPort,
@@ -266,8 +276,18 @@ async function startViewerProxy(
     track(viewer);
     track(vnc);
     vnc.once("connect", () => {
-      connected = true;
+      if (
+        attachment === currentAttachment() &&
+        !viewer.destroyed &&
+        !vnc.destroyed
+      )
+        connected = { attachment, viewer, vnc };
     });
+    const detach = () => {
+      if (connected?.vnc === vnc) connected = undefined;
+    };
+    viewer.once("close", detach);
+    vnc.once("close", detach);
     viewer.once("error", () => vnc.destroy());
     vnc.once("error", () => viewer.destroy());
     viewer.pipe(vnc);
@@ -300,7 +320,11 @@ async function startViewerProxy(
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
-    connected: () => connected,
+    connected: () =>
+      !!connected &&
+      connected.attachment === currentAttachment() &&
+      !connected.viewer.destroyed &&
+      !connected.vnc.destroyed,
     failed: () => failed,
     port: address.port,
   };
@@ -502,6 +526,7 @@ async function pollActiveBrowserSession(options: {
       return "terminated";
     }
     if (status === "opened" && (await options.onOpened())) {
+      if (now() >= deadline || !options.isAlive()) return "terminated";
       return options.complete();
     }
     await wait(
@@ -582,6 +607,7 @@ function remoteBrowserHtml(
   password: string,
   accessToken: string,
   scriptNonce: string,
+  expiresAt?: string,
 ): string {
   return `<!doctype html>
 <html lang="en">
@@ -619,13 +645,17 @@ function remoteBrowserHtml(
       import RFB from "./core/rfb.js";
       const screen = document.querySelector("#screen");
       const status = document.querySelector("#status");
-      const rfb = new RFB(screen, "wss://" + location.host + "/${accessToken}/websockify", {
-        credentials: { password: ${JSON.stringify(password)} },
-        wsProtocols: ["binary"],
-      });
-      rfb.scaleViewport = true;
-      rfb.resizeSession = true;
-      rfb.viewOnly = false;
+      const mobile = navigator.maxTouchPoints > 0 || matchMedia("(any-pointer: coarse)").matches;
+      let rfb;
+      const keys = [];
+      const leaseDeadline = ${expiresAt ? Date.parse(expiresAt) : "Infinity"};
+      let wasConnected = false;
+      let resumeUntil = 0;
+      let retryTimer;
+      let expiryTimer;
+      let attempts = 0;
+      let connecting = false;
+      let ended = false;
       const tools = document.querySelector("#keyboard-tools");
       const toggle = document.querySelector("#keyboard-toggle");
       const input = document.querySelector("#keyboard-input");
@@ -692,7 +722,12 @@ function remoteBrowserHtml(
         if (event.isTrusted && withinTap(event) && event.timeStamp - tap.time < 1000 && event.target instanceof HTMLCanvasElement) selectPasteTarget(true);
         tap = null;
       }, true);
-      window.addEventListener("pagehide", () => { tap = null; closeKeyboard(); selectPasteTarget(false); });
+      function clearInputs() {
+        tap = null;
+        closeKeyboard();
+        selectPasteTarget(false);
+      }
+      window.addEventListener("pagehide", endSession);
       input.addEventListener("keydown", event => {
         if (event.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape" || (event.key === "Tab" && event.shiftKey)) {
@@ -755,21 +790,105 @@ function remoteBrowserHtml(
       });
       input.addEventListener("input", event => { if (!event.isComposing) flushInput(event); });
       input.addEventListener("compositionend", () => setTimeout(flushInput, 0));
-      rfb.addEventListener("connect", () => {
-        status.hidden = true;
-        tools.hidden = !(navigator.maxTouchPoints || matchMedia("(any-pointer: coarse)").matches);
-      });
-      rfb.addEventListener("credentialsrequired", () => {
-        rfb.sendCredentials({ password: ${JSON.stringify(password)} });
-      });
-      rfb.addEventListener("disconnect", () => {
-        closeKeyboard();
-        selectPasteTarget(false);
+      function endSession() {
+        if (ended) return;
+        ended = true;
+        keys.length = 0;
+        clearTimeout(retryTimer);
+        clearTimeout(expiryTimer);
+        clearInputs();
         tools.hidden = true;
         screen.hidden = true;
         status.textContent = "This reconnect session has ended. You can close this window.";
         status.hidden = false;
+        rfb?.disconnect();
+      }
+      function pause() {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+        clearInputs();
+      }
+      function scheduleResume() {
+        if (ended || connecting || !resumeUntil) return;
+        if (Date.now() >= resumeUntil || attempts >= ${MAX_VIEWER_ATTEMPTS} || !keys.length) return endSession();
+        if (document.hidden || !navigator.onLine || retryTimer !== undefined) return;
+        retryTimer = setTimeout(connect, Math.min(500 * 2 ** attempts, 10000));
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) pause();
+        else scheduleResume();
       });
+      window.addEventListener("offline", pause);
+      window.addEventListener("online", scheduleResume);
+      function disconnected() {
+        if (ended) return;
+        connecting = false;
+        rfb = undefined;
+        clearInputs();
+        tools.hidden = true;
+        screen.hidden = true;
+        if (!wasConnected || !keys.length) return endSession();
+        if (!resumeUntil) {
+          resumeUntil = Math.min(leaseDeadline, Date.now() + ${VIEWER_RECOVERY_MS});
+          expiryTimer = setTimeout(endSession, Math.max(0, resumeUntil - Date.now()));
+        }
+        status.textContent = "Reconnecting to ${label}… Keep this tab open. If you finished signing in, return to Keel.";
+        status.hidden = false;
+        scheduleResume();
+      }
+      // Prepare once in this page's memory. Spend one preimage per upgrade,
+      // including attempts where the upgrade response is lost.
+      async function prepareKeys() {
+        let bytes = crypto.getRandomValues(new Uint8Array(32));
+        for (let i = 0; i < ${MAX_GATEWAY_REQUESTS} && !ended; i++) {
+          if (i) bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+          if (!ended) keys.push(Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join(""));
+        }
+      }
+      async function connect() {
+        retryTimer = undefined;
+        if (ended || connecting) return;
+        if (resumeUntil && Date.now() >= resumeUntil) return endSession();
+        if (resumeUntil && (document.hidden || !navigator.onLine)) return;
+        connecting = true;
+        try {
+          const protocols = ["binary"];
+          if (mobile) {
+            if (!resumeUntil) await prepareKeys();
+            if (ended || !keys.length) return endSession();
+            if (resumeUntil) attempts++;
+            protocols.push("keel-v1." + (resumeUntil ? "resume." : "bind.") + keys.pop());
+          }
+          screen.hidden = false;
+          const viewer = new RFB(screen, "wss://" + location.host + "/${accessToken}/websockify", {
+            wsProtocols: protocols, credentials: { password: ${JSON.stringify(password)} }
+          });
+          rfb = viewer;
+          viewer.scaleViewport = true;
+          viewer.resizeSession = true;
+          viewer.viewOnly = false;
+          viewer.addEventListener("connect", () => {
+            if (ended || viewer !== rfb) return;
+            if (resumeUntil && Date.now() >= resumeUntil) return endSession();
+            connecting = false;
+            wasConnected = true;
+            clearTimeout(expiryTimer);
+            resumeUntil = 0;
+            attempts = 0;
+            status.hidden = true;
+            tools.hidden = !mobile;
+          });
+          viewer.addEventListener("credentialsrequired", () => {
+            viewer.sendCredentials({ password: ${JSON.stringify(password)} });
+          });
+          viewer.addEventListener("disconnect", () => {
+            if (viewer === rfb) disconnected();
+          }, { once: true });
+        } catch {
+          endSession();
+        }
+      }
+      void connect();
     </script>
   </body>
 </html>
@@ -781,6 +900,7 @@ async function prepareWebRoot(
   noVncDirectory: string,
   label: string,
   password: string,
+  expiresAt?: string,
 ): Promise<{ accessToken: string; webRoot: string; scriptNonce: string }> {
   const webRoot = path.join(temporaryDirectory, "web");
   await mkdir(webRoot, { mode: 0o700 });
@@ -799,7 +919,7 @@ async function prepareWebRoot(
   const scriptNonce = randomBytes(32).toString("base64url");
   await writeFile(
     path.join(webRoot, `${accessToken}.html`),
-    remoteBrowserHtml(label, password, accessToken, scriptNonce),
+    remoteBrowserHtml(label, password, accessToken, scriptNonce, expiresAt),
     { mode: 0o600 },
   );
   return { accessToken, webRoot, scriptNonce };
@@ -1068,7 +1188,7 @@ export async function runProviderBrowserSession(
       { stdio: "ignore" },
     );
     await waitForPort(vncPort, x11vnc);
-    viewerProxy = await startViewerProxy(vncPort);
+    viewerProxy = await startViewerProxy(vncPort, () => gateway?.attachment());
 
     stage = "browser_stream";
     const web = await prepareWebRoot(
@@ -1076,6 +1196,7 @@ export async function runProviderBrowserSession(
       noVncDirectory,
       options.label,
       vncPassword,
+      options.lease.expiresAt,
     );
     websockify = spawn(
       websockifyPath,
@@ -1172,7 +1293,8 @@ export async function runProviderBrowserSession(
           )
         ).status,
       onOpened: async () => {
-        if (!activeViewer.connected()) return false;
+        const attachment = activeGateway.attachment();
+        if (!attachment || !activeViewer.connected()) return false;
         stage = "provider_sign_in";
         if (!entryPageRemoved) {
           await unlink(path.join(web.webRoot, `${web.accessToken}.html`)).catch(
@@ -1180,8 +1302,13 @@ export async function runProviderBrowserSession(
           );
           entryPageRemoved = true;
         }
-        return options.isProviderReady(
+        const ready = await options.isProviderReady(
           `http://127.0.0.1:${debuggingPort.toString()}`,
+        );
+        return (
+          ready &&
+          attachment === activeGateway.attachment() &&
+          activeViewer.connected()
         );
       },
       complete: () => {

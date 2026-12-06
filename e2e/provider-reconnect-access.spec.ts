@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
-import type { Socket } from "node:net";
+import { createConnection, type Socket } from "node:net";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -85,11 +85,12 @@ test(
         sendKey(keysym) {
           document.querySelector("#synthetic-keys").textContent += keysym.toString(16) + " ";
         }
+        disconnect() { this.stream.close(); }
         constructor(target, url, options) {
           super();
           if (![${modules.map((index) => `ready${index}`).join(",")}].every(Boolean))
             throw new Error("Synthetic viewer dependency did not load");
-          const stream = new WebSocket(url, options.wsProtocols || []);
+          const stream = this.stream = new WebSocket(url, options.wsProtocols);
           stream.addEventListener("open", () => {
             target.textContent = "Synthetic authenticated viewer";
             const keys = document.createElement("output");
@@ -131,8 +132,6 @@ test(
       if (request.url?.endsWith(".js")) requestedModules.push(request.url);
       if (request.url === "/core/rfb.js") {
         response.writeHead(200, { "Content-Type": "text/javascript" });
-        // Keep noVNC's default of requesting no subprotocols. The browser itself
-        // validates the real WebSocket upgrade against the generated options.
         response.end(viewerModule);
       } else {
         response.writeHead(200, { "Content-Type": "text/html" });
@@ -145,7 +144,7 @@ test(
         sockets.add(socket);
         socket.once("close", () => sockets.delete(socket));
       });
-    viewer.on("upgrade", (request, socket) => {
+    stream.on("upgrade", (request, socket) => {
       requestedProtocols.push(request.headers["sec-websocket-protocol"]);
       const accept = createHash("sha1")
         .update(
@@ -153,8 +152,7 @@ test(
             "258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
         )
         .digest("base64");
-      // Match the gateway's binary selection. The browser rejects this response
-      // unless the generated viewer explicitly requested the same subprotocol.
+      // Only the binary protocol may reach the desktop backend.
       socket.write(
         `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: binary\r\n\r\n`,
       );
@@ -211,6 +209,40 @@ test(
         backendPort: address.port,
         keys: createLocalJWKSet({ keys: [await exportJWK(keys.publicKey)] }),
       });
+      // Simulate the authenticated edge for upgrades too. Both the initial
+      // viewer and the resumed tab must pass the real gateway.
+      let dropConnection: () => void;
+      let loseUpgradeResponse = false;
+      viewer.on("upgrade", (incoming, client, head) => {
+        const upstream = createConnection(gateway!.port, "127.0.0.1");
+        dropConnection = () => client.destroy();
+        client.once("close", () => upstream.destroy());
+        client.once("error", () => upstream.destroy());
+        upstream.once("close", () => client.destroy());
+        upstream.once("error", () => client.destroy());
+        upstream.write(
+          [
+            `GET ${incoming.url} HTTP/1.1`,
+            `Host: ${new URL(origin).host}`,
+            `Origin: ${incoming.headers.origin}`,
+            `Cf-Access-Jwt-Assertion: ${assertion}`,
+            "Upgrade: websocket",
+            "Connection: Upgrade",
+            "Sec-WebSocket-Version: 13",
+            `Sec-WebSocket-Key: ${incoming.headers["sec-websocket-key"]}`,
+            `Sec-WebSocket-Protocol: ${incoming.headers["sec-websocket-protocol"]}`,
+            "",
+            "",
+          ].join("\r\n"),
+        );
+        upstream.write(head);
+        if (loseUpgradeResponse) {
+          // The server has spent this key, but the phone never sees the 101.
+          loseUpgradeResponse = false;
+          upstream.once("data", () => client.destroy());
+        } else upstream.pipe(client);
+        client.pipe(upstream);
+      });
       viewer.on("request", (incoming, response) => {
         const outgoing = request(
           {
@@ -241,6 +273,7 @@ test(
         outgoing.once("error", () => response.destroy());
         outgoing.end();
       });
+      await page.clock.install();
       await page.goto(`${origin}/${web.accessToken}.html`);
       await expect(page.getByText("Opening Tokenfolio…")).toBeHidden();
       await expect(
@@ -338,7 +371,33 @@ test(
       );
       await expect(selectFirst).toHaveValue("");
       await expect(selectFirst).toBeDisabled();
-      for (const socket of sockets) socket.destroy();
+      await frame.tap();
+      await pasteField.tap();
+      loseUpgradeResponse = true;
+      dropConnection!();
+      await expect(page.getByRole("status")).toContainText("Reconnecting");
+      await expect(input).toBeHidden();
+      await expect(selectFirst).toBeDisabled();
+      await expect(selectFirst).toHaveValue("");
+      await expect.poll(() => requestedProtocols.length).toBe(3);
+      await expect(showKeyboard).toBeVisible();
+      await expect(selectFirst).toBeDisabled();
+      await expect(sentKeys).toBeEmpty();
+      await frame.tap();
+      await pasteField.tap();
+      await pasteField.evaluate((element) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", "A+");
+        element.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, cancelable: true }),
+        );
+      });
+      await expect(sentKeys).toHaveText("41 2b");
+      expect(requestedProtocols).toEqual(["binary", "binary", "binary"]);
+      expect(requestedModules).toEqual(["/core/rfb.js"]);
+      dropConnection!();
+      await expect(page.getByRole("status")).toContainText("Reconnecting");
+      await page.clock.fastForward(61000);
       await expect(
         page.getByText(/This reconnect session has ended/),
       ).toBeVisible();

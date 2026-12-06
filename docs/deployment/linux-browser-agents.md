@@ -246,8 +246,11 @@ HTTPS browser directly from Keel and completes only the provider sign-in and
 second Keel sign-in.
 
 On a phone, first tap the email or password field in the remote browser. To
-paste from a password manager, touch and hold **Hold to paste** in the viewer
-toolbar and choose **Paste**. To type, tap **Show keyboard**.
+paste from a password manager, return to the same open tab, touch and hold
+**Hold to paste** in the viewer toolbar and choose **Paste**. If the stream
+drops, return within 60 seconds and keep the tab open while it reconnects. Tap
+the remote field again after returning to confirm the paste destination. To
+type, tap **Show keyboard**.
 
 The service creates a fresh private X display containing only the selected
 provider's Chrome profile. X11, Chrome DevTools, the VNC server, and the web
@@ -261,11 +264,16 @@ lease-specific readiness endpoint through Access before offering the link.
 Readiness service credentials cannot open a viewer. Every page, asset and
 WebSocket upgrade requires the requesting user's valid application JWT. Keel
 consumes the destination once through POST and erases it from D1; the gateway
-admits one viewer and does not release admission after disconnect. Success,
-cancellation, failure, or timeout stops Chrome, the stream, and the temporary
-HTTPS process and removes its temporary files. Provider cookies and saved
-credentials remain only in the selected Chrome profile. Keel receives browser
-lifecycle state, not provider passwords, cookies, or 2FA values.
+reserves admission for one viewer. A touch viewer keeps a random SHA-256 hash
+chain in the open tab's memory. The gateway registers its final digest. For up
+to 60 seconds after a drop, each authenticated retry presents the next one-use
+preimage in reverse order. A lost upgrade response cannot strand the tab or make
+a spent key valid again. Reloading, duplicating the tab or reopening the entry
+link cannot resume the stream. The original Access and lease deadlines still
+apply. Success, cancellation, failure, or timeout stops Chrome, the stream and
+the temporary HTTPS process and removes its temporary files. Provider cookies
+and saved credentials remain only in the selected Chrome profile. Keel receives
+browser lifecycle state, not provider passwords, cookies, or 2FA values.
 
 Provision all provider scopes before upgrading. Missing authenticated named
 Tunnel configuration fails closed; there is no Quick Tunnel fallback. See
