@@ -26,8 +26,12 @@ import {
 } from "./provider-reconnect-access";
 import {
   checkProviderReconnectConfigs,
-  validateProviderReconnectConfig,
+  providerReconnectCheckExitCode,
 } from "./provider-reconnect-check";
+import {
+  startReconnectTunnel,
+  supportsReconnectTunnel,
+} from "./provider-reconnect-tunnel";
 
 const config: ReconnectAccessConfig = {
   version: 1,
@@ -449,9 +453,56 @@ describe("authenticated reconnect admission", () => {
 });
 
 describe("private named reconnect configuration", () => {
+  it("requires post-quantum QUIC on upgrade and rejects unsupported clients that exit zero", async () => {
+    temporary = await mkdtemp(path.join(os.tmpdir(), "keel-tunnel-synthetic-"));
+    const executable = path.join(temporary, "cloudflared");
+    vi.stubEnv("TUNNEL_POST_QUANTUM", "false");
+    vi.stubEnv("TUNNEL_TRANSPORT_PROTOCOL", "http2");
+    await writeFile(
+      executable,
+      `#!/bin/sh
+set -eu
+test "$1 $2 $3 $4 $5 $6 $7" = "tunnel --no-autoupdate --protocol quic run --post-quantum --token-file"
+test "$8" = "/synthetic/private token-file"
+test "$#" = 8
+test "$TUNNEL_POST_QUANTUM" = true
+test "$TUNNEL_TRANSPORT_PROTOCOL" = quic
+`,
+      { mode: 0o700 },
+    );
+    const child = startReconnectTunnel(
+      executable,
+      "/synthetic/private token-file",
+    );
+    expect(await once(child, "close")).toEqual([0, null]);
+
+    // The real CLI can follow an error with the complete help text.
+    await writeFile(
+      executable,
+      `#!/bin/sh
+echo 'Incorrect Usage. flag provided but not defined: -protocol'
+echo 'NAME: cloudflared tunnel run - options --post-quantum --token-file'
+`,
+    );
+    expect(supportsReconnectTunnel(executable)).toBe(false);
+  });
+
   it("reports every provider and fails on deployed API origin drift", async () => {
     temporary = await mkdtemp(path.join(os.tmpdir(), "keel-access-synthetic-"));
     vi.stubEnv("XDG_CONFIG_HOME", temporary);
+    vi.stubEnv("PATH", temporary);
+    vi.stubEnv("TUNNEL_POST_QUANTUM", "true");
+    vi.stubEnv("TUNNEL_TRANSPORT_PROTOCOL", "quic");
+    await writeFile(
+      path.join(temporary, "cloudflared"),
+      `#!/bin/sh
+set -eu
+test "$*" = "tunnel --no-autoupdate --protocol quic run --post-quantum --token-file /dev/null --help"
+test -z "\${KEEL_RECONNECT_CONFIG_FILE:-}"
+echo 'NAME: cloudflared tunnel run - options --post-quantum --token-file'
+`,
+      { mode: 0o700 },
+    );
     const webOrigin = new URL("https://keel.example.com");
     const tunnelTokenFile = path.join(temporary, "token");
     const probeCredentialsFile = path.join(temporary, "probe.json");
@@ -502,7 +553,7 @@ describe("private named reconnect configuration", () => {
             }),
             { mode: 0o600 },
           );
-          return validateProviderReconnectConfig(origin, provider);
+          return (await providerReconnectCheckExitCode(origin, provider)) === 0;
         },
         report,
       );
@@ -517,6 +568,15 @@ describe("private named reconnect configuration", () => {
       result: 0,
       lines: ["angellist: PASS", "tokenfolio: PASS", "sydecar: PASS"],
     });
+    const unsafe = {
+      result: 1,
+      lines: ["angellist: FAIL", "tokenfolio: FAIL", "sydecar: FAIL"],
+    };
+    vi.stubEnv("TUNNEL_TRANSPORT_PROTOCOL", "auto");
+    await expect(runCheck(false)).resolves.toEqual(unsafe);
+    vi.stubEnv("TUNNEL_TRANSPORT_PROTOCOL", "quic");
+    vi.stubEnv("TUNNEL_POST_QUANTUM", undefined);
+    await expect(runCheck(false)).resolves.toEqual(unsafe);
   });
 
   it("fails closed without configuration and rejects permissive files or symlinks", async () => {

@@ -14,6 +14,10 @@ import {
 import { readMacAgentAuthorization } from "./mac-agent-auth";
 import { macAgentInstanceId } from "./mac-agent-instance";
 import { loadReconnectAccess } from "./provider-reconnect-access";
+import {
+  reconnectTunnelEnvironment,
+  supportsReconnectTunnel,
+} from "./provider-reconnect-tunnel";
 
 const script = fileURLToPath(import.meta.url);
 const positiveInteger = /^[1-9][0-9]*$/u;
@@ -102,6 +106,15 @@ export async function validateProviderReconnectConfig(
   origin: URL,
   provider: MacAgentTarget,
 ): Promise<boolean> {
+  // This runs inside the active service's namespaces and environment. Detect
+  // stale units even when the operator's login shell has the right defaults.
+  if (
+    !Object.entries(reconnectTunnelEnvironment).every(
+      ([key, value]) => process.env[key] === value,
+    ) ||
+    !supportsReconnectTunnel()
+  )
+    return false;
   const authorization = readMacAgentAuthorization(origin, provider, {
     platform: "linux",
   });
@@ -131,6 +144,17 @@ export async function checkProviderReconnectConfigs(
   return allPassed ? 0 : 1;
 }
 
+// The parent receives only the exit status of each provider-scoped process.
+export function providerReconnectCheckExitCode(
+  origin: URL,
+  provider: MacAgentTarget,
+): Promise<number> {
+  return validateProviderReconnectConfig(origin, provider).then(
+    (valid) => (valid ? 0 : 1),
+    () => 1,
+  );
+}
+
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === script) {
   const input = command.safeParse(process.argv.slice(2));
   if (
@@ -146,9 +170,6 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === script) {
     const [origin, provider] = input.data;
     process.exitCode = await (provider === undefined
       ? checkProviderReconnectConfigs(new URL(origin))
-      : validateProviderReconnectConfig(new URL(origin), provider).then(
-          () => 0,
-          () => 1,
-        ));
+      : providerReconnectCheckExitCode(new URL(origin), provider));
   }
 }

@@ -47,6 +47,9 @@ snapshot.
 - Optional macOS-assisted AngelList CSV download and staging with a dedicated
   local Chrome profile. Automatic checks run daily, an immediate local command
   is available, and every import still requires review.
+- Self-hosted [Linux browser agents](docs/deployment/linux-browser-agents.md)
+  for AngelList, Tokenfolio and Sydecar. Managed sign-ins use a private browser
+  and require post-quantum key exchange on the worker's Cloudflare Tunnel.
 - Automatic Plaid Investments holdings checks, currently operated with
   Robinhood, that apply deterministic USD long positions and isolate only
   unsupported or identity-ambiguous records. Every Item, account, sync, and

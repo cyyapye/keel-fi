@@ -286,8 +286,19 @@ describe("portfolio agent platform runtime", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it("builds an origin-scoped persistent service without a credential", () => {
+  it("builds an origin-scoped persistent service without a credential", async () => {
     const unit = buildSystemdAgentService(linuxService);
+    const dropIn = await readFile(
+      new URL("./keel-provider-reconnect-post-quantum.conf", import.meta.url),
+      "utf8",
+    );
+    for (const setting of [
+      "TUNNEL_POST_QUANTUM=true",
+      "TUNNEL_TRANSPORT_PROTOCOL=quic",
+    ]) {
+      expect(unit).toContain(`Environment="${setting}"`);
+      expect(dropIn.split("\n")).toContain(`Environment=${setting}`);
+    }
     expect(unit).toContain(
       'ExecStart="/opt/node/bin/node" "/srv/keel-fi/node_modules/tsx/dist/cli.mjs"',
     );

@@ -44,6 +44,10 @@ import {
   VIEWER_RECOVERY_MS,
   type ReconnectAccessGateway,
 } from "./provider-reconnect-access";
+import {
+  startReconnectTunnel,
+  supportsReconnectTunnel,
+} from "./provider-reconnect-tunnel";
 
 const DISPLAY_CANDIDATES = Array.from(
   { length: 40 },
@@ -1052,7 +1056,12 @@ export async function validateProviderBrowserRuntime(): Promise<void> {
   requiredExecutable("x11vnc");
   requiredExecutable("xauth");
   requiredExecutable("websockify");
-  requiredExecutable("cloudflared");
+  if (!supportsReconnectTunnel(requiredExecutable("cloudflared"))) {
+    throw new ProviderBrowserRuntimeError(
+      "browser_unavailable",
+      "Install cloudflared with support for --protocol quic, --post-quantum and --token-file.",
+    );
+  }
   await noVncRoot();
 }
 
@@ -1222,16 +1231,9 @@ export async function runProviderBrowserSession(
       scriptNonce: web.scriptNonce,
       backendPort: webPort,
     });
-    cloudflared = spawn(
+    cloudflared = startReconnectTunnel(
       cloudflaredPath,
-      [
-        "tunnel",
-        "--no-autoupdate",
-        "run",
-        "--token-file",
-        access.config.tunnelTokenFile,
-      ],
-      { stdio: "ignore" },
+      access.config.tunnelTokenFile,
     );
     const liveUrl = new URL(
       `${web.accessToken}.html`,

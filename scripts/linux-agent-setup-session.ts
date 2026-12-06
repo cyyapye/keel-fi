@@ -8,7 +8,10 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { ProviderPortfolioAgentProviderSchema } from "../packages/domain/src/index";
-import { validateLinuxSystemdUser } from "./browser-agent-runtime";
+import {
+  linuxSystemAgentLayout,
+  validateLinuxSystemdUser,
+} from "./browser-agent-runtime";
 import { z } from "zod";
 
 const DISPLAY_CANDIDATES = Array.from({ length: 10 }, (_, index) => 90 + index);
@@ -246,7 +249,10 @@ async function main(): Promise<void> {
     );
   }
   const options = parseOptions(process.argv.slice(2));
-  validateLinuxSystemdUser();
+  validateLinuxSystemdUser(undefined, {
+    systemUserName: linuxSystemAgentLayout(options.keelOrigin, options.provider)
+      .user,
+  });
   const tsxCli = fileURLToPath(import.meta.resolve("tsx/cli"));
   if (!(await regularFile(tsxCli))) {
     throw new Error(
