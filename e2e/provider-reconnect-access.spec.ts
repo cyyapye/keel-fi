@@ -257,6 +257,8 @@ test(
       expect(requestedModules).toEqual(["/core/rfb.js"]);
       const showKeyboard = page.getByRole("button", { name: "Show keyboard" });
       const input = page.getByLabel("Type into the selected remote field");
+      const selectFirst = page.getByPlaceholder("Tap a field first");
+      await expect(selectFirst).toBeDisabled();
       await frame.tap();
       await showKeyboard.tap();
       await expect(input).toBeFocused();
@@ -311,7 +313,10 @@ test(
       await expect(sentKeys).toHaveText(
         "61 40 101f4a1 ff08 ff0d ff08 20 a3 101f4a1 21",
       );
-      await expect(pasteField).toHaveValue("");
+      await expect(selectFirst).toHaveValue("");
+      await expect(selectFirst).toBeDisabled();
+      await frame.tap();
+      await pasteField.tap();
       // Cover a browser that inserts the pasted text directly into the masked field.
       await pasteField.evaluate((element) => {
         const field = element as HTMLInputElement;
@@ -323,14 +328,15 @@ test(
       await expect(sentKeys).toHaveText(
         "61 40 101f4a1 ff08 ff0d ff08 20 a3 101f4a1 21 40 78 20",
       );
-      await expect(pasteField).toHaveValue("");
+      await expect(selectFirst).toHaveValue("");
+      await expect(selectFirst).toBeDisabled();
       for (const socket of sockets) socket.destroy();
       await expect(
         page.getByText(/This reconnect session has ended/),
       ).toBeVisible();
       await expect(frame).toBeHidden();
       await expect(input).toBeHidden();
-      await expect(pasteField).toBeHidden();
+      await expect(selectFirst).toBeHidden();
       await expect(input).toHaveValue("");
     } finally {
       await gateway?.close();
