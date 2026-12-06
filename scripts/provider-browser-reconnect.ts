@@ -644,6 +644,10 @@ function remoteBrowserHtml(
       // committed edit has been sent and cleared from the local field.
       const pad = " ";
       const special = { Backspace: 0xff08, Tab: 0xff09, Enter: 0xff0d, Delete: 0xffff };
+      function sendEditKey(key) {
+        if (key === "Tab" || key === "Enter") selectPasteTarget(false);
+        rfb.sendKey(special[key], key);
+      }
       function closeKeyboard() {
         input.hidden = true;
         input.value = "";
@@ -669,11 +673,26 @@ function remoteBrowserHtml(
       // Safari can blur the input before the toggle's click. Only an explicit
       // toggle or a tap back into the desktop changes its expanded state.
       input.addEventListener("blur", () => { input.value = ""; });
-      screen.addEventListener("pointerdown", closeKeyboard, true);
-      screen.addEventListener("pointerup", event => {
-        if (event.target instanceof HTMLCanvasElement && event.isTrusted && event.isPrimary && event.button === 0) selectPasteTarget(true);
+      // A swipe or pinch can leave the remote browser's old field focused.
+      // Arm paste only after one short, stationary tap on the remote canvas.
+      let tap = null;
+      function withinTap(event) {
+        return tap && event.pointerId === tap.id && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 10;
+      }
+      screen.addEventListener("pointerdown", event => {
+        closeKeyboard();
+        selectPasteTarget(false);
+        tap = event.isTrusted && event.isPrimary && event.button === 0 && event.target instanceof HTMLCanvasElement
+          ? { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
       }, true);
-      window.addEventListener("pagehide", () => { closeKeyboard(); selectPasteTarget(false); });
+      screen.addEventListener("pointermove", event => { if (!withinTap(event)) tap = null; }, true);
+      screen.addEventListener("pointercancel", () => { tap = null; }, true);
+      screen.addEventListener("contextmenu", () => { tap = null; selectPasteTarget(false); }, true);
+      screen.addEventListener("pointerup", event => {
+        if (event.isTrusted && withinTap(event) && event.timeStamp - tap.time < 1000 && event.target instanceof HTMLCanvasElement) selectPasteTarget(true);
+        tap = null;
+      }, true);
+      window.addEventListener("pagehide", () => { tap = null; closeKeyboard(); selectPasteTarget(false); });
       input.addEventListener("keydown", event => {
         if (event.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape" || (event.key === "Tab" && event.shiftKey)) {
@@ -682,7 +701,7 @@ function remoteBrowserHtml(
           toggle.focus();
         } else if (Object.hasOwn(special, event.key)) {
           event.preventDefault();
-          rfb.sendKey(special[event.key], event.key);
+          sendEditKey(event.key);
         }
       });
       const editKeys = {
@@ -693,7 +712,7 @@ function remoteBrowserHtml(
         if (!event.cancelable || event.isComposing || !Object.hasOwn(editKeys, event.inputType)) return;
         event.preventDefault();
         const key = editKeys[event.inputType];
-        rfb.sendKey(special[key], key);
+        sendEditKey(key);
       });
       function flushInput(event) {
         if (input.hidden) return;
@@ -702,7 +721,7 @@ function remoteBrowserHtml(
         input.setSelectionRange(1, 1);
         if (event && Object.hasOwn(editKeys, event.inputType)) {
           const key = editKeys[event.inputType];
-          rfb.sendKey(special[key], key);
+          sendEditKey(key);
           return;
         }
         const text = event?.data ?? (value.startsWith(pad) ? value.slice(1) : value);

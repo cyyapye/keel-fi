@@ -259,6 +259,13 @@ test(
       const input = page.getByLabel("Type into the selected remote field");
       const selectFirst = page.getByPlaceholder("Tap a field first");
       await expect(selectFirst).toBeDisabled();
+      // Dragging across the canvas can leave a previously focused remote field selected.
+      const frameBox = (await frame.boundingBox())!;
+      await page.mouse.move(frameBox.x + 5, frameBox.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(frameBox.x + 55, frameBox.y + 55);
+      await page.mouse.up();
+      await expect(selectFirst).toBeDisabled();
       await frame.tap();
       await showKeyboard.tap();
       await expect(input).toBeFocused();
@@ -266,6 +273,7 @@ test(
       await page.keyboard.insertText("a@💡");
       await page.keyboard.press("Backspace");
       await page.keyboard.press("Enter");
+      await expect(selectFirst).toBeDisabled();
       const sentKeys = page.locator("#synthetic-keys");
       await expect(sentKeys).toHaveText("61 40 101f4a1 ff08 ff0d");
       await expect(input).toHaveValue(" ");
