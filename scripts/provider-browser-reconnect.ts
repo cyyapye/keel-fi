@@ -595,9 +595,13 @@ function remoteBrowserHtml(
       html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #f7f4ee; }
       body { display: flex; flex-direction: column; font: 16px system-ui, sans-serif; color: #262139; }
       #screen { flex: 1; min-height: 0; }
-      #keyboard-tools { position: relative; padding: 4px 8px; border-bottom: 1px solid #d3cfc8; }
-      #keyboard-toggle { min-height: 44px; padding: 0 14px; border: 1px solid #706b78; border-radius: 6px; background: white; color: inherit; font: inherit; }
-      #keyboard-tools:focus-within #keyboard-toggle { outline: 2px solid #54446d; outline-offset: 1px; }
+      #keyboard-tools { position: relative; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid #d3cfc8; }
+      #keyboard-toggle, #paste-field { box-sizing: border-box; min-height: 44px; padding: 0 12px; border: 1px solid #706b78; border-radius: 6px; background: white; color: inherit; font: inherit; }
+      #keyboard-toggle { flex: none; }
+      #paste-field { flex: 1; min-width: 0; max-width: 16rem; }
+      #paste-field::placeholder { color: #514c59; opacity: 1; }
+      #paste-field:disabled { background: #efede8; border-color: #c4bfc6; opacity: 1; }
+      #keyboard-toggle:focus-visible, #keyboard-tools:has(#keyboard-input:focus) #keyboard-toggle, #paste-field:focus { outline: 2px solid #54446d; outline-offset: 1px; }
       #keyboard-input { position: absolute; top: 6px; left: 8px; width: 1px; height: 1px; opacity: 0; pointer-events: none; font-size: 16px; }
       #status { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; background: #f7f4ee; color: #262139; font: 600 16px system-ui, sans-serif; }
       [hidden] { display: none !important; }
@@ -607,6 +611,7 @@ function remoteBrowserHtml(
     <div id="keyboard-tools" hidden>
       <button type="button" id="keyboard-toggle" aria-controls="keyboard-input" aria-expanded="false">Show keyboard</button>
       <input id="keyboard-input" type="password" inputmode="text" enterkeyhint="enter" aria-label="Type into the selected remote field" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" tabindex="-1" hidden>
+      <input id="paste-field" type="password" inputmode="none" aria-label="Tap a remote field first to enable paste" placeholder="Tap a field first" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" disabled>
     </div>
     <div id="screen"></div>
     <div id="status" role="status">Opening ${label}…</div>
@@ -624,6 +629,12 @@ function remoteBrowserHtml(
       const tools = document.querySelector("#keyboard-tools");
       const toggle = document.querySelector("#keyboard-toggle");
       const input = document.querySelector("#keyboard-input");
+      const pasteField = document.querySelector("#paste-field");
+      function selectPasteTarget(selected) {
+        pasteField.disabled = !selected;
+        pasteField.placeholder = selected ? "Hold to paste" : "Tap a field first";
+        pasteField.setAttribute("aria-label", selected ? "Hold to paste into the selected remote field" : "Tap a remote field first to enable paste");
+      }
       function fitKeyboardViewport() {
         document.body.style.height = !input.hidden && window.visualViewport
           ? window.visualViewport.height + "px" : "";
@@ -633,9 +644,14 @@ function remoteBrowserHtml(
       // committed edit has been sent and cleared from the local field.
       const pad = " ";
       const special = { Backspace: 0xff08, Tab: 0xff09, Enter: 0xff0d, Delete: 0xffff };
+      function sendEditKey(key) {
+        if (key === "Tab" || key === "Enter") selectPasteTarget(false);
+        rfb.sendKey(special[key], key);
+      }
       function closeKeyboard() {
         input.hidden = true;
         input.value = "";
+        pasteField.value = "";
         toggle.textContent = "Show keyboard";
         toggle.setAttribute("aria-expanded", "false");
         fitKeyboardViewport();
@@ -657,8 +673,26 @@ function remoteBrowserHtml(
       // Safari can blur the input before the toggle's click. Only an explicit
       // toggle or a tap back into the desktop changes its expanded state.
       input.addEventListener("blur", () => { input.value = ""; });
-      screen.addEventListener("pointerdown", closeKeyboard, true);
-      window.addEventListener("pagehide", closeKeyboard);
+      // A swipe or pinch can leave the remote browser's old field focused.
+      // Arm paste only after one short, stationary tap on the remote canvas.
+      let tap = null;
+      function withinTap(event) {
+        return tap && event.pointerId === tap.id && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 10;
+      }
+      screen.addEventListener("pointerdown", event => {
+        closeKeyboard();
+        selectPasteTarget(false);
+        tap = event.isTrusted && event.isPrimary && event.button === 0 && event.target instanceof HTMLCanvasElement
+          ? { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
+      }, true);
+      screen.addEventListener("pointermove", event => { if (!withinTap(event)) tap = null; }, true);
+      screen.addEventListener("pointercancel", () => { tap = null; }, true);
+      screen.addEventListener("contextmenu", () => { tap = null; selectPasteTarget(false); }, true);
+      screen.addEventListener("pointerup", event => {
+        if (event.isTrusted && withinTap(event) && event.timeStamp - tap.time < 1000 && event.target instanceof HTMLCanvasElement) selectPasteTarget(true);
+        tap = null;
+      }, true);
+      window.addEventListener("pagehide", () => { tap = null; closeKeyboard(); selectPasteTarget(false); });
       input.addEventListener("keydown", event => {
         if (event.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape" || (event.key === "Tab" && event.shiftKey)) {
@@ -667,7 +701,7 @@ function remoteBrowserHtml(
           toggle.focus();
         } else if (Object.hasOwn(special, event.key)) {
           event.preventDefault();
-          rfb.sendKey(special[event.key], event.key);
+          sendEditKey(event.key);
         }
       });
       const editKeys = {
@@ -678,7 +712,7 @@ function remoteBrowserHtml(
         if (!event.cancelable || event.isComposing || !Object.hasOwn(editKeys, event.inputType)) return;
         event.preventDefault();
         const key = editKeys[event.inputType];
-        rfb.sendKey(special[key], key);
+        sendEditKey(key);
       });
       function flushInput(event) {
         if (input.hidden) return;
@@ -687,15 +721,38 @@ function remoteBrowserHtml(
         input.setSelectionRange(1, 1);
         if (event && Object.hasOwn(editKeys, event.inputType)) {
           const key = editKeys[event.inputType];
-          rfb.sendKey(special[key], key);
+          sendEditKey(key);
           return;
         }
         const text = event?.data ?? (value.startsWith(pad) ? value.slice(1) : value);
+        sendText(text);
+      }
+      function sendText(text) {
         for (const character of text) {
           const point = character.codePointAt(0);
           if (point >= 32) rfb.sendKey(point <= 255 ? point : 0x01000000 + point);
         }
       }
+      // Only a paste into this focused control can forward clipboard text.
+      pasteField.addEventListener("focus", closeKeyboard);
+      pasteField.addEventListener("blur", () => { pasteField.value = ""; });
+      function pasteIntoTarget(text) {
+        if (tools.hidden || pasteField.disabled || document.activeElement !== pasteField || !text) return;
+        sendText(text);
+        selectPasteTarget(false);
+      }
+      pasteField.addEventListener("paste", event => {
+        const text = event.clipboardData?.getData("text/plain");
+        if (!text) return;
+        event.preventDefault();
+        pasteIntoTarget(text);
+      });
+      pasteField.addEventListener("input", event => {
+        // Some browsers deliver the native paste as an edit instead.
+        const text = pasteField.value;
+        pasteField.value = "";
+        if (event.inputType === "insertFromPaste") pasteIntoTarget(text);
+      });
       input.addEventListener("input", event => { if (!event.isComposing) flushInput(event); });
       input.addEventListener("compositionend", () => setTimeout(flushInput, 0));
       rfb.addEventListener("connect", () => {
@@ -707,6 +764,7 @@ function remoteBrowserHtml(
       });
       rfb.addEventListener("disconnect", () => {
         closeKeyboard();
+        selectPasteTarget(false);
         tools.hidden = true;
         screen.hidden = true;
         status.textContent = "This reconnect session has ended. You can close this window.";

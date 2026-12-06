@@ -257,6 +257,15 @@ test(
       expect(requestedModules).toEqual(["/core/rfb.js"]);
       const showKeyboard = page.getByRole("button", { name: "Show keyboard" });
       const input = page.getByLabel("Type into the selected remote field");
+      const selectFirst = page.getByPlaceholder("Tap a field first");
+      await expect(selectFirst).toBeDisabled();
+      // Dragging across the canvas can leave a previously focused remote field selected.
+      const frameBox = (await frame.boundingBox())!;
+      await page.mouse.move(frameBox.x + 5, frameBox.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(frameBox.x + 55, frameBox.y + 55);
+      await page.mouse.up();
+      await expect(selectFirst).toBeDisabled();
       await frame.tap();
       await showKeyboard.tap();
       await expect(input).toBeFocused();
@@ -264,6 +273,7 @@ test(
       await page.keyboard.insertText("a@💡");
       await page.keyboard.press("Backspace");
       await page.keyboard.press("Enter");
+      await expect(selectFirst).toBeDisabled();
       const sentKeys = page.locator("#synthetic-keys");
       await expect(sentKeys).toHaveText("61 40 101f4a1 ff08 ff0d");
       await expect(input).toHaveValue(" ");
@@ -290,12 +300,51 @@ test(
         await expect(input).toBeFocused();
       }
       await expect(sentKeys).toHaveText("61 40 101f4a1 ff08 ff0d ff08");
+      await frame.tap();
+      const pasteField = page.getByLabel(
+        "Hold to paste into the selected remote field",
+      );
+      const pasteBox = await pasteField.boundingBox();
+      expect(pasteBox?.height).toBeGreaterThanOrEqual(44);
+      expect(pasteBox?.width).toBeGreaterThanOrEqual(44);
+      await pasteField.tap();
+      await expect(pasteField).toBeFocused();
+      await expect(input).toBeHidden();
+      // Exercise the paste menu without touching the operator's system clipboard.
+      await pasteField.evaluate((field) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", " £💡!\n");
+        field.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, cancelable: true }),
+        );
+      });
+      await expect(sentKeys).toHaveText(
+        "61 40 101f4a1 ff08 ff0d ff08 20 a3 101f4a1 21",
+      );
+      await expect(selectFirst).toHaveValue("");
+      await expect(selectFirst).toBeDisabled();
+      await frame.tap();
+      await pasteField.tap();
+      // Cover a browser that inserts the pasted text directly into the masked field.
+      await pasteField.evaluate((element) => {
+        const field = element as HTMLInputElement;
+        field.value = "@x ";
+        field.dispatchEvent(
+          new InputEvent("input", { inputType: "insertFromPaste" }),
+        );
+      });
+      await expect(sentKeys).toHaveText(
+        "61 40 101f4a1 ff08 ff0d ff08 20 a3 101f4a1 21 40 78 20",
+      );
+      await expect(selectFirst).toHaveValue("");
+      await expect(selectFirst).toBeDisabled();
       for (const socket of sockets) socket.destroy();
       await expect(
         page.getByText(/This reconnect session has ended/),
       ).toBeVisible();
       await expect(frame).toBeHidden();
       await expect(input).toBeHidden();
+      await expect(selectFirst).toBeHidden();
       await expect(input).toHaveValue("");
     } finally {
       await gateway?.close();
