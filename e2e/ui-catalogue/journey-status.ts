@@ -27,10 +27,16 @@ const obligations = proposal(
   "apps/web/src/Obligations.tsx",
 );
 export const evidenceProposalRoute = "evidence-review/proposals/apply-ignore";
-const simplifiedEvidence = proposal(
-  "This is the Apply / Ignore design. Keel currently offers separate review, scenario and application choices.",
-  app,
-);
+export const alderWatchRoute =
+  "watch/anthropic-alder-spv-i-quarterly-statement";
+const simplifiedEvidence: StepStatus = {
+  stage: "Approved for implementation",
+  detail:
+    "Approved for one mapped position report. Apply and Ignore are demonstrated here with synthetic data.",
+  evidence: "docs/product/ui-library.md",
+  approvalSha256:
+    "0ccde30ba8feb7144d69218cd21ac2e21edd8fc992b2860a9a5c2bf9edbed523",
+};
 
 const byId: Readonly<Record<string, StepStatus | undefined>> = {
   "baseline-refresh": shipped(
@@ -95,11 +101,11 @@ const byId: Readonly<Record<string, StepStatus | undefined>> = {
     app,
   ),
   "evidence-watch": shipped(
-    "Open a Watch update to review that report in Evidence.",
+    "Open a Watch update to review that report in Evidence. Protected pending rows and bulk read are catalogue proposals.",
     app,
   ),
   "evidence-review": shipped(
-    "Review the chosen report with the decisions available for its claim.",
+    "Review the chosen report with the decisions available for its claim. The mapped example shows the approved value-first layout and a synthetic supporting statement.",
     "apps/web/src/WatchEvidenceReport.tsx",
   ),
   "evidence-scenario": shipped(
@@ -107,6 +113,14 @@ const byId: Readonly<Record<string, StepStatus | undefined>> = {
     app,
   ),
   [evidenceProposalRoute]: simplifiedEvidence,
+  [alderWatchRoute]: proposal(
+    "Explore synthetic updates for the single-position report.",
+    "e2e/ui-catalogue/discovery-watch.tsx",
+  ),
+  [alderWatchRoute + "/review"]: proposal(
+    "Review the fictional Alder statement and choose Apply or Ignore.",
+    "e2e/ui-catalogue/discovery-watch.tsx",
+  ),
   "obligations-proposal": obligations,
   "obligations-review": obligations,
   "obligations-impact": obligations,
@@ -141,11 +155,11 @@ const closeDecision = shipped(
   "apps/web/src/MarketCloseReview.tsx",
 );
 const watch = shipped(
-  "Inspect filing news and pending valuation decisions in Portfolio Watch. The example feed is simulated.",
+  "Inspect filing news and pending valuation decisions in Portfolio Watch. The feed is simulated. Protected pending rows and bulk read are catalogue proposals.",
   "apps/web/src/PortfolioWatchMonitor.tsx",
 );
 const closeDetail = shipped(
-  "Inspect the selected closing-price estimate alongside the position’s own GP evidence.",
+  "Inspect the position’s current value, its GP evidence and any available closing price.",
   "apps/web/src/SpvHoldingDetail.tsx",
 );
 const gpDetail = shipped(
@@ -164,6 +178,8 @@ const gpHoldings = proposal(
 export function journeyStepStatus(route?: string): StepStatus | undefined {
   if (!route) return;
   if (Object.hasOwn(byId, route)) return byId[route];
+  if (route.startsWith(alderWatchRoute + "/review/"))
+    return byId[alderWatchRoute + "/review"];
   const id = route.split("/")[0]!;
   const valuation = valuationRoute(id);
   if (!valuation) return Object.hasOwn(byId, id) ? byId[id] : undefined;

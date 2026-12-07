@@ -353,6 +353,39 @@ function DrilldownBarShape({
   );
 }
 
+export function TopHoldingsPanel({
+  snapshot,
+  onViewExposure,
+  onViewHoldings,
+}: {
+  snapshot: PortfolioDashboardSnapshot;
+  onViewExposure: (id: string) => void;
+  onViewHoldings: () => void;
+}) {
+  return (
+    <Panel
+      action={<TextLink onClick={onViewHoldings}>View holdings</TextLink>}
+      className="portfolio-snapshot__top"
+      eyebrow={`Economic exposure · ${snapshot.currency}`}
+      title="Top 10 holdings"
+    >
+      {snapshot.knownExposureValueMinor > 0 && (
+        <p className="portfolio-snapshot__exposure-context">
+          Top five: {formatProbability(snapshot.topFiveConcentrationPpm)} of
+          mapped value
+          {" · "}
+          {formatChartMoney(
+            snapshot.knownExposureValueMinor,
+            snapshot.currency,
+          )}{" "}
+          mapped
+        </p>
+      )}
+      <TopExposureChart onViewExposure={onViewExposure} snapshot={snapshot} />
+    </Panel>
+  );
+}
+
 function TopExposureChart({
   onViewExposure,
   snapshot,
@@ -741,34 +774,13 @@ export function PortfolioSnapshot({
           </p>
 
           <div className="portfolio-snapshot__grid">
-            <Panel
-              action={
-                <TextLink onClick={onViewHoldings}>View holdings</TextLink>
+            <TopHoldingsPanel
+              snapshot={snapshot}
+              onViewExposure={(exposureId) =>
+                onDrilldown({ type: "exposure", exposureId })
               }
-              className="portfolio-snapshot__top"
-              eyebrow={`Economic exposure · ${snapshot.currency}`}
-              title="Top 10 holdings"
-            >
-              {snapshot.knownExposureValueMinor > 0 && (
-                <p className="portfolio-snapshot__exposure-context">
-                  Top five:{" "}
-                  {formatProbability(snapshot.topFiveConcentrationPpm)} of
-                  mapped value
-                  {" · "}
-                  {formatChartMoney(
-                    snapshot.knownExposureValueMinor,
-                    snapshot.currency,
-                  )}{" "}
-                  mapped
-                </p>
-              )}
-              <TopExposureChart
-                onViewExposure={(exposureId) =>
-                  onDrilldown({ type: "exposure", exposureId })
-                }
-                snapshot={snapshot}
-              />
-            </Panel>
+              onViewHoldings={onViewHoldings}
+            />
 
             <Panel
               className="portfolio-snapshot__liquidity"

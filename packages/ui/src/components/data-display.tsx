@@ -44,6 +44,36 @@ export function DataItem({
   );
 }
 
+/** Compare two formatted values of the same fact in reading order. */
+export function ValueChange({
+  before,
+  after,
+  beforeLabel,
+  afterLabel,
+  size = "prominent",
+}: {
+  before: ReactNode;
+  after: ReactNode;
+  beforeLabel: string;
+  afterLabel: string;
+  size?: "prominent" | "row";
+}) {
+  return (
+    <DataList className="value-change" data-size={size}>
+      <DataItem
+        label={beforeLabel}
+        labelClassName="visually-hidden"
+        value={before}
+      />
+      <DataItem
+        label={afterLabel}
+        labelClassName="visually-hidden"
+        value={after}
+      />
+    </DataList>
+  );
+}
+
 type StatGroupProps = HTMLAttributes<HTMLElement> & {
   as?: "div" | "section";
 };
@@ -66,6 +96,7 @@ type StatProps = Omit<HTMLAttributes<HTMLElement>, "children"> & {
   detailClassName?: string;
   details?: readonly ReactNode[];
   inline?: boolean;
+  variant?: "financial";
   label: ReactNode;
   labelAs?: "small" | "span";
   labelClassName?: string;
@@ -82,6 +113,7 @@ export function Stat({
   detailClassName,
   details,
   inline = false,
+  variant,
   label,
   labelAs = "span",
   labelClassName,
@@ -105,6 +137,7 @@ export function Stat({
     <Root
       className={cn("stat", inline && "stat--inline", className)}
       data-slot="stat"
+      data-variant={variant}
       {...props}
     >
       {valueFirst ? valueNode : labelNode}

@@ -18,8 +18,10 @@ import {
   SectionHeader,
   Stat,
   TextLink,
+  ValueChange,
 } from "@keel/ui";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -86,6 +88,15 @@ async function readHistory(
   if (!signal.aborted) cache.pages.set(key, result);
   return result;
 }
+function HistoryAmount({ amount }: { amount: string }) {
+  // Give narrow rows a place to wrap between digit groups.
+  return amount.split(/(?<=,)/u).map((group, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      {group}
+    </Fragment>
+  ));
+}
 function HistoryEntries({
   entries,
   currency,
@@ -102,34 +113,37 @@ function HistoryEntries({
         : formatHoldingsAmount(minor, currency);
     const current = display(entry.valueMinor);
     const previous = display(entry.previousValueMinor);
-    return entry.initial || (!full && previous === current)
-      ? current
-      : previous + " → " + current;
+    if (entry.initial || (!full && previous === current))
+      return (
+        <span>
+          <HistoryAmount amount={current} />
+        </span>
+      );
+    return (
+      <ValueChange
+        size="row"
+        before={<HistoryAmount amount={previous} />}
+        after={<HistoryAmount amount={current} />}
+        beforeLabel="Previous recorded balance"
+        afterLabel="New recorded balance"
+      />
+    );
   };
-  return full ? (
+  return (
     <RecordGroup
-      aria-label="Recorded balance history"
-      className="cash-history__ledger"
+      layout="value-changes"
+      aria-label={full ? "Recorded balance history" : "Recent balance history"}
+      className={full ? undefined : "cash-history__recent"}
     >
       {entries.map((entry) => (
         <RecordRow
           key={entry.id}
           title={formatDate(entry.observedAt)}
           value={facts(entry)}
-          metadata={entry.initial ? "First recorded balance" : undefined}
+          detail={entry.initial ? "First recorded balance" : undefined}
         />
       ))}
     </RecordGroup>
-  ) : (
-    <ol className="cash-history__recent">
-      {entries.map((entry) => (
-        <li key={entry.id}>
-          <span>{formatDate(entry.observedAt)}</span>
-          <span>{facts(entry)}</span>
-          {entry.initial && <small>First recorded balance</small>}
-        </li>
-      ))}
-    </ol>
   );
 }
 function RecentHistory({
@@ -402,6 +416,8 @@ export function CashHoldingsView({
   searchQuery,
   visibleCount,
   onLoadMore,
+  initialHistory,
+  onHistoryView,
 }: {
   accounts: readonly AcceptedCashAccount[];
   loadHistory: typeof loadCashBalanceHistory;
@@ -415,10 +431,21 @@ export function CashHoldingsView({
   searchQuery: string;
   visibleCount: number;
   onLoadMore: () => void;
+  initialHistory?: { accountId: string; full: boolean } | undefined;
+  onHistoryView?:
+    | ((view: "accounts" | "recent" | "full", accountId: string) => void)
+    | undefined;
 }) {
   const rows = useMemo(() => cashBalances(accounts, data), [accounts, data]);
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [fullKey, setFullKey] = useState<string | null>(null);
+  const initialKey = rows.find(
+    (row) => row.id === initialHistory?.accountId,
+  )?.key;
+  const [open, setOpen] = useState<ReadonlySet<string>>(
+    () => new Set(initialKey ? [initialKey] : []),
+  );
+  const [fullKey, setFullKey] = useState<string | null>(
+    initialHistory?.full ? (initialKey ?? null) : null,
+  );
   const cache = useMemo<HistoryCache>(
     () => ({ pages: new Map(), load: loadHistory }),
     [loadHistory],
@@ -478,6 +505,7 @@ export function CashHoldingsView({
           cache={cache}
           onBack={() => {
             returnKey.current = fullRow.key;
+            onHistoryView?.("recent", fullRow.id);
             setFullKey(null);
           }}
         />
@@ -552,14 +580,18 @@ export function CashHoldingsView({
                         role="listitem"
                         className="cash-holdings__account"
                         open={open.has(row.key)}
-                        onOpenChange={(value) =>
+                        onOpenChange={(value) => {
+                          onHistoryView?.(
+                            value ? "recent" : "accounts",
+                            row.id,
+                          );
                           setOpen((previous) => {
                             const next = new Set(previous);
                             if (value) next.add(row.key);
                             else next.delete(row.key);
                             return next;
-                          })
-                        }
+                          });
+                        }}
                       >
                         <CollapsibleTrigger className="cash-holdings__account-summary">
                           <span>
@@ -586,7 +618,10 @@ export function CashHoldingsView({
                               key={row.revision}
                               row={row}
                               cache={cache}
-                              onFullHistory={() => setFullKey(row.key)}
+                              onFullHistory={() => {
+                                setFullKey(row.key);
+                                onHistoryView?.("full", row.id);
+                              }}
                             />
                           )}
                           {row.kind === "brokerage" &&

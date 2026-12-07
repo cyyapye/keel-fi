@@ -31,7 +31,9 @@ export const emptyInvestmentHoldingsView: InvestmentHoldingsView =
     exposureView: { asOf, positions: [], exposures: [] },
   });
 
-function syntheticPublicPosition(input: {
+export function syntheticPublicPosition(input: {
+  name?: string;
+  ticker?: string;
   costBasisMinor?: number | null;
   id: string;
   observedAt: string;
@@ -40,13 +42,13 @@ function syntheticPublicPosition(input: {
 }): InvestmentPositionRecord {
   return {
     id: input.id,
-    legalVehicleName: "NVDA common stock",
+    legalVehicleName: input.name ?? "NVDA common stock",
     legalEntityNameEvidence: {
       state: "unavailable",
       legalName: null,
       sourceField: null,
     },
-    reportedExposureName: "NVIDIA common stock",
+    reportedExposureName: input.name ?? "NVIDIA common stock",
     kind: "direct",
     openedOn: null,
     reviewStatus: "accepted",
@@ -73,7 +75,7 @@ function syntheticPublicPosition(input: {
       instrumentType: "equity",
       currency: "USD",
       quantityMicros: input.quantityMicros ?? 1_000_000,
-      ticker: "NVDA",
+      ticker: input.ticker ?? "NVDA",
       costBasisMinor: input.costBasisMinor ?? null,
     },
   };

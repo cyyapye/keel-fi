@@ -1,3 +1,20 @@
+import { discoveryGroups } from "../e2e/ui-catalogue/discovery-routes";
+import thumbnails from "../e2e/ui-catalogue/journey-thumbnails/routes.json";
+import { buildJourneyComponentIndex } from "./journey-component-index";
+import {
+  componentParts,
+  stepsUsing,
+} from "../e2e/ui-catalogue/component-references";
+import {
+  journeyScope,
+  productDestination,
+} from "../e2e/ui-catalogue/journey-scope";
+import { evidenceProposalRoute } from "../e2e/ui-catalogue/journey-status";
+import {
+  holdingsNavigation,
+  navigation,
+  pathForScreen,
+} from "../apps/web/src/app-navigation";
 import {
   taskJourneys,
   taskSourceRevision,
@@ -8,33 +25,15 @@ import {
   componentPage,
   edges,
   steps,
-  stepsUsing,
   validateJourney,
 } from "../e2e/ui-catalogue/journey-spec";
 import { readFileSync } from "node:fs";
 import { journeyStepStatus } from "../e2e/ui-catalogue/journey-status";
-import {
-  scenarios,
-  valuationRoute,
-} from "../e2e/ui-catalogue/valuation-scenarios";
+import { valuationDestinations } from "../e2e/ui-catalogue/valuation-scenarios";
 describe("catalogue journey reference contract", () => {
   it("keeps stable connected steps and real component references", () => {
     expect(validateJourney).not.toThrow();
-    const valuationIds = Object.keys(scenarios).flatMap((scenario) =>
-      [
-        "",
-        "-review",
-        "-grove",
-        "-summit",
-        "-vale",
-        "-watch",
-        "-watch-decisions",
-        "-watch-all",
-        "-watch-review",
-      ]
-        .map((suffix) => scenario + suffix)
-        .filter((id) => valuationRoute(id)),
-    );
+    const valuationIds = valuationDestinations.map((v) => v.id);
     const ids = [
       ...steps.map(({ id }) => id),
       ...taskJourneys.flatMap((journey) => journey.steps.map(({ id }) => id)),
@@ -43,13 +42,62 @@ describe("catalogue journey reference contract", () => {
       "holdings-total-valuation",
       ...valuationIds,
     ];
-    for (const id of ids) {
+    const indexed = discoveryGroups.flatMap((group) =>
+      [...group.steps, ...(group.alternatives ?? [])].map((step) => step.id),
+    );
+    expect(new Set(indexed).size).toBe(indexed.length);
+    expect(indexed).toEqual(
+      expect.arrayContaining([
+        ...ids,
+        evidenceProposalRoute,
+        "cash-history/recent",
+        "cash-history/full",
+      ]),
+    );
+    expect(Object.keys(thumbnails).sort()).toEqual([...indexed].sort());
+    for (const file of new Set(Object.values(thumbnails))) {
+      const image = readFileSync("e2e/ui-catalogue/journey-thumbnails/" + file);
+      expect(image.toString("ascii", 8, 12), file).toBe("WEBP");
+    }
+    const destinations = new Set<string>([
+      ...holdingsNavigation.map((item) => item.path),
+      ...navigation.map((item) => pathForScreen(item.id)),
+    ]);
+    for (const id of [
+      ...ids,
+      evidenceProposalRoute,
+      "evidence-review/unavailable-report",
+      ...valuationIds
+        .filter((id) => id.startsWith("closing-price"))
+        .map((id) => id.replace("closing-price", "estimate-proxy")),
+      "estimate-proxy-harbor",
+      "estimate-proxy-vale",
+    ]) {
+      const scope = journeyScope(id);
+      expect(scope?.screen, id).toBeTruthy();
+      expect(scope?.subject, id).toBeTruthy();
+      if (scope!.destination)
+        expect(
+          destinations.has(productDestination(scope!.destination).path),
+          id,
+        ).toBe(true);
+      else expect(id).toBe("app-access-consent");
       const status = journeyStepStatus(id);
       expect(status, id).toBeDefined();
       expect(readFileSync(status!.evidence, "utf8").length).toBeGreaterThan(0);
       if (status!.stage === "Approved for implementation")
         expect(status!.approvalSha256).toMatch(/^[a-f0-9]{64}$/);
     }
+    expect(journeyScope("cash-history")).toMatchObject({
+      kind: "Component excerpt",
+      destination: "holdings",
+    });
+    expect(journeyScope("source-updates-entities")).toMatchObject({
+      kind: "Note",
+      destination: "entities",
+    });
+    expect(journeyScope(evidenceProposalRoute)?.kind).toBe("Proposal");
+    expect(journeyScope("unknown")).toBeUndefined();
     expect(journeyStepStatus("planning-goal")?.stage).toBe("Proposal");
     expect(journeyStepStatus("planning-history")?.stage).toBe("Shipped");
     expect(journeyStepStatus("source-updates-outcome")?.stage).toBe("Proposal");
@@ -66,14 +114,71 @@ describe("catalogue journey reference contract", () => {
     ]);
     for (const step of steps) {
       expect(readFileSync(step.source, "utf8").length).toBeGreaterThan(0);
-      for (const name of step.components)
-        expect(componentPage(name)).toBeTruthy();
     }
-    expect(stepsUsing(["Tabs"]).map((step) => step.id)).toEqual([
-      "activity",
-      "lots",
-      "holdings-total",
+  });
+  it("links each screen to the shared controls rendered in its own states", () => {
+    const index = buildJourneyComponentIndex();
+    for (const [id, parts] of Object.entries(index)) {
+      expect(journeyScope(id), id).toBeDefined();
+      for (const part of parts) {
+        expect(part.owner, id).toMatch(/\.tsx$/);
+        for (const component of part.components) {
+          expect(componentPage(component), component).toBeTruthy();
+          expect(
+            stepsUsing([component], index).some((step) => step.id === id),
+          ).toBe(true);
+        }
+      }
+    }
+    const select = stepsUsing(["Select"], index);
+    expect(select.find((s) => s.id === "gp-choice-review")?.states).toEqual([
+      "Choose a source",
     ]);
+    for (const id of [
+      "company",
+      "cash-history",
+      "holdings-total",
+      "closing-price",
+      "source-updates-entities",
+    ])
+      expect(
+        select.some((s) => s.id === id),
+        id,
+      ).toBe(false);
+    expect(select.some((step) => step.id === "lots")).toBe(true);
+    expect(
+      componentParts("source-updates-entities", index).flatMap(
+        (p) => p.components,
+      ),
+    ).toEqual(["RecordItem"]);
+    expect(componentParts("estimate-proxy-review", index)).toEqual(
+      componentParts("closing-price-review", index),
+    );
+    expect(
+      componentParts("gp-choice-review", index).find(
+        (p) => p.state === "Save failure",
+      )?.components,
+    ).toEqual(["Notice"]);
+    expect(
+      componentParts("planning-goal", index).flatMap((p) => p.components),
+    ).toContain("Input");
+    expect(
+      stepsUsing(["TextLink"], index).find((s) => s.id === "gp-once-review")
+        ?.states,
+    ).not.toContain("Keep Vale unvalued");
+    expect(
+      stepsUsing(["InfoTip"], index).some((s) => s.id === "position"),
+    ).toBe(false);
+    expect(
+      stepsUsing(["SearchHighlight"], index).some(
+        (s) => s.id === "cash-history",
+      ),
+    ).toBe(false);
+    expect(
+      stepsUsing(["DataList"], index).find((s) => s.id === "observed-burn")
+        ?.screens,
+    ).toEqual(["Overview"]);
+    expect(componentParts("missing", index)).toEqual([]);
   });
   it("keeps the area inventory unique and source-based", () => {
     expect(new Set(areas.map(([id]) => id)).size).toBe(9);
@@ -86,7 +191,9 @@ it("keeps decorative action arrows out of the journey while retaining flow meani
   const source = readFileSync("e2e/ui-catalogue/keel-journeys.tsx", "utf8");
   expect(source).not.toMatch(/[←→]\s*<\/TextLink>/);
   expect(source).not.toMatch(/>\s*[←→]/);
-  expect(source).toContain("Overview → Holdings");
+  expect(discoveryGroups).toContainEqual(
+    expect.objectContaining({ title: "Watch → Evidence" }),
+  );
   expect(readFileSync("e2e/ui-catalogue/agent-guidance.ts", "utf8")).toContain(
     "Row navigation and actions",
   );

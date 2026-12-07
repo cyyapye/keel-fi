@@ -1,3 +1,4 @@
+import { buildJourneyComponentIndex } from "./journey-component-index";
 import { resolveDevPorts } from "./dev-ports";
 import { build } from "esbuild";
 import { readFile } from "node:fs/promises";
@@ -10,9 +11,39 @@ const repository = resolve(import.meta.dirname, "..");
 const fixture = join(repository, "e2e/ui-catalogue");
 const webRequire = createRequire(join(repository, "apps/web/package.json"));
 
-export async function sampleFilingAsset(): Promise<[string, string]> {
-  const file = "sources/cedar-robotics-s1.html";
-  return [`/ui/${file}`, await readFile(join(fixture, file), "utf8")];
+import thumbnailFiles from "../e2e/ui-catalogue/journey-thumbnails/routes.json";
+
+export async function catalogueThumbnailAssets(): Promise<[string, Buffer][]> {
+  return Promise.all(
+    [...new Set(Object.values(thumbnailFiles))].map(
+      async (file): Promise<[string, Buffer]> => [
+        "/ui/journey-thumbnails/" + file,
+        await readFile(join(fixture, "journey-thumbnails", file)),
+      ],
+    ),
+  );
+}
+export function catalogueContentType(path: string) {
+  if (path.endsWith(".png")) return "image/png";
+  if (path.endsWith(".webp")) return "image/webp";
+  return path.endsWith(".json")
+    ? "application/json; charset=utf-8"
+    : "text/html; charset=utf-8";
+}
+
+export async function catalogueSourceAssets(): Promise<[string, string][]> {
+  const files = [
+    "cedar-robotics-s1.html",
+    "cedar-robotics-first-close.html",
+    "harbor-horizon-statement.html",
+    "northstar-brokerage-a-statement.html",
+  ];
+  return Promise.all(
+    files.map(async (file): Promise<[string, string]> => [
+      "/ui/sources/" + file,
+      await readFile(join(fixture, "sources", file), "utf8"),
+    ]),
+  );
 }
 
 /** Synthetic fixtures stay under e2e; the catalogue always bundles production UI. */
@@ -21,6 +52,7 @@ export async function buildUiCatalogue(returnUrl = "/"): Promise<string> {
     "packages/ui/src/styles.css",
     "apps/web/src/styles.css",
     "e2e/ui-catalogue/keel-ui-catalogue.css",
+    "e2e/ui-catalogue/journey-discovery.css",
     "e2e/ui-catalogue/keel-ui-candidates.css",
   ];
   const styles = await Promise.all(
@@ -45,10 +77,15 @@ export async function buildUiCatalogue(returnUrl = "/"): Promise<string> {
     platform: "browser",
     jsx: "automatic",
     define: {
+      "import.meta.env.VITE_KEEL_ACCEPTANCE_PROFILE": "undefined",
+      "import.meta.env.DEV": "false",
       "process.env.NODE_ENV": '"production"',
       CATALOGUE_RETURN_URL: JSON.stringify(returnUrl),
       CATALOGUE_REVISION: JSON.stringify("local sources"),
       CATALOGUE_TOKENS: JSON.stringify(tokens),
+      CATALOGUE_JOURNEY_COMPONENTS: JSON.stringify(
+        buildJourneyComponentIndex(),
+      ),
     },
     nodePaths: [join(repository, "apps/web/node_modules")],
     alias: {
@@ -76,14 +113,22 @@ if (
     `http://127.0.0.1:${resolveDevPorts().webPort}/`,
   );
   const port = 18462;
-  const [filingPath, filingHtml] = await sampleFilingAsset();
+  const sources = new Map<string, string | Buffer>([
+    ...(await catalogueSourceAssets()),
+    ...(await catalogueThumbnailAssets()),
+  ]);
   createServer((request, response) => {
-    response.writeHead(200, {
-      "Content-Type": "text/html; charset=utf-8",
+    const path = new URL(request.url ?? "/", "http://localhost").pathname;
+    const content =
+      path.startsWith("/ui/sources/") ||
+      path.startsWith("/ui/journey-thumbnails/")
+        ? sources.get(path)
+        : html;
+    response.writeHead(content === undefined ? 404 : 200, {
+      "Content-Type": catalogueContentType(path),
       "Cache-Control": "no-store",
     });
-    const path = new URL(request.url ?? "/", "http://localhost").pathname;
-    response.end(path === filingPath ? filingHtml : html);
+    response.end(content ?? "Source unavailable.");
   }).listen(port, "127.0.0.1", () => {
     console.log(
       `Keel UI catalogue: http://127.0.0.1:${port}/keel-ui-catalogue.html`,

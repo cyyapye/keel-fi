@@ -1,4 +1,3 @@
-import { taskJourneys } from "./task-journey-spec";
 import { groups } from "./catalogue-manifest";
 
 /** Reference metadata only. Financial fixtures belong to the browser catalogue. */
@@ -22,19 +21,18 @@ export const areas = [
 export const steps = [
   {
     id: "portfolio",
-    title: "Portfolio",
+    title: "Overview",
     source: "apps/web/src/PortfolioSnapshot.tsx",
-    components: ["StatGroup", "Stat", "TextLink"],
-    trigger: "Open a company exposure.",
+    trigger: "Select the Northstar Robotics bar in Top 10 holdings.",
     result: "Open the matching group in Holdings.",
-    context: "The selected company becomes the exposure filter.",
+    context: "The selected company opens inside the Holdings list.",
   },
   {
     id: "company",
     title: "Company exposure",
     source: "apps/web/src/InvestmentHoldings.tsx",
-    components: ["RecordGroup", "RecordRow", "TextLink"],
-    trigger: "Open Brokerage A’s position.",
+    trigger:
+      "Expand Northstar Robotics (NSTR) and open Brokerage A’s position.",
     result:
       "Enter one account-specific position, not a combined company record.",
     context:
@@ -44,9 +42,9 @@ export const steps = [
     id: "position",
     title: "Holding position",
     source: "apps/web/src/App.tsx",
-    components: ["SectionHeader", "StatGroup", "Stat", "TextLink"],
-    trigger: "Choose Activity.",
-    result: "Show reported investment events for this position.",
+    trigger: "Inspect the position summary, then its Activity tab.",
+    result:
+      "See market value, cost basis and reported trades for the same position.",
     context:
       "Account and position remain the scope. History adds no current value.",
   },
@@ -54,7 +52,6 @@ export const steps = [
     id: "activity",
     title: "Activity",
     source: "apps/web/src/InvestmentHistory.tsx",
-    components: ["Tabs", "RecordItem", "Collapsible", "Button"],
     trigger: "Choose Tax lots, or switch to account activity.",
     result:
       "Lots show reported remaining holdings. Account activity hides lots.",
@@ -65,11 +62,10 @@ export const steps = [
     id: "lots",
     title: "Tax lots",
     source: "apps/web/src/InvestmentHistory.tsx",
-    components: ["Tabs", "RecordItem", "EmptyState"],
     trigger: "Back to holdings.",
     result: "Return to the company group and its independent positions.",
     context:
-      "This reference restores the company group. Exact production focus and scroll replay still need live verification.",
+      "The position’s back link returns to the expanded Northstar group.",
   },
 ] as const;
 export type StepId = (typeof steps)[number]["id"];
@@ -84,85 +80,11 @@ export function componentPage(name: string) {
   return Object.values(groups).find((group) => group.names.includes(name))
     ?.page;
 }
-export function stepsUsing(names: readonly string[]) {
-  return [
-    ...steps.filter((step) =>
-      step.components.some((name) => names.includes(name)),
-    ),
-    ...(names.some((name) =>
-      [
-        "SectionHeader",
-        "Stat",
-        "Tabs",
-        "RecordGroup",
-        "RecordRow",
-        "Select",
-        "Collapsible",
-      ].includes(name),
-    )
-      ? [{ id: "holdings-total", title: "Reconcile holdings" }]
-      : []),
-    ...(names.some((name) =>
-      [
-        "Collapsible",
-        "RecordGroup",
-        "RecordRow",
-        "SectionHeader",
-        "Stat",
-        "TextLink",
-      ].includes(name),
-    )
-      ? [{ id: "cash-history", title: "Cash account history" }]
-      : []),
-    ...(names.some((name) => ["Button", "Notice", "TextLink"].includes(name))
-      ? [{ id: "baseline-refresh", title: "Routine planning refresh" }]
-      : []),
-    ...(names.some((name) =>
-      [
-        "ActionGroup",
-        "Field",
-        "Input",
-        "InputGroup",
-        "Button",
-        "TextLink",
-      ].includes(name),
-    )
-      ? [{ id: "baseline-exceptions", title: "Review one planning source" }]
-      : []),
-    ...(names.some((name) =>
-      [
-        "Button",
-        "Collapsible",
-        "DataList",
-        "Field",
-        "InputGroup",
-        "Select",
-        "Stat",
-      ].includes(name),
-    )
-      ? [{ id: "observed-burn", title: "Observed burn and runway" }]
-      : []),
-    ...(names.some((name) => name === "RecordItem" || name === "TextLink")
-      ? taskJourneys
-          .filter(
-            (journey) =>
-              !["cash", "baseline", "observed-burn"].includes(journey.id),
-          )
-          .map((journey) => ({
-            id: journey.steps[0]!.id,
-            title: journey.title,
-          }))
-      : []),
-  ];
-}
 export function validateJourney() {
   const ids = new Set(steps.map((step) => step.id));
   if (ids.size !== steps.length) throw new Error("Duplicate journey step ID");
   for (const edge of edges)
     if (!ids.has(edge.from) || !ids.has(edge.to) || !edge.action)
       throw new Error("Invalid journey edge");
-  for (const step of steps)
-    for (const name of step.components)
-      if (!componentPage(name)) throw new Error(`Unknown component: ${name}`);
 }
 validateJourney();

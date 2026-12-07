@@ -40,7 +40,11 @@ export function TaskJourney({ stepId }: { stepId: string }) {
         <TextLink href="#journeys">All journeys</TextLink>
         <SectionHeader title={journey.title} />
         {journey.id === "cash" ? (
-          <CashHistoryWalkthrough />
+          <CashHistoryWalkthrough
+            key={stepId}
+            view={location.hash.split("/")[2]}
+            accountId={location.hash.split("/")[3]}
+          />
         ) : journey.id === "baseline" ? (
           <BaselineWalkthrough key={stepId} stepId={stepId} />
         ) : (
@@ -59,7 +63,7 @@ export function TaskJourney({ stepId }: { stepId: string }) {
         />
         {proposal ? (
           <>
-            <EvidenceWalkthrough stepId="evidence-proposal" />
+            <EvidenceWalkthrough />
             <TextLink href="#journeys/evidence-watch">
               Back to Watch capture
             </TextLink>
@@ -130,6 +134,7 @@ export function TaskJourney({ stepId }: { stepId: string }) {
       ) : journey.id === "obligations" ? (
         <ObligationsWalkthrough stepId={stepId} />
       ) : (
+        /* @journey-screen source-updates-entities | Written route note */
         <RecordItem
           title={step.title}
           detail={`Product route: ${step.route}`}
@@ -171,19 +176,6 @@ export function TaskJourney({ stepId }: { stepId: string }) {
               <TextLink href="#journeys">Back to journeys</TextLink>
             )}
           </ActionGroup>
-        )}
-      {!sourceValueStep &&
-        journey.id !== "planning" &&
-        journey.id !== "obligations" &&
-        journey.id !== "app-access" && (
-          <p className="catalogue-note">
-            Reference controls:{" "}
-            <TextLink href="#compositions?component=RecordItem">
-              RecordItem
-            </TextLink>{" "}
-            · <TextLink href="#forms?component=TextLink">TextLink</TextLink>. No
-            uploads, credentials, network calls or writes.
-          </p>
         )}
     </Screen>
   );

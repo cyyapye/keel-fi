@@ -1,7 +1,14 @@
+import {
+  HoldingsExposureSection,
+  ExposureTabs,
+  type ExposureTab,
+} from "../../apps/web/src/HoldingsExposureSection";
+import { ValuationPosition } from "./valuation-position";
+import { CaptureControls } from "./capture-controls";
 import { formatHoldingsAmount } from "@keel/ui/money";
 import { useEffect, useRef, useState } from "react";
 import { ClosingPriceComparison } from "../../apps/web/src/ClosingPriceComparison";
-import { formatDate, formatMoney } from "../../apps/web/src/format";
+import { formatDate } from "../../apps/web/src/format";
 import {
   ActionGroup,
   Badge,
@@ -9,10 +16,11 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-  DataItem,
-  DataList,
   DisclosureIndicator,
+  EmptyState,
+  PageHeader,
   Field,
+  Notice,
   RecordGroup,
   RecordRow,
   Screen,
@@ -49,98 +57,6 @@ import {
   type Scenario,
   type Step,
 } from "./valuation-scenarios";
-
-function IpoHoldingValuation({
-  position,
-  value,
-  publicClose,
-  next,
-  laterGroveMark,
-  hasClose,
-  anchorAtNextClose,
-  ticker,
-  previewMark,
-}: {
-  position: GpSource;
-  value: bigint;
-  publicClose: boolean;
-  next: boolean;
-  laterGroveMark: boolean;
-  hasClose: boolean;
-  anchorAtNextClose: boolean;
-  ticker: string;
-  previewMark: () => void;
-}) {
-  const gp = ipoGpMark(position, laterGroveMark);
-  const knownShares = position === "grove";
-  const reported = !publicClose && position === "grove";
-  return (
-    <>
-      <section
-        className="catalogue-stack catalogue-holding-prices"
-        aria-label="Valuation"
-      >
-        <div className="holding-value-metric">
-          <p>
-            {reported ? "Reported value" : "Estimated value"} · Before carry
-          </p>
-          <strong className="holding-value-amount">{formatMoney(value)}</strong>
-          <p className="holding-metadata">
-            {publicClose
-              ? knownShares
-                ? `${quantities.grove} Class A shares at ${ticker}’s closing price`
-                : `Tracks ${ticker}’s percentage change from ${money(close(anchorAtNextClose))}/share on ${formatDate(closingDate(anchorAtNextClose))}.`
-              : reported
-                ? "Grove SPV report · May 29, 2026"
-                : "Summit SPV GP estimate"}
-          </p>
-        </div>
-        <DataList layout="rows" aria-label="Valuation prices">
-          {hasClose && (
-            <DataItem
-              label={`${ticker} closing price`}
-              value={
-                <>
-                  {money(close(next))}/share
-                  <small className="holding-metadata">
-                    <time dateTime={closingDate(next)}>
-                      {formatDate(closingDate(next))}
-                    </time>
-                    {" · Demo Exchange"}
-                  </small>
-                </>
-              }
-            />
-          )}
-          <DataItem
-            label={knownShares ? "Latest GP mark" : "Latest GP estimate"}
-            aria-live="polite"
-            aria-atomic="true"
-            value={
-              <>
-                {money(gp.amount)}
-                {knownShares && "/share"}
-                <small className="holding-metadata">
-                  {names[position]} ·{" "}
-                  <time dateTime={gp.date}>{formatDate(gp.date)}</time>
-                </small>
-              </>
-            }
-          />
-        </DataList>
-      </section>
-      {publicClose && position === "grove" && (
-        <ActionGroup wrap aria-label="Walkthrough controls">
-          <Button onClick={previewMark}>
-            {laterGroveMark
-              ? "Preview previous GP mark"
-              : "Preview next GP mark"}
-          </Button>
-        </ActionGroup>
-      )}
-    </>
-  );
-}
 
 function ScenarioPicker({ scenario }: { scenario: Scenario }) {
   return (
@@ -179,13 +95,6 @@ export function ValuationJourney({
   scenario: Scenario;
   step: Step;
 }) {
-  const holdingsHeader = (
-    <>
-      <TextLink href="#journeys">All journeys</TextLink>
-      <ScenarioPicker scenario={scenario} />
-      <SectionHeader title="Holdings" />
-    </>
-  );
   const ipo = scenario === "closing-price";
   const { company, ticker } = ipo
     ? sampleIssuer()
@@ -228,20 +137,29 @@ export function ValuationJourney({
     setSelectedSource(null);
     return () => window.clearTimeout(saveTimer.current);
   }, [step]);
+  const [exposureTab, setExposureTab] = useState<ExposureTab>("all");
   const trigger = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const exposure = useRef<HTMLElement>(null);
   const previous = useRef(step);
   useEffect(() => {
     if (previous.current === step) return;
     const wasWatchFilter = ["watch", "watch-decisions", "watch-all"].includes(
       previous.current,
     );
+    const origin = previous.current;
     previous.current = step;
     if (watchUpdates && wasWatchFilter) return;
-    if (step === "holdings") trigger.current?.focus();
-    else heading.current?.focus();
+    if (step === "holdings") {
+      const row = Object.hasOwn(names, origin)
+        ? exposure.current?.querySelector<HTMLAnchorElement>(
+            `a[href="${href(scenario, origin)}"]`,
+          )
+        : null;
+      (row ?? trigger.current)?.focus();
+    } else heading.current?.focus();
     if (step === "review") setDraft(followed ?? (choice ? null : "grove"));
-  }, [step, followed, choice, watchUpdates]);
+  }, [step, scenario, followed, choice, watchUpdates]);
 
   const anchorAtNextClose = publicClose ? ipoState.anchor === "next" : next;
   const rows = positionRows(
@@ -254,7 +172,8 @@ export function ValuationJourney({
   );
   const selected = rows.find((row) => row.id === step);
   const total = rows.reduce((sum, row) => sum + (row.value ?? 0n), 0n);
-  const valued = rows.filter((row) => row.value !== null).length;
+  const unvalued = rows.filter((row) => row.value === null);
+  const valued = rows.length - unvalued.length;
   const estimates = rows.filter((row) => row.estimated).length;
   const closeDate = closingDate(next);
   const pending =
@@ -280,20 +199,26 @@ export function ValuationJourney({
         return;
       }
       if (ipo) {
-        setIpoState((s) => ({
-          ...s,
-          decision: source,
-          anchor:
-            source === "follow" &&
-            s.decision !== "follow" &&
-            s.close !== "awaiting"
-              ? s.close
-              : s.anchor,
-          closeRead: true,
-        }));
-      } else setFollowed(draft);
+        setIpoState(
+          (s) => ({
+            ...s,
+            decision: source,
+            anchor:
+              source === "follow" &&
+              s.decision !== "follow" &&
+              s.close !== "awaiting"
+                ? s.close
+                : s.anchor,
+          }),
+          returnHref,
+          true,
+        );
+      } else {
+        setFollowed(draft);
+        window.location.replace(returnHref);
+      }
+      setExposureTab("all");
       setExpanded(true);
-      window.location.replace(returnHref);
     }, 600);
   };
   const proposedRows = ipo
@@ -310,7 +235,16 @@ export function ValuationJourney({
   const draftMark = draft ? mark(draft, updated === draft) : null;
   const reviewLink = href(scenario, watchUpdates ? "watch-review" : "review");
   const headingProps = { ref: heading, tabIndex: -1 };
+  const saveError = saveFailed && (
+    /* @journey gp-editor close-editor | Save failure */
+    <Notice tone="error">
+      {ipo
+        ? "Couldn’t save the valuation sources. Try again."
+        : "Couldn’t save the price source. Try again."}
+    </Notice>
+  );
   const reviewChip = (
+    /* @journey closing-price gp-choice | Available valuation decision */
     <TextLink
       className="catalogue-valuation-pill"
       href={reviewLink}
@@ -325,12 +259,11 @@ export function ValuationJourney({
         step={step}
         state={ipoState}
         headingRef={heading}
-        reviewAction={reviewChip}
-        update={(patch) => setIpoState((s) => ({ ...s, ...patch }))}
+        reviewHref={reviewLink}
+        update={(patch, to) => setIpoState((s) => ({ ...s, ...patch }), to)}
         restart={() => {
-          setIpoState(initialIpo("awaiting"));
+          setIpoState(initialIpo("awaiting"), href("closing-price", "watch"));
           setExpanded(false);
-          window.location.hash = href("closing-price", "watch");
         }}
       />
     );
@@ -338,196 +271,10 @@ export function ValuationJourney({
   if (ipo && reviewing && (!hasClose || (watchReview && !pending))) return null;
   if (step !== "holdings")
     return (
-      <Screen className="catalogue-stack">
-        <TextLink href={returnHref}>
-          {watchReview ? "Back to Decisions" : "Back to Holdings"}
-        </TextLink>
-        {selected ? (
-          <>
-            <SectionHeader
-              eyebrow={`Holding details excerpt · ${company}`}
-              title={names[selected.id]}
-              headingProps={headingProps}
-            />
-            {ipo && selected.id !== "vale" && selected.value !== null ? (
-              <IpoHoldingValuation
-                ticker={ticker}
-                anchorAtNextClose={anchorAtNextClose}
-                position={selected.id}
-                value={selected.value}
-                publicClose={publicClose}
-                next={next}
-                hasClose={hasClose}
-                laterGroveMark={updated === "grove"}
-                previewMark={() =>
-                  setIpoState((s) => ({
-                    ...s,
-                    laterGroveMark: !s.laterGroveMark,
-                  }))
-                }
-              />
-            ) : (
-              <>
-                <p className="text-role text-role--primary">
-                  {selected.value === null
-                    ? "Value unavailable"
-                    : formatMoney(selected.value) + " before carry"}
-                </p>
-                <h3>Valuation</h3>
-                <p>
-                  {selected.source} · {quantities[selected.id].toString()}{" "}
-                  underlying Class A shares
-                </p>
-                <p>{selected.evidence}</p>
-              </>
-            )}
-            {canEditSource && selected.id === target && (
-              <TextLink href={reviewLink}>Edit valuation</TextLink>
-            )}
-          </>
-        ) : ipo ? (
-          <>
-            <ClosingPriceComparison
-              company={company}
-              ticker={ticker}
-              choice={source}
-              disabled={saving}
-              onChoiceChange={(value) => {
-                setSelectedSource(value);
-                setSaveFailed(false);
-              }}
-              shareClass="Class A"
-              price={money(close(next))}
-              date={closeDate}
-              following={publicClose}
-              headingProps={headingProps}
-              positions={proposedRows.map((proposal, index) => {
-                const current = rows[index]!;
-                const prior = publicClose ? proposal : current;
-                return {
-                  id: prior.id,
-                  name: names[prior.id],
-                  shares:
-                    prior.id === "grove" ? quantities.grove.toString() : "",
-                  proxyBasis:
-                    prior.id === "summit"
-                      ? {
-                          method: "price_change",
-                          startMinor: Number(summitGpEstimate),
-                          startPriceMicros: Number(
-                            close(anchorAtNextClose) * 10_000n,
-                          ),
-                          startDate: closingDate(anchorAtNextClose),
-                          valueDate: ipoGpMark("summit", false).date,
-                          sourceLabel: "Summit SPV GP",
-                        }
-                      : undefined,
-                  closeMinor: (publicClose ? current : proposal).value!,
-                  priorMinor: prior.value,
-                  priorSource:
-                    prior.id === "summit" ? "Summit SPV GP" : "Grove SPV GP",
-                };
-              })}
-            />
-            {saveFailed && (
-              <p role="alert">
-                Couldn’t save the valuation sources. Try again.
-              </p>
-            )}
-            <ActionGroup wrap>
-              <Button tone="primary" disabled={saving} onClick={() => save()}>
-                {saving
-                  ? "Saving…"
-                  : source === "follow"
-                    ? `Follow ${ticker} for 2 positions`
-                    : publicClose
-                      ? "Restore sources for 2 positions"
-                      : "Keep sources for 2 positions"}
-              </Button>
-            </ActionGroup>
-          </>
-        ) : (
-          <>
-            <SectionHeader
-              eyebrow={`Cedar Robotics · ${names[target]}`}
-              title="Choose a price source"
-              headingProps={headingProps}
-            />
-            <p>Only {names[target]} will follow this GP’s Class A marks.</p>
-            <Field label="Source" className="catalogue-valuation-field">
-              {(control) => (
-                <Select
-                  disabled={saving}
-                  value={draft}
-                  onValueChange={(v) => {
-                    if (v === "grove" || v === "summit") {
-                      setDraft(v);
-                      setSaveFailed(false);
-                    }
-                  }}
-                >
-                  <SelectTrigger {...control}>
-                    <SelectValue>
-                      {draft ? names[draft] : "Choose a GP source"}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(choice
-                      ? (["grove", "summit"] as const)
-                      : (["grove"] as const)
-                    ).map((id) => (
-                      <SelectItem key={id} value={id}>
-                        {names[id]} · {money(mark(id, updated === id))}/share ·{" "}
-                        {markDate(updated === id)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </Field>
-            {draft && draftMark !== null && (
-              <Stat
-                as="div"
-                className="purchase-proxy-confirmation"
-                role="status"
-                labelClassName="text-role--supporting"
-                label="Estimate before carry"
-                value={money(quantities[target] * draftMark)}
-                detail={`${quantities[target]} shares × ${money(draftMark)}/share · ${markDate(updated === draft)}`}
-              />
-            )}
-            {saveFailed && (
-              <p role="alert">Couldn’t save the price source. Try again.</p>
-            )}
-            <ActionGroup wrap>
-              <Button
-                tone="primary"
-                disabled={!canSave || saving}
-                onClick={() => save()}
-              >
-                {saving ? "Saving…" : "Save source for " + names[target]}
-              </Button>
-              {choice && !followed && !saving && (
-                <TextLink
-                  href={href(scenario)}
-                  onClick={() => {
-                    setKept(true);
-                    setExpanded(true);
-                  }}
-                >
-                  Leave Vale unvalued
-                </TextLink>
-              )}
-            </ActionGroup>
-          </>
-        )}
-        {reviewing && (
-          <Collapsible>
-            <CollapsibleTrigger layout="inline">
-              Walkthrough controls
-              <DisclosureIndicator />
-            </CollapsibleTrigger>
-            <CollapsibleContent>
+      <>
+        {(reviewing || (ipo && selected?.id === "grove" && publicClose)) && (
+          <CaptureControls key={step}>
+            {reviewing ? (
               <Button
                 tone="quiet"
                 disabled={!canSave || saving}
@@ -535,10 +282,182 @@ export function ValuationJourney({
               >
                 Preview a failed save
               </Button>
-            </CollapsibleContent>
-          </Collapsible>
+            ) : (
+              <Button
+                onClick={() =>
+                  setIpoState((s) => ({
+                    ...s,
+                    laterGroveMark: !s.laterGroveMark,
+                  }))
+                }
+              >
+                {updated === "grove"
+                  ? "Preview previous GP mark"
+                  : "Preview next GP mark"}
+              </Button>
+            )}
+          </CaptureControls>
         )}
-      </Screen>
+        <Screen className="catalogue-stack">
+          {!selected && (
+            /* @journey gp-editor close-editor | Return to origin */
+            <TextLink href={returnHref}>
+              {watchReview ? "Back to Decisions" : "Back to Holdings"}
+            </TextLink>
+          )}
+          {selected ? (
+            /* @journey-screen valuation-position | Position and supported valuation facts */
+            <ValuationPosition
+              row={selected}
+              scenario={scenario}
+              company={company}
+              ticker={ticker}
+              followsClose={publicClose}
+              hasClose={hasClose}
+              next={next}
+              updated={updated}
+              anchorAtNextClose={anchorAtNextClose}
+              editHref={
+                canEditSource && selected.id === target ? reviewLink : null
+              }
+            />
+          ) : ipo ? (
+            /* @journey-screen close-editor | Close decision */
+            <>
+              <ClosingPriceComparison
+                company={company}
+                ticker={ticker}
+                choice={source}
+                disabled={saving}
+                onChoiceChange={(value) => {
+                  setSelectedSource(value);
+                  setSaveFailed(false);
+                }}
+                shareClass="Class A"
+                price={money(close(next))}
+                date={closeDate}
+                following={publicClose}
+                headingProps={headingProps}
+                positions={proposedRows.map((proposal, index) => {
+                  const current = rows[index]!;
+                  const prior = publicClose ? proposal : current;
+                  return {
+                    id: prior.id,
+                    name: names[prior.id],
+                    shares:
+                      prior.id === "grove" ? quantities.grove.toString() : "",
+                    proxyBasis:
+                      prior.id === "summit"
+                        ? {
+                            method: "price_change",
+                            startMinor: Number(summitGpEstimate),
+                            startPriceMicros: Number(
+                              close(anchorAtNextClose) * 10_000n,
+                            ),
+                            startDate: closingDate(anchorAtNextClose),
+                            valueDate: ipoGpMark("summit", false).date,
+                            sourceLabel: "Summit SPV GP",
+                          }
+                        : undefined,
+                    closeMinor: (publicClose ? current : proposal).value!,
+                    priorMinor: prior.value,
+                    priorSource:
+                      prior.id === "summit" ? "Summit SPV GP" : "Grove SPV GP",
+                  };
+                })}
+              />
+              {saveError}
+              <ActionGroup wrap>
+                <Button tone="primary" disabled={saving} onClick={() => save()}>
+                  {saving
+                    ? "Saving…"
+                    : source === "follow"
+                      ? `Follow ${ticker} for 2 positions`
+                      : publicClose
+                        ? "Restore sources for 2 positions"
+                        : "Keep sources for 2 positions"}
+                </Button>
+              </ActionGroup>
+            </>
+          ) : (
+            /* @journey-screen gp-editor | Choose a source */
+            <>
+              <SectionHeader
+                eyebrow={`Cedar Robotics · ${names[target]}`}
+                title="Choose a price source"
+                headingProps={headingProps}
+              />
+              <p>Only {names[target]} will follow this GP’s Class A marks.</p>
+              <Field label="Source" className="catalogue-valuation-field">
+                {(control) => (
+                  <Select
+                    disabled={saving}
+                    value={draft}
+                    onValueChange={(v) => {
+                      if (v === "grove" || v === "summit") {
+                        setDraft(v);
+                        setSaveFailed(false);
+                      }
+                    }}
+                  >
+                    <SelectTrigger {...control}>
+                      <SelectValue>
+                        {draft ? names[draft] : "Choose a GP source"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(choice
+                        ? (["grove", "summit"] as const)
+                        : (["grove"] as const)
+                      ).map((id) => (
+                        <SelectItem key={id} value={id}>
+                          {names[id]} · {money(mark(id, updated === id))}/share
+                          · {markDate(updated === id)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+              {draft && draftMark !== null && (
+                /* @journey gp-editor | After selecting a source */
+                <Stat
+                  as="div"
+                  className="purchase-proxy-confirmation"
+                  role="status"
+                  variant="financial"
+                  label="Estimate before carry"
+                  value={money(quantities[target] * draftMark)}
+                  detail={`${quantities[target]} shares × ${money(draftMark)}/share · ${markDate(updated === draft)}`}
+                />
+              )}
+              {saveError}
+              {/* @journey gp-editor | Save the selected source */}
+              <ActionGroup wrap>
+                <Button
+                  tone="primary"
+                  disabled={!canSave || saving}
+                  onClick={() => save()}
+                >
+                  {saving ? "Saving…" : "Save source for " + names[target]}
+                </Button>
+                {choice && !followed && !saving && (
+                  /* @journey gp-choice-review | Keep Vale unvalued */
+                  <TextLink
+                    href={href(scenario)}
+                    onClick={() => {
+                      setKept(true);
+                      setExpanded(true);
+                    }}
+                  >
+                    Leave Vale unvalued
+                  </TextLink>
+                )}
+              </ActionGroup>
+            </>
+          )}
+        </Screen>
+      </>
     );
 
   const previewNext =
@@ -548,191 +467,259 @@ export function ValuationJourney({
       scenario === "gp-once" ||
       (choice && followed));
   return (
-    <Screen className="catalogue-stack">
-      {holdingsHeader}
-      <section
-        className="catalogue-stack exposure-groups"
-        aria-labelledby="valuation-exposures"
-      >
-        <h3 id="valuation-exposures">Exposures</h3>
-        <RecordGroup layout="disclosures" aria-label="Company exposures">
-          <Collapsible
-            role="listitem"
-            className="exposure-group"
-            open={expanded}
-            onOpenChange={setExpanded}
-          >
-            <CollapsibleTrigger
-              ref={trigger}
-              className="exposure-row exposure-group__summary"
-            >
-              <span className="exposure-group__identity">
-                <strong>{company}</strong>
-                <small>
-                  {valued < rows.length
-                    ? `${valued} of ${rows.length} positions valued`
-                    : `${rows.length} positions`}
-                </small>
-              </span>
-              <span className="exposure-group__totals">
-                <span className="exposure-group__value">
-                  {ipo ? money(total) : formatHoldingsAmount(total)}
-                </span>
-                <small className="exposure-group__performance exposure-group__market-meta">
-                  {valued < rows.length
-                    ? "Known value before carry"
-                    : "Before carry"}
-                  {estimates > 0 &&
-                    ` · ${estimates} ${estimates === 1 ? "estimate" : "estimates"}`}
-                </small>
-              </span>
-              <DisclosureIndicator className="exposure-group__indicator" />
-            </CollapsibleTrigger>
-            {pending && (
-              <div className="catalogue-valuation-prompt">
-                {reviewChip}
-                <small>
-                  {ipo
-                    ? "First public close · 2 positions"
-                    : "Vale SPV · 2 possible GP sources"}
-                </small>
-              </div>
-            )}
-            <CollapsibleContent>
-              <section
-                className={
-                  ipo
-                    ? "exposure-group__positions"
-                    : "exposure-group__positions catalogue-stack"
-                }
-                aria-label="Exposure valuation"
-              >
-                {publicClose && (
-                  <ActionGroup wrap>
-                    <span className="exposure-group__quote" aria-live="polite">
-                      {money(close(next))}/share ·{" "}
-                      <time dateTime={closeDate}>{formatDate(closeDate)}</time>
-                    </span>
-                    <TextLink
-                      href={reviewLink}
-                      aria-label={`Change source for both ${company} positions`}
-                      title={`Change source for both ${company} positions`}
-                    >
-                      Change source
-                    </TextLink>
-                  </ActionGroup>
-                )}
-                {!ipo && updated && (updated === followed || !followed) && (
-                  <p className="catalogue-note" aria-live="polite">
-                    {followed ? (
-                      <>
-                        {names[target]} now uses {names[updated]}’s June 2 mark
-                        of {money(mark(updated, true))} per Class A share.
-                      </>
-                    ) : (
-                      <>
-                        {names[updated]} marked Class A at{" "}
-                        {money(mark(updated, true))} on June 2. {names[target]}{" "}
-                        keeps its one-time estimate.
-                      </>
-                    )}
-                  </p>
-                )}
-                {ipo && kept && !publicClose && reviewChip}
-                <RecordGroup
-                  aria-label={`Positions in ${company}`}
-                  className="holding-position-rows"
+    <>
+      <Screen className="catalogue-stack">
+        <TextLink href="#journeys">All journeys</TextLink>
+        <CaptureControls key={step}>
+          <ScenarioPicker scenario={scenario} />
+          {(previewNext ||
+            next ||
+            kept ||
+            publicClose ||
+            (choice && followed)) && (
+            <ActionGroup wrap>
+              {previewNext && (
+                <Button
+                  onClick={() => {
+                    if (ipo) setIpoState((s) => ({ ...s, close: "next" }));
+                    else {
+                      setNext(true);
+                      setUpdated(followed ?? "grove");
+                    }
+                    setExpanded(true);
+                  }}
                 >
-                  {rows.map((row) => (
-                    <RecordRow
-                      className="position-row--detail"
-                      key={row.id}
-                      title={names[row.id]}
-                      detail={
-                        ipo && row.id === "summit" ? (
-                          publicClose ? (
-                            `From ${money(summitGpEstimate)} GP estimate`
-                          ) : (
-                            "Share count unknown"
-                          )
-                        ) : (
-                          <>
-                            {quantities[row.id].toString()}{" "}
-                            <span aria-hidden="true">sh</span>
-                            <span className="visually-hidden">
-                              underlying Class A shares
-                            </span>
-                          </>
-                        )
-                      }
-                      value={
-                        <span className="position-row__value">
-                          <span>
-                            {row.value === null
-                              ? "Value unavailable"
-                              : ipo
-                                ? money(row.value)
-                                : formatHoldingsAmount(row.value)}
-                          </span>
-                          <small>{row.source}</small>
+                  {ipo ? "Preview next trading day" : "Preview next GP mark"}
+                </Button>
+              )}
+              {(next || kept || publicClose || (choice && followed)) && (
+                <Button
+                  tone="quiet"
+                  onClick={() => {
+                    if (ipo) setIpoState(initialIpo("first"));
+                    setKept(false);
+                    setNext(false);
+                    setUpdated(null);
+                    setFollowed(scenario === "gp-refresh" ? "grove" : null);
+                    setExposureTab("all");
+                    setExpanded(false);
+                    trigger.current?.focus();
+                  }}
+                >
+                  Restart walkthrough
+                </Button>
+              )}
+            </ActionGroup>
+          )}
+        </CaptureControls>
+        {/* @journey-screen valuation-holdings | Exposure and available decisions */}
+        <Screen className="holdings-screen">
+          <PageHeader
+            title="Holdings"
+            eyebrow="Portfolio evidence"
+            description="See shared economic exposure, then open each legal position for ownership and source details."
+          />
+          <HoldingsExposureSection
+            ref={exposure}
+            exposureCount={1}
+            positionCount={rows.length}
+            value={valued ? formatHoldingsAmount(total) : null}
+            incomplete={unvalued.length > 0}
+          >
+            <ExposureTabs
+              value={exposureTab}
+              onChange={setExposureTab}
+              resolutionCount={unvalued.length}
+              resolution={
+                unvalued.length ? (
+                  <RecordGroup aria-label="Positions needing a valuation">
+                    {unvalued.map((row) => (
+                      <RecordRow
+                        key={row.id}
+                        title={names[row.id]}
+                        detail={row.source}
+                        action={
+                          <TextLink
+                            href={href(scenario, row.id)}
+                            aria-label={`Open ${names[row.id]}`}
+                          >
+                            View position
+                          </TextLink>
+                        }
+                      />
+                    ))}
+                  </RecordGroup>
+                ) : (
+                  <EmptyState
+                    compact
+                    className="investment-views__empty"
+                    headingAs="h3"
+                    title="No positions need resolution"
+                    icon={null}
+                  />
+                )
+              }
+            >
+              <div className="exposure-groups">
+                <RecordGroup
+                  layout="disclosures"
+                  aria-label="Company exposures"
+                >
+                  <Collapsible
+                    role="listitem"
+                    className="exposure-group"
+                    open={expanded}
+                    onOpenChange={setExpanded}
+                  >
+                    <CollapsibleTrigger
+                      ref={trigger}
+                      className="exposure-row exposure-group__summary"
+                    >
+                      <span className="exposure-group__identity">
+                        <strong>{company}</strong>
+                        <small>
+                          {valued < rows.length
+                            ? `${valued} of ${rows.length} positions valued`
+                            : `${rows.length} positions`}
+                        </small>
+                      </span>
+                      <span className="exposure-group__totals">
+                        <span className="exposure-group__value">
+                          {formatHoldingsAmount(total)}
                         </span>
-                      }
-                      action={
-                        <TextLink
-                          className="position-row__action"
-                          href={href(scenario, row.id)}
-                          aria-label={`Open ${names[row.id]}`}
+                        <small className="exposure-group__performance exposure-group__market-meta">
+                          {valued < rows.length
+                            ? "Known value before carry"
+                            : "Before carry"}
+                          {estimates > 0 &&
+                            ` · ${estimates} ${estimates === 1 ? "estimate" : "estimates"}`}
+                        </small>
+                      </span>
+                      <DisclosureIndicator className="exposure-group__indicator" />
+                    </CollapsibleTrigger>
+                    {pending && (
+                      <div className="catalogue-valuation-prompt">
+                        {reviewChip}
+                        <small>
+                          {ipo
+                            ? "First public close · 2 positions"
+                            : "Vale SPV · 2 possible GP sources"}
+                        </small>
+                      </div>
+                    )}
+                    <CollapsibleContent>
+                      <section
+                        className={
+                          ipo
+                            ? "exposure-group__positions"
+                            : "exposure-group__positions catalogue-stack"
+                        }
+                        aria-label="Exposure valuation"
+                      >
+                        {publicClose && (
+                          <ActionGroup wrap>
+                            <span
+                              className="exposure-group__quote"
+                              aria-live="polite"
+                            >
+                              {money(close(next))}/share ·{" "}
+                              <time dateTime={closeDate}>
+                                {formatDate(closeDate)}
+                              </time>
+                            </span>
+                            <TextLink
+                              href={reviewLink}
+                              aria-label={`Change source for both ${company} positions`}
+                              title={`Change source for both ${company} positions`}
+                            >
+                              Change source
+                            </TextLink>
+                          </ActionGroup>
+                        )}
+                        {!ipo &&
+                          updated &&
+                          (updated === followed || !followed) && (
+                            <p className="catalogue-note" aria-live="polite">
+                              {followed ? (
+                                <>
+                                  {names[target]} now uses {names[updated]}’s
+                                  June 2 mark of {money(mark(updated, true))}{" "}
+                                  per Class A share.
+                                </>
+                              ) : (
+                                <>
+                                  {names[updated]} marked Class A at{" "}
+                                  {money(mark(updated, true))} on June 2.{" "}
+                                  {names[target]} keeps its one-time estimate.
+                                </>
+                              )}
+                            </p>
+                          )}
+                        {ipo && kept && !publicClose && reviewChip}
+                        <RecordGroup
+                          aria-label={`Positions in ${company}`}
+                          className="holding-position-rows"
                         >
-                          <DisclosureIndicator />
-                        </TextLink>
-                      }
-                    />
-                  ))}
+                          {rows.map((row) => (
+                            <RecordRow
+                              className="position-row--detail"
+                              key={row.id}
+                              title={names[row.id]}
+                              detail={
+                                ipo && row.id === "summit" ? (
+                                  publicClose ? (
+                                    `From ${money(summitGpEstimate)} GP estimate`
+                                  ) : (
+                                    "Share count unknown"
+                                  )
+                                ) : (
+                                  <>
+                                    {quantities[row.id].toString()}{" "}
+                                    <span aria-hidden="true">sh</span>
+                                    <span className="visually-hidden">
+                                      underlying Class A shares
+                                    </span>
+                                  </>
+                                )
+                              }
+                              value={
+                                <span className="position-row__value">
+                                  <span>
+                                    {row.value === null
+                                      ? "Value unavailable"
+                                      : formatHoldingsAmount(row.value)}
+                                  </span>
+                                  <small>{row.source}</small>
+                                </span>
+                              }
+                              action={
+                                <TextLink
+                                  className="position-row__action"
+                                  href={href(scenario, row.id)}
+                                  aria-label={`Open ${names[row.id]}`}
+                                >
+                                  <DisclosureIndicator />
+                                </TextLink>
+                              }
+                            />
+                          ))}
+                        </RecordGroup>
+                      </section>
+                    </CollapsibleContent>
+                  </Collapsible>
                 </RecordGroup>
-              </section>
-            </CollapsibleContent>
-          </Collapsible>
-        </RecordGroup>
-      </section>
-      {ipo && (
-        <TextLink href={href(scenario, hasClose ? "watch-decisions" : "watch")}>
-          Portfolio Watch
-        </TextLink>
-      )}
-      {(previewNext || next || kept || publicClose || (choice && followed)) && (
-        <ActionGroup wrap aria-label="Walkthrough controls">
-          {previewNext && (
-            <Button
-              onClick={() => {
-                if (ipo) setIpoState((s) => ({ ...s, close: "next" }));
-                else {
-                  setNext(true);
-                  setUpdated(followed ?? "grove");
-                }
-                setExpanded(true);
-              }}
+              </div>
+            </ExposureTabs>
+          </HoldingsExposureSection>
+          {ipo && (
+            <TextLink
+              href={href(scenario, hasClose ? "watch-decisions" : "watch")}
             >
-              {ipo ? "Preview next trading day" : "Preview next GP mark"}
-            </Button>
+              Portfolio Watch
+            </TextLink>
           )}
-          {(next || kept || publicClose || (choice && followed)) && (
-            <Button
-              tone="quiet"
-              onClick={() => {
-                if (ipo) setIpoState(initialIpo("first"));
-                setKept(false);
-                setNext(false);
-                setUpdated(null);
-                setFollowed(scenario === "gp-refresh" ? "grove" : null);
-                setExpanded(false);
-                trigger.current?.focus();
-              }}
-            >
-              Restart walkthrough
-            </Button>
-          )}
-        </ActionGroup>
-      )}
-    </Screen>
+        </Screen>
+      </Screen>
+    </>
   );
 }

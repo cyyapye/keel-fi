@@ -191,10 +191,21 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
           : params.get("kind") === "brokerage"
             ? observations.map((entry, i) => ({
                 ...entry,
-                valueMinor: [
-                  14000, 15000, 16000, 20000, 21000, 22000, 23000, 26000, 28000,
-                  30000, 34000, 36000,
-                ][Math.floor(i / 2)]!,
+                valueMinor:
+                  [
+                    14000,
+                    15000,
+                    16000,
+                    20000,
+                    21000,
+                    22000,
+                    23000,
+                    26000,
+                    null,
+                    0,
+                    35999,
+                    36000,
+                  ][Math.floor(i / 2)] ?? null,
               }))
             : observations,
         Number(params.get("limit")),
@@ -203,6 +214,72 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
     });
   });
   const cash = page.locator(".cash-holdings");
+  const expectAlignedAmounts = async (name: string, narrow = false) => {
+    const rows = cash
+      .getByRole("list", { name, exact: true })
+      .getByRole("listitem");
+    await expect
+      .poll(() =>
+        rows.evaluateAll((elements, narrow) => {
+          const near = (a: number, b: number) => Math.abs(a - b) < 1;
+          const center = (rect: DOMRect) => (rect.top + rect.bottom) / 2;
+          const columns: {
+            left: number;
+            right: number;
+            textRight: number;
+          }[][] = [];
+          for (const row of elements) {
+            const values = [...row.querySelectorAll("dd")];
+            if (values.length !== 2) continue;
+            const rowBox = row.getBoundingClientRect();
+            const identity = row
+              .querySelector(".record-row__identity")!
+              .getBoundingClientRect();
+            const [before, after] = values.map((value) =>
+              value.getBoundingClientRect(),
+            );
+            if (
+              before!.right > after!.left ||
+              !near(center(before!), center(after!))
+            )
+              return false;
+            if (
+              narrow
+                ? identity.bottom > before!.top
+                : !near(center(before!), center(rowBox))
+            )
+              return false;
+            columns.push(
+              values.map((value) => {
+                const rect = value.getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(value);
+                return {
+                  left: rect.left,
+                  right: rect.right,
+                  textRight: range.getBoundingClientRect().right,
+                };
+              }),
+            );
+          }
+          return (
+            columns.length > 1 &&
+            columns.every((pair) =>
+              pair.every((cell, index) => {
+                const reference = columns[0]![index]!;
+                return (
+                  near(cell.left, reference.left) &&
+                  near(cell.right, reference.right) &&
+                  near(cell.textRight, reference.textRight)
+                );
+              }),
+            )
+          );
+        }, narrow),
+      )
+      .toBe(true);
+  };
+
   const capture = async (state: string, baseline = false) => {
     await expect
       .poll(() =>
@@ -275,8 +352,25 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   await expect(cash).toContainText("Loading balance history…");
   await capture("loading");
   releaseInitialHistory!();
-  await expect(cash.locator(".cash-history__recent li")).toHaveCount(5);
+  await expect(
+    cash
+      .getByRole("list", { name: "Recent balance history" })
+      .getByRole("listitem"),
+  ).toHaveCount(5);
   await expect(cash).toContainText("Latest 5 of 12 entries");
+  const latest = cash
+    .getByRole("list", { name: "Recent balance history" })
+    .getByRole("listitem")
+    .first();
+  await expect(latest.getByRole("term")).toHaveText([
+    "Previous recorded balance",
+    "New recorded balance",
+  ]);
+  await expect(latest.getByRole("definition")).toHaveText(["$81K", "$82.4K"]);
+  await expectAlignedAmounts(
+    "Recent balance history",
+    testInfo.project.name === "mobile-chromium",
+  );
   await capture("recent", true);
   await cash.getByRole("button", { name: "View full history" }).click();
   await expect(
@@ -287,6 +381,10 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
     "1–10 of 12 entries",
   );
   await expect(cash.locator(".record-row").first()).toContainText("$82,400.00");
+  await expectAlignedAmounts(
+    "Recorded balance history",
+    testInfo.project.name === "mobile-chromium",
+  );
   await capture("full", true);
   await page.keyboard.press("Tab");
   await expect(
@@ -310,6 +408,9 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
     cash.getByRole("button", { name: "Older", exact: true }),
   ).toBeDisabled();
   await expect(cash).toContainText("First recorded balance");
+  await expect(
+    cash.locator(".record-row").last().getByRole("term"),
+  ).toHaveCount(0);
   await capture("last");
   await cash.getByRole("button", { name: "← Back to cash" }).click();
   await expect(
@@ -376,11 +477,33 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
     .filter({ hasText: "Manual balance correction" });
   await reviewed.locator(".cash-holdings__account-summary").click();
   await expect(reviewed).toContainText("Reported balance history");
+  const sameRounded = reviewed
+    .getByRole("list", { name: "Recent balance history" })
+    .getByRole("listitem")
+    .first();
+  await expect(sameRounded.getByText("$360", { exact: true })).toBeVisible();
+  await expect(sameRounded.getByRole("term")).toHaveCount(0);
   await reviewed.getByRole("button", { name: "View full history" }).click();
   await expect(
     cash.getByRole("heading", { name: "Reported balance history" }),
   ).toBeVisible();
   await expect(cash).toContainText("Accepted cash value");
+  await expect(cash.locator(".stat__value")).toHaveText("$380.00");
+  const rows = cash
+    .getByRole("list", { name: "Recorded balance history" })
+    .getByRole("listitem");
+  await expect(rows.nth(0).getByRole("definition")).toHaveText([
+    "$359.99",
+    "$360.00",
+  ]);
+  await expect(rows.nth(1).getByRole("definition")).toHaveText([
+    "$0.00",
+    "$359.99",
+  ]);
+  await expect(rows.nth(2).getByRole("definition")).toHaveText([
+    "Unavailable",
+    "$0.00",
+  ]);
   await capture("reviewed");
   mode = "normal";
   failRecent = true;
@@ -389,7 +512,11 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   await expect(cash).toContainText("Balance history could not be loaded.");
   failRecent = false;
   await cash.getByRole("button", { name: "Try again" }).click();
-  await expect(cash.locator(".cash-history__recent li")).toHaveCount(5);
+  await expect(
+    cash
+      .getByRole("list", { name: "Recent balance history" })
+      .getByRole("listitem"),
+  ).toHaveCount(5);
   await expect(
     cash.getByRole("button", { name: "View full history" }),
   ).toBeFocused();
@@ -397,6 +524,7 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   await capture("minimum");
   await cash.getByRole("button", { name: "View full history" }).click();
   await expect(cash.locator(".record-row")).toHaveCount(10);
+  await expectAlignedAmounts("Recorded balance history", true);
   await capture("minimum-full");
   emptyHistory = true;
   await page.reload();

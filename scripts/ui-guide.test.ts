@@ -109,10 +109,12 @@ describe("agent UI guide", () => {
   it("ships the same searchable guide and standalone catalogue in the preview asset set", async () => {
     const assets = await catalogueAssets();
     expect(assets.get("/ui/index.html")).toContain("Theme &amp; components");
-    expect(JSON.parse(assets.get("/ui/agent-index.json")!)).toEqual(
+    expect(JSON.parse(assets.get("/ui/agent-index.json")!.toString())).toEqual(
       guideIndex(),
     );
     for (const entry of buildUiGuide().entries)
-      expect(JSON.parse(assets.get(entry.reference)!)).toEqual(entry);
+      expect(JSON.parse(assets.get(entry.reference)!.toString())).toEqual(
+        entry,
+      );
   });
 });

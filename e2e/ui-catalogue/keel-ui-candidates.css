@@ -424,16 +424,10 @@
 }
 
 /* Single-destination catalogue rows reuse the same native full-row target. */
-.catalogue-drill-in-row,
-.catalogue-company-positions .record-row:has(.catalogue-position-link) {
+.catalogue-drill-in-row {
   position: relative;
 }
-.catalogue-company-positions .record-row__action {
-  min-width: 44px;
-  min-height: 44px;
-}
-.catalogue-drill-in-row .catalogue-position-link,
-.catalogue-company-positions .record-row .catalogue-position-link {
+.catalogue-drill-in-row .catalogue-position-link {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -447,10 +441,7 @@
   border: 0;
   text-decoration: none;
 }
-.catalogue-drill-in-row .catalogue-position-link:focus-visible,
-.catalogue-company-positions
-  .record-row
-  .catalogue-position-link:focus-visible {
+.catalogue-drill-in-row .catalogue-position-link:focus-visible {
   outline: 1px solid var(--ink);
   outline-offset: -4px;
 }
@@ -627,11 +618,8 @@
   grid-template-columns: 1fr 1fr;
   gap: 24px;
 }
-.runway-comparison .stat-group strong {
-  font-size: 40px;
-  line-height: 1.15;
-}
 .runway-comparison--inverse {
+  --stat-detail-ink: var(--canvas);
   max-width: 320px;
 }
 .runway-comparison--inverse .stat-group {
@@ -665,9 +653,6 @@
   margin-top: 32px;
 }
 @media (max-width: 650px) {
-  .runway-comparison .stat-group strong {
-    font-size: 32px;
-  }
   .planning-scenario-metrics {
     grid-template-columns: 1fr;
     gap: 28px;

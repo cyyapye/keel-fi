@@ -183,7 +183,7 @@ export const taskJourneys: TaskJourney[] = [
         owner:
           "PortfolioWatch joins the observation to its evidence event. WatchNewsRow opens that event.",
         action:
-          "Choose Review decision on the financing report, or Details and View evidence on either update.",
+          "Choose Review decision on a financing report or mapped statement. Open a sourced headline to inspect its document.",
         result:
           "The full Evidence Inbox opens and focuses the selected event, including after reloading its URL.",
         context:

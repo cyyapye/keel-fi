@@ -3,6 +3,7 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "noEmit": true,
+    "types": ["vite/client"],
     "paths": {
       "@keel/ui/money": ["../../packages/ui/src/lib/money.ts"],
       "@keel/ui": ["../../packages/ui/src/index.tsx"],

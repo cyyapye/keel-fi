@@ -339,16 +339,19 @@ export function ObservedCashFlow({
           className="cash-flow__comparison"
         >
           <Stat
+            variant="financial"
             detail="Per month"
             label="Accepted burn"
             value={formatCompactMoney(currentTotal)}
           />
           <Stat
+            variant="financial"
             detail={`${comparison.totalChangeMinor >= 0 ? "+" : ""}${formatCompactMoney(comparison.totalChangeMinor)} monthly`}
             label="Reviewed proposal"
             value={formatCompactMoney(proposedTotal)}
           />
           <Stat
+            variant="financial"
             detail={`Currently ${comparison.currentRunwayMonths} mo`}
             label="Protected runway"
             value={`${comparison.proposedRunwayMonths} mo`}
@@ -361,6 +364,7 @@ export function ObservedCashFlow({
         >
           {proposal.months.map((month) => (
             <Stat
+              variant="financial"
               as="span"
               detail={`${month.transactionCount} posted`}
               detailAs="i"

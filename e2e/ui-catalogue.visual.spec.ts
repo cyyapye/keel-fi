@@ -7,6 +7,7 @@ import { areas } from "./ui-catalogue/journey-spec";
 import {
   clinicReport,
   financingReport,
+  harborStatement,
   markReport,
 } from "./ui-catalogue/watch-evidence-reports";
 import {
@@ -18,6 +19,82 @@ import { taskJourneys } from "./ui-catalogue/task-journey-spec";
 import { fileURLToPath } from "node:url";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "./api-mocked-test";
+
+test("financial summaries keep their primary amount and supporting facts distinct", async ({
+  page,
+}) => {
+  async function hierarchy(
+    route: string,
+    label: string,
+    detail: RegExp,
+    scope = "main",
+  ) {
+    await page.goto("/ui/#journeys/" + route);
+    const metric = page
+      .locator(scope)
+      .locator(".stat")
+      .filter({ has: page.getByText(label, { exact: true }) });
+    await expect(metric.locator(".stat__detail")).toHaveText(detail);
+    return metric.evaluate((node) => {
+      const [label, value, detail] = Array.from(node.children);
+      const fields = [label!, value!, detail!];
+      return {
+        sizes: fields.map((field) =>
+          parseFloat(getComputedStyle(field).fontSize),
+        ),
+        weight: getComputedStyle(value!).fontWeight,
+        lineHeights: fields.map((field) => getComputedStyle(field).lineHeight),
+        gaps: fields
+          .slice(1)
+          .map(
+            (field, i) =>
+              field.getBoundingClientRect().top -
+              fields[i]!.getBoundingClientRect().bottom,
+          ),
+      };
+    });
+  }
+  const payment = await hierarchy(
+    "obligations-review",
+    "Next payment",
+    /Due 1 December 2026/,
+  );
+  const mark = await hierarchy(
+    "closing-price-grove",
+    "Latest GP mark",
+    /May 29, 2026 · Grove SPV/,
+  );
+  const burn = await hierarchy("observed-burn", "Accepted burn", /Per month/);
+  const draft = await hierarchy(
+    "observed-burn",
+    "Total monthly burn",
+    /Household plus business/,
+  );
+  const impact = await hierarchy(
+    "evidence-review/synthetic-news-event",
+    "Estimated middle-outcome impact",
+    /new snapshot/,
+    "#evidence-synthetic-news-event",
+  );
+  expect(impact).toEqual(payment);
+  expect(draft).toEqual(payment);
+  expect(mark).toEqual(payment);
+  expect(burn).toEqual(payment);
+  expect(payment.sizes[0]).toBe(12);
+  expect(payment.sizes[1]).toBeGreaterThanOrEqual(20);
+  expect(payment.sizes[2]).toBe(13);
+  expect(Number(payment.weight)).toBeGreaterThanOrEqual(700);
+  expect(payment.gaps).toEqual([8, 8]);
+});
+
+async function openCaptureControls(page: Page) {
+  const toggle = page.getByRole("button", {
+    name: "Demo controls",
+    exact: true,
+  });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true")
+    await toggle.click();
+}
 
 if (process.env.KEEL_CAPTURE_DESIGN_VARIANTS === "1") {
   test(
@@ -397,43 +474,87 @@ test("Journeys preserves company scope, lot uncertainty and component round trip
 }) => {
   await page.goto("/ui/#journeys/portfolio");
   await page
-    .getByRole("link", { name: "View Northstar Robotics exposure" })
+    .getByRole("link", { name: /View Northstar Robotics holdings detail/u })
     .click();
-  await page.getByRole("link", { name: "Open position", exact: true }).click();
   await page
-    .getByRole("region", { name: "Synthetic screen preview" })
-    .getByRole("link", { name: "Activity", exact: true })
+    .getByRole("link", {
+      name: "View NSTR holding details in Brokerage A",
+      exact: true,
+    })
     .click();
+  const position = page.getByRole("region", {
+    name: "Northstar Robotics",
+    exact: true,
+  });
+  const summary = position.getByRole("region", { name: "Position summary" });
+  await expect(summary).toContainText("$20,000.00");
+  await expect(summary).toContainText("$15,000.00");
+  await expect(summary).toContainText("100 shares");
+  await expect(summary.locator("time")).toHaveAttribute(
+    "datetime",
+    "2026-11-14",
+  );
+  await position.getByRole("button", { name: "Sources & history" }).click();
   await expect(
-    page.getByRole("heading", { name: "Source", exact: true }),
+    position.getByText("Synthetic brokerage observation", { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Source", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByText(/Capture date is not the trade date/),
-  ).toBeVisible();
-  await page
+    page.getByRole("link", { name: "Back to holdings" }),
+  ).toHaveAttribute("href", "#journeys/company");
+  const history = position.getByRole("region", {
+    name: "Investment activity and tax lots",
+  });
+  const activity = history.getByRole("tab", { name: "Activity", exact: true });
+  await expect(history).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await expect(activity).toHaveAttribute("aria-selected", "true");
+  await activity.click();
+  await expect(page).toHaveURL(/#journeys\/activity$/);
+  await history
     .getByRole("button", { name: "Account activity", exact: true })
     .click();
   await expect(
-    page.getByRole("tab", { name: "Tax lots", exact: true }),
+    history.getByRole("listitem", { name: "Fee", exact: true }),
+  ).toBeVisible();
+  await expect(
+    history.getByRole("tab", { name: "Tax lots", exact: true }),
   ).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Position activity", exact: true })
+  await history
+    .getByRole("button", { name: "Holding activity", exact: true })
     .click();
-  await page.getByRole("tab", { name: "Tax lots", exact: true }).click();
+  await expect(
+    history.getByRole("listitem", { name: "Fee", exact: true }),
+  ).toHaveCount(0);
+  await history.getByRole("tab", { name: "Tax lots", exact: true }).click();
+  await expect(page).toHaveURL(/#journeys\/lots$/);
+  await expect(
+    history.getByText("100 of 100 reported shares covered by lots."),
+  ).toBeVisible();
+  await history.getByRole("combobox", { name: "Sort tax lots" }).click();
+  await page
+    .getByRole("option", { name: "Oldest acquisition", exact: true })
+    .click();
+  await expect(history.getByRole("listitem").first()).toContainText(
+    "60 shares",
+  );
+  await openCaptureControls(page);
   await page.getByRole("combobox", { name: "Scenario", exact: true }).click();
   await page
     .getByRole("option", { name: "No reported lots", exact: true })
     .click();
-  await expect(page.getByText(/does not mean zero holdings/)).toBeVisible();
+  await expect(
+    history.getByText("The broker did not provide tax lots."),
+  ).toBeVisible();
+  await expect(
+    history.getByText(/Aggregate cost basis cannot establish/),
+  ).toBeVisible();
+  await expect(summary).toContainText("100 shares");
   await page
     .getByRole("link", { name: "Back to holdings", exact: true })
     .click();
   await expect(
-    page.getByText("$30K total · independent account positions"),
+    page.getByRole("button", { name: /NSTR 2 positions.*\$30K/u }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Components used" }).click();
   await page.getByRole("link", { name: "RecordGroup", exact: true }).click();
   await expect(page).toHaveURL(/#compositions\?component=RecordGroup/);
   await page
@@ -448,36 +569,118 @@ test("Journeys preserves company scope, lot uncertainty and component round trip
   ).toBe(true);
 });
 
+test("Demo controls precede their capture and keep product actions in place", async ({
+  page,
+}) => {
+  for (const [route, screen, action] of [
+    ["evidence-watch", ".watch-news-list", "Reset synthetic reports"],
+    [
+      "holdings-total-valuation",
+      '[aria-label="Holdings total journey"]',
+      "Simulated valuation evidence",
+    ],
+    ["lots", '[aria-label="Synthetic screen preview"]', "Scenario"],
+  ] as const) {
+    await page.goto("/ui/#journeys/" + route);
+    const trigger = page.getByRole("button", {
+      name: "Demo controls",
+      exact: true,
+    });
+    await expect(trigger).toHaveCount(1);
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    const capture = page.locator(screen);
+    const position = await capture.evaluate((el) => {
+      const controls = document.querySelector(".catalogue-demo-controls")!;
+      return {
+        before: Boolean(
+          controls.compareDocumentPosition(el) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+        outside: !el.contains(controls) && !controls.contains(el),
+        above:
+          controls.getBoundingClientRect().bottom <=
+          el.getBoundingClientRect().top + 1,
+      };
+    });
+    expect(position).toEqual({ before: true, outside: true, above: true });
+    await trigger.focus();
+    await trigger.press("Enter");
+    const disclosure = page.locator(".catalogue-demo-controls");
+    await expect(
+      disclosure.getByRole(route === "evidence-watch" ? "button" : "combobox", {
+        name: action,
+        exact: true,
+      }),
+    ).toBeVisible();
+    if (route === "evidence-watch") {
+      await expect(
+        capture
+          .getByRole("article", { name: financingReport.headline })
+          .getByRole("button", { name: "Review decision" }),
+      ).toBeVisible();
+      await expect(
+        capture.getByText("Decision needed", { exact: true }),
+      ).toHaveCount(0);
+    }
+  }
+  for (const route of ["company", "observed-burn", "source-updates-entities"]) {
+    await page.goto("/ui/#journeys/" + route);
+    await expect(page.locator(".catalogue-scope")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Demo controls" }),
+    ).toHaveCount(0);
+  }
+});
+
 test("Journeys component references resolve to real examples and recover safely", async ({
   page,
 }) => {
-  const { steps, componentPage } = await import("./ui-catalogue/journey-spec");
-  const names = [...new Set(steps.flatMap((step) => [...step.components]))];
-  for (const name of names) {
-    await page.goto(`/ui/#${componentPage(name)}?component=${name}`);
-    const card = page
-      .locator(`.catalogue-example[data-components~="${name}"]`)
-      .first();
-    await expect(card).toBeVisible();
-    await expect(card).toBeFocused();
-    const usage = card.locator(".catalogue-journey-usage");
-    await expect(usage).toBeVisible();
-    const reverse = usage.locator('a[href^="#journeys/"]').first();
-    await expect(reverse).toBeVisible();
-    const destination = await reverse.getAttribute("href");
-    await reverse.click();
-    expect(new URL(page.url()).hash).toBe(destination);
-    await expect(
-      page.getByRole("region", { name: "Synthetic screen preview" }),
-    ).toBeVisible();
+  const { componentPage } = await import("./ui-catalogue/journey-spec");
+  const { buildJourneyComponentIndex } =
+    await import("../scripts/journey-component-index");
+  const components = new Set(
+    Object.values(buildJourneyComponentIndex()).flatMap((parts) =>
+      parts.flatMap((part) => part.components),
+    ),
+  );
+  for (const destination of new Set([...components].map(componentPage))) {
+    await page.goto(`/ui/#${destination}`);
+    await page.locator(".catalogue-example").first().waitFor();
+    const live = await page
+      .locator(".catalogue-example[data-components]")
+      .evaluateAll((cards) =>
+        cards.flatMap((card) =>
+          (card.getAttribute("data-components") ?? "").split(" "),
+        ),
+      );
+    expect(
+      [...components].filter(
+        (name) => componentPage(name) === destination && !live.includes(name),
+      ),
+      `Every journey component on ${destination} has a live target`,
+    ).toEqual([]);
   }
+  await page.goto("/ui/#journeys/gp-choice-review");
+  const source = page.getByRole("combobox", { name: "Source", exact: true });
+  await expect(source).toBeVisible();
+  await page.getByRole("button", { name: "Components used" }).click();
+  await page.getByRole("link", { name: "Select", exact: true }).click();
+  await expect(page).toHaveURL(/#interactions\?component=Select$/);
+  const card = page
+    .locator('.catalogue-example[data-components~="Select"]')
+    .first();
+  await expect(card).toBeFocused();
+  const reverse = card.locator('a[href="#journeys/gp-choice-review"]');
+  await expect(reverse.locator("..")).toContainText("Choose a source");
+  await reverse.click();
+  await expect(source).toBeVisible();
   await page.goto("/ui/#journeys/unknown");
   await expect(
     page.getByRole("heading", { name: "Step not found" }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Return to Journeys" }).click();
   await expect(
-    page.getByRole("heading", { name: "Browse by area" }),
+    page.getByRole("searchbox", { name: "Search journeys" }),
   ).toBeVisible();
   await page.goto("/ui/#inventory");
   await expect(
@@ -489,30 +692,8 @@ test("Journeys company position uses an accessible chevron", async ({
   page,
 }) => {
   await page.goto("/ui/#journeys/company");
-  const link = page.getByRole("link", { name: "Open position", exact: true });
-  await expect(link).toBeVisible();
-  await expect(link).toHaveText("");
-  await expect(link.locator('svg[aria-hidden="true"]')).toBeVisible();
-  const target = await link.boundingBox();
-  expect(target!.width).toBeGreaterThanOrEqual(44);
-  expect(target!.height).toBeGreaterThanOrEqual(44);
-  for (let i = 0; i < 50; i++) {
-    if (await link.evaluate((element) => element === document.activeElement))
-      break;
-    await page.keyboard.press("Tab");
-  }
-  await expect(link).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/#journeys\/position/);
-  await expect(page.getByText("Brokerage A · holding position")).toBeVisible();
-});
-
-test("Journeys portfolio exposure chevron preserves named keyboard navigation", async ({
-  page,
-}) => {
-  await page.goto("/ui/#journeys/portfolio");
   const link = page.getByRole("link", {
-    name: "View Northstar Robotics exposure",
+    name: "View NSTR holding details in Brokerage A",
     exact: true,
   });
   await expect(link).toBeVisible();
@@ -528,10 +709,53 @@ test("Journeys portfolio exposure chevron preserves named keyboard navigation", 
   }
   await expect(link).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#journeys\/position/);
+  await expect(
+    page.getByText("NSTR · Northstar Robotics · Brokerage A", { exact: true }),
+  ).toBeVisible();
+});
+
+test("Journeys Overview chart opens the matching Holdings group from the keyboard", async ({
+  page,
+}) => {
+  await page.goto("/ui/#journeys/portfolio");
+  const link = page.getByRole("link", {
+    name: /View Northstar Robotics holdings detail/u,
+    exact: true,
+  });
+  await expect(link).toBeVisible();
+  const target = await link.boundingBox();
+  expect(target!.width).toBeGreaterThanOrEqual(44);
+  expect(target!.height).toBeGreaterThanOrEqual(44);
+  for (let i = 0; i < 50; i++) {
+    if (await link.evaluate((element) => element === document.activeElement))
+      break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(link).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#journeys\/company/);
   await expect(
-    page.getByText("$30K total · independent account positions"),
+    page.getByRole("button", { name: /NSTR 2 positions.*\$30K/u }),
   ).toBeVisible();
+
+  await page.goBack();
+  await page
+    .getByRole("link", { name: /View Cedar Systems holdings detail/u })
+    .click();
+  await expect(
+    page.getByRole("button", { name: /CEDR 1 position/u }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    page.getByRole("button", { name: /NSTR 2 positions/u }),
+  ).toHaveAttribute("aria-expanded", "false");
+  await page.goBack();
+  await page
+    .getByRole("button", { name: "View holdings", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: /NSTR 2 positions/u }),
+  ).toHaveAttribute("aria-expanded", "false");
 });
 
 test("Journeys drill-in composition is an accessible navigation example", async ({
@@ -556,7 +780,9 @@ test("Journeys drill-in composition is an accessible navigation example", async 
   await expect(link).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#journeys\/position/);
-  await expect(page.getByText("Brokerage A · holding position")).toBeVisible();
+  await expect(
+    page.getByText("NSTR · Northstar Robotics · Brokerage A", { exact: true }),
+  ).toBeVisible();
   expect(await page.getByRole("link").allTextContents()).not.toEqual(
     expect.arrayContaining([expect.stringMatching(/→\s*$/)]),
   );
@@ -568,7 +794,7 @@ test("Journeys company amounts share a value column without a fake action", asyn
   for (const width of [1053, 1440, 393]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/ui/#journeys/company");
-    const rows = page.locator(".catalogue-company-positions > .record-row");
+    const rows = page.locator(".holding-position-rows > .record-row");
     const first = rows.nth(0).locator(".record-row__value");
     const second = rows.nth(1).locator(".record-row__value");
     await expect(first).toHaveText("$20K");
@@ -576,10 +802,13 @@ test("Journeys company amounts share a value column without a fake action", asyn
     const a = (await first.boundingBox())!;
     const b = (await second.boundingBox())!;
     expect(Math.abs(a.x + a.width - b.x - b.width)).toBeLessThanOrEqual(1);
-    await expect(rows.nth(1).getByText("Context only")).toBeVisible();
+    await expect(rows.nth(1).getByText("Brokerage B")).toBeVisible();
     await expect(rows.nth(1).locator("a,button,[tabindex]")).toHaveCount(0);
     await expect(
-      rows.nth(0).getByRole("link", { name: "Open position", exact: true }),
+      rows.nth(0).getByRole("link", {
+        name: "View NSTR holding details in Brokerage A",
+        exact: true,
+      }),
     ).toBeVisible();
   }
 });
@@ -599,21 +828,33 @@ test("Journeys navigation and reverse links remain legible at narrow widths", as
       await expect(link).toBeVisible();
     for (const route of ["interactions", "forms", "compositions"]) {
       await page.goto(`/ui/#${route}`);
-      for (const group of await page
-        .locator(".catalogue-journey-usage")
-        .all()) {
-        const links = await group.getByRole("link").all();
-        for (let i = 0; i < links.length; i++) {
-          const a = (await links[i]!.boundingBox())!;
-          expect(a.height).toBeGreaterThanOrEqual(44);
-          if (i) {
-            const b = (await links[i - 1]!.boundingBox())!;
-            expect(a.y >= b.y + b.height - 1 || a.x >= b.x + b.width + 4).toBe(
-              true,
-            );
-          }
-        }
-      }
+      const groups = page.locator(".catalogue-journey-usage");
+      await groups
+        .getByRole("button", { name: /Used in Journeys/ })
+        .evaluateAll((buttons) =>
+          buttons.forEach((button) => (button as HTMLButtonElement).click()),
+        );
+      await expect(groups.first().getByRole("link").first()).toBeVisible();
+      const fits = await groups.evaluateAll((items) =>
+        items.every((group) => {
+          const bounds = [...group.querySelectorAll("a")].map((link) =>
+            link.getBoundingClientRect(),
+          );
+          return bounds.every(
+            (a, i) =>
+              a.height >= 44 &&
+              a.left >= 0 &&
+              a.right <= innerWidth + 1 &&
+              (i === 0 ||
+                a.y >= bounds[i - 1]!.bottom - 1 ||
+                a.x >= bounds[i - 1]!.right + 4),
+          );
+        }),
+      );
+      expect(
+        fits,
+        `Reachable non-overlapping component links on ${route} at ${width}px`,
+      ).toBe(true);
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -1072,7 +1313,7 @@ test("catalogue manual import defaults eligible only and resolves unknown attemp
   ).toBe(true);
 });
 
-test("Journey step hover stays unadorned and Activity source stays inline", async ({
+test("Journey step hover stays unadorned and a brokerage trade opens its source", async ({
   page,
 }) => {
   await page.goto("/ui/#journeys/portfolio");
@@ -1098,26 +1339,27 @@ test("Journey step hover stays unadorned and Activity source stays inline", asyn
     "none",
   );
   await page.goto("/ui/#journeys/activity");
-  const record = page
-    .locator("article.record-item")
-    .filter({ hasText: "Buy · Northstar Robotics" });
-  const heading = record.getByRole("heading", { name: "Source", exact: true });
-  await expect(heading).toBeVisible();
-  await expect(record.getByRole("button")).toHaveCount(0);
-  const evidence = record.getByText(/Fixture brokerage observation/);
-  await expect(evidence).toBeVisible();
-  expect(await heading.evaluate((e) => getComputedStyle(e).color)).not.toBe(
-    await evidence.evaluate((e) => getComputedStyle(e).color),
-  );
-  await page
-    .getByRole("button", { name: "Account activity", exact: true })
+  const region = page.getByRole("region", {
+    name: "Investment activity and tax lots",
+  });
+  const record = region.getByRole("listitem", {
+    name: "Buy 40 shares",
+    exact: true,
+  });
+  await record.getByRole("button").first().click();
+  await expect(
+    record.getByText("Previously reported", { exact: true }),
+  ).toBeVisible();
+  await record.getByRole("button", { name: "Source", exact: true }).click();
+  await expect(
+    record.getByText("synthetic-provider-buy", { exact: true }),
+  ).toBeVisible();
+  await record
+    .getByRole("button", { name: "Trade details", exact: true })
     .click();
-  await expect(heading).toBeVisible();
-  await expect(evidence).toBeVisible();
-  await page
-    .getByRole("button", { name: "Position activity", exact: true })
-    .click();
-  await expect(heading).toBeVisible();
+  await expect(
+    record.getByText("Previously reported", { exact: true }),
+  ).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -1132,12 +1374,12 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
   const demo = page.getByRole("region", { name: "App access walkthrough" });
-  const controls = demo.getByRole("button", {
-    name: "Prototype controls and source",
+  const controls = page.getByRole("button", {
+    name: "Demo controls",
   });
   const choose = async (name: string) => {
     await controls.click();
-    await demo.getByRole("button", { name, exact: true }).click();
+    await page.getByRole("button", { name, exact: true }).click();
     await controls.click();
   };
   const view = () =>
@@ -1270,15 +1512,12 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
   expect(requests).toEqual([]);
 });
 
-test("every area inventory entry links to its associated independent journeys", async ({
+test("every former area entry is reachable through journey search", async ({
   page,
 }) => {
+  await page.goto("/ui/#journeys");
+  const search = page.getByRole("searchbox", { name: "Search journeys" });
   for (const [id, title] of areas) {
-    await page.goto("/ui/#journeys");
-    const area = page.getByRole("region", {
-      name: `${title} area`,
-      exact: true,
-    });
     const expected = taskJourneys
       .filter((journey) => journey.areas.includes(id))
       .map((journey) => journey.steps[0]!.id);
@@ -1286,15 +1525,18 @@ test("every area inventory entry links to its associated independent journeys", 
     if (id === "holdings") expected.push("closing-price", "holdings-total");
     if (id === "watch") expected.push("closing-price-watch");
     expect(expected.length).toBeGreaterThan(0);
-    await expect(area.getByRole("link")).toHaveCount(expected.length);
+    await search.fill(title);
     for (const step of expected) {
-      const link = area.locator(`a[href="#journeys/${step}"]`);
-      await link.focus();
-      await page.keyboard.press("Enter");
+      const thumbnail = page.locator(
+        `.discovery-step[href="#journeys/${step}"]`,
+      );
+      await thumbnail.press("Enter");
       await expect(page).toHaveURL(new RegExp(`#journeys/${step}$`));
-      await page
-        .getByRole("link", { name: "All journeys", exact: true })
-        .click();
+      await expect(
+        page.getByRole("link", { name: "All journeys", exact: true }),
+      ).toBeVisible();
+      await page.goBack();
+      await expect(search).toHaveValue(title);
     }
   }
 });
@@ -1424,13 +1666,8 @@ test("equivalent single-destination rows retain native links and context-only ex
 }) => {
   const cases = [
     {
-      route: "portfolio",
-      selector: ".catalogue-drill-in-row",
-      target: "company",
-    },
-    {
       route: "company",
-      selector: ".catalogue-company-positions .record-row:first-child",
+      selector: ".holding-position-rows .record-row:first-child",
       target: "position",
     },
     {
@@ -1466,10 +1703,8 @@ test("equivalent single-destination rows retain native links and context-only ex
     await expect(page).toHaveURL(new RegExp(`#journeys/${item.target}$`));
   }
   await page.goto("/ui/#journeys/company");
-  const context = page
-    .locator(".catalogue-company-positions .record-row")
-    .last();
-  await expect(context).toContainText("Context only");
+  const context = page.locator(".holding-position-rows .record-row").last();
+  await expect(context).toContainText("Brokerage B");
   await expect(context.locator("a,button,[tabindex]")).toHaveCount(0);
   await expect(
     page.locator('.catalogue-journey-navigation [aria-current="step"]'),
@@ -1506,9 +1741,7 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
   await page
     .getByLabel("What changed", { exact: true })
     .fill("Synthetic rename");
-  await page
-    .getByText("Scope, source & demo controls", { exact: true })
-    .click();
+  await page.getByText("Demo controls", { exact: true }).click();
   await page.getByRole("button", { name: "Fail next goal save: off" }).click();
   await save.click();
   await expect(
@@ -1553,17 +1786,46 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
   ).toBe(true);
 });
 
-test("journeys lead the landing with secondary area lookup and consistent return links", async ({
+test("journey search finds former area entries and keeps consistent return links", async ({
   page,
 }) => {
   await page.goto("/ui/#journeys");
-  const titles = await page.getByRole("heading").allTextContents();
-  const areaIndex = titles.indexOf("Browse by area");
-  expect(areaIndex).toBeGreaterThan(
-    titles.indexOf("What do I own in this company?"),
-  );
-  for (const journey of taskJourneys)
-    expect(areaIndex).toBeGreaterThan(titles.indexOf(journey.title));
+  const search = page.getByRole("searchbox", { name: "Search journeys" });
+  await search.fill("full history");
+  const full = page.locator(".discovery-step");
+  await expect(full).toHaveCount(1);
+  await expect(full).toHaveAttribute("href", "#journeys/cash-history/full");
+  await full.click();
+  await expect(
+    page.getByRole("button", { name: /Back to cash/ }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue("full history");
+  await search.fill("absent-xzy");
+  await expect(
+    page.getByRole("heading", { name: "No matching journeys" }),
+  ).toBeVisible();
+  await search.fill("");
+  await expect(
+    page.getByRole("heading", { name: "Browse by area", exact: true }),
+  ).toHaveCount(0);
+  for (const [query, entries] of [
+    ["Evidence Inbox", ["evidence-review"]],
+    ["Forecast History", ["planning-history"]],
+    ["Company ownership journey", ["portfolio"]],
+    ["Valuation sources", ["closing-price"]],
+    ["Reconcile holdings", ["holdings-total"]],
+    ["IPO filing to first close", ["closing-price-watch"]],
+    ["Legal entities", ["source-updates-entities"]],
+    ["Sources", ["source-updates-sources"]],
+  ] as const) {
+    await search.fill(query);
+    for (const id of entries) {
+      await expect(
+        page.locator(`.discovery-step[href="#journeys/${id}"]`),
+      ).toBeVisible();
+    }
+  }
   for (const route of ["company", "planning-overview"]) {
     await page.goto(`/ui/#journeys/${route}`);
     const back = page.getByRole("link", { name: "All journeys", exact: true });
@@ -1571,7 +1833,7 @@ test("journeys lead the landing with secondary area lookup and consistent return
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/#journeys$/);
     await expect(
-      page.getByRole("heading", { name: "Browse by area", exact: true }),
+      page.getByRole("searchbox", { name: "Search journeys" }),
     ).toBeVisible();
   }
   expect(
@@ -1579,6 +1841,53 @@ test("journeys lead the landing with secondary area lookup and consistent return
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("journey thumbnails label proposals using the full journey before search", async ({
+  page,
+}) => {
+  await page.goto("/ui/#journeys");
+  const search = page.getByRole("searchbox", { name: "Search journeys" });
+  const proposal = (region: Locator) =>
+    region.getByText("Proposal", { exact: true });
+  const thumbnail = (step: string) =>
+    page.locator(`.discovery-step[href="#journeys/${step}"]`);
+
+  await search.fill("Review treatment");
+  const obligations = page.getByRole("region", {
+    name: "How should this obligation affect my runway?",
+  });
+  await expect(proposal(obligations)).toHaveCount(1);
+  await expect(
+    obligations.getByRole("link", { name: "Review treatment", exact: true }),
+  ).toBeVisible();
+
+  await search.fill("Holding sources");
+  const sources = page.getByRole("region", {
+    name: "What needs attention after a source update?",
+  });
+  const source = thumbnail("source-updates-sources");
+  // The hidden Legal entities branch is shipped, so this result stays mixed.
+  await expect(proposal(sources)).toHaveCount(1);
+  await expect(proposal(source)).toBeVisible();
+  await expect(source).toHaveAccessibleName("Holding sources Proposal");
+
+  await search.fill("Legal entities");
+  const legal = thumbnail("source-updates-entities");
+  await expect(legal).toHaveAccessibleName("Legal entity context");
+  await expect(proposal(page.locator(".journey-discovery"))).toHaveCount(0);
+
+  await search.fill("Approved for implementation");
+  const report = thumbnail("evidence-review/proposals/apply-ignore");
+  await expect(report).toHaveAccessibleName(/Approved for implementation$/);
+  await expect(proposal(page.locator(".journey-discovery"))).toHaveCount(0);
+  await report.press("Enter");
+  await expect(page).toHaveURL(/\/proposals\/apply-ignore$/);
+  await expect(
+    page.getByText("Approved for implementation", { exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue("Approved for implementation");
 });
 
 test("Planning target meter preserves measured runway, saved readback and scenario spacing", async ({
@@ -1695,8 +2004,8 @@ test("accepted source journey explains value reuse and preserves a selected alte
   await expect(
     outcome.getByText("Latest source report", { exact: true }),
   ).not.toBeVisible();
-  await outcome
-    .getByRole("button", { name: "Prototype controls and source", exact: true })
+  await page
+    .getByRole("button", { name: "Demo controls", exact: true })
     .click();
   for (const [label, value, title, asOf] of [
     [
@@ -1709,7 +2018,7 @@ test("accepted source journey explains value reuse and preserves a selected alte
     ["Missing date", "$24,000", "Previous value retained", "1 November 2026"],
     ["Next report", "$28,000", "Updated automatically", "16 November 2026"],
   ] as const) {
-    await outcome.getByRole("button", { name: label, exact: true }).click();
+    await page.getByRole("button", { name: label, exact: true }).click();
     await expect(outcome.getByText(value, { exact: true })).toBeVisible();
     await expect(outcome.getByText(title, { exact: true })).toBeVisible();
     await expect(outcome.getByText(new RegExp(`As of ${asOf}$`))).toBeVisible();
@@ -1729,10 +2038,92 @@ test("accepted source journey explains value reuse and preserves a selected alte
   ).not.toBeVisible();
   await page.getByRole("link", { name: "All journeys", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Browse by area", exact: true }),
+    page.getByRole("searchbox", { name: "Search journeys" }),
   ).toBeVisible();
   expect(mutations).toEqual([]);
 });
+
+async function expectWatchUnreadEmpty(watch: Locator) {
+  await expect(
+    watch.getByRole("heading", { name: "No unread updates", level: 2 }),
+  ).toBeVisible();
+  await expect(
+    watch.getByText("Read news is available in All updates.", { exact: true }),
+  ).toBeVisible();
+}
+
+async function expectProminentEvidenceFacts(report: Locator) {
+  const source = report.locator(".statement-citation");
+  const size = (node: Locator) =>
+    node.evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+  const sourceSize = await size(source.getByRole("link"));
+  const dateSize = await size(source.locator("time").first());
+  const values = report.getByRole("definition");
+  await expect(report.getByRole("term")).toHaveText([
+    "Current value",
+    "Reported value",
+  ]);
+  await expect(values).toHaveText(["$18,000.00", "$20,000.00"]);
+  const priorSize = await size(values.first());
+  const reportedSize = await size(values.last());
+  expect(dateSize).toBeGreaterThanOrEqual(14);
+  expect(sourceSize).toBeGreaterThanOrEqual(dateSize);
+  expect(priorSize).toBeGreaterThan(sourceSize);
+  expect(reportedSize).toBe(priorSize);
+  const [current, reported] = await Promise.all([
+    values.first().boundingBox(),
+    values.last().boundingBox(),
+  ]);
+  if (!current || !reported)
+    throw new Error("Both comparison amounts must be visible");
+  expect(reported.x).toBeGreaterThanOrEqual(current.x + current.width);
+  expect(reported.y).toBeLessThan(current.y + current.height);
+  const citation = await source.boundingBox();
+  expect(citation!.y).toBeGreaterThanOrEqual(reported.y + reported.height - 1);
+  await expect
+    .poll(() =>
+      report.evaluate((article) => {
+        const bounds = article.getBoundingClientRect();
+        return Array.from(
+          article.querySelectorAll(".statement-citation, dd"),
+        ).every((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+        });
+      }),
+    )
+    .toBe(true);
+}
+
+async function openMappedStatement(
+  page: Page,
+  card: Locator,
+  position: string,
+  source: string,
+) {
+  const link = card.getByRole("link", { name: /administrator statement/ });
+  const originalUrl = page.url();
+  await link.focus();
+  const [document] = await Promise.all([
+    page.waitForEvent("popup"),
+    link.press("Enter"),
+  ]);
+  await expect(document).toHaveURL(
+    new RegExp("/ui/sources/" + source + "[.]html$"),
+  );
+  const title = await document.title();
+  await expect(document.getByRole("heading", { level: 1 })).toHaveText(title);
+  await expect(link).toHaveAccessibleName(title + " (opens in a new tab)");
+  await expect(document.getByRole("definition")).toHaveText([
+    position,
+    "July 31, 2026",
+    "$20,000.00",
+  ]);
+  await expect(document.getByRole("main")).not.toContainText("$18,000.00");
+  await document.close();
+  await expect(page).toHaveURL(originalUrl);
+  await expect(link).toBeFocused();
+}
 
 test("Watch opens the selected report and offers decisions for its claim", async ({
   page,
@@ -1785,14 +2176,100 @@ test("Watch opens the selected report and offers decisions for its claim", async
   const clinicCard = page.locator('[id="evidence-' + clinicReport.id + '"]');
   await expect(clinicCard).toBeFocused();
   await page.goBack();
-  await row.getByRole("button", { name: "Mark read", exact: true }).click();
-  await expect(row).toHaveCount(0);
-  await watch
-    .getByRole("button", { name: "Decisions (1)", exact: true })
-    .click();
+  // Existing tab-local read receipts can predate a still-pending decision.
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      "keel-catalogue-watch-evidence-v1",
+      JSON.stringify({ read: ["obs_watch_harbor_series_c"], decisions: {} }),
+    ),
+  );
+  await page.reload();
+  const unreadFilter = watch.getByRole("button", { name: /^Unread \(/ });
+  const decisionFilter = watch.getByRole("button", { name: /^Decisions \(/ });
+  const allFilter = watch.getByRole("button", {
+    name: "All updates",
+    exact: true,
+  });
+  const bulk = watch.getByRole("button", {
+    name: "Mark 2 updates read",
+    exact: true,
+  });
+  const mapped = watch.getByRole("article", { name: harborStatement.title });
+  const readAction = { name: /^Mark (?:un)?read$/ };
+  await expect(unreadFilter).toHaveText("Unread (4)");
+  await expect(decisionFilter).toHaveText("Decisions (2)");
+  for (const filter of [allFilter, decisionFilter, unreadFilter]) {
+    await filter.click();
+    for (const protectedRow of [row, mapped]) {
+      await expect(
+        protectedRow.getByRole("button", { name: "Review decision" }),
+      ).toBeVisible();
+      await expect(protectedRow.getByRole("button", readAction)).toHaveCount(0);
+    }
+  }
+  const statementLink = mapped.getByRole("link", {
+    name: harborStatement.title,
+  });
+  const statementHref = await statementLink.getAttribute("href");
+  for (const [sourceLink, expected] of [
+    [statementLink, harborStatement.position],
+    [
+      clinic.getByRole("link", { name: clinicReport.headline }),
+      clinicReport.headline,
+    ],
+    [
+      row.getByRole("link", { name: financingReport.headline }),
+      financingReport.sourceExcerpt,
+    ],
+  ] as const) {
+    const [document] = await Promise.all([
+      page.waitForEvent("popup"),
+      sourceLink.press("Enter"),
+    ]);
+    await expect(document.locator("body")).toContainText(expected);
+    await document.close();
+    await expect(sourceLink).toBeFocused();
+  }
+  await expect(unreadFilter).toHaveText("Unread (4)");
+  await expect(decisionFilter).toHaveText("Decisions (2)");
+  await clinic.getByRole("button", { name: "Mark read" }).click();
+  await expect(bulk).toHaveCount(0);
+  await allFilter.click();
+  await clinic.getByRole("button", { name: "Mark unread" }).click();
+  await unreadFilter.click();
+  const unreadHeader = watch.locator("header").filter({
+    has: page.getByRole("heading", { name: "Unread news", exact: true }),
+  });
+  const filters = unreadHeader.getByRole("group", { name: "Filter updates" });
+  await expect(filters.getByRole("button")).toHaveText([
+    "Unread (4)",
+    "Decisions (2)",
+    "All updates",
+  ]);
   await expect(
-    row.getByRole("button", { name: "Mark unread", exact: true }),
+    unreadHeader.getByRole("button", { name: "Mark 2 updates read" }),
   ).toBeVisible();
+  await allFilter.focus();
+  await page.keyboard.press("Tab");
+  await expect(bulk).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(unreadFilter).toBeFocused();
+  await expect(unreadFilter).toHaveText("Unread (2)");
+  await expect(watch.getByRole("article")).toHaveCount(2);
+  await expect(bulk).toHaveCount(0);
+  await allFilter.click();
+  await page.reload();
+  await expect(allFilter).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    clinic.getByRole("button", { name: "Mark unread" }),
+  ).toBeVisible();
+  await expect(
+    watch
+      .getByRole("article", { name: "Cedar Robotics files for an IPO" })
+      .getByRole("button", { name: "Mark unread" }),
+  ).toBeVisible();
+  await decisionFilter.click();
+  await expect(decisionFilter).toHaveText("Decisions (2)");
   await row
     .getByRole("button", { name: "Review decision", exact: true })
     .press("Enter");
@@ -1823,7 +2300,7 @@ test("Watch opens the selected report and offers decisions for its claim", async
   }
   await capture("financing", selected);
   const controls = page.getByRole("button", {
-    name: "Capture controls and source",
+    name: "Demo controls",
   });
   await controls.click();
   await page.getByRole("button", { name: "Fail next review" }).click();
@@ -1850,6 +2327,20 @@ test("Watch opens the selected report and offers decisions for its claim", async
     selected.getByText("scenario only", { exact: true }),
   ).toBeVisible();
   const mark = page.locator('[id="evidence-' + markReport.id + '"]');
+  await expectProminentEvidenceFacts(mark);
+  await expect(
+    mark.getByRole("link", { name: /administrator statement/ }),
+  ).toHaveAttribute("href", statementHref!);
+  await expect(
+    mark.getByRole("heading", { name: "Harbor Health Systems · Horizon SPV" }),
+  ).toBeVisible();
+  await openMappedStatement(
+    page,
+    mark,
+    "Harbor Health Systems · Horizon SPV",
+    "harbor-horizon-statement",
+  );
+  await expect(clinicCard.getByRole("link")).toHaveCount(0);
   await mark.getByRole("button", { name: "Accept evidence" }).click();
   await expect(
     mark.getByText("Update External mark: $18,000.00 → $20,000.00"),
@@ -1866,6 +2357,17 @@ test("Watch opens the selected report and offers decisions for its claim", async
   await expect(
     selected.getByText("scenario only", { exact: true }),
   ).toBeVisible();
+  await page
+    .getByRole("link", { name: "Portfolio Watch", exact: true })
+    .click();
+  await expect(decisionFilter).toHaveText("Decisions (0)");
+  await allFilter.click();
+  await expect(row.getByRole("button", { name: "Mark unread" })).toBeVisible();
+  await expect(mapped.getByRole("button", { name: "Mark read" })).toBeVisible();
+  await unreadFilter.click();
+  await mapped.getByRole("button", { name: "Mark read" }).click();
+  await expectWatchUnreadEmpty(watch);
+  await page.getByRole("link", { name: "Evidence Inbox", exact: true }).click();
   await controls.click();
   await page.getByRole("button", { name: "Open unavailable report" }).click();
   await expect(
@@ -1877,13 +2379,91 @@ test("Watch opens the selected report and offers decisions for its claim", async
   await page
     .getByRole("link", { name: "Explore the Apply / Ignore proposal" })
     .click();
-  await expect(page.getByText("Proposal", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Apply", exact: true }),
+    page.getByText("Approved for implementation", { exact: true }),
   ).toBeVisible();
+  const proposal = page.getByRole("region", { name: "Proposed report review" });
+  const report = proposal.getByRole("article");
+  const viewport = page.viewportSize();
+  if (viewport && testInfo.project.name === "mobile-chromium") {
+    await page.setViewportSize({ ...viewport, width: 320 });
+    await expectProminentEvidenceFacts(report);
+    await page.setViewportSize(viewport);
+  } else {
+    await expectProminentEvidenceFacts(report);
+  }
+  const apply = report.getByRole("button", { name: "Apply", exact: true });
+  const ignore = report.getByRole("button", { name: "Ignore", exact: true });
+  const decisions = report.getByRole("button");
   await expect(
-    page.getByRole("button", { name: "Ignore", exact: true }),
+    proposal.getByRole("heading", { name: "Evidence Inbox" }),
   ).toBeVisible();
+  await expect(proposal.getByText("1 pending", { exact: true })).toBeVisible();
+  await expect(report).toContainText("Northstar Robotics");
+  await expect(
+    report.getByRole("heading", { name: /Brokerage A/ }),
+  ).toBeVisible();
+  await expect(report).toContainText("Effective Jul 31, 2026");
+  await expect(report).toContainText("Retrieved Aug 2, 2026");
+  const inspectStatement = () =>
+    openMappedStatement(
+      page,
+      report,
+      "Northstar Robotics · Brokerage A",
+      "northstar-brokerage-a-statement",
+    );
+  await inspectStatement();
+  await expect(proposal.getByText("1 pending", { exact: true })).toBeVisible();
+  await expect(report).not.toContainText(
+    /confidence|estimated middle-outcome impact|snapshot|a review preserves both values/i,
+  );
+  await expect(decisions).toHaveCount(2);
+  await openCaptureControls(page);
+  await page.getByRole("button", { name: "Fail next decision" }).click();
+  await controls.click();
+  await ignore.click();
+  await expect(
+    report.getByRole("button", { name: "Ignoring…" }),
+  ).toBeDisabled();
+  await expect(apply).toBeDisabled();
+  await expect(report.getByRole("alert")).toContainText("Couldn’t save");
+  await expect(ignore).toBeFocused();
+  await expect(proposal.getByText("1 pending", { exact: true })).toBeVisible();
+  await ignore.click();
+  const retained = report.getByRole("status", {
+    name: "Ignored report for Northstar Robotics · Brokerage A",
+  });
+  await expect(retained).toBeFocused();
+  await inspectStatement();
+  await expect(retained.getByText("Current position value")).toBeVisible();
+  await expect(retained.getByText("$18,000.00", { exact: true })).toBeVisible();
+  await expect(retained).toContainText("Ignored reported value · $20,000.00");
+  await expect(report.getByRole("definition")).toHaveCount(0);
+  await expect(proposal.getByText("0 pending", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Back to Watch capture" }).click();
+  await openCaptureControls(page);
+  await page
+    .getByRole("link", { name: "Explore the Apply / Ignore proposal" })
+    .click();
+  await expect(retained.getByText("$18,000.00", { exact: true })).toBeVisible();
+  await openCaptureControls(page);
+  await page.getByRole("button", { name: "Reset example" }).click();
+  await controls.click();
+  await apply.click();
+  await expect(
+    report.getByRole("button", { name: "Applying…" }),
+  ).toBeDisabled();
+  await expect(ignore).toBeDisabled();
+  await expect(report.getByRole("status")).toContainText(
+    "Applied. Northstar Robotics · Brokerage A is now $20,000.00.",
+  );
+  await expect(report.getByRole("term")).toHaveText([
+    "Previous value",
+    "Applied value",
+  ]);
+  await inspectStatement();
+  await expect(report.getByText("Applied", { exact: true })).toBeVisible();
+  await expect(decisions).toHaveCount(0);
   expect(writes).toEqual([]);
 });
 
@@ -1922,7 +2502,7 @@ test("specialized task routes preserve their native context and separate legal-e
         .getByRole("link", { name: "All journeys", exact: true })
         .click();
       await expect(
-        page.getByRole("heading", { name: "Browse by area", exact: true }),
+        page.getByRole("searchbox", { name: "Search journeys" }),
       ).toBeVisible();
     }
   }
@@ -1941,6 +2521,95 @@ test("specialized task routes preserve their native context and separate legal-e
   await page.getByRole("link", { name: "Previous step", exact: true }).click();
   await expect(
     page.getByRole("region", { name: "Accepted source value outcome" }),
+  ).toBeVisible();
+});
+
+test("named IPO reviews start at the first close independently of Watch progress", async ({
+  page,
+}) => {
+  const index = "/ui/#journeys?q=IPO";
+  const review = page.getByRole("heading", { name: "Valuation source" });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const link = (name: RegExp) => page.getByRole("link", { name });
+  await page.goto("/ui/#journeys");
+  await link(/^Start from Portfolio Watch/).click();
+  await expect(button("Decisions (0)")).toBeVisible();
+  await page.goBack();
+  await page.getByRole("searchbox", { name: "Search journeys" }).fill("IPO");
+  await link(/^IPO listing · Review valuation/).press("Enter");
+  await expect(review).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Position values" }),
+  ).toContainText("Grove SPV");
+  await expect(
+    page.getByText("$50/share", { exact: false }).first(),
+  ).toBeVisible();
+  await page.reload();
+  await expect(review).toBeVisible();
+  // Component references must also open the named example with an unfinished
+  // Watch walkthrough. Return to the thumbnail before continuing its own path.
+  await button("Components used").click();
+  await link(/^Select$/)
+    .first()
+    .click();
+  const card = page
+    .locator('.catalogue-example[data-components~="Select"]')
+    .first();
+  await card
+    .getByRole("link", { name: "IPO listing · Review from Watch", exact: true })
+    .click();
+  await expect(review).toBeVisible();
+  await expect(
+    page.getByText("$50/share", { exact: false }).first(),
+  ).toBeVisible();
+  await page.goBack();
+  await page.goBack();
+  await expect(review).toBeVisible();
+  await button("Follow CDR for 2 positions").click();
+  await expect(
+    page.getByRole("heading", { name: "Holdings", exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("$7.7K", { exact: false }).first()).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/#journeys\?q=IPO$/);
+  // The real in-journey link still requires a close.
+  await page.goto("/ui/#journeys/closing-price-watch-review");
+  await expect(page).toHaveURL(/#journeys\/closing-price-watch-decisions$/);
+  await openCaptureControls(page);
+  await button("Preview first close").click();
+  await link(/^Review valuation for Cedar Robotics$/).click();
+  await button("Follow CDR for 2 positions").click();
+  await expect(button("Decisions (0)")).toBeVisible();
+  await link(/^View Holdings$/).click();
+  await openCaptureControls(page);
+  await button("Preview next trading day").click();
+  await expect(
+    page.getByText("$52/share", { exact: false }).first(),
+  ).toBeVisible();
+  await page.goto(index);
+  // A copied or modified-click URL must carry the same isolated entry.
+  const named = link(/^IPO listing · Review from Watch/);
+  const path = await named.getAttribute("href");
+  expect(path).toBeTruthy();
+  await page.goto("/ui/" + path);
+  await expect(review).toBeVisible();
+  await expect(
+    page.getByText("$50/share", { exact: false }).first(),
+  ).toBeVisible();
+  await button("Follow CDR for 2 positions").click();
+  await expect(button("Decisions (0)")).toBeVisible();
+  await page.goto("/ui/#journeys/closing-price");
+  await page.reload();
+  await page
+    .getByRole("button", { name: /Cedar Robotics.*2 positions/ })
+    .click();
+  await expect(
+    page.getByText("$52/share", { exact: false }).first(),
+  ).toBeVisible();
+  await expect(
+    link(/^Change source for both Cedar Robotics positions$/),
   ).toBeVisible();
 });
 
@@ -1996,13 +2665,27 @@ test("one exposure decision applies each close to both SPVs", async ({
     .filter({ hasText: "Summit SPV" });
   await expect(approve).toBeHidden();
   for (const name of ["Grove SPV", "Summit SPV"]) {
-    await exposure.getByRole("link", { name: `Open ${name}` }).click();
+    const open = exposure.getByRole("link", { name: `Open ${name}` });
+    await open.press("Enter");
+    const position = page.getByRole("region", { name, exact: true });
     await expect(
-      page.getByRole("heading", { name, exact: true }),
+      position.getByRole("heading", { name, exact: true }),
     ).toBeVisible();
+    await expect(
+      position.getByRole("heading", { name: "Valuation", exact: true }),
+    ).toBeFocused();
+    await expect(
+      position.getByRole("region", { name: "Position summary" }),
+    ).toContainText(name);
+    await expect(
+      position.getByText("CDR closing price (reference)", { exact: true }),
+    ).toBeVisible();
+    if (name === "Summit SPV")
+      await expect(position.getByText(/Class A shares/)).toHaveCount(0);
     await expect(approve).toBeHidden();
     await page.goBack();
     await expect(company).toHaveAttribute("aria-expanded", "true");
+    await expect(open).toBeFocused();
   }
   await review.click();
   await expect(
@@ -2050,8 +2733,8 @@ test("one exposure decision applies each close to both SPVs", async ({
   await company.click();
   await expect(review).toBeHidden();
   await company.click();
-  await expect(grove).toContainText("$4,000");
-  await expect(summit).toContainText("$2,700");
+  await expect(grove).toContainText("$4K");
+  await expect(summit).toContainText("$2.7K");
   const reopenReview = exposure.getByRole("link", {
     name: "Review valuation",
     exact: true,
@@ -2062,9 +2745,9 @@ test("one exposure decision applies each close to both SPVs", async ({
   await choose("Follow CDR closes");
   await approve.click();
   await expect(company).toHaveAttribute("aria-expanded", "true");
-  await expect(grove).toContainText("$5,000");
-  await expect(summit).toContainText("$2,700");
-  await expect(company).toContainText("$7,700");
+  await expect(grove).toContainText("$5K");
+  await expect(summit).toContainText("$2.7K");
+  await expect(company).toContainText("$7.7K");
   await expect(exposure.getByText("$50/share · Jun 2, 2026")).toBeVisible();
   await expect(review).toBeHidden();
   await grove.getByRole("link").click();
@@ -2073,10 +2756,10 @@ test("one exposure decision applies each close to both SPVs", async ({
     exact: true,
   });
   const gpMark = valuation
-    .getByRole("definition")
+    .getByRole("article", { name: "Latest GP mark", exact: true })
     .filter({ hasText: "Grove SPV" });
   const closingPrice = valuation
-    .getByRole("definition")
+    .getByRole("article", { name: "CDR closing price", exact: true })
     .filter({ hasText: "$50/share" });
   await expect(valuation).toContainText(
     "100 Class A shares at CDR’s closing price",
@@ -2084,25 +2767,32 @@ test("one exposure decision applies each close to both SPVs", async ({
   await expect(closingPrice).toContainText("Jun 2, 2026 · Demo Exchange");
   await expect(gpMark).toContainText("$40/share");
   await expect(gpMark).toContainText("May 29, 2026");
+  await openCaptureControls(page);
   await page.getByRole("button", { name: "Preview next GP mark" }).click();
   await expect(gpMark).toContainText("$42/share");
   await expect(gpMark).toContainText("Jun 3, 2026");
   await expect(closingPrice).toContainText("Jun 2, 2026");
   await expect(valuation).toContainText("$5,000");
   await page.getByRole("link", { name: "Back to Holdings" }).click();
-  await expect(company).toContainText("$7,700");
+  await expect(company).toContainText("$7.7K");
   await expect(review).toBeHidden();
   await summit.getByRole("link").click();
   const gpEstimate = valuation
-    .getByRole("definition")
+    .getByRole("article", { name: "Latest GP estimate", exact: true })
     .filter({ hasText: "Summit SPV" });
   await expect(gpEstimate).toContainText("$2,700");
   await expect(gpEstimate).toContainText("May 29, 2026");
   await page.getByRole("link", { name: "Back to Holdings" }).click();
+  await openCaptureControls(page);
   await page.getByRole("button", { name: "Preview next trading day" }).click();
-  await expect(grove).toContainText("$5,200");
-  await expect(summit).toContainText("$2,808");
-  await expect(company).toContainText("$8,008");
+  await expect(grove).toContainText("$5.2K");
+  await expect(summit).toContainText("$2.8K");
+  await expect(company).toContainText("$8K");
+  await summit.getByRole("link").click();
+  await expect(valuation.locator(".holding-value-amount")).toHaveText(
+    "≈$2,808.00",
+  );
+  await page.getByRole("link", { name: "Back to Holdings" }).click();
   await expect(exposure.getByText("$52/share · Jun 3, 2026")).toBeVisible();
   await expect(company).toContainText("2 estimates");
   await expect(approve).toBeHidden();
@@ -2127,7 +2817,7 @@ test("one exposure decision applies each close to both SPVs", async ({
     affected.getByRole("row", { name: /Total/ }).getByRole("cell"),
   ).toHaveText(["$8,008", "$6,700"]);
   await approve.click();
-  await expect(company).toContainText("$8,008");
+  await expect(company).toContainText("$8K");
   await expect(exposure.getByText("$52/share · Jun 3, 2026")).toBeVisible();
   await expect(review).toHaveCount(0);
   await changeSource.click();
@@ -2135,7 +2825,7 @@ test("one exposure decision applies each close to both SPVs", async ({
   await page
     .getByRole("button", { name: "Restore sources for 2 positions" })
     .click();
-  await expect(company).toContainText("$6,700");
+  await expect(company).toContainText("$6.7K");
   await expect(company).toContainText("1 estimate");
   await expect(pendingReview).toHaveCount(0);
   await expect(
@@ -2144,13 +2834,15 @@ test("one exposure decision applies each close to both SPVs", async ({
   await reopenReview.click();
   await choose("Follow CDR closes");
   await approve.click();
-  await expect(summit).toContainText("$2,700");
-  await expect(company).toContainText("$7,900");
+  await expect(summit).toContainText("$2.7K");
+  await expect(company).toContainText("$7.9K");
 });
 
 test("an IPO filing is news and one Watch decision resolves both Holdings estimates", async ({
   page,
+  isMobile,
 }) => {
+  const headlineSize = isMobile ? "18px" : "19px";
   await page.goto("/ui/#journeys");
   await page.getByRole("link", { name: "Start from Portfolio Watch" }).click();
   const button = (name: string) =>
@@ -2165,6 +2857,18 @@ test("an IPO filing is news and one Watch decision resolves both Holdings estima
       .getByRole("list", { name: "Positions in Cedar Robotics" })
       .getByRole("listitem")
       .filter({ hasText: name });
+  const watch = page.getByRole("region", { name: "Watch updates" });
+  const watchTitle = watch.getByRole("heading", {
+    name: "Portfolio Watch",
+    level: 1,
+  });
+  await expect(watchTitle).toBeVisible();
+  await expect(
+    watch.getByText("Public news and updates for your private holdings."),
+  ).toBeVisible();
+  await expect(
+    watch.getByRole("heading", { name: "Unread news", level: 2 }),
+  ).toBeVisible();
   await expect(button("Unread (1)")).toHaveAttribute("aria-pressed", "true");
   const filing = page.getByRole("article", {
     name: "Cedar Robotics files for an IPO",
@@ -2172,6 +2876,18 @@ test("an IPO filing is news and one Watch decision resolves both Holdings estima
   const headline = filing.getByRole("link", {
     name: "Cedar Robotics files for an IPO",
   });
+  await expect(
+    filing.getByRole("heading", {
+      name: "Cedar Robotics files for an IPO",
+      level: 3,
+    }),
+  ).toBeVisible();
+  await expect(headline).toHaveCSS("font-size", headlineSize);
+  await expect(headline).toHaveCSS("text-decoration-line", "underline");
+  await expect(filing).toContainText("Filed May 12, 2026");
+  await expect(
+    filing.getByRole("link", { name: /review valuation/i }),
+  ).toHaveCount(0);
   const [source] = await Promise.all([
     page.waitForEvent("popup"),
     headline.click(),
@@ -2189,24 +2905,72 @@ test("an IPO filing is news and one Watch decision resolves both Holdings estima
   await expect(link("View Holdings")).toHaveCount(0);
   await filing.getByRole("button", { name: "Mark read" }).click();
   await expect(button("Unread (0)")).toBeVisible();
+  await expectWatchUnreadEmpty(watch);
   await button("All updates").click();
+  await expect(
+    watch.getByRole("heading", { name: "All updates", level: 2 }),
+  ).toBeVisible();
+  await expect(button("All updates")).toBeFocused();
   await expect(headline).toBeVisible();
   await expect(link("View Holdings")).toHaveCount(0);
   await page.goto("/ui/#journeys/closing-price");
-  await expect(company).toContainText("$6,700");
+  await expect(company).toContainText("$6.7K");
   await expect(chip).toHaveCount(0);
   await link("Portfolio Watch").click();
+  await expect(watchTitle).toBeVisible();
+  const captureControls = button("Demo controls");
+  await expect(captureControls).toHaveAttribute("aria-expanded", "false");
+  await expect(button("Preview first close")).toHaveCount(0);
+  await captureControls.press("Enter");
+  await expect(captureControls).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    watch.getByRole("button", { name: "Preview first close" }),
+  ).toHaveCount(0);
   await button("Preview first close").click();
   await expect(button("Decisions (1)")).toHaveAttribute("aria-pressed", "true");
+  const firstClose = watch.getByRole("article", { name: "First public close" });
   await expect(
-    page.getByRole("article", { name: "First public close" }),
-  ).toContainText("Cedar Robotics closes at $50/share");
+    firstClose.getByRole("heading", {
+      name: "Cedar Robotics closes at $50/share",
+      level: 3,
+    }),
+  ).toHaveCSS("font-size", headlineSize);
+  await expect(firstClose).toContainText("Trading date Jun 2, 2026");
+  await button("Unread (1)").click();
+  await expect(
+    firstClose.getByRole("button", { name: /Mark (un)?read/ }),
+  ).toHaveCount(0);
+  await button("All updates").click();
+  await expect(
+    firstClose.getByRole("button", { name: /Mark (un)?read/ }),
+  ).toHaveCount(0);
+  const [quote] = await Promise.all([
+    page.waitForEvent("popup"),
+    firstClose
+      .getByRole("link", { name: "Cedar Robotics closes at $50/share" })
+      .press("Enter"),
+  ]);
+  await expect(quote.getByRole("definition")).toHaveText([
+    "Cedar Robotics · CDR · Class A shares",
+    "June 2, 2026",
+    "$50.00",
+  ]);
+  await quote.close();
+  await expect(button("Decisions (1)")).toBeVisible();
+  await button("Decisions (1)").click();
+  const watchReview = firstClose.getByRole("link", {
+    name: "Review valuation for Cedar Robotics",
+  });
+  await expect(watchReview).toBeVisible();
+  await expect(watchReview).toHaveCSS("border-top-width", "1px");
+  await expect(watchReview).toHaveCSS("text-decoration-line", "none");
   await expect(link("View Holdings")).toHaveCount(0);
   await page.goto("/ui/#journeys/closing-price");
-  await expect(company).toContainText("$6,700");
+  await expect(company).toContainText("$6.7K");
   await expect(chip).toBeVisible();
   await link("Portfolio Watch").click();
-  await chip.click();
+  await watchReview.press("Enter");
+  await expect(page).toHaveURL(/#journeys\/closing-price-watch-review$/);
   await expect(link("Back to Decisions")).toBeVisible();
   await expect(
     page
@@ -2217,21 +2981,26 @@ test("an IPO filing is news and one Watch decision resolves both Holdings estima
   await button("Follow CDR for 2 positions").click();
   await expect(button("Decisions (0)")).toHaveAttribute("aria-pressed", "true");
   await expect(
+    watch.getByRole("heading", { name: "Decisions needed", level: 2 }),
+  ).toBeVisible();
+  await expect(watchTitle).toBeFocused();
+  await expect(
     page.getByText("No decisions needed", { exact: true }),
   ).toBeVisible();
   await link("View Holdings").click();
-  await expect(company).toContainText("$7,700");
+  await expect(company).toContainText("$7.7K");
   await expect(chip).toHaveCount(0);
-  await expect(position("Grove SPV")).toContainText("$5,000");
-  await expect(position("Summit SPV")).toContainText("$2,700");
+  await expect(position("Grove SPV")).toContainText("$5K");
+  await expect(position("Summit SPV")).toContainText("$2.7K");
   await expect(position("Grove SPV")).toContainText("Closing-price estimate");
   await expect(position("Summit SPV")).toContainText("Closing-price proxy");
   await page.reload();
-  await expect(company).toContainText("$7,700");
+  await expect(company).toContainText("$7.7K");
   await expect(chip).toHaveCount(0);
+  await openCaptureControls(page);
   await button("Preview next trading day").click();
-  await expect(position("Grove SPV")).toContainText("$5,200");
-  await expect(position("Summit SPV")).toContainText("$2,808");
+  await expect(position("Grove SPV")).toContainText("$5.2K");
+  await expect(position("Summit SPV")).toContainText("$2.8K");
   await link("Portfolio Watch").click();
   await expect(button("Decisions (0)")).toBeVisible();
   await button("All updates").click();
@@ -2239,6 +3008,30 @@ test("an IPO filing is news and one Watch decision resolves both Holdings estima
   await expect(
     page.getByRole("article", { name: "First public close" }),
   ).toContainText("Both positions follow the close");
+  await expect(
+    firstClose.getByRole("button", { name: "Mark read", exact: true }),
+  ).toBeVisible();
+  await filing.getByRole("button", { name: "Mark unread" }).click();
+  await button("Unread (2)").click();
+  await button("Mark 2 updates read").press("Enter");
+  await expect(button("Unread (0)")).toBeFocused();
+  await page.reload();
+  await expectWatchUnreadEmpty(watch);
+  // An alternate synthetic issuer has no matching Cedar quote document.
+  await page.goto(
+    "/ui/?company=Ridge%20Robotics&ticker=RGE#journeys/closing-price-watch-all",
+  );
+  await expect(
+    firstClose.getByRole("heading", {
+      name: "Ridge Robotics closes at $50/share",
+    }),
+  ).toBeVisible();
+  await expect(firstClose.getByRole("heading").getByRole("link")).toHaveCount(
+    0,
+  );
+  await expect(
+    watch.getByRole("link", { name: "Sample IPO filing · Cedar Robotics" }),
+  ).toHaveAttribute("href", "/ui/sources/cedar-robotics-s1.html");
 });
 
 test("GP marks respect the source selected for each position", async ({
@@ -2265,12 +3058,44 @@ test("GP marks respect the source selected for each position", async ({
     ["Followed GP mark", "$2.5K"],
     ["One-time GP proxy", "$2.4K"],
   ]) {
+    await openCaptureControls(page);
     await page.getByRole("combobox", { name: "Walkthrough scenario" }).click();
     await page.getByRole("option", { name: scenario!, exact: true }).click();
+    await expect(
+      page.getByRole("combobox", { name: "Walkthrough scenario" }),
+    ).toHaveCount(0);
+    await openCaptureControls(page);
     await next.click();
     await expect(pending).toHaveCount(0);
     await expect(position("Grove SPV")).toContainText("$4K");
     await expect(position("Summit SPV")).toContainText(expected!);
+    const open = position("Summit SPV").getByRole("link");
+    await open.click();
+    const detail = page.getByRole("region", {
+      name: "Summit SPV",
+      exact: true,
+    });
+    await expect(
+      detail.getByRole("heading", { name: "Valuation" }),
+    ).toBeFocused();
+    const summary = detail.getByRole("region", { name: "Position summary" });
+    const follows = scenario === "Followed GP mark";
+    await expect(summary).toContainText(follows ? "≈$2,520.00" : "≈$2,400.00");
+    await expect(summary).toContainText(
+      follows ? "Follows Grove SPV" : "One-time proxy from Grove SPV",
+    );
+    await expect(summary).toContainText(
+      follows
+        ? "60 Class A shares at $42/share · Jun 2, 2026"
+        : "60 Class A shares at $40/share · May 29, 2026",
+    );
+    await expect(
+      detail
+        .getByRole("article", { name: "Latest source GP mark" })
+        .filter({ hasText: "Grove SPV" }),
+    ).toContainText("$42/share");
+    await page.getByRole("link", { name: "Back to Holdings" }).click();
+    await expect(open).toBeFocused();
   }
   await position("Summit SPV").getByRole("link").click();
   await page.getByRole("link", { name: "Edit valuation" }).click();
@@ -2284,6 +3109,20 @@ test("choosing a GP proxy through Holdings prices only the unvalued SPV", async 
   page,
 }) => {
   await page.goto("/ui/#journeys/gp-choice");
+  const headerGaps = (title: string) =>
+    page
+      .getByRole("heading", { name: title, exact: true })
+      .evaluate((heading) => {
+        const titleBounds = heading.getBoundingClientRect();
+        return [
+          titleBounds.top -
+            heading.previousElementSibling!.getBoundingClientRect().bottom,
+          heading.nextElementSibling!.getBoundingClientRect().top -
+            titleBounds.bottom,
+        ];
+      });
+  // A journey wrapper must preserve the spacing of the shared page header.
+  expect(await headerGaps("Holdings")).toEqual(await headerGaps("Journeys"));
   const review = page.getByRole("link", {
     name: "Review valuation for Cedar Robotics",
   });
@@ -2293,6 +3132,19 @@ test("choosing a GP proxy through Holdings prices only the unvalued SPV", async 
   await expect(company).toContainText("$6.7K");
   await expect(company).toContainText("2 of 3 positions valued");
   await expect(company).toContainText("Known value before carry");
+  const exposures = page.getByRole("region", {
+    name: "Exposures",
+    exact: true,
+  });
+  const total = exposures.locator(".stat");
+  await expect(total).toContainText("Known total");
+  await expect(total).toContainText("$6.7K");
+  await expect(total).toContainText("1 exposure · 3 positions");
+  await exposures.getByRole("tab", { name: "Needs resolution (1)" }).click();
+  await expect(
+    exposures.getByRole("link", { name: "Open Vale SPV" }),
+  ).toBeVisible();
+  await exposures.getByRole("tab", { name: "All exposures" }).click();
   await review.click();
   const save = page.getByRole("button", { name: "Save source for Vale SPV" });
   await expect(save).toBeDisabled();
@@ -2314,17 +3166,21 @@ test("choosing a GP proxy through Holdings prices only the unvalued SPV", async 
     .filter({ hasText: "Estimate before carry" });
   await expect(preview).toContainText("$900");
   await expect(preview).toContainText("20 shares × $45/share · May 29");
-  await page.getByRole("button", { name: "Walkthrough controls" }).click();
+  await page.getByRole("button", { name: "Demo controls" }).click();
   await page.getByRole("button", { name: "Preview a failed save" }).click();
   await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
   await expect(page.getByRole("alert")).toContainText(
     "Couldn’t save the price source",
   );
+  await expect(page.getByRole("alert")).toHaveCSS("font-weight", "500");
   await expect(source).toContainText("Summit SPV");
   await save.click();
   await expect(vale).toContainText("$900");
+  await expect(total.locator(".stat__label")).toHaveText("Total");
+  await expect(total).toContainText("$7.6K");
   await expect(company).not.toContainText("2 of 3");
   await expect(company).not.toContainText("Known value");
+  await openCaptureControls(page);
   await page.getByRole("button", { name: "Preview next GP mark" }).click();
   await expect(vale).toContainText("$940");
   await expect(company).toContainText("$7.6K");
@@ -2345,8 +3201,7 @@ test("reconciles fund attribution and a missing position value independently", a
 }, testInfo) => {
   await page.goto("/ui/#journeys");
   await page
-    .getByRole("link", { name: "Reconcile holdings", exact: true })
-    .first()
+    .getByRole("link", { name: /^Exposure and resolution views/ })
     .click();
   const journey = page.getByRole("region", { name: "Holdings total journey" });
   const total = journey.locator(".stat");
@@ -2367,7 +3222,8 @@ test("reconciles fund attribution and a missing position value independently", a
     });
   }
   async function statement(label: string) {
-    await journey
+    await openCaptureControls(page);
+    await page
       .getByRole("combobox", { name: "Simulated fund statement" })
       .click();
     await page.getByRole("option", { name: label, exact: true }).click();
@@ -2378,6 +3234,33 @@ test("reconciles fund attribution and a missing position value independently", a
   await expect(summary("SYNF")).toContainText("$90K");
   await expect(summary("Harbor Health Systems")).toContainText("Outside total");
   await capture("initial");
+  const disclosureRows = journey.getByRole("list", {
+    name: "Company and fund exposures",
+  });
+  const sort = journey.getByRole("button", {
+    name: /^Sort exposures and positions by value/,
+  });
+  await expect(sort).toHaveAccessibleName(
+    /highest first\. Switch to lowest first/,
+  );
+  await sort.click();
+  await expect(disclosureRows.getByRole("button").first()).toContainText(
+    "SYNF",
+  );
+  await expect(sort).toHaveAccessibleName(
+    /lowest first\. Switch to highest first/,
+  );
+  await summary("NVDA").click();
+  const accounts = journey
+    .getByRole("list", { name: "NVDA positions" })
+    .getByRole("listitem");
+  await expect(accounts.first()).toContainText("$185K");
+  await sort.click();
+  await expect(accounts.first()).toContainText("$315K");
+  await expect(disclosureRows.getByRole("button").first()).toContainText(
+    "NVDA",
+  );
+  await summary("NVDA").click();
   await summary("Beacon Robotics").click();
   await expect(
     journey.getByRole("list", { name: "Beacon Robotics positions" }),
@@ -2398,14 +3281,23 @@ test("reconciles fund attribution and a missing position value independently", a
   const add = journey.getByRole("link", { name: "Add valuation" });
   await capture("resolution");
   await add.click();
-  const picker = journey.getByRole("combobox", {
+  const picker = page.getByRole("combobox", {
     name: "Simulated valuation evidence",
   });
   await expect(page).toHaveURL(/#journeys\/holdings-total-valuation$/u);
   await expect(total).toHaveCount(0);
-  await expect(picker).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "Demo controls" }),
+  ).toBeFocused();
   await journey.getByRole("button", { name: "Cancel" }).click();
   await expect(add).toBeFocused();
+  const position = journey.getByRole("region", {
+    name: "Harbor Health Systems",
+    exact: true,
+  });
+  await expect(
+    position.getByText("Value unavailable", { exact: true }),
+  ).toBeVisible();
   await add.click();
   const change = journey.getByRole("link", {
     name: "Change valuation",
@@ -2421,6 +3313,7 @@ test("reconciles fund attribution and a missing position value independently", a
     ["GP statement", "Use $25,000.00 GP mark", "$975K", "GP mark"],
     ["GP write-off", "Use $0.00 GP mark", "$950K", "GP mark"],
   ] as const) {
+    await openCaptureControls(page);
     await picker.click();
     await page.getByRole("option", { name: evidence, exact: true }).click();
     if (evidence === "Reconciled capital statement") {
@@ -2433,6 +3326,9 @@ test("reconciles fund attribution and a missing position value independently", a
     }
     await journey.getByRole("button", { name: button, exact: true }).click();
     await expect(change).toBeFocused();
+    const value = position.getByRole("group", { name: source, exact: true });
+    await expect(value).toContainText(evidence);
+    await expect(value).toContainText(button.split(" ")[1]!);
     await expect(
       journey.getByRole("region", { name: "Valuation" }),
     ).toContainText(source);
@@ -2452,6 +3348,8 @@ test("reconciles fund attribution and a missing position value independently", a
     } else {
       await expect(summary("Infrastructure Basket")).toContainText("$54K");
       await change.click();
+      await expect(journey.getByText(evidence, { exact: true })).toBeVisible();
+      await openCaptureControls(page);
       await expect(picker).toHaveText(evidence);
       await journey.getByRole("button", { name: "Cancel" }).click();
       await expect(change).toBeFocused();
@@ -2473,20 +3371,24 @@ test("a bookmarked GP estimate review enters the same IPO decision and retries w
   await selector.focus();
   await page.keyboard.press("ArrowDown");
   await page.getByRole("option", { name: "Keep current sources" }).click();
-  await page.getByRole("button", { name: "Walkthrough controls" }).click();
+  await page.getByRole("button", { name: "Demo controls" }).click();
   await page.getByRole("button", { name: "Preview a failed save" }).click();
   await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
   await expect(page.getByRole("alert")).toContainText("Couldn’t save");
+  await expect(page.getByRole("alert")).toHaveCSS("font-weight", "500");
   await expect(selector).toContainText("Keep current sources");
   await page
     .getByRole("button", { name: "Keep sources for 2 positions" })
     .click();
   await expect(page).toHaveURL(/#journeys\/closing-price$/u);
+  await openCaptureControls(page);
   const scenario = page.getByRole("combobox", { name: "Walkthrough scenario" });
   await expect(scenario).toContainText("IPO listing");
   await scenario.click();
   await expect(page.getByRole("option", { name: /IPO/u })).toHaveCount(1);
   await page.getByRole("option", { name: "Different GP marks" }).click();
+  await expect(scenario).toHaveCount(0);
+  await openCaptureControls(page);
   await expect(scenario).toHaveText("Different GP marks");
 });
 
@@ -2506,7 +3408,7 @@ test("Cash history keeps the account and visible page through a failed read", as
   const back = cash.getByRole("button", { name: "← Back to cash" });
   const retry = cash.getByRole("button", { name: "Try again" });
   const controls = page.getByRole("button", {
-    name: "Capture controls and source",
+    name: "Demo controls",
   });
   const choose = async (name: string) => {
     await controls.click();
@@ -2548,7 +3450,14 @@ test("Cash history keeps the account and visible page through a failed read", as
   await full.press("Enter");
   await expect(back).toBeFocused();
   await expect(cash.getByText("1–10 of 12 entries")).toBeVisible();
-  await expect(cash.getByText("$82,400.00", { exact: true })).toBeVisible();
+  const latestChange = cash
+    .getByRole("list", { name: "Recorded balance history" })
+    .getByRole("listitem")
+    .first();
+  await expect(latestChange.getByRole("definition")).toHaveText([
+    "$81,000.00",
+    "$82,400.00",
+  ]);
   await capture("full");
   const older = cash.getByRole("button", { name: "Older", exact: true });
   await older.click();
@@ -2603,7 +3512,7 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
     });
   };
   const controls = page.getByRole("button", {
-    name: "Capture controls and source",
+    name: "Demo controls",
   });
   const choose = async (name: string) => {
     await controls.click();
@@ -2624,6 +3533,7 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   await retry.press("Enter");
   await expect(finished).toContainText("$263,000.00");
 
+  await openCaptureControls(page);
   await page
     .getByRole("link", { name: "Inspect a source that needs review" })
     .click();
@@ -2716,6 +3626,7 @@ test("Observed burn capture keeps draft, save and later reviewed drift distinct"
   await page.goto("/ui/#journeys/observed-burn");
   await expect(page.getByText("Shipped", { exact: true })).toBeVisible();
   await expectBurnPlanFollowUp(page, async () => {
+    await openCaptureControls(page);
     await page
       .getByRole("button", { name: "Continue capture to the later Overview" })
       .click();

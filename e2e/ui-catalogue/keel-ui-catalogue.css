@@ -27,7 +27,21 @@
   gap: 16px;
   min-width: 0;
 }
-.catalogue-stack p {
+.watch-screen .catalogue-watch-filters {
+  column-gap: var(--space-2);
+}
+.watch-screen .watch-news-row {
+  border-bottom: 0;
+}
+.watch-screen .watch-news-row + .watch-news-row {
+  border-top: 1px solid var(--line-soft);
+}
+.catalogue-demo-controls {
+  grid-column: 1 / -1;
+  min-width: 0;
+  text-align: start;
+}
+.catalogue-stack p:not(:where([data-slot="page-header"] *)) {
   margin-bottom: 0;
 }
 .catalogue-stack h3 {
@@ -361,13 +375,6 @@
   transform: rotate(-90deg);
 }
 
-/* Reserve the same navigation column even for a noninteractive context row. */
-@container (min-width: 600px) {
-  .catalogue-company-positions > .record-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, auto) 44px;
-  }
-}
-
 /* Native link semantics with the library's line-navigation hierarchy. */
 .catalogue-journey-navigation ol {
   list-style: none;
@@ -426,81 +433,6 @@
 /* Keep the focused report identity below the catalogue's sticky mobile bar. */
 .catalogue-watch-evidence .evidence-card[id] {
   scroll-margin-top: 72px;
-}
-
-/* Approved Evidence V9; scoped to this synthetic journey only. */
-.catalogue-evidence-demo {
-  display: grid;
-  gap: var(--space-6);
-}
-.catalogue-evidence-demo .decision-heading:focus {
-  outline: none;
-}
-.catalogue-evidence-demo .evidence-card,
-.catalogue-evidence-demo .watch-news-card {
-  display: grid;
-  gap: var(--space-4);
-}
-.catalogue-evidence-demo .obligation-review {
-  display: grid;
-  gap: var(--space-4);
-}
-.catalogue-evidence-demo .evidence-prototype {
-  border-top: 1px solid var(--line-soft);
-  padding-top: var(--space-4);
-}
-/* The excerpt has no icon/status columns: use the native section header's full text column. */
-.catalogue-evidence-demo .evidence-card > .section-heading {
-  grid-template-columns: minmax(0, 1fr);
-}
-.catalogue-evidence-demo .evidence-value-comparison {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.catalogue-evidence-demo .evidence-card .action-group {
-  justify-content: flex-start;
-}
-.catalogue-evidence-demo .evidence-card .action-group > button {
-  flex: 0 0 auto;
-  width: auto;
-}
-
-.catalogue-evidence-demo .evidence-confirmation {
-  display: grid;
-  gap: var(--space-5);
-  border-top: 1px solid var(--line-soft);
-  padding-top: var(--space-6);
-  margin-top: var(--space-2);
-}
-.catalogue-evidence-demo .evidence-confirmation-copy {
-  display: grid;
-  gap: var(--space-3);
-  max-width: 65ch;
-}
-.catalogue-evidence-demo .evidence-confirmation-copy p {
-  margin: 0;
-}
-.catalogue-evidence-demo .evidence-confirmation .action-group {
-  gap: var(--space-3);
-}
-
-/* Evidence uses the native compact title group, line tabs and an unruled action row. */
-.catalogue-evidence-demo .evidence-confirmation {
-  border: 0;
-  padding-top: 0;
-  margin-top: var(--space-2);
-  gap: 0;
-}
-.catalogue-evidence-demo .evidence-card > .section-heading p {
-  margin: var(--space-2) 0 0;
-}
-.catalogue-evidence-demo .evidence-card .catalogue-note {
-  line-height: 1.5;
-}
-.catalogue-evidence-demo .tabs-content {
-  padding-top: var(--space-5);
-}
-.catalogue-evidence-demo .evidence-card .form-message {
-  margin: 0;
 }
 
 /* Approved Obligations walkthrough; scoped to this synthetic journey only. */
@@ -613,4 +545,21 @@
   color: var(--canvas);
   background: var(--ink);
   border-color: var(--ink);
+}
+
+.catalogue-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  margin-block: var(--space-3) var(--space-4);
+  font-size: var(--text-body);
+}
+.catalogue-scope-list {
+  padding-inline-start: var(--space-5);
+}
+.catalogue-scope-list .keel-link {
+  max-width: 100%;
+  white-space: normal;
 }

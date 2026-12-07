@@ -1,4 +1,10 @@
 import {
+  HoldingPriceSource,
+  HoldingPositionFrame,
+  HoldingPositionSummary,
+  HoldingValueMetric,
+} from "./HoldingPositionFrame";
+import {
   dailyCloseProvider,
   type MarketReview,
 } from "@keel/domain/market-close";
@@ -20,8 +26,9 @@ import {
   CollapsibleTrigger,
   DataItem,
   DataList,
+  Stat,
+  StatGroup,
   DisclosureIndicator,
-  InfoTip,
   LoadingStatus,
   TextLink,
 } from "@keel/ui";
@@ -323,22 +330,13 @@ export function SpvHoldingDetail({
     provenance: boolean,
     info?: string,
   ) => (
-    <div className="holding-value-metric" role="group" aria-label={title}>
-      <div className="holding-metric-heading">
-        {info ? (
-          <div className="holding-metric-label">
-            <p>{title}</p>
-            <InfoTip label={info}>{info}</InfoTip>
-          </div>
-        ) : (
-          <p>{title}</p>
-        )}
-        {editable && editButton}
-      </div>
-      <strong className="holding-value-amount">
-        {provenance && record?.origin === "proxy" && "≈"}
-        {formatMoney(amount)}
-      </strong>
+    <HoldingValueMetric
+      label={title}
+      info={info}
+      action={editable && editButton}
+      approximate={provenance && record?.origin === "proxy"}
+      amount={formatMoney(amount)}
+    >
       {performance?.totalReturnPpm != null && (
         <HoldingReturn
           percent={signedReturn(performance.totalReturnPpm)}
@@ -391,7 +389,7 @@ export function SpvHoldingDetail({
             unpaid {f.label.toLowerCase()}
           </p>
         ))}
-    </div>
+    </HoldingValueMetric>
   );
   if (identityEditing)
     return (
@@ -446,22 +444,18 @@ export function SpvHoldingDetail({
       </section>
     );
   return (
-    <section
-      className="holding-detail-workspace spv-holding"
-      aria-labelledby="holding-detail-title"
-    >
-      <header className="holding-detail-heading">
-        <div className="holding-detail-title">
-          <h2 id="holding-detail-title" ref={heading} tabIndex={-1}>
-            {holding.manualContext
-              ? holding.positionName
-              : (holding.exposureName ??
-                holding.acceptedLegalName ??
-                holding.positionName)}
-          </h2>
-          <HoldingLinkButton kind="position" id={holding.id} icon />
-        </div>
-        <p className="holding-metadata">
+    <HoldingPositionFrame
+      title={
+        holding.manualContext
+          ? holding.positionName
+          : (holding.exposureName ??
+            holding.acceptedLegalName ??
+            holding.positionName)
+      }
+      headingRef={heading}
+      link={<HoldingLinkButton kind="position" id={holding.id} icon />}
+      metadata={
+        <>
           {holding.manualContext
             ? holding.positionKind === "direct"
               ? "Direct"
@@ -470,22 +464,28 @@ export function SpvHoldingDetail({
                 : "SPV"
             : (holding.acceptedLegalName ?? holding.positionName)}{" "}
           · {holding.ownerLabel}
-        </p>
-        {holding.manualContext && (
-          <>
-            <p className="holding-metadata">Entered by you</p>
-            <Button
-              ref={identityEdit}
-              tone="quiet"
-              disabled={editing || investmentEditing}
-              onClick={() => setIdentityEditing(true)}
-            >
-              Edit holding details
-            </Button>
-          </>
-        )}
-        <RelatedHoldingEntities positions={related} />
-      </header>
+        </>
+      }
+      headerDetails={
+        <>
+          {" "}
+          {holding.manualContext && (
+            <>
+              <p className="holding-metadata">Entered by you</p>
+              <Button
+                ref={identityEdit}
+                tone="quiet"
+                disabled={editing || investmentEditing}
+                onClick={() => setIdentityEditing(true)}
+              >
+                Edit holding details
+              </Button>
+            </>
+          )}
+          <RelatedHoldingEntities positions={related} />
+        </>
+      }
+    >
       {companyGroupingAction}
       {distributionReadbackPending ? (
         <p role="status" className="distribution-result-limit">
@@ -496,10 +496,7 @@ export function SpvHoldingDetail({
         <>
           {investmentEditing && <p className="eyebrow">Saved values</p>}
           {showSummary && (
-            <section
-              aria-label="Position summary"
-              className="holding-value-summary"
-            >
+            <HoldingPositionSummary>
               {record?.carryStatus === "before_carry" &&
                 value(
                   record.valueMinor,
@@ -569,45 +566,45 @@ export function SpvHoldingDetail({
               ) : shareMetadata ? (
                 <div className="holding-share-only">{shareMetadata}</div>
               ) : null}
-            </section>
+            </HoldingPositionSummary>
           )}
           {closeQuote && (
-            <DataList
-              layout="rows"
+            <StatGroup
+              as="section"
               aria-label="Valuation sources"
               className="holding-price-sources"
             >
-              <DataItem
+              <HoldingPriceSource
                 label={`${closeQuote.ticker} ${closeProvider ? "daily close" : "closing price"}${followsClose ? "" : " (reference)"}`}
-                value={
-                  <>
-                    {formatSharePrice(closeQuote.priceMicros)}/share
-                    <small className="holding-metadata">
-                      {formatDate(closeQuote.date)} · {closeQuote.venue}
-                      {closeProvider && ` via ${closeProvider}`}
-                    </small>
-                  </>
+                value={formatSharePrice(closeQuote.priceMicros)}
+                perShare
+                date={closeQuote.date}
+                source={
+                  closeProvider
+                    ? `${closeQuote.venue} via ${closeProvider}`
+                    : closeQuote.venue
                 }
               />
-              <DataItem
-                label="Latest GP mark"
-                value={
-                  gp ? (
-                    <>
-                      {gp.unit === "share"
-                        ? formatSharePrice(gp.value) + "/share"
-                        : formatMoney(gp.value)}
-                      <small className="holding-metadata">
-                        {gp.date ? formatDate(gp.date) : "Date unavailable"} ·{" "}
-                        {gp.source}
-                      </small>
-                    </>
-                  ) : (
-                    "Unavailable"
-                  )
-                }
-              />
-            </DataList>
+              {gp ? (
+                <HoldingPriceSource
+                  label="Latest GP mark"
+                  value={
+                    gp.unit === "share"
+                      ? formatSharePrice(gp.value)
+                      : formatMoney(gp.value)
+                  }
+                  perShare={gp.unit === "share"}
+                  date={gp.date}
+                  source={gp.source}
+                />
+              ) : (
+                <Stat
+                  variant="financial"
+                  label="Latest GP mark"
+                  value="Unavailable"
+                />
+              )}
+            </StatGroup>
           )}
           {needsAddInvestment && !editing && !investmentEditing && (
             <ActionGroup className="holding-detail-actions">
@@ -896,6 +893,6 @@ export function SpvHoldingDetail({
           />
         </CollapsibleContent>
       </Collapsible>
-    </section>
+    </HoldingPositionFrame>
   );
 }

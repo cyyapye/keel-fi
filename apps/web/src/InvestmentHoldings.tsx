@@ -1,3 +1,10 @@
+import {
+  HoldingsExposureSection,
+  ExposureTabs,
+  ExposureValueSort,
+  type ExposureTab,
+  type ExposureSortDirection,
+} from "./HoldingsExposureSection";
 import { formatHoldingsAmount } from "@keel/ui/money";
 import { netInvestmentBreakdown } from "./holding-value";
 import {
@@ -54,11 +61,6 @@ import {
   SectionHeader,
   SearchHighlight,
   SearchSelect,
-  Stat,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
   TextLink,
 } from "@keel/ui";
 import {
@@ -645,13 +647,11 @@ function exposureGrandTotal(data: InvestmentHoldingsView) {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([currency, minor]) => formatHoldingsAmount(minor, currency))
       .join(" · ") || (hasIncompleteCoverage ? null : "$0");
-  const exposureCount = groups.length;
-  const positionCount = positions.length;
-  const detail = `${exposureCount} ${exposureCount === 1 ? "exposure" : "exposures"} · ${positionCount} ${positionCount === 1 ? "position" : "positions"}`;
   return {
     value,
-    label: hasIncompleteCoverage ? "Known total" : "Total",
-    detail,
+    incomplete: hasIncompleteCoverage,
+    exposureCount: groups.length,
+    positionCount: positions.length,
   };
 }
 
@@ -676,8 +676,6 @@ function exposureDisplayName(
     ? ([...tickers][0] ?? group.exposure.canonicalName)
     : group.exposure.canonicalName;
 }
-
-type ExposureSortDirection = "ascending" | "descending";
 
 type SortableValue = {
   currency: string;
@@ -1158,9 +1156,24 @@ type HoldingsMarket = Pick<
   "reviews" | "error" | "observations"
 >;
 
-export type ExposureTab = "all" | "resolution";
+export type { ExposureTab } from "./HoldingsExposureSection";
 
-function ExposureView({
+export function ExposureSection({
+  data,
+  children,
+}: {
+  data: InvestmentHoldingsView;
+  children: ReactNode;
+}) {
+  return (
+    <HoldingsExposureSection {...exposureGrandTotal(data)}>
+      {children}
+    </HoldingsExposureSection>
+  );
+}
+
+export function ExposureView({
+  positionHref = holdingPositionPath,
   market,
   activeTab,
   data,
@@ -1191,6 +1204,7 @@ function ExposureView({
   visibleExposureCount,
   visiblePositionCounts,
 }: {
+  positionHref?: (id: string) => string;
   activeTab: ExposureTab;
   market: HoldingsMarket;
   data: InvestmentHoldingsView;
@@ -1254,7 +1268,7 @@ function ExposureView({
         aria-label={label}
         className="position-row__action"
         data-holding-id={holdingId}
-        href={holdingPositionPath(holdingId)}
+        href={positionHref(holdingId)}
         title={title}
         onClick={(event: MouseEvent<HTMLAnchorElement>) =>
           openPosition(event, holdingId)
@@ -1646,20 +1660,7 @@ function ExposureView({
   const allContent = (
     <div className="exposure-groups" ref={exposureGroupsRef}>
       {sortedExposureGroups.length > 1 && (
-        <div className="investment-views__controls">
-          <Button
-            aria-label={`Sort exposures and positions by value, ${sortDirection === "descending" ? "highest first" : "lowest first"}. Switch to ${sortDirection === "descending" ? "lowest first" : "highest first"}.`}
-            className="exposure-sort"
-            onClick={onSortChange}
-            title={`Switch to ${sortDirection === "descending" ? "lowest value first" : "highest value first"}`}
-            tone="plain"
-          >
-            Value{" "}
-            <span aria-hidden="true">
-              {sortDirection === "descending" ? "↓" : "↑"}
-            </span>
-          </Button>
-        </div>
+        <ExposureValueSort direction={sortDirection} onChange={onSortChange} />
       )}
       <RecordGroup aria-label="Company exposures" layout="disclosures">
         {visibleCanonicalExposureGroups.map((group) => {
@@ -2101,34 +2102,23 @@ function ExposureView({
     </div>
   );
   return (
-    <Tabs
-      className="investment-views__tabs"
-      onValueChange={(next: unknown) => {
-        if (next === "all" || next === "resolution") onTabChange(next);
-      }}
+    <ExposureTabs
       value={activeTab}
+      onChange={onTabChange}
+      resolutionCount={
+        exposureReviewState === null ? 0 : canonicalUnallocated.length
+      }
+      keepResolutionMounted={exposureReviewPositionId !== null}
+      resolution={
+        <>
+          {resolutionFeedback}
+          {resolutionContent}
+        </>
+      }
     >
-      <TabsList aria-label="Exposure views" variant="line">
-        <TabsTrigger value="all">All exposures</TabsTrigger>
-        <TabsTrigger value="resolution">
-          Needs resolution
-          {exposureReviewState !== null && canonicalUnallocated.length > 0
-            ? ` (${canonicalUnallocated.length})`
-            : ""}
-        </TabsTrigger>
-      </TabsList>
-      <TabsContent value="all">
-        {market.error && <Notice tone="error">{market.error}</Notice>}
-        {allEmpty || allContent}
-      </TabsContent>
-      <TabsContent
-        keepMounted={exposureReviewPositionId !== null}
-        value="resolution"
-      >
-        {resolutionFeedback}
-        {resolutionContent}
-      </TabsContent>
-    </Tabs>
+      {market.error && <Notice tone="error">{market.error}</Notice>}
+      {allEmpty || allContent}
+    </ExposureTabs>
   );
 }
 
@@ -2706,7 +2696,7 @@ export function InvestmentHoldings({
   const setupRequired =
     connectionState?.configured === false ||
     data.authorizationStatus === "configuration_required";
-  const exposureTotal = exposureGrandTotal(data);
+
   if (mode === "sources") {
     return (
       <section
@@ -3048,31 +3038,7 @@ export function InvestmentHoldings({
         }
         onLoadMore={() => onLoadMorePositions("cash")}
       />
-      <section
-        aria-labelledby="investment-views-title"
-        className="investment-views"
-      >
-        <SectionHeader
-          className="investment-views__heading"
-          headingProps={{ id: "investment-views-title" }}
-          title="Exposures"
-          trailingStat={
-            <Stat
-              as="div"
-              className="investment-views__total"
-              detail={exposureTotal.detail}
-              label={exposureTotal.label}
-              value={
-                exposureTotal.value ?? (
-                  <>
-                    <span aria-hidden="true">—</span>
-                    <span className="visually-hidden">No amounts included</span>
-                  </>
-                )
-              }
-            />
-          }
-        />
+      <ExposureSection data={data}>
         {viewError !== null && (
           <Notice className="investment-views__error" tone="error">
             <p>{viewError}</p>
@@ -3147,7 +3113,7 @@ export function InvestmentHoldings({
           searchMatches={searchMatches}
           searchQuery={searchQuery}
         />
-      </section>
+      </ExposureSection>
     </>
   );
 }

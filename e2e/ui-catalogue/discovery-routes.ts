@@ -1,0 +1,154 @@
+import { referenceTitle } from "./component-references";
+import { journeyScope } from "./journey-scope";
+import {
+  alderWatchRoute,
+  evidenceProposalRoute,
+  journeyStepStatus,
+} from "./journey-status";
+import { areas, steps } from "./journey-spec";
+import { taskJourneys } from "./task-journey-spec";
+import { scenarios, valuationDestinations } from "./valuation-scenarios";
+import {
+  clinicReport,
+  financingReport,
+  markReport,
+} from "./watch-evidence-reports";
+
+export type DiscoveryRoute = ReturnType<typeof route>;
+export type DiscoveryGroup = {
+  title: string;
+  detail?: string;
+  steps: DiscoveryRoute[];
+  alternatives?: DiscoveryRoute[];
+};
+const areaNames = new Map<string, string>(
+  areas.map(([id, title]) => [id, title]),
+);
+const entryAreas = new Map(
+  taskJourneys.map((journey) => [
+    journey.steps[0]!.id,
+    journey.areas.map((area) => areaNames.get(area) ?? area),
+  ]),
+);
+const searchAliases: Record<string, string[]> = {
+  portfolio: ["Company ownership journey", "Holdings"],
+  "closing-price": ["Valuation sources"],
+  "holdings-total": ["Reconcile holdings"],
+  "closing-price-watch": ["IPO filing to first close"],
+  "source-updates-sources": ["Sources"],
+  "source-updates-entities": ["Legal entities"],
+};
+function route(id: string, label = referenceTitle(id)) {
+  const scope = journeyScope(id)!;
+  return {
+    id,
+    label,
+    aliases: [...(entryAreas.get(id) ?? []), ...(searchAliases[id] ?? [])],
+    screen: scope.screen,
+    kind: scope.kind,
+    subject: scope.subject,
+    status: journeyStepStatus(id)!.stage,
+  };
+}
+const report = (id: string, label: string) =>
+  route("evidence-review/" + id, label);
+const special: Record<
+  string,
+  Pick<DiscoveryGroup, "steps" | "alternatives">
+> = {
+  cash: {
+    steps: [
+      route("cash-history", "View cash accounts"),
+      route("cash-history/recent", "View recent balances"),
+      route("cash-history/full", "Open full history"),
+    ],
+  },
+  evidence: {
+    steps: [
+      route("evidence-watch", "Browse portfolio updates"),
+      report(markReport.id, "Review report · Horizon SPV statement"),
+    ],
+    alternatives: [
+      route("evidence-review", "Evidence Inbox"),
+      report(financingReport.id, "Review financing announcement"),
+      report(clinicReport.id, "Inspect clinic news"),
+      route("evidence-scenario"),
+      route(evidenceProposalRoute),
+      report("unavailable-report", "Unavailable report"),
+    ],
+  },
+  planning: {
+    steps: ["planning-overview", "planning-goal", "planning-history"].map(
+      (id) => route(id),
+    ),
+    alternatives: [route("planning-scenario")],
+  },
+  "app-access": {
+    steps: [route("app-access-settings")],
+    alternatives: [route("app-access-consent"), route("app-access-lifecycle")],
+  },
+  baseline: {
+    steps: [route("baseline-refresh")],
+    alternatives: [route("baseline-exceptions")],
+  },
+  "source-updates": {
+    steps: [route("source-updates-sources"), route("source-updates-outcome")],
+    alternatives: [route("source-updates-entities")],
+  },
+};
+export const discoveryGroups: DiscoveryGroup[] = [
+  {
+    title: "What do I own in this company?",
+    steps: steps.map((item) => route(item.id, item.title)),
+  },
+  ...Object.entries(scenarios).map(([scenario, title]) => {
+    const destinations = valuationDestinations.filter(
+      (item) => item.scenario === scenario,
+    );
+    const mainIds =
+      scenario === "closing-price"
+        ? ["closing-price-watch", "closing-price-watch-review"]
+        : [
+            scenario,
+            ...destinations
+              .filter((item) => item.step === "review")
+              .map((item) => item.id),
+          ];
+    return {
+      title,
+      steps: mainIds.map((id) =>
+        route(
+          id,
+          id === "closing-price-watch"
+            ? "Start from Portfolio Watch"
+            : referenceTitle(id),
+        ),
+      ),
+      alternatives: destinations
+        .filter((item) => !mainIds.includes(item.id))
+        .map((item) => route(item.id, referenceTitle(item.id))),
+    };
+  }),
+  {
+    title: "What counts toward my holdings total?",
+    steps: [
+      "holdings-total",
+      "holdings-total-position",
+      "holdings-total-valuation",
+    ].map((id) => route(id)),
+  },
+  {
+    title: "Watch → Evidence",
+    detail: "Anthropic · Alder Access SPV I",
+    steps: [
+      route(alderWatchRoute, "Browse portfolio updates"),
+      route(alderWatchRoute + "/review", "Review report"),
+    ],
+  },
+  ...taskJourneys.map((group) => ({
+    title: group.title,
+    ...(special[group.id] ?? {
+      steps: group.steps.map((item) => route(item.id, item.title)),
+    }),
+  })),
+];

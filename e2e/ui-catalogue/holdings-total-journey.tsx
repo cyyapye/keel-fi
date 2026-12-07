@@ -1,3 +1,17 @@
+import {
+  HoldingsExposureSection,
+  ExposureTabs,
+  ExposureValueSort,
+  type ExposureTab,
+} from "../../apps/web/src/HoldingsExposureSection";
+import { HoldingLinkButton } from "../../apps/web/src/HoldingLinkButton";
+import {
+  HoldingPositionBack,
+  HoldingPositionFrame,
+  HoldingPositionSummary,
+  HoldingValueMetric,
+} from "../../apps/web/src/HoldingPositionFrame";
+import { CaptureControls } from "./capture-controls";
 import { formatHoldingsAmount } from "@keel/ui/money";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -19,11 +33,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Stat,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
   TextLink,
 } from "@keel/ui";
 import { formatMoney } from "../../apps/web/src/format";
@@ -87,11 +96,11 @@ export function HoldingsTotalJourney({
     useState<keyof typeof statements>("initial");
   const [harbor, setHarbor] = useState<Evidence | null>(null);
   const [draft, setDraft] = useState<Evidence>("mark");
-  const [tab, setTab] = useState("all");
+  const [tab, setTab] = useState<ExposureTab>("all");
   const [ascending, setAscending] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const editLink = useRef<HTMLAnchorElement>(null);
-  const evidencePicker = useRef<HTMLButtonElement>(null);
+  const demoTrigger = useRef<HTMLButtonElement>(null);
 
   const publicRows = positions
     .filter((p) => p.ticker === "NVDA")
@@ -187,20 +196,23 @@ export function HoldingsTotalJourney({
           rows: [],
         },
   );
-  exposures.sort((a, b) => {
-    if (a.minor === null) return b.minor === null ? 0 : 1;
-    if (b.minor === null) return -1;
-    return (
-      (ascending ? 1 : -1) *
-      (a.minor < b.minor ? -1 : a.minor > b.minor ? 1 : 0)
-    );
-  });
+  function byValue(
+    left: { minor: bigint | null },
+    right: { minor: bigint | null },
+  ) {
+    if (left.minor === null) return right.minor === null ? 0 : 1;
+    if (right.minor === null) return -1;
+    if (left.minor === right.minor) return 0;
+    const ascendingOrder = left.minor < right.minor ? -1 : 1;
+    return ascending ? ascendingOrder : -ascendingOrder;
+  }
+  exposures.sort(byValue);
   const total = positions.reduce<bigint>(
     (sum, position) => sum + BigInt(position.valueMinor ?? 0),
     saved?.minor ?? 0n,
   );
   useEffect(() => {
-    if (view === "valuation") evidencePicker.current?.focus();
+    if (view === "valuation") demoTrigger.current?.focus();
     if (view === "position") editLink.current?.focus();
   }, [view]);
 
@@ -222,31 +234,7 @@ export function HoldingsTotalJourney({
   }
   const editor = (
     <div className="catalogue-stack">
-      <Field
-        label="Simulated valuation evidence"
-        className="catalogue-valuation-field"
-      >
-        {(control) => (
-          <Select
-            value={draft}
-            onValueChange={(v: unknown) => {
-              if (typeof v === "string" && Object.hasOwn(harborEvidence, v))
-                setDraft(v as Evidence);
-            }}
-          >
-            <SelectTrigger {...control} ref={evidencePicker}>
-              <SelectValue>{harborEvidence[draft].name}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(harborEvidence).map(([id, item]) => (
-                <SelectItem key={id} value={id}>
-                  {item.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      </Field>
+      <strong>{harborEvidence[draft].name}</strong>
       <p>{harborEvidence[draft].detail}</p>
       <ActionGroup wrap>
         <Button tone="primary" onClick={applyEvidence}>
@@ -262,189 +250,252 @@ export function HoldingsTotalJourney({
       </ActionGroup>
     </div>
   );
-  if (view !== "holdings")
+  if (view === "position")
     return (
+      /* @journey-screen holdings-total-position | Position and valuation */
       <Screen
         className="catalogue-stack"
         role="region"
         aria-label="Holdings total journey"
       >
-        <TextLink href={holdingsHref}>Back to holdings</TextLink>
-        <SectionHeader
+        <HoldingPositionBack href={holdingsHref}>
+          Back to holdings
+        </HoldingPositionBack>
+        <HoldingPositionFrame
           title="Harbor Health Systems"
-          description="Horizon SPV · Demo Family LLC"
-        />
-        <section className="catalogue-stack" aria-label="Valuation">
-          <SectionHeader
-            headingAs="h3"
-            title="Valuation"
-            action={
-              view === "position" &&
-              valuationAction(saved ? "Change valuation" : "Add valuation")
-            }
-          />
-          {view === "valuation"
-            ? editor
-            : saved && (
-                <Stat
-                  label={saved.label}
-                  value={money(saved.minor)}
-                  detail={saved.name}
-                />
-              )}
-        </section>
-      </Screen>
-    );
-  return (
-    <Screen
-      className="catalogue-stack"
-      role="region"
-      aria-label="Holdings total journey"
-    >
-      <TextLink href="#journeys">All journeys</TextLink>
-      <Field
-        label="Simulated fund statement"
-        className="catalogue-valuation-field"
-      >
-        {(control) => (
-          <Select
-            value={statement}
-            onValueChange={(v: unknown) => {
-              if (typeof v === "string" && Object.hasOwn(statements, v))
-                setStatement(v as keyof typeof statements);
-            }}
-          >
-            <SelectTrigger {...control}>
-              <SelectValue>{statements[statement]}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(statements).map(([id, text]) => (
-                <SelectItem key={id} value={id}>
-                  {text}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      </Field>
-      <section aria-label="Holdings reconciliation" className="catalogue-stack">
-        <SectionHeader
-          title="Exposures"
-          trailingStat={
-            <Stat
-              label={saved ? "Total" : "Known total"}
-              value={formatHoldingsAmount(total)}
-              detail={`${exposures.length} exposures · ${positions.length} positions`}
+          metadata="Horizon SPV · Demo Family LLC"
+          link={
+            <HoldingLinkButton
+              kind="position"
+              id="harbor"
+              href={positionHref}
+              icon
             />
           }
-        />
-        <Tabs
-          value={tab}
-          onValueChange={(v: unknown) => {
-            if (v === "all" || v === "resolution") {
-              setTab(v);
-            }
-          }}
         >
-          <TabsList aria-label="Exposure views" variant="line">
-            <TabsTrigger value="all">All exposures</TabsTrigger>
-            <TabsTrigger value="resolution">
-              Needs resolution{saved ? "" : " (1)"}
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="all">
-            <ActionGroup align="end">
-              <Button
-                tone="plain"
-                aria-label={`Sort by value, ${ascending ? "lowest" : "highest"} first`}
-                onClick={() => setAscending(!ascending)}
-              >
-                Value {ascending ? "↑" : "↓"}
-              </Button>
-            </ActionGroup>
-            <RecordGroup
-              layout="disclosures"
-              aria-label="Company and fund exposures"
-            >
-              {exposures.map((group) => (
-                <Collapsible
-                  key={group.name}
-                  role="listitem"
-                  className="exposure-group"
-                  open={expanded === group.name}
-                  onOpenChange={(open) => setExpanded(open ? group.name : null)}
+          <section
+            className="holding-valuation-section"
+            aria-labelledby="harbor-valuation"
+          >
+            <div className="holding-section-heading">
+              <h3 id="harbor-valuation">Valuation</h3>
+              {valuationAction(saved ? "Change valuation" : "Add valuation")}
+            </div>
+            {saved ? (
+              <HoldingPositionSummary>
+                <HoldingValueMetric
+                  label={saved.label}
+                  amount={money(saved.minor)}
                 >
-                  <CollapsibleTrigger className="exposure-row exposure-group__summary">
-                    <span className="exposure-group__identity">
-                      <strong>{group.name}</strong>
-                      <small>{group.detail}</small>
-                    </span>
-                    <span
-                      className={
-                        group.minor === null
-                          ? "exposure-group__value exposure-group__value--excluded"
-                          : "exposure-group__value"
+                  <p className="holding-metadata">{saved.name}</p>
+                </HoldingValueMetric>
+              </HoldingPositionSummary>
+            ) : (
+              <p>Value unavailable</p>
+            )}
+          </section>
+        </HoldingPositionFrame>
+      </Screen>
+    );
+  if (view === "valuation")
+    return (
+      <>
+        <CaptureControls triggerRef={demoTrigger}>
+          <Field
+            label="Simulated valuation evidence"
+            className="catalogue-valuation-field"
+          >
+            {(control) => (
+              <Select
+                value={draft}
+                onValueChange={(v: unknown) => {
+                  if (typeof v === "string" && Object.hasOwn(harborEvidence, v))
+                    setDraft(v as Evidence);
+                }}
+              >
+                <SelectTrigger {...control}>
+                  <SelectValue>{harborEvidence[draft].name}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(harborEvidence).map(([id, item]) => (
+                    <SelectItem key={id} value={id}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+        </CaptureControls>
+        {/* @journey-screen holdings-total-valuation | Edit valuation */}
+        <Screen
+          className="catalogue-stack"
+          role="region"
+          aria-label="Holdings total journey"
+        >
+          <TextLink href={holdingsHref}>Back to holdings</TextLink>
+          <SectionHeader
+            title="Harbor Health Systems"
+            description="Horizon SPV · Demo Family LLC"
+          />
+          <section className="catalogue-stack" aria-label="Valuation">
+            <SectionHeader headingAs="h3" title="Valuation" />
+            {editor}
+          </section>
+        </Screen>
+      </>
+    );
+  return (
+    <>
+      <Screen
+        className="catalogue-stack"
+        role="region"
+        aria-label="Holdings total journey"
+      >
+        <TextLink href="#journeys">All journeys</TextLink>
+
+        <CaptureControls>
+          <Field
+            label="Simulated fund statement"
+            className="catalogue-valuation-field"
+          >
+            {(control) => (
+              <Select
+                value={statement}
+                onValueChange={(v: unknown) => {
+                  if (typeof v === "string" && Object.hasOwn(statements, v))
+                    setStatement(v as keyof typeof statements);
+                }}
+              >
+                <SelectTrigger {...control}>
+                  <SelectValue>{statements[statement]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(statements).map(([id, text]) => (
+                    <SelectItem key={id} value={id}>
+                      {text}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+        </CaptureControls>
+        {/* @journey-screen holdings-total | Exposure and resolution views */}
+        <Screen
+          aria-label="Holdings reconciliation"
+          role="region"
+          className="holdings-screen"
+        >
+          <HoldingsExposureSection
+            value={formatHoldingsAmount(total)}
+            incomplete={saved === null}
+            exposureCount={exposures.length}
+            positionCount={positions.length}
+          >
+            <ExposureTabs
+              value={tab}
+              onChange={setTab}
+              resolutionCount={saved === null ? 1 : 0}
+              resolution={
+                saved ? (
+                  <EmptyState
+                    className="investment-views__empty"
+                    compact
+                    headingAs="h3"
+                    title="All positions valued"
+                    icon={null}
+                  />
+                ) : (
+                  <RecordGroup aria-label="Positions needing a valuation">
+                    <RecordRow
+                      title="Harbor Health Systems"
+                      detail="Horizon SPV · No dollar value on file"
+                      action={valuationAction("Add valuation")}
+                    />
+                  </RecordGroup>
+                )
+              }
+            >
+              <div className="exposure-groups">
+                <ExposureValueSort
+                  direction={ascending ? "ascending" : "descending"}
+                  onChange={() => setAscending((previous) => !previous)}
+                />
+                <RecordGroup
+                  layout="disclosures"
+                  aria-label="Company and fund exposures"
+                >
+                  {exposures.map((group) => (
+                    <Collapsible
+                      key={group.name}
+                      role="listitem"
+                      className="exposure-group"
+                      open={expanded === group.name}
+                      onOpenChange={(open) =>
+                        setExpanded(open ? group.name : null)
                       }
                     >
-                      {group.minor === null
-                        ? "Awaiting valuation"
-                        : formatHoldingsAmount(group.minor)}
-                    </span>
-                    <DisclosureIndicator className="exposure-group__indicator" />
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <div className="exposure-group__positions catalogue-stack">
-                      {group.note && (
-                        <p className="catalogue-note">{group.note}</p>
-                      )}
-                      <RecordGroup aria-label={`${group.name} positions`}>
-                        {group.minor === null && (
-                          <RecordRow
-                            title="Horizon SPV"
-                            detail="No dollar value on file"
-                            action={valuationAction("Add valuation")}
-                          />
-                        )}
-                        {group.rows.map((row) => (
-                          <RecordRow
-                            key={row.title}
-                            title={row.title}
-                            detail={row.detail}
-                            value={formatHoldingsAmount(row.minor)}
-                          />
-                        ))}
-                      </RecordGroup>
-                      {saved && group.name === "Harbor Health Systems" && (
-                        <ActionGroup>
-                          {valuationAction("Change valuation")}
-                        </ActionGroup>
-                      )}
-                      {group.name === beacon && (
-                        <TextLink href="#journeys/closing-price">
-                          Explore using an official closing price
-                        </TextLink>
-                      )}
-                    </div>
-                  </CollapsibleContent>
-                </Collapsible>
-              ))}
-            </RecordGroup>
-          </TabsContent>
-          <TabsContent value="resolution">
-            {saved ? (
-              <EmptyState compact title="All positions valued" icon={null} />
-            ) : (
-              <RecordGroup aria-label="Positions needing a valuation">
-                <RecordRow
-                  title="Harbor Health Systems"
-                  detail="Horizon SPV · No dollar value on file"
-                  action={valuationAction("Add valuation")}
-                />
-              </RecordGroup>
-            )}
-          </TabsContent>
-        </Tabs>
-      </section>
-    </Screen>
+                      <CollapsibleTrigger className="exposure-row exposure-group__summary">
+                        <span className="exposure-group__identity">
+                          <strong>{group.name}</strong>
+                          <small>{group.detail}</small>
+                        </span>
+                        <span
+                          className={
+                            group.minor === null
+                              ? "exposure-group__value exposure-group__value--excluded"
+                              : "exposure-group__value"
+                          }
+                        >
+                          {group.minor === null
+                            ? "Awaiting valuation"
+                            : formatHoldingsAmount(group.minor)}
+                        </span>
+                        <DisclosureIndicator className="exposure-group__indicator" />
+                      </CollapsibleTrigger>
+                      <CollapsibleContent>
+                        <div className="exposure-group__positions catalogue-stack">
+                          {group.note && (
+                            <p className="catalogue-note">{group.note}</p>
+                          )}
+                          <RecordGroup aria-label={`${group.name} positions`}>
+                            {group.minor === null && (
+                              <RecordRow
+                                title="Horizon SPV"
+                                detail="No dollar value on file"
+                                action={valuationAction("Add valuation")}
+                              />
+                            )}
+                            {group.rows.toSorted(byValue).map((row) => (
+                              <RecordRow
+                                key={row.title}
+                                title={row.title}
+                                detail={row.detail}
+                                value={formatHoldingsAmount(row.minor)}
+                              />
+                            ))}
+                          </RecordGroup>
+                          {saved && group.name === "Harbor Health Systems" && (
+                            <ActionGroup>
+                              {valuationAction("Change valuation")}
+                            </ActionGroup>
+                          )}
+                          {group.name === beacon && (
+                            <TextLink href="#journeys/closing-price">
+                              Explore using an official closing price
+                            </TextLink>
+                          )}
+                        </div>
+                      </CollapsibleContent>
+                    </Collapsible>
+                  ))}
+                </RecordGroup>
+              </div>
+            </ExposureTabs>
+          </HoldingsExposureSection>
+        </Screen>
+      </Screen>
+    </>
   );
 }

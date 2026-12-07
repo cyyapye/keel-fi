@@ -31,7 +31,7 @@ export const groups: Record<
     page: "compositions",
     names: ["RecordItem", "RecordGroup", "RecordRow"],
     states:
-      "Wrapping title, detail, provenance and actions; alternating rows and disclosure summaries",
+      "Wrapping title, detail, provenance and actions; alternating rows, disclosure summaries and aligned comparisons",
   },
   Typography: {
     page: "foundations",
@@ -40,8 +40,13 @@ export const groups: Record<
   },
   Shell: {
     page: "interactions",
-    names: ["AppShell", "BrandMark", "Screen", "PageHeader"],
+    names: ["AppShell", "BrandMark"],
     states: "Desktop sidebar; mobile menu and Escape dismissal",
+  },
+  Screen: {
+    page: "foundations",
+    names: ["Screen", "PageHeader"],
+    states: "Page heading within the screen layout",
   },
   Disclosure: {
     page: "interactions",
@@ -115,6 +120,11 @@ export const groups: Record<
     page: "display",
     names: ["Panel", "SectionHeader"],
     states: "Title, action and content composition",
+  },
+  ValueChange: {
+    page: "display",
+    names: ["ValueChange"],
+    states: "Prominent report comparison and compact recorded history row",
   },
   Values: {
     page: "display",

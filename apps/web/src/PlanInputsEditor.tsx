@@ -346,16 +346,19 @@ export function PlanInputsEditor({
         className="plan-inputs__context"
       >
         <Stat
+          variant="financial"
           detail="From Holdings"
           label="FI-eligible liquid"
           value={formatCompactMoney(plan.fiEligibleLiquidMinor)}
         />
         <Stat
+          variant="financial"
           detail="From Goals"
           label="FI target"
           value={formatCompactMoney(plan.fiTargetMinor)}
         />
         <Stat
+          variant="financial"
           detail={`Through ${formatDate(plan.forecastHorizonDate)}`}
           label="Forecast base"
           value={`Version ${plan.baseForecastSnapshotVersion}`}
@@ -431,6 +434,7 @@ export function PlanInputsEditor({
 
         <StatGroup className="plan-inputs__preview" aria-live="polite">
           <Stat
+            variant="financial"
             detail={
               impact === null || !hasDraftChanges
                 ? "Current saved result"
@@ -447,6 +451,7 @@ export function PlanInputsEditor({
             }
           />
           <Stat
+            variant="financial"
             detail="Household plus business"
             label="Total monthly burn"
             value={
@@ -456,6 +461,7 @@ export function PlanInputsEditor({
             }
           />
           <Stat
+            variant="financial"
             detail="Available for runway"
             label="Above cash floor"
             value={
