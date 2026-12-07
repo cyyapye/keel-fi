@@ -53,14 +53,14 @@
     "e2e/share-basis.spec.ts :: mobile-chromium :: custom price factors persist through the API and D1 with equivalent valuations",
     "e2e/share-basis.spec.ts :: mobile-chromium :: custom quantity factors persist through the API and D1 with immutable receipts",
     "e2e/share-basis.spec.ts :: mobile-chromium :: new undated GP prices propagate to followed positions with immutable metadata assumptions",
-    "e2e/ui-catalogue.visual.spec.ts :: chromium :: GP marks respect the source selected for each position",
-    "e2e/ui-catalogue.visual.spec.ts :: chromium :: an IPO filing is news and one Watch decision resolves both Holdings estimates",
-    "e2e/ui-catalogue.visual.spec.ts :: chromium :: choosing a GP proxy through Holdings prices only the unvalued SPV",
-    "e2e/ui-catalogue.visual.spec.ts :: chromium :: one exposure decision applies each close to both SPVs",
-    "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: GP marks respect the source selected for each position",
-    "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: an IPO filing is news and one Watch decision resolves both Holdings estimates",
-    "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: choosing a GP proxy through Holdings prices only the unvalued SPV",
-    "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: one exposure decision applies each close to both SPVs"
+    "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: GP marks respect the source selected for each position",
+    "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: an IPO filing is news and one Watch decision resolves both Holdings estimates",
+    "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: choosing a GP proxy through Holdings prices only the unvalued SPV",
+    "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: one exposure decision applies each close to both SPVs",
+    "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: GP marks respect the source selected for each position",
+    "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: an IPO filing is news and one Watch decision resolves both Holdings estimates",
+    "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: choosing a GP proxy through Holdings prices only the unvalued SPV",
+    "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: one exposure decision applies each close to both SPVs"
   ],
   "requiredPdfFlow": "pdf-isolation",
   "migrations": [
