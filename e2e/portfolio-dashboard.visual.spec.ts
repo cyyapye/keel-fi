@@ -400,6 +400,15 @@ test(
       const review = position.reviewedInvestment?.terms.reportedValueReview;
       if (review) review.carryStatus = "unknown";
     }
+    const atCost = recovered.exposureView.positions.find(
+      (position) => position.reviewedInvestment?.netCapitalMinor != null,
+    )!;
+    atCost.valueMinor = atCost.reviewedInvestment!.netCapitalMinor;
+    atCost.allocatedValueMinor = atCost.valueMinor;
+    atCost.unallocatedValueMinor = 0;
+    atCost.valueSource = "invested_amount";
+    atCost.investedMinor = atCost.reviewedInvestment!.cashPaidMinor;
+    atCost.reviewedInvestment!.cashPaidMinor = null;
     let fail = true;
     await page.route("**/api/investment-holdings", async (route) => {
       holdingsRequestCount += 1;
@@ -430,12 +439,18 @@ test(
       recoveredMetrics
         .locator("[data-slot='data-item']")
         .filter({ hasText: "Private TVPI" }),
-    ).toContainText("—");
+    ).toContainText("1.89×");
+    await expect(recoveredMetrics).toContainText("1 at cost");
+    await expect(recoveredMetrics).toContainText("Carry unknown for 5");
     await expect(recoveredMetrics).toContainText("0.20×");
     await expect(recoveredMetrics).not.toContainText("0.00×");
     await snapshot.getByRole("button", { name: "Performance basis" }).click();
     await expect(snapshot).toContainText(
-      "TVPI and DPI cover different holdings",
+      "invested amount as their estimated remaining value",
+    );
+    await expect(snapshot).toContainText("DPI requires reviewed paid-in cash");
+    await expect(snapshot).toContainText(
+      "reported funded amount for 1 holding",
     );
 
     expect(holdingsRequestCount).toBe(2);

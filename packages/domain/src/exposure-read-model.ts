@@ -378,43 +378,63 @@ function safeMinorSum(values: readonly number[]): number {
   return NonNegativeMoneyMinorSchema.parse(Number(total));
 }
 
-function investedAmountFallback(
+export function investedAmountFallback(
   position: InvestmentPositionRecord,
+  { allowLocked = false }: { allowLocked?: boolean } = {},
 ): { amount: number; label: string; date: string | null } | null {
+  const state = reportedPositionValue(position).state;
   if (
     position.snapshot.providerStatus !== "live" ||
     position.linkedReportedValue != null ||
-    reportedPositionValue(position).state !== "not_reported" ||
+    (state !== "not_reported" && !(allowLocked && state === "locked")) ||
     position.snapshot.instrumentType.toLowerCase() === "cash"
   )
     return null;
+  const funded = position.snapshot.investedMinor;
+  const observed = position.snapshot.observedAt.slice(0, 10);
+  const fundedEstimate =
+    funded !== null && funded > 0
+      ? { amount: funded, label: "At cost · Invested amount", date: observed }
+      : null;
   const vehicle =
     position.kind === "spv_interest" || position.kind === "fund_interest";
   const receipt = position.purchaseReceipt;
   const reviewed = reviewedInvestmentFromReceipt(receipt);
   if ((vehicle || position.manualContext) && receipt && reviewed) {
     if (
-      (!reviewed.appliesUntilSuperseded &&
-        reviewed.snapshotId !== position.snapshot.id) ||
-      reviewed.netCapitalMinor === null
+      !reviewed.appliesUntilSuperseded &&
+      reviewed.snapshotId !== position.snapshot.id
     )
-      return null;
+      return position.manualContext ? null : fundedEstimate;
+    const net = reviewed.netCapitalMinor ?? reviewed.estimatedNetCapitalMinor;
+    if (net != null)
+      return {
+        amount: net,
+        label:
+          reviewed.netCapitalMinor != null
+            ? "At cost · Net invested"
+            : "At cost · Estimated net invested",
+        date: netInvestmentDate(receipt),
+      };
+    // A partial purchase record cannot establish the capital of the whole holding.
+    if (
+      reviewed.cashPaidMinor == null ||
+      reviewed.additionalPaidFeesMinor == null
+    )
+      return position.manualContext ? null : fundedEstimate;
     return {
-      amount: reviewed.netCapitalMinor,
-      label: "At cost · Net invested",
+      amount: Number(
+        BigInt(reviewed.cashPaidMinor) -
+          BigInt(reviewed.additionalPaidFeesMinor) -
+          BigInt(reviewed.returnedCapitalMinor ?? 0),
+      ),
+      label: "At cost · Invested amount",
       date: netInvestmentDate(receipt),
     };
   }
-  const observed = position.snapshot.observedAt.slice(0, 10);
-  if (vehicle) {
+  if (vehicle && position.acceptedEconomicsTerms) {
     const committed = investmentAmount(position);
-    const funded = position.snapshot.investedMinor;
-    if (
-      committed === null ||
-      funded === null ||
-      !position.acceptedEconomicsTerms
-    )
-      return null;
+    if (committed === null || funded === null) return fundedEstimate;
     const economics = calculatePositionEconomics({
       snapshotId: position.snapshot.id,
       currency: position.snapshot.currency,
@@ -431,12 +451,9 @@ function investedAmountFallback(
           label: "At cost · Net invested",
           date: observed,
         }
-      : null;
+      : fundedEstimate;
   }
-  const invested = position.snapshot.investedMinor;
-  return invested !== null && invested > 0
-    ? { amount: invested, label: "At cost · Invested amount", date: observed }
-    : null;
+  return fundedEstimate;
 }
 
 function privatePositionCostBasis(

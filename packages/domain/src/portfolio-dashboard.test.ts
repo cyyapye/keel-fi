@@ -729,7 +729,7 @@ describe("current-holdings portfolio performance", () => {
   });
 
   it.each(["value", "carry", "stale"])(
-    "withholds TVPI for missing %s evidence while preserving supported DPI",
+    "distinguishes a missing mark from unknown %s treatment in TVPI",
     (missing) => {
       const { view } = performanceFixture();
       const position = view.exposureView.positions.find(
@@ -746,7 +746,12 @@ describe("current-holdings portfolio performance", () => {
           "stale_snapshot";
       }
       const result = calculatePortfolioPerformance(view, "USD");
-      expect(result.privateTvpi.multiplePpm).toBeNull();
+      expect(result.privateTvpi.multiplePpm).toBe(
+        missing === "value" ? null : 1_750_000,
+      );
+      expect(result.privateTvpi.unknownCarryCount).toBe(
+        missing === "value" ? 0 : 1,
+      );
       expect(result.privateDpi.multiplePpm).toBe(250_000);
       expect(result.holdingReturn.eligibleCount).toBe(1);
     },
@@ -763,8 +768,10 @@ describe("current-holdings portfolio performance", () => {
         position.reviewedInvestment!.snapshotId = "older_snapshot";
       if (missing === "refund")
         position.reviewedInvestment!.returnedCapitalReconciliationPending = true;
-      if (missing === "paid-in")
+      if (missing === "paid-in") {
         position.reviewedInvestment!.cashPaidMinor = null;
+        position.investedMinor = null;
+      }
       const result = calculatePortfolioPerformance(view, "USD");
       expect(result.privateDpi.multiplePpm).toBeNull();
       expect(result.privateTvpi.multiplePpm).toBeNull();
@@ -792,14 +799,63 @@ describe("current-holdings portfolio performance", () => {
     expect(empty.privateDpi.multiplePpm).toBeNull();
   });
 
-  it("does not turn invested-amount fallback into a supported zero return", () => {
+  it("includes the invested-amount estimate in private TVPI and keeps market return unavailable", () => {
     const { view } = performanceFixture();
-    view.exposureView.positions.forEach((p) => {
-      p.valueSource = "invested_amount";
+    const position = view.exposureView.positions.find((p) => p.id === "beta")!;
+    position.valueSource = "invested_amount";
+    position.valueMinor = position.reviewedInvestment!.netCapitalMinor;
+    view.exposureView.positions = [position];
+    const result = calculatePortfolioPerformance(view, "USD");
+    expect(result.holdingReturn.eligibleCount).toBe(0);
+    expect(result.privateTvpi).toMatchObject({
+      atCostCount: 1,
+      estimatedCount: 1,
+      eligibleCount: 1,
+      valueMinor: 9_000,
+      distributionsMinor: 3_000,
+      paidInMinor: 12_000,
+      multiplePpm: 1_000_000,
     });
+    position.reviewedInvestment!.cashPaidMinor = null;
+    position.investedMinor = 15_000;
+    const funded = calculatePortfolioPerformance(view, "USD");
+    expect(funded.privateTvpi).toMatchObject({
+      atCostCount: 1,
+      fundedAmountCount: 1,
+      estimatedCount: 1,
+      paidInMinor: 15_000,
+      multiplePpm: 800_000,
+    });
+    expect(funded.privateDpi.multiplePpm).toBeNull();
+    position.reviewedInvestment!.cashPaidMinor = 12_000;
+    const record =
+      view.positionView.connections[0]!.containers[0]!.positions.find(
+        (p) => p.id === position.id,
+      )!;
+    record.snapshot.unrealizedValue = { state: "locked", minor: null };
+    record.snapshot.netValue = { state: "locked", minor: null };
+    record.snapshot.investedMinor = 15_000;
+    position.valueState = "locked";
+    position.valueMinor = null;
+    position.valueSource = "provider";
     expect(
-      calculatePortfolioPerformance(view, "USD").holdingReturn.eligibleCount,
-    ).toBe(0);
+      calculatePortfolioPerformance(view, "USD").privateTvpi,
+    ).toMatchObject({
+      atCostCount: 1,
+      valueMinor: 15_000,
+      multiplePpm: 1_500_000,
+    });
+    position.valueState = "reported";
+    position.valueSource = "provider";
+    position.valueMinor = 0;
+    expect(
+      calculatePortfolioPerformance(view, "USD").privateTvpi,
+    ).toMatchObject({
+      atCostCount: 0,
+      valueMinor: 0,
+      paidInMinor: 12_000,
+      multiplePpm: 250_000,
+    });
   });
 
   it("distinguishes known zero cash returned from unavailable paid-in capital", () => {

@@ -511,6 +511,7 @@ describe("investment exposure read model", () => {
   it("uses invested amount for a live exposure when current value is not reported", () => {
     const missingMark = {
       ...position("position_8", null, "not_reported"),
+      kind: "spv_interest" as const,
       snapshot: {
         ...position("position_8", null, "not_reported").snapshot,
         investedMinor: 425_000,
@@ -535,6 +536,7 @@ describe("investment exposure read model", () => {
       valueState: "reported",
       valueMinor: 425_000,
       valueSource: "invested_amount",
+      valueSourceLabel: "At cost · Invested amount",
       allocatedValueMinor: 425_000,
       unallocatedValueMinor: 0,
     });
@@ -546,6 +548,14 @@ describe("investment exposure read model", () => {
         unknownValuePositionCount: 0,
       },
     ]);
+    missingMark.snapshot.unrealizedValue = { state: "reported", minor: 0 };
+    expect(
+      createInvestmentExposureView(positionView([missingMark]), [], [])
+        .positions[0],
+    ).toMatchObject({
+      valueMinor: 0,
+      valueSource: "provider",
+    });
   });
 
   it("uses recorded private capital in the absence of a mark and keeps cost basis and commitments out", () => {
@@ -624,6 +634,37 @@ describe("investment exposure read model", () => {
     });
     record.snapshot.investedMinor = null;
     expect(read()?.valueMinor).toBe(10_000);
+    const lot = receipt.details.lots[0]!;
+    lot.netCapitalMinor = null;
+    lot.upfrontDeductionsMinor = null;
+    lot.capitalReturn = {
+      amountMinor: 2_500,
+      status: "received",
+      effectiveDate: "2026-02-01",
+      reportedDistributions: "excluded",
+    };
+    lot.fees = [
+      {
+        id: "admin",
+        kind: "one_time",
+        label: "Administration",
+        method: "paid",
+        treatment: "separate",
+        paymentStatus: "paid",
+        paidMinor: 500,
+        ratePpm: null,
+        basis: "unknown",
+        basisMinor: null,
+        prepaidMonths: null,
+        coveredLotIds: [],
+        dueDate: null,
+      },
+    ];
+    expect(read()).toMatchObject({
+      valueMinor: 9_500,
+      valueSource: "invested_amount",
+      reviewedInvestment: { cashPaidMinor: 12_500 },
+    });
     receipt.details.cashCoversPosition = false;
     record.snapshot.investedMinor = 100_000;
     expect(read()?.valueMinor).toBeNull();
