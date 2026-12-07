@@ -392,20 +392,25 @@ export function investedAmountFallback(
     return null;
   const funded = position.snapshot.investedMinor;
   const observed = position.snapshot.observedAt.slice(0, 10);
+  const receipt = position.purchaseReceipt;
+  const reviewed = reviewedInvestmentFromReceipt(receipt);
+  const currentReview =
+    reviewed?.appliesUntilSuperseded ||
+    reviewed?.snapshotId === position.snapshot.id;
+  // Even a partial receipt can identify a refund already counted in proceeds.
+  const refund = currentReview ? (reviewed.returnedCapitalMinor ?? 0) : 0;
   const fundedEstimate =
-    funded !== null && funded > 0
-      ? { amount: funded, label: "At cost · Invested amount", date: observed }
+    funded !== null && funded > 0 && refund <= funded
+      ? {
+          amount: Number(BigInt(funded) - BigInt(refund)),
+          label: "At cost · Invested amount",
+          date: observed,
+        }
       : null;
   const vehicle =
     position.kind === "spv_interest" || position.kind === "fund_interest";
-  const receipt = position.purchaseReceipt;
-  const reviewed = reviewedInvestmentFromReceipt(receipt);
   if ((vehicle || position.manualContext) && receipt && reviewed) {
-    if (
-      !reviewed.appliesUntilSuperseded &&
-      reviewed.snapshotId !== position.snapshot.id
-    )
-      return position.manualContext ? null : fundedEstimate;
+    if (!currentReview) return position.manualContext ? null : fundedEstimate;
     const net = reviewed.netCapitalMinor ?? reviewed.estimatedNetCapitalMinor;
     if (net != null)
       return {

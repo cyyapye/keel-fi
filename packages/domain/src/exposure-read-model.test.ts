@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CanonicalExposure, PositionExposureMapping } from "./index";
+import { InvestmentHoldingsViewSchema } from "./investment-holdings-view";
 import {
   companyExposureGroups,
   holdingsExposureGroups,
@@ -612,6 +613,61 @@ describe("investment exposure read model", () => {
         unknownValuePositionCount: 2,
       },
     ]);
+  });
+
+  function unmarkedPerformance(record: InvestmentPositionRecord) {
+    const source = positionView([record]);
+    return calculatePortfolioPerformance(
+      InvestmentHoldingsViewSchema.parse({
+        version: 1,
+        authorizationStatus: "available",
+        positionView: source,
+        exposureView: createInvestmentExposureView(source, [], []),
+      }),
+      "USD",
+    );
+  }
+
+  it("counts received refunds once when a partial receipt needs a funded estimate", () => {
+    const record = reviewedProviderPosition("partial_1", null);
+    record.snapshot.investedMinor = 12_000;
+    record.snapshot.realizedValueMinor = 0;
+    record.snapshot.unrealizedValue = { state: "not_reported", minor: null };
+    record.snapshot.netValue = { state: "not_reported", minor: null };
+    const details = record.purchaseReceipt!.details;
+    details.cashCoversPosition = false;
+    details.investmentTerms!.reportedValueReview = null;
+    delete details.distributionReview;
+    const lot = details.lots[0]!;
+    lot.netCapitalMinor = null;
+    lot.upfrontDeductionsMinor = null;
+    lot.capitalReturn = {
+      status: "received",
+      amountMinor: 1_000,
+      effectiveDate: "2026-02-01",
+      reportedDistributions: "excluded",
+    };
+    expect(unmarkedPerformance(record).privateTvpi).toMatchObject({
+      paidInMinor: 12_000,
+      valueMinor: 11_000,
+      distributionsMinor: 1_000,
+      multiplePpm: 1_000_000,
+    });
+    record.snapshot.investedMinor = 500;
+    expect(unmarkedPerformance(record).privateTvpi.multiplePpm).toBeNull();
+  });
+
+  it("withholds undated cost against dated in-kind distributions even for locked marks", () => {
+    const record = reviewedProviderPosition("undated_1", null);
+    record.purchaseReceipt!.details.lots[0]!.purchasedOn = null;
+    record.purchaseReceipt!.details.investmentTerms!.reportedValueReview = null;
+    for (const state of ["locked", "not_reported"] as const) {
+      record.snapshot.unrealizedValue = { state, minor: null };
+      record.snapshot.netValue = { state, minor: null };
+      const result = unmarkedPerformance(record);
+      expect(result.privateDpi.multiplePpm).toBe(250_000);
+      expect(result.privateTvpi.multiplePpm).toBeNull();
+    }
   });
 
   it("values an edited manual direct investment from its current covered capital", () => {

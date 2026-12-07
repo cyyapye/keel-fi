@@ -350,6 +350,11 @@ describe("createPortfolioDashboardSnapshot", () => {
         changePpm: -142_857,
       }),
     ]);
+    const beta = holdings.exposureView.positions.find((p) => p.id === "beta")!;
+    beta.valueSource = "invested_amount";
+    expect(
+      createPortfolioDashboardSnapshot(holdings, baselineFixture()).moversDown,
+    ).toEqual([]);
     for (const position of holdings.exposureView.positions) {
       position.priorValueMinor = null;
       position.priorValueState = "not_reported";

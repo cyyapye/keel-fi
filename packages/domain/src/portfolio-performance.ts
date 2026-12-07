@@ -201,7 +201,7 @@ export function calculatePortfolioPerformance(
         excludedRefundMinor: reviewed?.additionalReturnedCapitalMinor ?? 0,
         refundReconciliationPending:
           reviewed?.returnedCapitalReconciliationPending ?? false,
-        asOfDate: cost?.date ?? valuationDate,
+        asOfDate: cost !== null ? cost.date : valuationDate,
       });
       const reviewedPaid = reviewed?.cashPaidMinor;
       if (
