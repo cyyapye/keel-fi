@@ -4,6 +4,7 @@ import {
 } from "./portfolio-baseline-parity";
 import { join } from "node:path";
 import { areas } from "./ui-catalogue/journey-spec";
+import thumbnails from "./ui-catalogue/journey-thumbnails/routes.json" with { type: "json" };
 import {
   clinicReport,
   financingReport,
@@ -1372,7 +1373,16 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
 }) => {
   await page.goto("/ui/#journeys/app-access-settings");
   const requests: string[] = [];
-  page.on("request", (request) => requests.push(request.url()));
+  const indexImages = new Set<string>();
+  page.on("request", (request) => {
+    if (
+      request.method() === "GET" &&
+      request.resourceType() === "image" &&
+      indexImages.has(request.url())
+    )
+      return;
+    requests.push(request.method() + " " + request.url());
+  });
   const demo = page.getByRole("region", { name: "App access walkthrough" });
   const controls = page.getByRole("button", {
     name: "Demo controls",
@@ -1497,6 +1507,11 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  // The walkthrough itself must be offline. Only the index that follows
+  // may fetch its registered thumbnails, including delayed lazy loads.
+  expect(requests).toEqual([]);
+  for (const file of Object.values(thumbnails))
+    indexImages.add(new URL("/ui/journey-thumbnails/" + file, page.url()).href);
   await page.getByRole("link", { name: "All journeys", exact: true }).click();
   await expect(
     page.getByRole("heading", {
@@ -1509,6 +1524,15 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
   await page
     .getByRole("link", { name: "Return to Journeys", exact: true })
     .click();
+  await expect(
+    page.getByRole("searchbox", { name: "Search journeys" }),
+  ).toBeVisible();
+  const preview = page.locator(".discovery-step img").first();
+  await preview.scrollIntoViewIfNeeded();
+  await expect(preview).toHaveJSProperty("complete", true);
+  expect(
+    await preview.evaluate((image: HTMLImageElement) => image.naturalWidth),
+  ).toBeGreaterThan(0);
   expect(requests).toEqual([]);
 });
 
