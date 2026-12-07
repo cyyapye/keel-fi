@@ -399,6 +399,8 @@
         "e2e/agreement-security.visual.spec.ts",
         "apps/web/vite.config.ts",
         "e2e/ui-catalogue.visual.spec.ts",
+        "e2e/ui-catalogue-pricing.visual.spec.ts",
+        "e2e/ui-catalogue-controls.ts",
         "e2e/ui-catalogue/keel-ui-catalogue.tsx",
         "e2e/ui-catalogue/keel-ui-candidates.tsx",
         "e2e/collection-search-module.ts",

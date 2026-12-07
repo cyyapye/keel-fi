@@ -56,7 +56,10 @@ export const BROWSER_TEST_LANES = {
     "investment-history.visual.spec.ts",
     "investment-review.visual.spec.ts",
   ],
-  "mocked-development": ["investment-holdings.visual.spec.ts"],
+  "mocked-development": [
+    "investment-holdings.visual.spec.ts",
+    "ui-catalogue-pricing.visual.spec.ts",
+  ],
   "stateful-development": [
     "app-recovery.visual.spec.ts",
     "navigation.visual.spec.ts",
