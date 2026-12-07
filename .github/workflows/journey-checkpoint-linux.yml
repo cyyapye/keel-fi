@@ -1,0 +1,129 @@
+name: Verify synthetic journey checkpoint screenshots
+
+on:
+  push:
+    branches: [codex/journey-checkpoint-linux-babf053b]
+    paths: [.github/workflows/journey-checkpoint-linux.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      KEEL_SCREENSHOT_MODE: canonical
+      KEEL_E2E_ISOLATED: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the immutable source and runner
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/journey-checkpoint-linux-babf053b
+          test "$(git rev-parse HEAD^)" = babf053b163b65d81316dcc18cba808d42baba54
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/journey-checkpoint-linux.yml
+          test "$(uname -m)" = x86_64
+          . /etc/os-release
+          test "$ID-$VERSION_ID" = ubuntu-24.04
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+          run_install: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.13.0
+      - name: Prepare the locked browser and production app
+        run: |
+          set -euo pipefail
+          make bootstrap-ci
+          pnpm exec playwright install-deps chromium
+          node --version
+          pnpm --version
+          pnpm exec playwright --version
+          node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch(); console.log(browser.version()); await browser.close()'
+          pnpm --filter @keel/web build
+          make db-verify-e2e > "$RUNNER_TEMP/seed.log"
+      - name: Check unchanged control, render affected examples, and replay from a clean seed
+        run: |
+          set -euo pipefail
+          check() {
+            local lane="$1" mode="$2" pattern="$3"
+            shift 3
+            local dir="$PWD/.keel-local/e2e-lanes/$lane"
+            mkdir -p .keel-local/e2e-lanes
+            if [[ "$lane" = mocked ]]; then
+              mkdir "$dir"
+              unset KEEL_LOCAL_PERSIST_TO
+            else
+              cp -R .keel-local/e2e "$dir"
+              export KEEL_LOCAL_PERSIST_TO="$dir"
+            fi
+            KEEL_BROWSER_LANE="$lane" pnpm exec playwright test "$@" --grep "$pattern" --workers=1 --reporter=list --retries=0 --update-snapshots="$mode"
+            mv "$dir" "$(mktemp -d "$RUNNER_TEMP/lane.XXXXXX")/done"
+          }
+          check stateful-a none 'confirms the shared bank deletion boundary before disconnect' e2e/observed-cash-flow.visual.spec.ts
+          git diff --exit-code
+          for mode in changed none; do
+            check stateful-a "$mode" 'reviews observed burn and prepares the existing runway plan' e2e/observed-cash-flow.visual.spec.ts
+            check stateful-b "$mode" 'cash accounts keep totals|holding summary pairs value and return|valuation choices compare both amounts' e2e/cash-holdings.visual.spec.ts e2e/purchase-details.visual.spec.ts
+            check stateful-development "$mode" 'keeps a financing review focused|reconciles financing reports' e2e/portfolio-watch.visual.spec.ts
+            check mocked "$mode" 'leads with the investment and opens a truthful holding detail' e2e/holdings-detail.visual.spec.ts
+            git diff --name-only > "$RUNNER_TEMP/paths-$mode"
+          done
+          cmp "$RUNNER_TEMP/paths-changed" "$RUNNER_TEMP/paths-none"
+          python3 - <<'PYTHON'
+          import hashlib, os, pathlib, struct, subprocess
+          allowed = set("""
+          e2e/cash-holdings.visual.spec.ts-snapshots/cash-current-chromium-linux.png
+          e2e/cash-holdings.visual.spec.ts-snapshots/cash-current-mobile-chromium-linux.png
+          e2e/cash-holdings.visual.spec.ts-snapshots/cash-full-chromium-linux.png
+          e2e/cash-holdings.visual.spec.ts-snapshots/cash-full-mobile-chromium-linux.png
+          e2e/cash-holdings.visual.spec.ts-snapshots/cash-recent-chromium-linux.png
+          e2e/cash-holdings.visual.spec.ts-snapshots/cash-recent-mobile-chromium-linux.png
+          e2e/holdings-detail.visual.spec.ts-snapshots/holding-detail-summary-chromium-linux.png
+          e2e/holdings-detail.visual.spec.ts-snapshots/holding-detail-summary-mobile-chromium-linux.png
+          e2e/holdings-detail.visual.spec.ts-snapshots/holding-spv-economics-review-chromium-linux.png
+          e2e/holdings-detail.visual.spec.ts-snapshots/holdings-overview-chromium-linux.png
+          e2e/observed-cash-flow.visual.spec.ts-snapshots/observed-cash-flow-review-mobile-chromium-linux.png
+          e2e/observed-cash-flow.visual.spec.ts-snapshots/plan-inputs-from-cash-flow-mobile-chromium-linux.png
+          e2e/portfolio-watch.visual.spec.ts-snapshots/financing-review-mobile-chromium-linux.png
+          e2e/portfolio-watch.visual.spec.ts-snapshots/financing-scenario-context-mobile-chromium-linux.png
+          e2e/portfolio-watch.visual.spec.ts-snapshots/signal-reconciliation-chromium-linux.png
+          e2e/purchase-details.visual.spec.ts-snapshots/holding-calculation-chromium-linux.png
+          e2e/purchase-details.visual.spec.ts-snapshots/holding-calculation-mobile-chromium-linux.png
+          e2e/purchase-details.visual.spec.ts-snapshots/holding-summary-chromium-linux.png
+          e2e/purchase-details.visual.spec.ts-snapshots/holding-summary-mobile-chromium-linux.png
+          e2e/purchase-details.visual.spec.ts-snapshots/valuation-choice-chromium-linux.png
+          """.split())
+          assert not subprocess.check_output(['git', 'diff', '--cached', '--name-only'])
+          paths = (pathlib.Path(os.environ["RUNNER_TEMP"])/'paths-none').read_text().splitlines()
+          assert set(paths) <= allowed, set(paths) - allowed
+          total = 0
+          for name in paths:
+              p = pathlib.Path(name)
+              assert p.is_file() and not p.is_symlink()
+              data = p.read_bytes()
+              total += len(data)
+              assert data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) < 2*1024*1024
+              w,h = struct.unpack(">II",data[16:24])
+              assert 100 <= w <= 4096 and 30 <= h <= 8192
+              print("Replayed", name, w, h, len(data), hashlib.sha256(data).hexdigest())
+          assert total < 10*1024*1024
+          PYTHON
+      - name: Keep only replayed synthetic images on the temporary branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/journey-checkpoint-linux-babf053b
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ ! -s "$RUNNER_TEMP/paths-none" ]]; then exit 0; fi
+          git add --pathspec-from-file="$RUNNER_TEMP/paths-none"
+          git diff --cached --name-only | cmp - "$RUNNER_TEMP/paths-none"
+          git -c user.name='Keel visual verification' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh replayed Linux references for financial typography and balance history'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/codex/journey-checkpoint-linux-babf053b
