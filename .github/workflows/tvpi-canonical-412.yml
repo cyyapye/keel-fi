@@ -1,0 +1,82 @@
+name: Render the at-cost Holdings reference for PR 412
+
+on:
+  push:
+    branches: [codex/tvpi-canonical-412]
+    paths: [.github/workflows/tvpi-canonical-412.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      KEEL_SCREENSHOT_MODE: canonical
+      KEEL_BROWSER_LANE: mocked-development
+      KEEL_E2E_ISOLATED: "1"
+      EXPECTED_REFERENCE: e2e/investment-holdings.visual.spec.ts-snapshots/public-private-company-group-mobile-chromium-linux.png
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the immutable source and runner
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/tvpi-canonical-412
+          test "$(git rev-parse HEAD^)" = febf8b681ac15ee909d86d2d7d6dd50a43100c17
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/tvpi-canonical-412.yml
+          test "$(uname -m)" = x86_64
+          . /etc/os-release
+          test "$ID-$VERSION_ID" = ubuntu-24.04
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+          run_install: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.13.0
+      - name: Prepare the locked browser and production app
+        run: |
+          set -euo pipefail
+          make bootstrap-ci
+          pnpm exec playwright install-deps chromium
+          node --version
+          pnpm --version
+          pnpm exec playwright --version
+          node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch(); console.log(browser.version()); await browser.close()'
+          pnpm --filter @keel/web build
+          mkdir -p .keel-local/e2e-lanes/mocked-development
+      - name: Verify the control, render the affected reference and replay
+        run: |
+          set -euo pipefail
+          spec=e2e/investment-holdings.visual.spec.ts
+          title='groups reviewed public stock with separate SPVs and keeps their value bases'
+          pnpm exec playwright test "$spec" --project=mobile-chromium --grep 'shows the Holdings shell while one read-only projection loads' --retries=0 --workers=1 --reporter=list --update-snapshots=none
+          git diff --exit-code
+          for mode in changed none; do
+            pnpm exec playwright test "$spec" --project=mobile-chromium --grep "$title" --retries=0 --workers=1 --reporter=list --update-snapshots="$mode"
+            test "$(git diff --name-only)" = "$EXPECTED_REFERENCE"
+          done
+          python3 - <<'PY'
+          import hashlib, os, pathlib, struct
+          p = pathlib.Path(os.environ["EXPECTED_REFERENCE"])
+          assert p.is_file() and not p.is_symlink()
+          data = p.read_bytes()
+          assert data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) < 2*1024*1024
+          assert struct.unpack(">II", data[16:24]) == (372, 362)
+          print("Verified canonical PNG", hashlib.sha256(data).hexdigest(), len(data))
+          PY
+      - name: Retain the replayed reference on this verification branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/tvpi-canonical-412
+          git add -- "$EXPECTED_REFERENCE"
+          test "$(git diff --cached --name-only)" = "$EXPECTED_REFERENCE"
+          git -c user.name='Keel visual verification' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Render the canonical mobile at-cost exposure reference'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/codex/tvpi-canonical-412
