@@ -2,7 +2,11 @@ import { journeyScope } from "./journey-scope";
 import { evidenceProposalRoute } from "./journey-status";
 import { steps } from "./journey-spec";
 import { taskJourneys } from "./task-journey-spec";
-import { scenarios, valuationRoute } from "./valuation-scenarios";
+import {
+  firstCloseExample,
+  scenarios,
+  valuationRoute,
+} from "./valuation-scenarios";
 
 export type ComponentPart = {
   state: string;
@@ -25,6 +29,13 @@ export function componentParts(
   if (!v) return [];
   return index[v.scenario + (v.step === "holdings" ? "" : "-" + v.step)] ?? [];
 }
+// Named examples must be reachable independently of progress in a walkthrough.
+export function referenceHref(id: string) {
+  const review =
+    id === "closing-price-review" || id === "closing-price-watch-review";
+  return "#journeys/" + id + (review ? "?" + firstCloseExample : "");
+}
+
 export function referenceTitle(id: string) {
   const v = valuationRoute(id);
   if (v)

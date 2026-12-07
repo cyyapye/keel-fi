@@ -2547,6 +2547,25 @@ test("named IPO reviews start at the first close independently of Watch progress
   ).toBeVisible();
   await page.reload();
   await expect(review).toBeVisible();
+  // Component references must also open the named example with an unfinished
+  // Watch walkthrough. Return to the thumbnail before continuing its own path.
+  await button("Components used").click();
+  await link(/^Select$/)
+    .first()
+    .click();
+  const card = page
+    .locator('.catalogue-example[data-components~="Select"]')
+    .first();
+  await card
+    .getByRole("link", { name: "IPO listing · Review from Watch", exact: true })
+    .click();
+  await expect(review).toBeVisible();
+  await expect(
+    page.getByText("$50/share", { exact: false }).first(),
+  ).toBeVisible();
+  await page.goBack();
+  await page.goBack();
+  await expect(review).toBeVisible();
   await button("Follow CDR for 2 positions").click();
   await expect(
     page.getByRole("heading", { name: "Holdings", exact: true }),

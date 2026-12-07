@@ -6,7 +6,11 @@ import {
   DisclosureIndicator,
   TextLink,
 } from "@keel/ui";
-import { componentParts, stepsUsing } from "./component-references";
+import {
+  componentParts,
+  referenceHref,
+  stepsUsing,
+} from "./component-references";
 import { componentPage } from "./journey-spec";
 import { journeyScope } from "./journey-scope";
 
@@ -68,7 +72,7 @@ export function JourneyUsage({ components }: { components: string[] }) {
               const scope = journeyScope(step.id)!;
               return (
                 <li key={step.id}>
-                  <TextLink href={`#journeys/${step.id}`}>
+                  <TextLink href={referenceHref(step.id)}>
                     {step.title}
                   </TextLink>
                   <p className="catalogue-note">

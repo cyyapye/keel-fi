@@ -155,7 +155,7 @@ const closeDecision = shipped(
   "apps/web/src/MarketCloseReview.tsx",
 );
 const watch = shipped(
-  "Inspect filing news and pending valuation decisions in Portfolio Watch. The example feed is simulated.",
+  "Inspect filing news and pending valuation decisions in Portfolio Watch. The feed is simulated. Protected pending rows and bulk read are catalogue proposals.",
   "apps/web/src/PortfolioWatchMonitor.tsx",
 );
 const closeDetail = shipped(

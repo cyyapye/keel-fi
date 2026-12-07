@@ -30,6 +30,27 @@ import {
 type Decision = "applied" | "ignored" | "pending";
 type Saved = Exclude<Decision, "pending">;
 const key = "discovery." + statement.id + ".";
+// Preserve this synthetic walkthrough across route changes even when the
+// browser disallows storage or rejects a write after earlier successful reads.
+const inMemory = new Map<string, string | null>();
+function readProgress(name: string) {
+  if (inMemory.has(name)) return inMemory.get(name);
+  try {
+    return sessionStorage.getItem(key + name);
+  } catch {
+    return null;
+  }
+}
+function saveProgress(name: string, value: string | null = null) {
+  inMemory.set(name, value);
+  try {
+    if (value === null) sessionStorage.removeItem(key + name);
+    else sessionStorage.setItem(key + name, value);
+  } catch {
+    // The in-memory copy lasts until this tab reloads.
+  }
+}
+
 function outcome(value: string | null | undefined): Decision {
   return value === "applied" || value === "ignored" ? value : "pending";
 }
@@ -44,15 +65,15 @@ export function DiscoveryWatch({
   url: (suffix: string) => string;
 }) {
   const [decision, setDecision] = useState<Decision>(() =>
-    outcome(sessionStorage.getItem(key + "decision") ?? requested),
+    outcome(readProgress("decision") ?? requested),
   );
   const [filter, setFilter] = useState<WatchFilter>(() => {
-    const saved = sessionStorage.getItem(key + "filter");
+    const saved = readProgress("filter");
     return saved === "all" || saved === "decisions" ? saved : "unread";
   });
   const [read, setRead] = useState(() =>
     feed
-      .filter((item) => sessionStorage.getItem(key + item.id) === "read")
+      .filter((item) => readProgress(item.id) === "read")
       .map((item) => item.id),
   );
   const [saving, setSaving] = useState<Saved | null>(null);
@@ -93,8 +114,8 @@ export function DiscoveryWatch({
   }, [pending, review]);
 
   function setReadFlag(id: string, isRead: boolean) {
-    if (isRead) sessionStorage.setItem(key + id, "read");
-    else sessionStorage.removeItem(key + id);
+    if (isRead) saveProgress(id, "read");
+    else saveProgress(id);
     setRead((previous) =>
       isRead
         ? [...new Set([...previous, id])]
@@ -103,18 +124,18 @@ export function DiscoveryWatch({
   }
   function markEligibleRead() {
     const ids = triage.eligibleUnread.map((item) => item.id);
-    for (const id of ids) sessionStorage.setItem(key + id, "read");
+    for (const id of ids) saveProgress(id, "read");
     setRead((previous) => [...new Set([...previous, ...ids])]);
   }
   function changeFilter(next: WatchFilter) {
-    sessionStorage.setItem(key + "filter", next);
+    saveProgress("filter", next);
     setFilter(next);
   }
   function reset() {
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
-    for (const item of feed) sessionStorage.removeItem(key + item.id);
-    sessionStorage.setItem(key + "decision", "pending");
+    for (const item of feed) saveProgress(item.id);
+    saveProgress("decision", "pending");
     setDecision("pending");
     setRead([]);
     changeFilter("unread");
@@ -139,7 +160,7 @@ export function DiscoveryWatch({
         setFailNext(false);
         setFailure(next);
       } else {
-        sessionStorage.setItem(key + "decision", next);
+        saveProgress("decision", next);
         setDecision(next);
       }
     }, 350);

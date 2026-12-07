@@ -11,18 +11,15 @@ import { useState } from "react";
 import { DiscoveryJourney, type JourneyStep } from "./discovery-journey";
 import { discoveryGroups, type DiscoveryRoute } from "./discovery-routes";
 import { startIpoWalkthrough } from "./ipo-watch-journey";
-import { firstCloseExample } from "./valuation-scenarios";
+import { referenceHref } from "./component-references";
 import thumbnailFiles from "./journey-thumbnails/routes.json";
 
 const images: Record<string, string> = thumbnailFiles;
 function thumbnail(step: DiscoveryRoute, proposal: boolean): JourneyStep {
-  const review =
-    step.id === "closing-price-review" ||
-    step.id === "closing-price-watch-review";
   return {
     id: step.id,
     label: step.label,
-    href: "#journeys/" + step.id + (review ? "?" + firstCloseExample : ""),
+    href: referenceHref(step.id),
     image: "/ui/journey-thumbnails/" + images[step.id],
     status:
       step.status === "Shipped" || (proposal && step.status === "Proposal")
