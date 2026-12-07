@@ -1852,8 +1852,19 @@ test("journey search finds former area entries and keeps consistent return links
   }
   for (const route of ["company", "planning-overview"]) {
     await page.goto(`/ui/#journeys/${route}`);
+    // Let each destination finish moving focus before navigating back by keyboard.
+    const arrival =
+      route === "company"
+        ? page.getByRole("listitem", { name: "NSTR", exact: true })
+        : page.getByRole("heading", {
+            name: "Overview",
+            level: 2,
+            exact: true,
+          });
+    await expect(arrival).toBeFocused();
     const back = page.getByRole("link", { name: "All journeys", exact: true });
     await back.focus();
+    await expect(back).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/#journeys$/);
     await expect(
