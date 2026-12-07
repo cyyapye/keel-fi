@@ -822,13 +822,13 @@
         "e2e/portfolio-dashboard.visual.spec.ts :: chromium :: preserves supported DPI when current private values cannot support TVPI"
       ],
       "unitCases": [
-        "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > withholds TVPI for missing carry evidence while preserving supported DPI"
+        "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > distinguishes a missing mark from unknown carry treatment in TVPI"
       ],
       "browserCases": [
         "e2e/portfolio-dashboard.visual.spec.ts :: chromium :: shows a two-color portfolio snapshot on Overview",
         "e2e/portfolio-dashboard.visual.spec.ts :: mobile-chromium :: keeps empty performance unavailable and recovers from a snapshot failure"
       ],
-      "assertions": "Mobile retries the failed projection and opens the coverage basis on a result with missing carry evidence. The summary must show supported DPI of 0.20\u00d7, unavailable TVPI, +25.0% return for 5 of 12 holdings, two empty movers, no invented 0.00\u00d7 and an explicit distinction between the populations. Empty and failed states retain their visuals. Isolated incomplete-return and expanded-basis pixels retire."
+      "assertions": "Mobile retries the failed projection and opens the coverage basis on a result with missing carry evidence. The summary must show supported DPI of 0.20\u00d7, estimated TVPI of 1.89\u00d7 with cost, funded capital and unknown carry disclosed, +25.0% return for 5 of 12 holdings, two empty movers, no invented 0.00\u00d7 and an explicit distinction between the populations. Empty and failed states retain their visuals. Isolated incomplete-return and expanded-basis pixels retire."
     },
     {
       "id": "no-prior-portfolio-movers",
@@ -1767,7 +1767,7 @@
       ],
       "unitCases": [
         "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > distinguishes known zero cash returned from unavailable paid-in capital",
-        "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > withholds TVPI for missing value evidence while preserving supported DPI",
+        "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > distinguishes a missing mark from unknown value treatment in TVPI",
         "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > weights summed capital and keeps paid-in multiples separate from net-capital return"
       ],
       "assertions": "Desktop renders supported metrics and their basis. Narrow screens own recovered partial DPI, explicit empty and failed reads, retry, and all four access-filter destinations with return navigation, keyboard activation of cash and focused headings for every key. Opposite-width captures, dedicated incomplete-return images and wide keyboard drilldown geometry retire."
@@ -2914,10 +2914,10 @@
         "e2e/portfolio-dashboard.visual.spec.ts :: chromium :: shows a two-color portfolio snapshot on Overview"
       ],
       "unitCases": [
-        "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > withholds TVPI for missing carry evidence while preserving supported DPI",
+        "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > distinguishes a missing mark from unknown carry treatment in TVPI",
         "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > distinguishes known zero cash returned from unavailable paid-in capital"
       ],
-      "assertions": "Mobile retries the failed projection and opens the coverage basis on a result with missing carry evidence. The summary must show supported DPI of 0.20\u00d7, unavailable TVPI, +25.0% return for 5 of 12 holdings, two empty movers, no invented 0.00\u00d7 and an explicit distinction between the populations. Empty and failed states retain their visuals. Isolated incomplete-return and expanded-basis pixels retire."
+      "assertions": "Mobile retries the failed projection and opens the coverage basis on a result with missing carry evidence. The summary must show supported DPI of 0.20\u00d7, estimated TVPI of 1.89\u00d7 with cost, funded capital and unknown carry disclosed, +25.0% return for 5 of 12 holdings, two empty movers, no invented 0.00\u00d7 and an explicit distinction between the populations. Empty and failed states retain their visuals. Isolated incomplete-return and expanded-basis pixels retire."
     },
     {
       "id": "stateful-b-single-goal",

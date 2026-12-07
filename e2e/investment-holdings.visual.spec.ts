@@ -530,8 +530,15 @@ test(
     await expect(group).toContainText("NSTR");
     await expect(group).toContainText("Northstar SPV A");
     await expect(group).toContainText("Northstar SPV B");
-    await expect(group).toContainText("1 value awaiting valuation");
-    await expect(group).toContainText("$36K");
+    const unmarkedSpv = group
+      .getByRole("list", { name: "Northstar Robotics positions" })
+      .getByRole("listitem")
+      .filter({ hasText: "Northstar SPV B" });
+    await expect(unmarkedSpv).toContainText("At cost · Invested amount");
+    await expect(unmarkedSpv).toContainText("$20K");
+    await expect(group.locator(".exposure-group__summary")).toContainText(
+      "$56K",
+    );
     await expect(
       group.getByRole("link", {
         name: /Group with company|Review company link/u,
@@ -744,13 +751,16 @@ test("keeps valued positions in the total before exposure assignment", async ({
   await expect(total.locator(".stat__detail")).toHaveText(
     "7 exposures · 7 positions",
   );
-  await expect(total.locator(".stat__value")).toHaveText("$890K");
+  // Includes the unmarked Beacon SPV at its $40K invested cost.
+  await expect(total.locator(".stat__value")).toHaveText("$930K");
   await expect(
     page.getByRole("tab", { name: "All exposures" }),
   ).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".exposure-group")).toHaveCount(7);
-  await page.getByRole("tab", { name: "Needs resolution (2)" }).click();
-  await expect(page.locator(".unallocated-positions article")).toHaveCount(2);
+  await page.getByRole("tab", { name: "Needs resolution (1)" }).click();
+  const unresolved = page.locator(".unallocated-positions article");
+  await expect(unresolved).toHaveCount(1);
+  await expect(unresolved).toContainText("Horizon");
   await captureDesignReview(
     page,
     "review-exposures-no-total.png",

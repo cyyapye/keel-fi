@@ -153,6 +153,10 @@ function PerformanceSummary({
                   privateTvpi.totalCount,
                   true,
                 )}
+                {privateTvpi.atCostCount > 0 &&
+                  ` · ${privateTvpi.atCostCount} at cost`}
+                {privateTvpi.unknownCarryCount > 0 &&
+                  ` · Carry unknown for ${privateTvpi.unknownCarryCount}`}
               </small>
             </>
           }
@@ -175,9 +179,11 @@ function PerformanceSummary({
         />
       </DataList>
       <p className="portfolio-snapshot__performance-scope">
-        Performance covers current holdings in {snapshot.currency}, after carry
-        where applicable. Since investment; not annualized. Excludes closed
-        positions and cash.
+        Performance covers current holdings in {snapshot.currency},{" "}
+        {privateTvpi.unknownCarryCount > 0
+          ? "after carry where known"
+          : "after carry where applicable"}
+        . Since investment; not annualized. Excludes closed positions and cash.
       </p>
       <Collapsible className="portfolio-snapshot__basis">
         <CollapsibleTrigger layout="inline">
@@ -210,6 +216,28 @@ function PerformanceSummary({
                       ({money(privateTvpi.valueMinor)} remaining +{" "}
                       {money(privateTvpi.distributionsMinor)} returned) ÷{" "}
                       {money(privateTvpi.paidInMinor)} paid in
+                      {privateTvpi.fundedAmountCount > 0 && (
+                        <small>
+                          Paid in uses the reported funded amount for{" "}
+                          {privateTvpi.fundedAmountCount}{" "}
+                          {privateTvpi.fundedAmountCount === 1
+                            ? "holding"
+                            : "holdings"}
+                          .
+                        </small>
+                      )}
+                      {privateTvpi.unknownCarryCount > 0 && (
+                        <small>
+                          Where carry is unknown, TVPI uses the existing
+                          valuation without a further deduction.
+                        </small>
+                      )}
+                      {privateTvpi.atCostCount > 0 && (
+                        <small>
+                          Holdings at cost use the invested amount as their
+                          estimated remaining value.
+                        </small>
+                      )}
                     </>
                   }
                 />
@@ -227,9 +255,16 @@ function PerformanceSummary({
               )}
             </DataList>
             {privateDpi.eligibleCount > 0 && (
-              <p>Paid in includes paid fees. Returned cash includes refunds.</p>
+              <p>
+                {privateTvpi.fundedAmountCount > 0
+                  ? "Reviewed paid-in cash includes paid fees."
+                  : "Paid in includes paid fees."}{" "}
+                Returned cash includes refunds.
+              </p>
             )}
-            {holdingReturn.eligibleCount > 0 || privateDpi.eligibleCount > 0 ? (
+            {holdingReturn.eligibleCount > 0 ||
+            privateTvpi.eligibleCount > 0 ||
+            privateDpi.eligibleCount > 0 ? (
               <p>
                 Amounts rounded.
                 {(holdingReturn.eligibleCount < holdingReturn.totalCount ||
@@ -243,10 +278,12 @@ function PerformanceSummary({
                 Holdings.
               </p>
             )}
-            {privateTvpi.eligibleCount !== privateDpi.eligibleCount && (
+            {(privateTvpi.eligibleCount !== privateDpi.eligibleCount ||
+              privateTvpi.fundedAmountCount > 0) && (
               <p>
-                TVPI and DPI cover different holdings; DPI does not need a
-                current valuation.
+                {privateTvpi.fundedAmountCount > 0
+                  ? "DPI requires reviewed paid-in cash and can cover different holdings from TVPI."
+                  : "TVPI and DPI cover different holdings; DPI does not need a current valuation."}
               </p>
             )}
           </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CanonicalExposure, PositionExposureMapping } from "./index";
+import { InvestmentHoldingsViewSchema } from "./investment-holdings-view";
 import {
   companyExposureGroups,
   holdingsExposureGroups,
@@ -511,6 +512,7 @@ describe("investment exposure read model", () => {
   it("uses invested amount for a live exposure when current value is not reported", () => {
     const missingMark = {
       ...position("position_8", null, "not_reported"),
+      kind: "spv_interest" as const,
       snapshot: {
         ...position("position_8", null, "not_reported").snapshot,
         investedMinor: 425_000,
@@ -535,6 +537,7 @@ describe("investment exposure read model", () => {
       valueState: "reported",
       valueMinor: 425_000,
       valueSource: "invested_amount",
+      valueSourceLabel: "At cost · Invested amount",
       allocatedValueMinor: 425_000,
       unallocatedValueMinor: 0,
     });
@@ -546,6 +549,14 @@ describe("investment exposure read model", () => {
         unknownValuePositionCount: 0,
       },
     ]);
+    missingMark.snapshot.unrealizedValue = { state: "reported", minor: 0 };
+    expect(
+      createInvestmentExposureView(positionView([missingMark]), [], [])
+        .positions[0],
+    ).toMatchObject({
+      valueMinor: 0,
+      valueSource: "provider",
+    });
   });
 
   it("uses recorded private capital in the absence of a mark and keeps cost basis and commitments out", () => {
@@ -604,6 +615,61 @@ describe("investment exposure read model", () => {
     ]);
   });
 
+  function unmarkedPerformance(record: InvestmentPositionRecord) {
+    const source = positionView([record]);
+    return calculatePortfolioPerformance(
+      InvestmentHoldingsViewSchema.parse({
+        version: 1,
+        authorizationStatus: "available",
+        positionView: source,
+        exposureView: createInvestmentExposureView(source, [], []),
+      }),
+      "USD",
+    );
+  }
+
+  it("counts received refunds once when a partial receipt needs a funded estimate", () => {
+    const record = reviewedProviderPosition("partial_1", null);
+    record.snapshot.investedMinor = 12_000;
+    record.snapshot.realizedValueMinor = 0;
+    record.snapshot.unrealizedValue = { state: "not_reported", minor: null };
+    record.snapshot.netValue = { state: "not_reported", minor: null };
+    const details = record.purchaseReceipt!.details;
+    details.cashCoversPosition = false;
+    details.investmentTerms!.reportedValueReview = null;
+    delete details.distributionReview;
+    const lot = details.lots[0]!;
+    lot.netCapitalMinor = null;
+    lot.upfrontDeductionsMinor = null;
+    lot.capitalReturn = {
+      status: "received",
+      amountMinor: 1_000,
+      effectiveDate: "2026-02-01",
+      reportedDistributions: "excluded",
+    };
+    expect(unmarkedPerformance(record).privateTvpi).toMatchObject({
+      paidInMinor: 12_000,
+      valueMinor: 11_000,
+      distributionsMinor: 1_000,
+      multiplePpm: 1_000_000,
+    });
+    record.snapshot.investedMinor = 500;
+    expect(unmarkedPerformance(record).privateTvpi.multiplePpm).toBeNull();
+  });
+
+  it("withholds undated cost against dated in-kind distributions even for locked marks", () => {
+    const record = reviewedProviderPosition("undated_1", null);
+    record.purchaseReceipt!.details.lots[0]!.purchasedOn = null;
+    record.purchaseReceipt!.details.investmentTerms!.reportedValueReview = null;
+    for (const state of ["locked", "not_reported"] as const) {
+      record.snapshot.unrealizedValue = { state, minor: null };
+      record.snapshot.netValue = { state, minor: null };
+      const result = unmarkedPerformance(record);
+      expect(result.privateDpi.multiplePpm).toBe(250_000);
+      expect(result.privateTvpi.multiplePpm).toBeNull();
+    }
+  });
+
   it("values an edited manual direct investment from its current covered capital", () => {
     const record = position("manual_direct_1", null, "not_reported");
     record.manualContext = {
@@ -624,6 +690,37 @@ describe("investment exposure read model", () => {
     });
     record.snapshot.investedMinor = null;
     expect(read()?.valueMinor).toBe(10_000);
+    const lot = receipt.details.lots[0]!;
+    lot.netCapitalMinor = null;
+    lot.upfrontDeductionsMinor = null;
+    lot.capitalReturn = {
+      amountMinor: 2_500,
+      status: "received",
+      effectiveDate: "2026-02-01",
+      reportedDistributions: "excluded",
+    };
+    lot.fees = [
+      {
+        id: "admin",
+        kind: "one_time",
+        label: "Administration",
+        method: "paid",
+        treatment: "separate",
+        paymentStatus: "paid",
+        paidMinor: 500,
+        ratePpm: null,
+        basis: "unknown",
+        basisMinor: null,
+        prepaidMonths: null,
+        coveredLotIds: [],
+        dueDate: null,
+      },
+    ];
+    expect(read()).toMatchObject({
+      valueMinor: 9_500,
+      valueSource: "invested_amount",
+      reviewedInvestment: { cashPaidMinor: 12_500 },
+    });
     receipt.details.cashCoversPosition = false;
     record.snapshot.investedMinor = 100_000;
     expect(read()?.valueMinor).toBeNull();

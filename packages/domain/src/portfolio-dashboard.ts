@@ -257,6 +257,7 @@ function exposureMovers(
         const position = positionById.get(contribution.positionId);
         if (
           position === undefined ||
+          position.valueSource === "invested_amount" ||
           contribution.valueState !== "reported" ||
           contribution.allocatedValueMinor === null ||
           contribution.allocationPpm === null ||

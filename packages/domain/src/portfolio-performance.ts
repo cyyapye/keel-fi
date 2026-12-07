@@ -1,4 +1,7 @@
-import type { InvestmentExposurePosition } from "./exposure-read-model";
+import {
+  investedAmountFallback,
+  type InvestmentExposurePosition,
+} from "./exposure-read-model";
 import type { InvestmentHoldingsView } from "./investment-holdings-view";
 import {
   assessInvestmentCarry,
@@ -30,7 +33,11 @@ export type PortfolioMultiple = {
 
 export type PortfolioPerformance = {
   holdingReturn: PortfolioReturn;
-  privateTvpi: PortfolioMultiple;
+  privateTvpi: PortfolioMultiple & {
+    atCostCount: number;
+    fundedAmountCount: number;
+    unknownCarryCount: number;
+  };
   privateDpi: PortfolioMultiple;
 };
 
@@ -99,7 +106,12 @@ export function calculatePortfolioPerformance(
     gainMinor: 0,
     returnPpm: null,
   };
-  const privateTvpi = emptyMultiple();
+  const privateTvpi = {
+    ...emptyMultiple(),
+    atCostCount: 0,
+    fundedAmountCount: 0,
+    unknownCarryCount: 0,
+  };
   const privateDpi = emptyMultiple();
 
   for (const position of holdings.exposureView.positions) {
@@ -176,6 +188,11 @@ export function calculatePortfolioPerformance(
           reviewed?.returnedCapitalReconciliationPending ?? false,
         asOfDate: reviewed?.distributionReview?.coverage.throughDate ?? null,
       });
+      // A provider can withhold its mark while still reporting the amount invested.
+      const cost =
+        position.valueMinor === null && record
+          ? investedAmountFallback(record, { allowLocked: true })
+          : null;
       const valueHistorical = reconcileHistoricalProceeds({
         review: reviewed?.distributionReview,
         providerSnapshotId: position.snapshotId,
@@ -184,37 +201,70 @@ export function calculatePortfolioPerformance(
         excludedRefundMinor: reviewed?.additionalReturnedCapitalMinor ?? 0,
         refundReconciliationPending:
           reviewed?.returnedCapitalReconciliationPending ?? false,
-        asOfDate: valuationDate,
+        asOfDate: cost !== null ? cost.date : valuationDate,
       });
+      const reviewedPaid = reviewed?.cashPaidMinor;
       if (
-        position.realizedValueMinor !== null &&
-        reviewed?.cashPaidMinor != null &&
-        reviewed.cashPaidMinor > 0 &&
-        historical.status === "available"
+        historical.status === "available" &&
+        reviewedPaid != null &&
+        reviewedPaid > 0
       ) {
-        const distributions = historical.paidInDistributionsMinor;
         privateDpi.eligibleCount += 1;
-        privateDpi.paidInMinor = add(
-          privateDpi.paidInMinor,
-          reviewed.cashPaidMinor,
-        );
+        privateDpi.paidInMinor = add(privateDpi.paidInMinor, reviewedPaid);
         privateDpi.distributionsMinor = add(
           privateDpi.distributionsMinor,
-          distributions,
+          historical.paidInDistributionsMinor,
         );
-        if (valueMinor !== null && valueHistorical.status === "available") {
-          privateTvpi.eligibleCount += 1;
-          privateTvpi.estimatedCount += estimated ? 1 : 0;
-          privateTvpi.paidInMinor = add(
-            privateTvpi.paidInMinor,
-            reviewed.cashPaidMinor,
-          );
-          privateTvpi.valueMinor = add(privateTvpi.valueMinor, valueMinor);
-          privateTvpi.distributionsMinor = add(
-            privateTvpi.distributionsMinor,
-            distributions,
-          );
-        }
+      }
+
+      const paidIn = reviewedPaid ?? position.investedMinor;
+      const atCost =
+        cost !== null ||
+        (position.valueSource === "invested_amount" &&
+          position.valueState === "reported");
+      const unknownCarry =
+        supportedValue &&
+        position.valueMinor !== 0 &&
+        afterCarry.status === "unavailable" &&
+        [
+          "unknown_source_carry",
+          "unknown_carry_rate",
+          "unknown_capital",
+          "unknown_prior_carry",
+        ].includes(afterCarry.reason);
+      const remaining =
+        atCost || unknownCarry || (supportedValue && position.valueMinor === 0)
+          ? (cost?.amount ?? position.valueMinor)
+          : valueMinor;
+      // A stale review can contain refunds or distributions missing from the current source.
+      const staleProceeds =
+        investment &&
+        !reviewed &&
+        (investment.distributionReview ||
+          investment.returnedCapitalReconciliationPending ||
+          investment.returnedCapitalMinor ||
+          investment.includedReturnedCapitalMinor ||
+          investment.additionalReturnedCapitalMinor);
+      if (
+        !staleProceeds &&
+        historical.status === "available" &&
+        valueHistorical.status === "available" &&
+        remaining !== null &&
+        paidIn != null &&
+        paidIn > 0
+      ) {
+        privateTvpi.eligibleCount += 1;
+        privateTvpi.estimatedCount +=
+          estimated || atCost || unknownCarry || reviewedPaid == null ? 1 : 0;
+        privateTvpi.atCostCount += atCost ? 1 : 0;
+        privateTvpi.unknownCarryCount += unknownCarry ? 1 : 0;
+        privateTvpi.fundedAmountCount += reviewedPaid == null ? 1 : 0;
+        privateTvpi.paidInMinor = add(privateTvpi.paidInMinor, paidIn);
+        privateTvpi.valueMinor = add(privateTvpi.valueMinor, remaining);
+        privateTvpi.distributionsMinor = add(
+          privateTvpi.distributionsMinor,
+          valueHistorical.paidInDistributionsMinor,
+        );
       }
     }
 
