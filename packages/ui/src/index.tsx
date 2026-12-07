@@ -17,7 +17,13 @@ export {
   type ChartConfig,
 } from "./components/chart";
 export { DatePicker } from "./components/date-picker";
-export { DataItem, DataList, Stat, StatGroup } from "./components/data-display";
+export {
+  DataItem,
+  DataList,
+  Stat,
+  StatGroup,
+  ValueChange,
+} from "./components/data-display";
 export {
   Collapsible,
   CollapsibleContent,

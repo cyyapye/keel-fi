@@ -54,6 +54,18 @@ export const clinicReport = {
   financingFacts: null,
 } satisfies EvidenceInboxItem;
 
+export const harborStatement = {
+  position: "Harbor Health Systems · Horizon SPV",
+  title: "Horizon SPV administrator statement",
+  href: "/ui/sources/harbor-horizon-statement.html",
+};
+
+export const northstarStatement = {
+  position: "Northstar Robotics · Brokerage A",
+  title: "Brokerage A administrator statement",
+  href: "/ui/sources/northstar-brokerage-a-statement.html",
+};
+
 // A separate statement in the inbox has an applicable mark. Watch's public
 // company-event claims never establish this target.
 export const markReport = {
@@ -61,7 +73,7 @@ export const markReport = {
   id: "evt_harbor_statement_mark",
   eventType: "administrator_statement",
   headline: "Administrator reports a revised external mark",
-  sources: ["Demo administrator statement"],
+  sources: [harborStatement.title],
   modelConfidencePpm: null,
   sourceUrl: null,
   sourceExcerpt: null,

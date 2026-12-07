@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type {
   AlphaData,
   EvidenceInboxItem,
@@ -6,17 +6,21 @@ import type {
   SignalReconciliationGroup,
 } from "@keel/domain";
 import {
-  ActionGroup,
-  Badge,
   Button,
-  ButtonLink,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
   DisclosureIndicator,
   Notice,
-  TextLink,
+  Stat,
 } from "@keel/ui";
+import {
+  type MappedStatement,
+  EvidenceReportBody,
+  EvidenceReportLayout,
+  EvidenceValueChange,
+} from "./EvidenceReportLayout";
+import { WatchReportRow } from "./WatchReportRow";
 import { WatchFilingRow } from "./WatchFilingRow";
 import { formatCompactMoney, formatDate, formatProbability } from "./format";
 import {
@@ -101,21 +105,30 @@ function ReportedFinancingTerms({
 
 export function WatchNewsRow({
   observation,
-  sourceHref = observation.sourceUrl,
+  sourceHref,
+  readControl,
   needsDecision,
+  showDecisionLabel = true,
   onReview,
   onRead,
 }: {
   observation: AlphaData["portfolioWatch"]["observations"][number];
-  sourceHref?: string | undefined;
+  sourceHref?: string | null | undefined;
   needsDecision: boolean;
+  showDecisionLabel?: boolean;
   onReview: (eventId: string) => void;
-  onRead: (id: string, read: boolean, version: number) => Promise<void>;
-}) {
+} & (
+  | {
+      onRead: (id: string, read: boolean, version: number) => Promise<void>;
+      readControl?: never;
+    }
+  | { onRead?: never; readControl: ReactNode }
+)) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unread = observation.readAt == null;
-  const readAction = (
+  const href = sourceHref === undefined ? observation.sourceUrl : sourceHref;
+  const readAction = onRead ? (
     <Button
       tone="quiet"
       disabled={busy}
@@ -135,12 +148,18 @@ export function WatchNewsRow({
     >
       {busy ? "Saving…" : unread ? "Mark read" : "Mark unread"}
     </Button>
+  ) : (
+    readControl
   );
-  if (observation.eventType === "public_listing_announced" && !needsDecision) {
+  if (
+    href &&
+    observation.eventType === "public_listing_announced" &&
+    !needsDecision
+  ) {
     return (
       <WatchFilingRow
         title={observation.sourceTitle}
-        href={sourceHref}
+        href={href}
         metadata={
           <>
             {observation.companyName} · {sourceHost(observation.sourceUrl)} ·{" "}
@@ -167,91 +186,84 @@ export function WatchNewsRow({
       ? fullSummary.slice(0, 240).replace(/\s+\S*$/, "") + "…"
       : fullSummary;
   return (
-    <article className="watch-news-row" aria-label={observation.sourceTitle}>
-      <div className="watch-news-content">
-        <p className="watch-news-meta">
-          <strong>{observation.companyName}</strong> ·{" "}
-          {sourceHost(observation.sourceUrl)}
-          {needsDecision && (
-            <span className="watch-decision-label">Decision needed</span>
-          )}
-        </p>
-        <h3>
-          <ButtonLink
-            href={sourceHref}
-            target="_blank"
-            rel="noreferrer"
-            tone="plain"
-          >
-            {observation.sourceTitle}
-          </ButtonLink>
-        </h3>
-        {fullSummary !== observation.sourceTitle.trim() && (
-          <p className="watch-news-summary">{summary}</p>
-        )}
-        <p className="watch-news-dates">
+    <WatchReportRow
+      company={observation.companyName}
+      source={sourceHost(observation.sourceUrl)}
+      status={
+        needsDecision && showDecisionLabel ? "Decision needed" : undefined
+      }
+      headline={observation.sourceTitle}
+      link={
+        href ? { href, kind: sourceHref ? "document" : "report" } : undefined
+      }
+      summary={fullSummary !== observation.sourceTitle.trim() ? summary : null}
+      dates={
+        <>
           Published{" "}
           {observation.publishedAt === null
             ? "date unavailable"
             : formatWatchTime(observation.publishedAt)}{" "}
           · Found {formatWatchTime(observation.retrievedAt)}
-        </p>
-        <Collapsible>
-          <CollapsibleTrigger className="watch-news-details-trigger">
-            Details <DisclosureIndicator />
-          </CollapsibleTrigger>
-          <CollapsibleContent className="watch-news-details">
-            <p>
-              {sourceClassLabel(observation.sourceClass)} ·{" "}
-              {sourceHost(observation.sourceUrl)}
-            </p>
-            {observation.financingFacts !== null && (
-              <ReportedFinancingTerms
-                facts={observation.financingFacts}
-                sourceExcerpt={financingSourceExcerpt(
-                  observation.financingFacts,
-                  observation.observedFact,
-                )}
-              />
-            )}
-            {observation.financingFacts !== null && (
-              <p>{observation.inference}</p>
-            )}
-            {observation.financingFacts === null &&
-              observation.valuationLowMinor !== null &&
-              observation.valuationMiddleMinor !== null &&
-              observation.valuationHighMinor !== null && (
-                <p>
-                  <strong>Estimated range</strong>{" "}
-                  {formatCompactMoney(observation.valuationLowMinor)} –{" "}
-                  {formatCompactMoney(observation.valuationHighMinor)}
-                </p>
+        </>
+      }
+      review={
+        needsDecision
+          ? {
+              label: "Review decision",
+              onClick: () => onReview(observation.evidenceEventId),
+            }
+          : undefined
+      }
+      actions={readAction}
+    >
+      <Collapsible>
+        <CollapsibleTrigger className="watch-news-details-trigger">
+          Details <DisclosureIndicator />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="watch-news-details">
+          <p>
+            {sourceClassLabel(observation.sourceClass)} ·{" "}
+            {sourceHost(observation.sourceUrl)}
+          </p>
+          {observation.financingFacts !== null && (
+            <ReportedFinancingTerms
+              facts={observation.financingFacts}
+              sourceExcerpt={financingSourceExcerpt(
+                observation.financingFacts,
+                observation.observedFact,
               )}
-            <p>{observation.limitations}</p>
-            <Button
-              tone="quiet"
-              onClick={() => onReview(observation.evidenceEventId)}
-            >
-              View evidence
-            </Button>
-          </CollapsibleContent>
-        </Collapsible>
-        {error !== null && <Notice tone="error">{error}</Notice>}
-      </div>
-      <ActionGroup className="watch-news-actions" wrap>
-        {needsDecision && (
-          <Button onClick={() => onReview(observation.evidenceEventId)}>
-            Review decision
+            />
+          )}
+          {observation.financingFacts !== null && (
+            <p>{observation.inference}</p>
+          )}
+          {observation.financingFacts === null &&
+            observation.valuationLowMinor !== null &&
+            observation.valuationMiddleMinor !== null &&
+            observation.valuationHighMinor !== null && (
+              <p>
+                <strong>Estimated range</strong>{" "}
+                {formatCompactMoney(observation.valuationLowMinor)} –{" "}
+                {formatCompactMoney(observation.valuationHighMinor)}
+              </p>
+            )}
+          <p>{observation.limitations}</p>
+          <Button
+            tone="quiet"
+            onClick={() => onReview(observation.evidenceEventId)}
+          >
+            View evidence
           </Button>
-        )}
-        {readAction}
-      </ActionGroup>
-    </article>
+        </CollapsibleContent>
+      </Collapsible>
+      {error !== null && <Notice tone="error">{error}</Notice>}
+    </WatchReportRow>
   );
 }
 
 export function EvidenceCard({
   busy,
+  mappedStatement,
   item,
   sourceHref,
   onApply,
@@ -259,6 +271,7 @@ export function EvidenceCard({
   reconciliation,
 }: {
   busy: boolean;
+  mappedStatement?: MappedStatement | undefined;
   item: EvidenceInboxItem;
   sourceHref?: string | undefined;
   onApply: (eventId: string) => void;
@@ -284,99 +297,70 @@ export function EvidenceCard({
     ? "accepted & applied"
     : item.status.replaceAll("_", " ");
   return (
-    <article className="evidence-card" id={`evidence-${item.id}`} tabIndex={-1}>
-      <header>
-        <div className="evidence-icon">E</div>
-        <div>
-          {reconciliation !== undefined && (
-            <p className="evidence-reconciliation-order">
-              Report {reconciliation.reviewOrder} ·{" "}
-              {
-                {
-                  corroborating: "Corroborates",
-                  conflicting: "Conflicts",
-                  superseded: "Superseded",
-                  unconfirmed: "Unconfirmed",
-                }[reconciliation.relationship]
-              }
-            </p>
-          )}
-          <p className="eyebrow">
-            {item.companyName} · {item.eventType.replaceAll("_", " ")}
-          </p>
-          <h2>{item.headline}</h2>
-        </div>
-        <Badge tone={pending ? "accent" : "neutral"}>{statusLabel}</Badge>
-      </header>
-      <div className="evidence-body">
-        <div className="evidence-sources">
-          <span>Supporting source</span>
-          {item.sources.map((source) => (
-            <strong key={source}>▣ {source}</strong>
-          ))}
-          {item.sourceUrl !== null && (
-            <TextLink
-              className="evidence-source-link"
-              href={sourceHref ?? item.sourceUrl}
-              rel="noreferrer"
-              target="_blank"
-            >
-              Open official source
-            </TextLink>
-          )}
-          <small>
-            Effective {formatDate(item.effectiveDate)} · Retrieved{" "}
-            {formatDate(item.detectedAt)}
-          </small>
-          {item.financingFacts !== null && (
-            <small>
-              {formatProbability(item.confidencePpm)} source reliability
-              {item.modelConfidencePpm === null
-                ? ""
-                : ` · ${formatProbability(item.modelConfidencePpm)} classification confidence`}
-            </small>
-          )}
-        </div>
+    <EvidenceReportLayout
+      id={`evidence-${item.id}`}
+      item={item}
+      pending={pending}
+      statusLabel={statusLabel}
+      reconciliation={reconciliation}
+      position={mappedStatement?.position}
+    >
+      <EvidenceReportBody
+        item={item}
+        sourceHref={sourceHref}
+        statement={mappedStatement}
+        impact={
+          item.financingFacts === null && (
+            <Stat
+              as="div"
+              className="forecast-impact"
+              {...(mappedStatement ? {} : { variant: "financial" as const })}
+              title="50th-percentile estimate"
+              label="Estimated middle-outcome impact"
+              value={`${item.forecastImpactMinor >= 0 ? "+" : ""}${formatCompactMoney(item.forecastImpactMinor)}`}
+              detail="Applied only after a new snapshot is created"
+            />
+          )
+        }
+      >
         {item.financingFacts === null ? (
-          <>
-            <div className="proposed-change">
-              <span>Proposed change</span>
-              <div>
-                <del>{item.priorValue}</del>
-                <i>→</i>
-                <ins>{item.replacementValue}</ins>
-              </div>
-              <small>
-                {item.modelConfidencePpm === null
-                  ? `${formatProbability(item.confidencePpm)} source confidence`
-                  : `${formatProbability(item.confidencePpm)} source reliability · ${formatProbability(item.modelConfidencePpm)} model confidence`}
-              </small>
-            </div>
-            <div className="forecast-impact">
-              <span title="50th-percentile estimate">
-                Estimated middle-outcome impact
-              </span>
-              <strong>
-                {item.forecastImpactMinor >= 0 ? "+" : ""}
-                {formatCompactMoney(item.forecastImpactMinor)}
-              </strong>
-              <small>Applied only after a new snapshot is created</small>
-            </div>
-          </>
+          <EvidenceValueChange
+            comparison={
+              mappedStatement && application
+                ? application.applied
+                  ? "applied"
+                  : "proposed"
+                : undefined
+            }
+            label={
+              mappedStatement && application?.applied
+                ? "Applied change"
+                : "Proposed change"
+            }
+            before={item.priorValue}
+            reported={item.replacementValue}
+            detail={
+              item.modelConfidencePpm === null
+                ? `${formatProbability(item.confidencePpm)} source confidence`
+                : `${formatProbability(item.confidencePpm)} source reliability · ${formatProbability(item.modelConfidencePpm)} model confidence`
+            }
+          />
         ) : (
           <>
             <ReportedFinancingTerms
               facts={item.financingFacts}
               sourceExcerpt={item.sourceExcerpt}
             />
-            <div className="holding-impact-boundary">
-              <span>Holding impact</span>
-              <strong>Not calculated</strong>
-              <small>Company terms do not set this holding’s value.</small>
-            </div>
+            <Stat
+              as="div"
+              variant="financial"
+              label="Holding impact"
+              value="Not calculated"
+              detail="Company terms do not set this holding’s value."
+            />
           </>
         )}
-      </div>
+      </EvidenceReportBody>
       {(item.financingFacts === null || reviewable) && (
         <footer
           className={
@@ -487,6 +471,6 @@ export function EvidenceCard({
           )}
         </footer>
       )}
-    </article>
+    </EvidenceReportLayout>
   );
 }

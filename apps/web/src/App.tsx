@@ -1,3 +1,5 @@
+import { PositionCompanyGrouping } from "./PositionCompanyGrouping";
+import { HoldingPositionBack } from "./HoldingPositionFrame";
 import { readPlanningBaseline } from "./portfolio-baseline-refresh";
 import {
   BaselineRefreshStatus,
@@ -34,6 +36,7 @@ import {
   PositionPurchasesEditor,
   type InvestmentDetailsHandle,
 } from "./PositionPurchasesEditor";
+import { EvidenceInboxHeader } from "./EvidenceReportLayout";
 import { EvidenceCard, WatchNewsRow } from "./WatchEvidenceReport";
 import {
   financingScenarioTermsLabel,
@@ -3029,17 +3032,21 @@ function HoldingDetailWorkspace({
   );
 }
 
-function LegacyHoldingDetailWorkspace({
+export function LegacyHoldingDetailWorkspace({
   holding,
   related,
   isBrokerage,
   companyGroupingAction,
+  historyPanel,
+  positionHref,
   onValueAccepted,
 }: {
   holding: Holding;
   isBrokerage: boolean;
   related: RelatedPosition[];
   companyGroupingAction?: ReactNode;
+  historyPanel?: ReactNode;
+  positionHref?: (id: string) => string;
   onValueAccepted: () => Promise<void>;
 }) {
   const publicSecurity = isBrokerage && !isCashLikeHolding(holding);
@@ -3201,13 +3208,19 @@ function LegacyHoldingDetailWorkspace({
             key={holding.id}
             kind="position"
             id={holding.id}
+            {...(positionHref && { href: positionHref(holding.id) })}
             icon
           />
         </div>
         <p className={publicSecurity ? "holding-metadata" : undefined}>
           {holding.positionName} · {holding.ownerLabel}
         </p>
-        {publicSecurity && <RelatedHoldingEntities positions={related} />}
+        {publicSecurity && (
+          <RelatedHoldingEntities
+            positions={related}
+            positionHref={positionHref}
+          />
+        )}
       </header>
 
       {companyGroupingAction}
@@ -3293,15 +3306,16 @@ function LegacyHoldingDetailWorkspace({
           </Button>
         )}
       </div>
-      {isBrokerage && (
-        <InvestmentHistory
-          positionId={holding.id}
-          snapshotId={
-            holding.positionValueContext?.snapshotId ??
-            holding.purchaseContext?.snapshotId
-          }
-        />
-      )}
+      {isBrokerage &&
+        (historyPanel ?? (
+          <InvestmentHistory
+            positionId={holding.id}
+            snapshotId={
+              holding.positionValueContext?.snapshotId ??
+              holding.purchaseContext?.snapshotId
+            }
+          />
+        ))}
       {holding.purchaseContext ? (
         <PositionPurchasesEditor
           mode="purchase"
@@ -7006,24 +7020,11 @@ function Holdings({
             link.publicExposureId === publicPositionExposure?.exposure.id,
         );
   const companyGroupingAction = publicPositionExposure && selectedHolding && (
-    <ActionGroup
-      className="holding-company-grouping"
-      role="group"
-      aria-label="Company grouping"
-      wrap
-    >
-      <TextLink
-        aria-describedby="holding-company-grouping-scope"
-        href={`/holdings/entities?companies=1&public=${encodeURIComponent(publicPositionExposure.exposure.id)}&returnPosition=${encodeURIComponent(selectedHolding.id)}`}
-      >
-        {publicCompanyLink ? "Review company link" : "Group with company"}
-      </TextLink>
-      <span className="holding-metadata" id="holding-company-grouping-scope">
-        {publicPositionCount > 1
-          ? `Applies to all ${publicPositionCount} positions in this security.`
-          : "Applies to this security."}
-      </span>
-    </ActionGroup>
+    <PositionCompanyGrouping
+      href={`/holdings/entities?companies=1&public=${encodeURIComponent(publicPositionExposure.exposure.id)}&returnPosition=${encodeURIComponent(selectedHolding.id)}`}
+      positionCount={publicPositionCount}
+      linked={Boolean(publicCompanyLink)}
+    />
   );
   const importerVisible = showImporter || requestedImportId !== null;
   const sourcesVisible =
@@ -7272,14 +7273,12 @@ function Holdings({
       }
     >
       {selectedHolding !== null ? (
-        <div className="holding-detail-back">
-          <TextLink
-            disabled={manualNavigationLocked}
-            onClick={closeHoldingDetail}
-          >
-            Back to holdings
-          </TextLink>
-        </div>
+        <HoldingPositionBack
+          disabled={manualNavigationLocked}
+          onClick={closeHoldingDetail}
+        >
+          Back to holdings
+        </HoldingPositionBack>
       ) : (
         <PageHeader
           actions={
@@ -7866,20 +7865,11 @@ function EvidenceInbox({
   }, [focusedEventId]);
   return (
     <ScreenLayout className="evidence-screen">
-      <PageHeader
-        actions={
-          <Badge tone="accent">
-            {
-              data.evidenceInbox.filter(
-                (item) => item.status === "pending_review",
-              ).length
-            }{" "}
-            pending
-          </Badge>
+      <EvidenceInboxHeader
+        pendingCount={
+          data.evidenceInbox.filter((item) => item.status === "pending_review")
+            .length
         }
-        description="External signals become proposals. You decide what enters the accepted record or a scenario."
-        eyebrow="Review before change"
-        title="Evidence Inbox"
       />
       {focusedEventId !== null &&
         !data.evidenceInbox.some((item) => item.id === focusedEventId) && (

@@ -5,10 +5,12 @@ export function HoldingLinkButton({
   kind,
   id,
   icon = false,
+  href,
 }: {
   kind: "holding" | "position";
   id: string;
   icon?: boolean;
+  href?: string;
 }) {
   const [copied, setCopied] = useState(false);
   const [fallback, setFallback] = useState<string | null>(null);
@@ -29,11 +31,12 @@ export function HoldingLinkButton({
         data-copied={copied}
         onClick={() => {
           void (async () => {
-            const url = new URL("/holdings", window.location.origin);
-            url.searchParams.set(
-              kind === "holding" ? "exposure" : "position",
-              id,
-            );
+            const url = new URL(href ?? "/holdings", window.location.href);
+            if (!href)
+              url.searchParams.set(
+                kind === "holding" ? "exposure" : "position",
+                id,
+              );
             try {
               await navigator.clipboard.writeText(url.href);
               setCopied(true);

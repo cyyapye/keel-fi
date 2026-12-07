@@ -44,6 +44,7 @@
     "apps/web/AGENTS.md",
     ".codex/skills/keel-ui-quality/references/visual-verification.md",
     "scripts/journey-spec.test.ts",
+    "scripts/journey-component-index.ts",
     ".tugling/project.json",
     ".github/workflows/tugling.yml",
     "docs/engineering/ui-design-workflow.md",

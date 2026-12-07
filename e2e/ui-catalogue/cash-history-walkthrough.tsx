@@ -1,8 +1,5 @@
+import { CaptureControls } from "./capture-controls";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  DisclosureIndicator,
   Field,
   Select,
   SelectContent,
@@ -10,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@keel/ui";
+import type { ComponentProps } from "react";
 import { useMemo, useState } from "react";
 import { CashHoldingsView } from "../../apps/web/src/CashHoldings";
 import {
@@ -46,7 +44,14 @@ const examples = [
 type Example = (typeof examples)[number];
 const noHoldings = new Set<string>();
 
-function CashExample({ example }: { example: Example }) {
+type HistoryLocation = Pick<
+  ComponentProps<typeof CashHoldingsView>,
+  "initialHistory" | "onHistoryView"
+>;
+function CashExample({
+  example,
+  ...location
+}: { example: Example } & HistoryLocation) {
   const [showSmall, setShowSmall] = useState(false);
   const loadHistory = useMemo(() => {
     let failed = false;
@@ -77,7 +82,9 @@ function CashExample({ example }: { example: Example }) {
     };
   }, [example]);
   return (
+    /* @journey-screen cash-history | Accounts, recent and full history */
     <CashHoldingsView
+      {...location}
       accounts={accounts}
       data={bankOnly}
       loadHistory={loadHistory}
@@ -94,45 +101,71 @@ function CashExample({ example }: { example: Example }) {
   );
 }
 
-export function CashHistoryWalkthrough() {
+export function CashHistoryWalkthrough({
+  view,
+  accountId,
+}: {
+  view?: string | undefined;
+  accountId?: string | undefined;
+}) {
+  const location: HistoryLocation = {
+    initialHistory:
+      view === "recent" || view === "full"
+        ? { accountId: accountId ?? savings.id, full: view === "full" }
+        : undefined,
+    onHistoryView(next, id) {
+      const suffix =
+        next === "accounts"
+          ? ""
+          : "/" +
+            next +
+            (id === savings.id ? "" : "/" + encodeURIComponent(id));
+      history.replaceState(null, "", "#journeys/cash-history" + suffix);
+    },
+  };
   const [example, setExample] = useState<Example>("Recorded balances");
+  const [initialHistory, setInitialHistory] = useState(location.initialHistory);
   return (
     <>
-      <CashExample key={example} example={example} />
-      <Collapsible>
-        <CollapsibleTrigger layout="inline">
-          Capture controls and source <DisclosureIndicator />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <Field label="History example">
-            <Select
-              value={example}
-              onValueChange={(value) => {
-                const selected = examples.find((item) => item === value);
-                if (selected) setExample(selected);
-              }}
-            >
-              <SelectTrigger aria-label="History example">
-                <SelectValue>{example}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {examples.map((item) => (
-                  <SelectItem key={item} value={item}>
-                    {item}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <p className="catalogue-note">
-            Changing the example returns to the account list. In Holdings,
-            opening history reads the selected account’s recorded balances.
-          </p>
-          <p className="catalogue-note">
-            Product reference · Holdings · CashHoldings.tsx at 7815d2cb.
-          </p>
-        </CollapsibleContent>
-      </Collapsible>
+      <CaptureControls>
+        <Field label="History example">
+          <Select
+            value={example}
+            onValueChange={(value) => {
+              const selected = examples.find((item) => item === value);
+              if (selected) {
+                setInitialHistory(undefined);
+                location.onHistoryView?.("accounts", savings.id);
+                setExample(selected);
+              }
+            }}
+          >
+            <SelectTrigger aria-label="History example">
+              <SelectValue>{example}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {examples.map((item) => (
+                <SelectItem key={item} value={item}>
+                  {item}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <p className="catalogue-note">
+          Changing the example returns to the account list. In Holdings, opening
+          history reads the selected account’s recorded balances.
+        </p>
+        <p className="catalogue-note">
+          Product reference · Holdings · CashHoldings.tsx at 7815d2cb.
+        </p>
+      </CaptureControls>
+      <CashExample
+        key={example}
+        example={example}
+        initialHistory={initialHistory}
+        onHistoryView={location.onHistoryView}
+      />
     </>
   );
 }

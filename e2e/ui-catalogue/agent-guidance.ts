@@ -13,6 +13,8 @@ const controls = "Controls and form feedback";
 export const consumerRules = [
   "Verification and enforcement",
   "Row navigation and actions",
+  "Journey screen scope",
+  "Journey component references",
 ];
 const navigation = "Selection and responsive navigation";
 const hierarchy = "Type and spacing hierarchy";
@@ -71,9 +73,15 @@ export const guidance: Record<string, Guidance> = {
     rules: [navigation],
     examples: example("App"),
   },
+  Screen: {
+    useWhen:
+      "A product screen needs a page title and a consistent content layout.",
+    rules: [hierarchy],
+    examples: example("Foundations", "Typography"),
+  },
   Disclosure: {
     useWhen:
-      "Optional supporting detail. Information required together for comparison should stay visible.",
+      "Optional supporting detail. In a journey, use CaptureControls for demo actions on a separate line immediately above the example. Keep information required for comparison visible.",
     rules: [navigation, "Alternating record rows"],
     examples: example("Interactions", "Collapsible"),
   },
@@ -124,7 +132,7 @@ export const guidance: Record<string, Guidance> = {
   Search: {
     useWhen:
       "Filter a collection with clear, highlight and no-matches feedback. Caller owns filtering and request budgets.",
-    rules: [controls, "Collection loading"],
+    rules: [controls, "Collection loading", "Journey discovery thumbnails"],
     examples: example("Forms", "Search"),
   },
   ChoiceGroup: {
@@ -148,9 +156,15 @@ export const guidance: Record<string, Guidance> = {
       ...example("Display", "Section heading with total"),
     ],
   },
+  ValueChange: {
+    useWhen:
+      "Compare a supported previous and next value of one fact. Supply state-specific terms and already formatted values.",
+    rules: ["Value changes", "Alternating record rows"],
+    examples: example("Display", "Value changes"),
+  },
   Values: {
     useWhen:
-      "Labeled relationships, headline statistics and metrics. Use natural phrases for simple counts.",
+      "Use a financial Stat for a highlighted amount with its unit, date, source or comparison detail. Use DataList for ordinary labeled facts and natural phrases for simple counts.",
     rules: [hierarchy],
     examples: [
       ...example("Display", "Facts when labels add meaning"),
@@ -179,6 +193,12 @@ export const guidance: Record<string, Guidance> = {
 };
 
 export const compositionGuidance: Record<string, Guidance> = {
+  WatchReports: {
+    useWhen:
+      "Portfolio Watch financing news, SEC filing and first-close valuation rows. Use the same outlined review action for evidence decisions and valuation reviews, with the native button or link for its destination.",
+    rules: ["Verification and enforcement", hierarchy],
+    examples: composition("WatchRowsExample"),
+  },
   History: {
     useWhen:
       "Changes and citations that preserve evidence and accepted-decision meaning. Domain state stays in the app.",

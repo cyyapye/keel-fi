@@ -5,8 +5,11 @@ import { cn } from "../lib/utils";
 export function RecordGroup({
   className,
   layout = "rows",
+  children,
   ...props
-}: ComponentProps<"div"> & { layout?: "rows" | "disclosures" }) {
+}: ComponentProps<"div"> & {
+  layout?: "rows" | "disclosures" | "value-changes";
+}) {
   return (
     <div
       role="list"
@@ -14,9 +17,16 @@ export function RecordGroup({
       className={cn(
         "record-group",
         layout === "disclosures" && "record-group--disclosures",
+        layout === "value-changes" && "record-group--value-changes",
         className,
       )}
-    />
+    >
+      {layout === "value-changes" ? (
+        <div className="record-group__value-changes">{children}</div>
+      ) : (
+        children
+      )}
+    </div>
   );
 }
 

@@ -1,15 +1,27 @@
+import { discoveryGroups } from "../e2e/ui-catalogue/discovery-routes";
+import thumbnailFiles from "../e2e/ui-catalogue/journey-thumbnails/routes.json";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
-import { buildUiCatalogue, sampleFilingAsset } from "./ui-catalogue";
+import {
+  buildUiCatalogue,
+  catalogueSourceAssets,
+  catalogueContentType,
+  catalogueThumbnailAssets,
+} from "./ui-catalogue";
 import { buildUiGuide, guideIndex } from "./ui-guide";
 
 const repository = resolve(import.meta.dirname, "..");
 
 export async function catalogueAssets() {
   const guide = buildUiGuide();
-  return new Map([
+  return new Map<string, string | Buffer>([
     ["/ui/index.html", await buildUiCatalogue()],
-    await sampleFilingAsset(),
+    ...(await catalogueSourceAssets()),
+    ...(await catalogueThumbnailAssets()),
+    [
+      "/ui/journeys.json",
+      JSON.stringify({ groups: discoveryGroups, thumbnails: thumbnailFiles }),
+    ],
     ["/ui/agent-index.json", JSON.stringify(guideIndex(guide), null, 2)],
     ...guide.entries.map((entry): [string, string] => [
       entry.reference,
@@ -30,6 +42,7 @@ export function uiCataloguePlugin(): Plugin {
         "e2e/ui-catalogue",
         "docs/product",
         "scripts/ui-guide.ts",
+        "scripts/journey-component-index.ts",
         "scripts/ui-catalogue.ts",
       ].map((path) => resolve(repository, path));
       server.watcher.add(roots);
@@ -57,9 +70,7 @@ export function uiCataloguePlugin(): Plugin {
             const assets = await pending;
             const asset = assets.get(path === "/ui/" ? "/ui/index.html" : path);
             response.writeHead(asset === undefined ? 404 : 200, {
-              "Content-Type": path.endsWith(".json")
-                ? "application/json; charset=utf-8"
-                : "text/html; charset=utf-8",
+              "Content-Type": catalogueContentType(path),
               "Cache-Control": "no-store",
             });
             response.end(asset ?? "Catalogue reference not found.");

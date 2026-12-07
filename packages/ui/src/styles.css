@@ -29,6 +29,8 @@
   --text-sm: 12px;
   --text-body: 14px;
   --text-supporting: 13px;
+  --text-lead: clamp(1.125rem, 2vw, 1.25rem);
+  --text-value: clamp(1.375rem, 2.4vw, 1.5rem);
   --text-title: clamp(42px, 5vw, 60px);
 }
 
@@ -824,9 +826,77 @@ h3 {
   color: var(--ink);
 }
 
+.value-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink);
+  font-size: var(--text-value);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.value-change > div {
+  max-width: 100%;
+}
+
+.value-change dd {
+  overflow-wrap: anywhere;
+}
+
+.value-change > div:first-child dd {
+  padding: var(--space-1) var(--space-4) var(--space-1) var(--space-2);
+  color: color-mix(in srgb, var(--ink) 80%, var(--canvas));
+  background: var(--line-soft);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--space-2)) 0,
+    100% 50%,
+    calc(100% - var(--space-2)) 100%,
+    0 100%
+  );
+}
+
+.value-change[data-size="row"] {
+  font-size: inherit;
+}
+
 :where(.stat__detail) {
   color: var(--muted);
   font-size: 8px;
+}
+
+/* A highlighted amount and the facts that qualify it. */
+.stat[data-variant="financial"] {
+  overflow-wrap: anywhere;
+}
+
+.stat[data-variant="financial"] > * + * {
+  margin-block-start: var(--space-2);
+}
+
+.stat[data-variant="financial"] > .stat__label {
+  margin: 0;
+  color: var(--stat-detail-ink, var(--muted));
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.stat[data-variant="financial"] > .stat__value {
+  color: inherit;
+  font-size: var(--text-value);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat[data-variant="financial"] > .stat__detail {
+  color: var(--stat-detail-ink, var(--muted));
+  font-style: normal;
+  font-size: var(--text-supporting);
+  font-weight: 400;
+  line-height: 1.5;
 }
 
 .section-heading--with-stat {
@@ -2257,6 +2327,67 @@ h3 {
 .record-group > .record-row:nth-child(odd) {
   background: var(--wash);
 }
+.record-group--value-changes {
+  padding: 0;
+}
+
+.record-group__value-changes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(38%) fit-content(38%);
+  column-gap: var(--space-2);
+}
+
+.record-group__value-changes > .record-row {
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  padding-inline: var(--space-4);
+}
+
+.record-group__value-changes > .record-row:nth-child(odd) {
+  background: var(--wash);
+}
+
+.record-group__value-changes .record-row__identity {
+  grid-row: auto;
+}
+
+.record-group__value-changes .record-row__value {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 2 / -1;
+  align-items: center;
+  min-width: 0;
+  max-width: none;
+}
+
+.record-group__value-changes .record-row__value > :not(.value-change) {
+  grid-column: 2;
+}
+
+.record-group__value-changes .value-change {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+}
+
+@container (max-width: 380px) {
+  .record-group__value-changes {
+    grid-template-columns:
+      fit-content(calc((100% - var(--space-2)) / 2))
+      fit-content(calc((100% - var(--space-2)) / 2))
+      minmax(0, 1fr);
+  }
+
+  .record-group__value-changes .record-row__identity {
+    grid-column: 1 / -1;
+  }
+
+  .record-group__value-changes .record-row__value {
+    grid-column: 1 / 3;
+  }
+}
+
 .record-group--disclosures {
   padding-inline: 0;
 }

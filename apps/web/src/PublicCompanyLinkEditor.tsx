@@ -23,12 +23,21 @@ import {
   approvePublicCompanyRecommendation,
 } from "./api";
 
+const publicLinkActions = {
+  load: loadPublicCompanyLinks,
+  review: reviewPublicCompanyLink,
+  recommend: recommendPublicCompanyLink,
+  approve: approvePublicCompanyRecommendation,
+};
+
 function ManualPublicCompanyLinkEditor({
   exposureId,
   onSaved,
+  actions,
 }: {
   exposureId: string;
   onSaved: () => void;
+  actions: typeof publicLinkActions;
 }) {
   const [catalog, setCatalog] = useState<PublicCompanyLinkCatalog | null>(null);
   const selectedExposureId = exposureId;
@@ -42,7 +51,8 @@ function ManualPublicCompanyLinkEditor({
 
   useEffect(() => {
     const abort = new AbortController();
-    void loadPublicCompanyLinks(abort.signal)
+    void actions
+      .load(abort.signal)
       .then((result) => {
         setCatalog(result);
         const selected = result.securities.find(
@@ -59,7 +69,7 @@ function ManualPublicCompanyLinkEditor({
           );
       });
     return () => abort.abort();
-  }, [exposureId]);
+  }, [exposureId, actions]);
 
   const security = catalog?.securities.find(
     (item) => item.exposureId === selectedExposureId,
@@ -93,8 +103,8 @@ function ManualPublicCompanyLinkEditor({
     setBusy(true);
     setError(null);
     try {
-      await reviewPublicCompanyLink(preview);
-      const next = await loadPublicCompanyLinks();
+      await actions.review(preview);
+      const next = await actions.load();
       setCatalog(next);
       setPreview(null);
       setSaved(true);
@@ -211,13 +221,19 @@ function ManualPublicCompanyLinkEditor({
 export function PublicCompanyLinkEditor({
   exposureId,
   returnPositionId,
+  positionHref,
+  actions = publicLinkActions,
 }: {
   exposureId: string;
   returnPositionId?: string;
+  positionHref?: string;
+  actions?: typeof publicLinkActions;
 }) {
-  const returnHref = returnPositionId
-    ? `/holdings?position=${encodeURIComponent(returnPositionId)}`
-    : "/holdings";
+  const returnHref =
+    positionHref ??
+    (returnPositionId
+      ? `/holdings?position=${encodeURIComponent(returnPositionId)}`
+      : "/holdings");
   const [catalog, setCatalog] = useState<PublicCompanyLinkCatalog | null>(null);
   const [match, setMatch] = useState<PublicCompanyMatch | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -228,7 +244,7 @@ export function PublicCompanyLinkEditor({
   const lookup = useRef<Promise<PublicCompanyMatch> | null>(null);
   useEffect(() => {
     let active = true;
-    initial.current ??= loadPublicCompanyLinks();
+    initial.current ??= actions.load();
     void initial.current
       .then(async (result) => {
         if (!active) return;
@@ -237,7 +253,7 @@ export function PublicCompanyLinkEditor({
           (item) => item.exposureId === exposureId,
         );
         if (security && security.companyId === null) {
-          lookup.current ??= recommendPublicCompanyLink(exposureId);
+          lookup.current ??= actions.recommend(exposureId);
           const recommendation = await lookup.current;
           if (active) setMatch(recommendation);
         }
@@ -256,7 +272,7 @@ export function PublicCompanyLinkEditor({
     return () => {
       active = false;
     };
-  }, [exposureId]);
+  }, [exposureId, actions]);
   const security = catalog?.securities.find(
     (item) => item.exposureId === exposureId,
   );
@@ -267,9 +283,9 @@ export function PublicCompanyLinkEditor({
     setLoading(true);
     setError(null);
     try {
-      const next = await loadPublicCompanyLinks();
+      const next = await actions.load();
       setCatalog(next);
-      setMatch(await recommendPublicCompanyLink(exposureId));
+      setMatch(await actions.recommend(exposureId));
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -285,7 +301,7 @@ export function PublicCompanyLinkEditor({
     setBusy(true);
     setError(null);
     try {
-      const receipt = await approvePublicCompanyRecommendation(match.id);
+      const receipt = await actions.approve(match.id);
       setCatalog((current) =>
         current === null
           ? null
@@ -340,6 +356,7 @@ export function PublicCompanyLinkEditor({
       ) : manual ? (
         <>
           <ManualPublicCompanyLinkEditor
+            actions={actions}
             exposureId={exposureId}
             onSaved={() => {
               setManual(false);

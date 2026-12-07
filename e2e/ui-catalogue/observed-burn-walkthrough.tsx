@@ -1,14 +1,7 @@
-import {
-  ActionGroup,
-  Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  DisclosureIndicator,
-  Screen,
-  SectionHeader,
-  TextLink,
-} from "@keel/ui";
+import { ScopeReference } from "./scope-reference";
+import { journeyScope, monitoringScope } from "./journey-scope";
+import { CaptureControls } from "./capture-controls";
+import { ActionGroup, Button, Screen, SectionHeader, TextLink } from "@keel/ui";
 import { useEffect, useRef, useState } from "react";
 
 import { ObservedCashFlow } from "../../apps/web/src/ObservedCashFlow";
@@ -40,85 +33,91 @@ export function ObservedBurnWalkthrough() {
   const area = overview ? "Overview" : "Scenarios";
   const comparisonBase = example.comparisonBase();
   return (
-    <section aria-label={area + " capture"} ref={screenRegion} tabIndex={-1}>
-      <Screen>
-        <SectionHeader
-          title={area}
-          description={
-            screen === "august"
-              ? "Aug 15, 2026 · Synthetic observation"
-              : "Nov 15, 2026 · Later reviewed observation"
-          }
-          descriptionPlacement="title-group"
-        />
-        {!overview && comparisonBase && (
+    <>
+      <ScopeReference
+        scope={overview ? monitoringScope : journeyScope("observed-burn")!}
+      />
+      {(overview || example.canOpenLaterObservation()) && (
+        <CaptureControls key={screen}>
+          {!overview && example.canOpenLaterObservation() && (
+            <ActionGroup>
+              <Button onClick={laterOverview}>
+                {screen === "august"
+                  ? "Continue capture to the later Overview"
+                  : "Return to the later Overview"}
+              </Button>
+            </ActionGroup>
+          )}
           <p className="catalogue-note">
-            Capture context · Compare burn uses version {comparisonBase.source}.
-            Plan inputs show the current saved version {comparisonBase.saved}.
+            The sample starts with May–July spending. Save the reviewed amounts
+            to continue to Overview and compare the plan with August–October
+            spending. In Keel, open Overview separately.
           </p>
-        )}
-        {overview ? (
-          <PlanActualMonitoring
-            requests={example.monitoringRequests}
-            onNavigate={(route) => {
-              if (route === "scenarios") setScreen("november");
-            }}
+          {overview && (
+            <TextLink onClick={() => setScreen("november")}>
+              Return to Scenarios
+            </TextLink>
+          )}
+          <p className="catalogue-note">
+            Product reference · Scenarios and Overview · ObservedCashFlow,
+            PlanInputsEditor and PlanActualMonitoring at 32ee1909.
+          </p>
+        </CaptureControls>
+      )}
+      <section aria-label={area + " capture"} ref={screenRegion} tabIndex={-1}>
+        <Screen>
+          <SectionHeader
+            title={area}
+            description={
+              screen === "august"
+                ? "Aug 15, 2026 · Synthetic observation"
+                : "Nov 15, 2026 · Later reviewed observation"
+            }
+            descriptionPlacement="title-group"
           />
-        ) : (
-          <>
-            {example.hasProposal() && (
-              <ObservedCashFlow
-                requests={example.cashFlowRequests}
-                reloadKey={saves}
-                onPreparePlanDraft={(next) => {
-                  setSuggestion(next);
-                  setSuggestionVersion((version) => version + 1);
-                }}
-              />
-            )}
-            <PlanInputsEditor
-              requests={example.planRequests}
-              suggestion={suggestion}
-              suggestionVersion={suggestionVersion}
-              onSaved={() => {
-                setSuggestion(null);
-                setSaves((count) => count + 1);
-                return Promise.resolve();
+          {!overview && comparisonBase && (
+            <p className="catalogue-note">
+              Capture context · Compare burn uses version{" "}
+              {comparisonBase.source}. Plan inputs show the current saved
+              version {comparisonBase.saved}.
+            </p>
+          )}
+          {overview ? (
+            /* @journey-screen observed-burn@overview | Monitor actuals */
+            <PlanActualMonitoring
+              requests={example.monitoringRequests}
+              onNavigate={(route) => {
+                if (route === "scenarios") setScreen("november");
               }}
             />
-            {example.canOpenLaterObservation() && (
-              <ActionGroup>
-                <Button onClick={laterOverview}>
-                  {screen === "august"
-                    ? "Continue capture to the later Overview"
-                    : "Return to the later Overview"}
-                </Button>
-              </ActionGroup>
-            )}
-          </>
-        )}
-        <Collapsible>
-          <CollapsibleTrigger layout="inline">
-            Capture controls and source <DisclosureIndicator />
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <p className="catalogue-note">
-              The sample starts with May–July spending. Save the reviewed
-              amounts to continue to Overview and compare the plan with
-              August–October spending. In Keel, open Overview separately.
-            </p>
-            {overview && (
-              <TextLink onClick={() => setScreen("november")}>
-                Return to Scenarios
-              </TextLink>
-            )}
-            <p className="catalogue-note">
-              Product reference · Scenarios and Overview · ObservedCashFlow,
-              PlanInputsEditor and PlanActualMonitoring at 32ee1909.
-            </p>
-          </CollapsibleContent>
-        </Collapsible>
-      </Screen>
-    </section>
+          ) : (
+            <>
+              {example.hasProposal() && (
+                /* @journey-screen observed-burn | Review spending */
+                <ObservedCashFlow
+                  requests={example.cashFlowRequests}
+                  reloadKey={saves}
+                  onPreparePlanDraft={(next) => {
+                    setSuggestion(next);
+                    setSuggestionVersion((version) => version + 1);
+                  }}
+                />
+              )}
+              {/* @journey observed-burn | Edit or save the draft */}
+              <PlanInputsEditor
+                requests={example.planRequests}
+                suggestion={suggestion}
+                suggestionVersion={suggestionVersion}
+                onSaved={() => {
+                  setSuggestion(null);
+                  setSaves((count) => count + 1);
+                  return Promise.resolve();
+                }}
+              />
+            </>
+          )}
+        </Screen>
+      </section>
+    </>
   );
 }

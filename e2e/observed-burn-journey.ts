@@ -99,6 +99,9 @@ export async function expectEditedBurnDraftKeepsItsOwnVersion(page: Page) {
   await expect(editor.getByRole("status")).toHaveText(
     "Plan saved with forecast version 4.",
   );
+  await expect(page.getByRole("button", { name: "Demo controls" })).toHaveCount(
+    0,
+  );
   await expect(
     page.getByRole("button", {
       name: "Continue capture to the later Overview",
@@ -123,6 +126,7 @@ export async function expectEditedBurnDraftKeepsItsOwnVersion(page: Page) {
   await flow.getByRole("button", { name: "Prepare plan draft" }).click();
   await expect(household).toHaveValue("8,000");
   await save.click();
+  await page.getByRole("button", { name: "Demo controls" }).click();
   const later = page.getByRole("button", {
     name: "Continue capture to the later Overview",
   });

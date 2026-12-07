@@ -66,18 +66,19 @@ const timestamp = (value: string | null) =>
         minute: "2-digit",
       }).format(new Date(value))
     : "Not captured";
+type HistoryRequest = typeof requestKeel;
+export type HistoryView = "activity" | "account" | "lots";
+
 async function read<T extends z.ZodType>(
   path: string,
   query: URLSearchParams,
   schema: T,
   signal: AbortSignal,
+  request: HistoryRequest,
 ): Promise<z.output<T>> {
-  const response = await requestKeel(
-    "/api/v1/" + path + "?" + query.toString(),
-    {
-      signal,
-    },
-  );
+  const response = await request("/api/v1/" + path + "?" + query.toString(), {
+    signal,
+  });
   if (!response.ok)
     throw new Error(
       response.status === 409
@@ -91,6 +92,7 @@ function useHistoryRead<S extends z.ZodType>(
   query: string,
   schema: S,
   revision: string,
+  request: HistoryRequest,
 ) {
   const key = JSON.stringify([path, query, revision]);
   const [state, setState] = useState<{
@@ -101,7 +103,7 @@ function useHistoryRead<S extends z.ZodType>(
   useEffect(() => {
     if (path === null) return;
     const controller = new AbortController();
-    read(path, new URLSearchParams(query), schema, controller.signal)
+    read(path, new URLSearchParams(query), schema, controller.signal, request)
       .then((data) => {
         if (!controller.signal.aborted) setState({ key, data, error: null });
       })
@@ -117,7 +119,7 @@ function useHistoryRead<S extends z.ZodType>(
           });
       });
     return () => controller.abort();
-  }, [key, path, query, schema]);
+  }, [key, path, query, schema, request]);
   return {
     data: state.key === key ? state.data : null,
     error: state.key === key ? state.error : null,
@@ -415,7 +417,13 @@ const headings: Partial<Record<InvestmentReconciliation["status"], string>> = {
 export function InvestmentHistory({
   positionId,
   snapshotId,
+  request = requestKeel,
+  view,
+  onViewChange,
 }: {
+  request?: HistoryRequest;
+  view?: HistoryView;
+  onViewChange?: (view: HistoryView) => void;
   positionId: string;
   snapshotId?: string | undefined;
 }) {
@@ -426,11 +434,18 @@ export function InvestmentHistory({
     new URLSearchParams({ positionId }).toString(),
     InvestmentReconciliationSchema,
     refreshKey,
+    request,
   );
   const reconciliation = reconciliationRead.data,
     initialError = reconciliationRead.error;
-  const [tab, setTab] = useState("activity");
-  const [account, setAccount] = useState(false);
+  const [localView, setLocalView] = useState<HistoryView>("activity");
+  const activeView = view ?? localView;
+  const account = activeView === "account";
+  const tab = activeView === "lots" ? "lots" : "activity";
+  const changeView = (next: HistoryView) => {
+    setLocalView(next);
+    onViewChange?.(next);
+  };
   const [type, setType] = useState("all");
   const [draftType, setDraftType] = useState("all");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -469,6 +484,7 @@ export function InvestmentHistory({
     queryString,
     HistoryPageSchema,
     refreshKey,
+    request,
   );
   const mismatched =
     pageRead.data &&
@@ -554,14 +570,21 @@ export function InvestmentHistory({
           <Tabs
             value={tab}
             onValueChange={(value) => {
-              setTab(String(value));
+              changeView(
+                value === "lots" ? "lots" : account ? "account" : "activity",
+              );
               setFiltersOpen(false);
               reset();
             }}
           >
             <div className="investment-history__viewbar">
               <TabsList variant="line" aria-label="Investment history views">
-                <TabsTrigger value="activity">
+                <TabsTrigger
+                  value="activity"
+                  onClick={() => {
+                    if (activeView === "activity") onViewChange?.("activity");
+                  }}
+                >
                   {account ? "Account activity" : "Activity"}
                 </TabsTrigger>
                 {!account && <TabsTrigger value="lots">Tax lots</TabsTrigger>}
@@ -569,8 +592,7 @@ export function InvestmentHistory({
               <Button
                 tone="quiet"
                 onClick={() => {
-                  setAccount((v) => !v);
-                  setTab("activity");
+                  changeView(account ? "activity" : "account");
                   setFiltersOpen(false);
                   clearFilters();
                 }}

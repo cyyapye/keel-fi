@@ -74,6 +74,10 @@ library.
 
 ## Type and spacing hierarchy
 
+In a journey, let `PageHeader` own the spacing between its eyebrow, title and
+description. Catalog layout styles may position the whole header. Its internal
+spacing should match the same header in the app.
+
 Use `SectionHeader` for sibling groups with the same visual role; select its
 heading level for document structure. Use `Text variant="primary"` for the
 principal fact within a group, ordinary `Text` for related values,
@@ -109,6 +113,14 @@ supporting role, and formation date/place with a masked identifier on one small
 muted line. Let that line wrap naturally on mobile. Do not repeat “held by”,
 “formed” or “ending” when the context and values already establish the meaning.
 
+For a highlighted financial metric, use `Stat variant="financial"` with a 12px
+label, a bold responsive 22–24px value and 13px supporting facts. Keep 8px
+between label, value and optional detail. Next payment and Latest GP mark use
+this same hierarchy. Keep the unit, dated source or comparison with the amount
+it qualifies. Omit empty detail. Ordinary labeled facts keep their DataList
+treatment. The owner selected A at `905517da` with a larger bold value and
+matching payment and GP mark spacing for the local catalogue and shared pattern.
+
 Stat supplies block layout and 8px between value, label and detail; inline stats
 keep the same separation horizontally. Existing domain compositions may override
 that rhythm. MetricCard eyebrows use the same faint tone as Keel's other
@@ -122,6 +134,25 @@ The line-chart example follows Keel's existing chart treatment: 2.5px line,
 outlined points, readable ticks and hover/tap/keyboard details. ChartContainer
 provides the shared surface and tooltip; chart-specific marks remain composition
 properties rather than changing every chart type globally.
+
+## Value changes
+
+Use `ValueChange` for two ordered values of the same fact. The earlier value has
+a light neutral fill pointing toward the darker, plain next value. Both amounts
+have the same type size and wrap in reading order. Supply formatted values and
+accessible terms that describe their state. A pending report compares current
+and reported values. An applied report compares previous and applied values.
+After Ignore, show the retained value and identify the declined report
+separately.
+
+Use the prominent size for a focal comparison and `size="row"` for a ledger or
+compact list. Balance History compares previous and new recorded balances,
+independently of any accepted override. A first observation stands alone.
+Distinguish an unavailable observation from zero. Recent history shows one
+amount when both values round to the same compact text. Full history keeps both
+exact values in the account currency. See the live examples under
+[Data & layout](/ui/#display) and
+[Cash account history](/ui/#journeys/cash-history).
 
 ## Alternating record rows
 
@@ -143,11 +174,30 @@ shaded row; each group starts its alternation again. Do not apply this treatment
 to every disclosure. Use the existing `RecordItem` for standalone records with
 richer expanded content.
 
+Use `RecordGroup layout="value-changes"` with `RecordRow` and
+`ValueChange size="row"` for dated comparisons. Each group shares content-sized
+previous and next columns. Right-align tabular amounts so the digits and the
+pointed fills line up across entries. Center the dates and comparisons in each
+wide row. Move the date above both amounts when the group is narrow. Place a
+single recorded amount in the next column and put any first-recorded note with
+the date. Use the same alternating wash inside an account disclosure. Its
+transparency lets the wash add contrast on both the canvas and a shaded parent.
+See [Cash account history](/ui/#journeys/cash-history).
+
 Use `RecordGroup layout="disclosures"` for a list of comparable disclosure
 summaries, such as company exposures. Give each `Collapsible` a list item role.
 The odd summaries are shaded when there is more than one result. Expanded
 content has its own surface. Keep headings, controls and pagination outside the
 group.
+
+In Holdings journeys, Cash and Exposures share the shipped section-heading
+hierarchy. Render the Exposures heading and summary with
+`HoldingsExposureSection`. Count each legal position once and exclude cash. Use
+**Known total** when some positions lack a value. A reported zero counts as a
+valued position. Use `ExposureTabs` for **All exposures** and **Needs
+resolution**. With multiple exposures, use `ExposureValueSort` to sort both the
+companies and their positions. Its accessible name announces the current order
+and what the next click will do.
 
 Within a public exposure, promote the account name and show a shared dated price
 once. Keep legal vehicles distinct in private or combined exposures. Label an
@@ -309,6 +359,111 @@ rows; it is not a production-scale proof.
 
 ## Verification and enforcement
 
+Use the UI catalogue as the source of truth for journey styling and for
+implementing those journeys in the app. When two journeys show the same product
+screen, carry its documented components, heading roles, spacing and control
+placement across both. Record an approved variation here and in the affected
+catalogue examples before using it in the app.
+
+Every journey that opens Portfolio Watch shows the full Watch header. The
+reference is `/ui/#journeys/evidence-watch`. Start with “Portfolio Watch” and
+“Public news and updates for your private holdings.” Follow with the heading for
+the active list and its Unread, Decisions and All updates filters. Use this same
+composition for the closing-price journey and each of its filter routes. Keep
+the journey's own task title outside the Watch screen. Each report supplies its
+own facts and applicable actions.
+
+Watch news, filings and closing prices share the Evidence Watch row layout.
+Place the company and available source above the headline, show the relevant
+dates below it, and align actions in the same place. Use the reference headline
+size at each breakpoint (19px on desktop, 18px on phone). News can include the
+reported event and its publication and discovery dates. A filing links to the
+document and identifies the filing type and share class when known. A closing
+price shows its price per share and trading date, with a valuation review action
+when a decision is due.
+
+Use the same outlined action in the Watch row to open a review. “Review
+decision” opens the selected report in Evidence. “Review valuation” opens the
+closing-price comparison for the eligible positions. Preserve the link or button
+semantics appropriate to each destination. A review action already communicates
+that a decision is needed. Omit the redundant “Decision needed” label beside it.
+Keep substantive statuses, Evidence badges, counts and decision outcomes.
+Separate multiline Watch reports with a quiet, thin divider so each headline,
+source, date and action read together. Use alternating fills for dense Cash
+history rows where the eye tracks a date across aligned amount columns.
+
+In catalogue Watch captures, keep every pending decision in Unread and
+Decisions, even when an older personal read receipt exists. Its review action is
+available in all three filters. Omit both per-row read actions until the
+decision resolves. Then use its existing personal read status. Opening a source
+or visiting review preserves both the decision and the personal receipt. Link a
+sourced headline directly to its matching document in a new tab. For a mapped
+statement use the same destination as its Evidence citation. Keep a headline
+plain when that source has no available document.
+
+In Unread, offer the quiet “Mark N updates read” action when at least two
+ordinary or resolved unread items are eligible. Place it immediately after the
+three filters in the section header, outside the named filter group. Keep it
+with the filters when the header wraps above the updates. Count only eligible
+items and update their personal read state together. Keep Unread selected and
+return keyboard focus to its button. Keep the selected filter and read receipts
+on reload. Use `watchTriage`, `WatchReadAction` and the `PortfolioWatchScreen`
+bulk action across the catalogue journeys. The shipped Watch application keeps
+its existing read behavior pending a separate rollout.
+
+When the Watch Unread filter reaches zero, use the Evidence Watch empty state in
+every journey. Show its icon and “No unread updates” heading, followed by “Read
+news is available in All updates.” The Decisions filter has its own outcomes and
+actions, including a return to Holdings when applicable.
+
+The
+[Apply / Ignore proposal](/ui/#journeys/evidence-review/proposals/apply-ignore)
+uses the Evidence Inbox header and standard Evidence report card for one mapped
+position. In both mapped Evidence catalogue examples, lead with the named legal
+position and its value change. Place the supporting statement directly beneath
+the comparison, before decision actions. Use `StatementCitation` for a single
+readable statement title and its effective date. A title with an accessible
+source document is a native `TextLink` opening that specific document in a new
+tab, so the review and its outcome stay in place. If no document is available,
+show the citation as text. Keep retrieval metadata secondary. Preserve this
+citation in pending, applied and ignored states. A statement shows its own
+position, date and reported value. Keel’s prior or retained value belongs in the
+review.
+
+Use the lead type role for the position and the same 22–24px value role on both
+sides of the comparison. The current amount sits on a muted grey shape pointing
+toward the darker, plain reported amount. Both are borderless and undecorated,
+with screen-reader labels appropriate to the decision state. Use body text for
+the source and effective date and supporting text for retrieval. The retained
+current amount after Ignore uses the same value size. The two-action example
+offers Apply and Ignore. Omit numerical confidence, forecast impact, snapshot
+guidance and the review-policy paragraph. A failed decision keeps the report
+pending and allows a retry. Each outcome shows the resulting position value. On
+Ignore, show the retained current value first and label the declined report
+separately. The owner approved the mapped card and lighter comparison at
+`fcb8b08b`. Apply and Ignore remain catalogue-only for this scoped case. The
+[shipped report review](/ui/#journeys/evidence-review) continues to show the
+actions applicable to each report.
+
+Use one shared `CaptureControls` disclosure labelled **Demo controls** for
+catalogue-only actions that advance a simulated event or date, switch fixture
+data, inject a failure or reset an example. Place it on its own left-aligned
+line after journey navigation and context, immediately above the captured
+screen. Preserve that order in the DOM, keyboard sequence and both viewport
+layouts. Start closed. Source notes may accompany the actions. Omit the
+disclosure in a state with no demo action. Keep product inputs, review actions
+and navigation inside their screen. A reset that removes its focused control
+should close the disclosure and return focus to its trigger.
+
+When a journey opens a holding position, use the standard position screen with
+its position title, return link to the originating view and shared value
+summary. A valuation journey lands at the valuation section of that screen. The
+closing-price and GP journeys use the same position presentation. Show the
+selected valuation basis and its supporting source, date and shares when known.
+An observed close can appear alongside a selected GP estimate. Keep the
+distinction visible. Use the same position header and return behavior for
+journeys that open linked records, investment terms or fees on that position.
+
 Both `make lint` and CI's `make lint-typecheck` run `pnpm lint:css` over CSS
 files in the web app, shared UI and executable catalogue. Use the theme's
 `--space-*` and `--text-*` tokens. Matching px values and rem equivalents at the
@@ -382,14 +537,86 @@ API/D1 browser flow covers automatic matching, selected corrections, failed
 saves and status checks on desktop/mobile. Generated component guidance stays
 unchanged because the reused control contracts are unchanged.
 
+## Journey screen scope
+
+Keep each journey together. Inside each step, identify the product screen and
+the scope of the example. A full-screen capture renders the complete product
+screen. A component excerpt names the part shown. A walkthrough or note explains
+a task with synthetic or abbreviated screens. A proposal shows the design under
+consideration, including a design approved for implementation. Link to the
+complete product screen when a real entry exists. Name the actual destination
+when the app requires choosing a position or another record first. Keep the
+behavior status separate from the example scope.
+
+## Journey discovery thumbnails
+
+The owner approved catalogue-wide journey and step search with clickable
+thumbnails, following the verified Cash and Watch → Evidence prototype at
+`51fab37f6ffaff2022ccaa0916b469e04547c999`. Capture each linked state with
+synthetic data. Link its thumbnail and caption together to that exact state.
+Caption the thumbnail with the step action. Keep the screen, example scope and
+product status searchable and available in the step and machine index. Find
+component references in the step details and the Component index. Show Proposal
+once beside the title of a journey made entirely of proposed steps. In mixed
+journeys label the proposed steps beside their captions. Determine the journey’s
+status from all its steps and alternate branches before applying search. Keep
+Approved for implementation visible on the specific approved step. Keep
+alternate states and branches distinct from the ordered path.
+
+Use search and thumbnail strips as the journey index. Include product area names
+and familiar task names as search terms so people can find a journey by either.
+Keep existing step addresses valid for bookmarks and return links.
+
+The IPO listing’s “Review valuation” and “Review from Watch” thumbnails open the
+Valuation source example at the first $50/share close. Each link carries its
+example context through decisions, navigation and reload. The sequential Watch
+walkthrough keeps its own closing price, read state and source decision. Its
+review requires a closing price and its Decisions entry requires a pending
+decision.
+
+Show the whole sequence when it fits. When it overflows, scroll horizontally
+within the journey row and show the leading edge of the next thumbnail. Support
+pointer, touch and keyboard navigation through the row so the final thumbnail
+can come fully into view.
+
+## Journey component references
+
+Generate both directions of each component reference from the named product
+screen and its rendered example. Identify the shared components used by the
+task, including controls that appear only for a particular decision, draft,
+error or result. Keep catalogue navigation and fixture controls outside the
+screen’s usage. A note, excerpt or proposal keeps its own scope when it links to
+a component. Check every registered route for a screen owner, and check required
+controls against their actual render. The Source selector in the GP price-source
+review links to Select and back to that review.
+
+In a journey fixture, place an `@journey-screen <step IDs> | <description>`
+comment immediately before the JSX for that screen or state. The catalogue build
+follows the real component calls and local JSX expressions from that point to
+`@keel/ui`. Use `@journey <step IDs> | <state>` for a conditional action or
+state. Nested state markers have their own entries. Valuation routes share named
+families where they render the same composition. Use a separate marker for a
+control limited to one action or branch.
+
 ## Journey references
 
 The synthetic `/ui/#journeys` reference surface sits alongside the existing
 component examples. `e2e/ui-catalogue/journey-spec.ts` owns versioned stable
-step IDs, action edges, source references and component names, separate from the
-shared component catalogue manifest. The first journey follows portfolio →
-company exposure → holding position → reported activity/tax lots → company.
-Adjacent product areas are orientation-only, not audited cross-area workflows.
+step IDs, action edges and source references, separate from the shared component
+catalogue manifest. The ownership journey starts at Overview’s native **Top 10
+holdings** chart. Selecting a company bar opens its expanded group in Holdings.
+**View holdings** opens the general list. The catalogue reuses both product
+components with synthetic positions. Reserve one trailing action column across a
+group when only some positions link to detail. The walkthrough continues through
+Brokerage A to the shipped brokerage position workspace. The Position step opens
+its summary with Activity selected. Activity and Tax lots focus the
+corresponding tabs inside that same position. Mount all three in the product’s
+Holdings screen so the back link spacing, section rules and tab styling match.
+Use the shared investment history for trade filters, account scope, source
+disclosures, lot sorting and coverage. The missing-lots example keeps the
+reported position quantity and basis. The catalogue supplies synthetic history
+reads in memory. Adjacent product areas are orientation-only, not audited
+cross-area workflows.
 
 The heading on each journey step reports the status of the **product behavior
 shown**. `e2e/ui-catalogue/journey-status.ts` binds the step to its scope and
@@ -490,10 +717,10 @@ landing-hierarchy proposal. Planning has its own exact approval below.
 For an unambiguous record with exactly one detail destination, make its existing
 native link/button cover the row: one action and one keyboard stop, with an
 aria-hidden trailing chevron. Keep real destinations as links and local demo
-actions as buttons. The catalogue demonstrates this in Portfolio exposure,
-Brokerage A, Drill into details, and Alternating record rows. Do not extend this
-treatment to context-only records, inline expansion, multiple independent
-actions, or distinct Review sources and Activity/Tax lots controls.
+actions as buttons. The catalogue demonstrates this in Brokerage A, Drill into
+details, and Alternating record rows. Do not extend this treatment to
+context-only records, inline expansion, multiple independent actions, or
+distinct Review sources and Activity/Tax lots controls.
 
 ### Approved Planning screen walkthrough
 

@@ -1,234 +1,181 @@
 import { useEffect, useRef, useState } from "react";
+import { ActionGroup, Button, FormMessage, Notice, Text } from "@keel/ui";
 import {
-  EmptyState,
-  ActionGroup,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsContent,
-  Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  DisclosureIndicator,
-  FormMessage,
-  PageHeader,
-  Panel,
-  RecordItem,
-  SectionHeader,
-  Stat,
-  StatGroup,
-  TextLink,
-} from "@keel/ui";
-let demoDecision: "pending" | "applied" | "ignored" = "pending";
-export function EvidenceWalkthrough({ stepId }: { stepId: string }) {
-  const evidence = true;
-  const [view, View] = useState<"report" | "inbox" | "history">("report");
-  const [decision, Decision] = useState(demoDecision);
-  const applied = decision === "applied";
-  const [busy, B] = useState(false),
-    [error, E] = useState(""),
-    [fail, F] = useState(false);
+  EvidenceInboxHeader,
+  EvidenceReportBody,
+  EvidenceReportLayout,
+  EvidenceValueChange,
+} from "../../apps/web/src/EvidenceReportLayout";
+import { CaptureControls } from "./capture-controls";
+import { markReport, northstarStatement } from "./watch-evidence-reports";
 
-  useEffect(() => {
-    if (decision !== "pending") heading.current?.focus();
-  }, [decision]);
-  const heading = useRef<HTMLDivElement>(null);
+type Decision = "pending" | "applied" | "ignored";
+let exampleDecision: Decision = "pending";
+const report = {
+  ...markReport,
+  id: "northstar-brokerage-a-statement",
+  companyName: "Northstar Robotics",
+  sources: [northstarStatement.title],
+  headline: "Revised position value · Brokerage A",
+};
+
+export function EvidenceWalkthrough() {
+  const [decision, setDecision] = useState<Decision>(exampleDecision);
+  const [saving, setSaving] = useState<"applied" | "ignored" | null>(null);
+  const [failed, setFailed] = useState<"applied" | "ignored" | null>(null);
+  const apply = useRef<HTMLButtonElement>(null);
+  const ignore = useRef<HTMLButtonElement>(null);
+  const [failNext, setFailNext] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const result = useRef<HTMLDivElement>(null);
+  const pending = decision === "pending";
+  const busy = saving !== null;
   useEffect(
     () => () => {
-      if (timer.current) clearTimeout(timer.current);
+      if (timer.current !== null) clearTimeout(timer.current);
     },
     [],
   );
   useEffect(() => {
-    heading.current?.focus();
-  }, [stepId]);
-  function save(kind: "ignore" | "apply") {
-    if (busy) return;
-    B(true);
-    E("");
+    if (!pending) result.current?.focus();
+  }, [pending]);
+
+  useEffect(() => {
+    if (failed === "applied") apply.current?.focus();
+    if (failed === "ignored") ignore.current?.focus();
+  }, [failed]);
+
+  function decide(outcome: "applied" | "ignored") {
+    if (!pending || timer.current !== null) return;
+    setSaving(outcome);
+    setFailed(null);
     timer.current = setTimeout(() => {
-      B(false);
-      if (fail) {
-        F(false);
-        E("The review could not be saved. Your choices are kept.");
+      timer.current = null;
+      setSaving(null);
+      if (failNext) {
+        setFailNext(false);
+        setFailed(outcome);
         return;
       }
-      demoDecision = kind === "apply" ? "applied" : "ignored";
-      Decision(demoDecision);
+      exampleDecision = outcome;
+      setDecision(outcome);
     }, 350);
   }
-  const body = evidence ? (
-    view !== "report" ? (
-      <section
-        aria-label={view === "inbox" ? "Pending decisions" : "Evidence history"}
-      >
-        <SectionHeader title={view === "inbox" ? "Pending" : "History"} />
-        {view === "inbox" && decision !== "pending" ? (
-          <EmptyState title="No pending reports" />
-        ) : (
-          <RecordItem
-            title="Northstar Robotics"
-            detail={`Brokerage A · ${decision === "pending" ? "Pending review" : decision === "ignored" ? "Ignored" : "Applied"}`}
-            metadata={`Current ${applied ? "$20,000" : "$18,000"} · Reported $20,000`}
-            action={
-              <Button
-                onClick={() => {
-                  View("report");
-                  E("");
-                  setTimeout(() => heading.current?.focus(), 0);
-                }}
-              >
-                View report
-              </Button>
-            }
-          />
-        )}
-      </section>
-    ) : stepId === "evidence-scenario" ? (
-      <Panel title="Scenario-only exploration">
-        <p>
-          Scenario-only is a separate planning path, not evidence acceptance.
-          This shallow demo does not model that alternate.
-        </p>
-        <TextLink href="#journeys/evidence-review">Back to evidence</TextLink>
-      </Panel>
-    ) : (
-      <article className="evidence-card">
-        <SectionHeader
-          title="Northstar Robotics"
-          description="Brokerage A · Position value"
-          descriptionPlacement="title-group"
-          descriptionProps={{ className: "catalogue-note" }}
-        />
-        <StatGroup className="evidence-value-comparison">
-          <Stat label="Current value" value={applied ? "$20,000" : "$18,000"} />
-          <Stat label="Reported value" value="$20,000" />
-        </StatGroup>
-        <div>
-          <h4 className="candidate-source-heading">Source</h4>
-          <p className="catalogue-note">
-            Demo administrator statement · “Reported position value: $20,000.”
-            Synthetic evidence only.
-          </p>
-        </div>
-        {decision !== "pending" ? (
-          <FormMessage tone={applied ? "success" : "neutral"}>
-            {applied
-              ? "Applied to Northstar Robotics · Brokerage A. Current value is $20,000."
-              : "Ignored. Current value remains $18,000. This report is kept in History."}
-          </FormMessage>
-        ) : (
-          <section
-            className="evidence-confirmation"
-            aria-label="Evidence decisions"
-          >
-            <ActionGroup wrap>
-              <Button
-                tone="primary"
-                disabled={busy}
-                onClick={() => save("apply")}
-              >
-                {busy ? "Saving…" : "Apply"}
-              </Button>
-              <Button disabled={busy} onClick={() => save("ignore")}>
-                Ignore
-              </Button>
-            </ActionGroup>
-          </section>
-        )}
 
-        {error && <FormMessage tone="error">{error}</FormMessage>}
-      </article>
-    )
-  ) : null;
   return (
-    <section
-      aria-label="Synthetic application"
-      className={`catalogue-decision-demo ${evidence ? "catalogue-evidence-demo" : ""}`}
-    >
-      <div ref={heading} tabIndex={-1} className="decision-heading">
-        <PageHeader
-          title={"Evidence Inbox"}
-          description={
-            "Review a reported change before deciding what it should affect."
-          }
-        />
-      </div>
-      {evidence ? (
-        <Tabs
-          value={
-            view === "history" || (view === "report" && decision !== "pending")
-              ? "history"
-              : "inbox"
-          }
-          onValueChange={(v) => {
-            View(
-              v === "history"
-                ? "history"
-                : decision === "pending"
-                  ? "report"
-                  : "inbox",
-            );
-            E("");
+    <div className="catalogue-stack">
+      <CaptureControls>
+        <Button
+          tone="quiet"
+          disabled={busy || !pending}
+          aria-pressed={failNext}
+          onClick={() => setFailNext(!failNext)}
+        >
+          Fail next decision
+        </Button>
+        <Button
+          tone="quiet"
+          disabled={busy}
+          onClick={() => {
+            exampleDecision = "pending";
+            setDecision("pending");
+            setFailNext(false);
+            setFailed(null);
           }}
         >
-          <TabsList variant="line" aria-label="Evidence views">
-            <TabsTrigger
-              value="inbox"
-              onClick={() => {
-                View(decision === "pending" ? "report" : "inbox");
-                E("");
-              }}
-            >
-              Inbox
-            </TabsTrigger>
-            <TabsTrigger
-              value="history"
-              onClick={() => {
-                View("history");
-                E("");
-              }}
-            >
-              History
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent
-            value={
-              view === "history" ||
-              (view === "report" && decision !== "pending")
-                ? "history"
-                : "inbox"
+          Reset example
+        </Button>
+      </CaptureControls>
+      {/* @journey-screen evidence-review/proposals/apply-ignore | Mapped report */}
+      <section className="evidence-screen" aria-label="Proposed report review">
+        <EvidenceInboxHeader
+          pendingCount={pending ? 1 : 0}
+          description="Apply updates the position to the reported value. Ignore keeps its current value."
+        />
+        <div className="evidence-list evidence-list--review">
+          <EvidenceReportLayout
+            id={"proposal-" + report.id}
+            item={report}
+            position={northstarStatement.position}
+            pending={pending}
+            statusLabel={
+              pending
+                ? "Pending review"
+                : decision === "applied"
+                  ? "Applied"
+                  : "Ignored"
             }
           >
-            {body}
-          </TabsContent>
-        </Tabs>
-      ) : (
-        body
-      )}
-      <Collapsible className="evidence-prototype">
-        <CollapsibleTrigger layout="inline">
-          Prototype controls and source <DisclosureIndicator />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <p className="catalogue-note">
-            Synthetic-only screen excerpts. No requests, storage, payment or
-            application writes. Source revision 06e63a7, App.tsx Watch and
-            EvidenceCard. Route labels identify the corresponding product
-            screen. Catalogue links stay in this walkthrough.
-          </p>
-          <Button tone="quiet" disabled={busy} onClick={() => F(!fail)}>
-            Fail next review: {fail ? "on" : "off"}
-          </Button>
-          <p className="catalogue-note">
-            {evidence
-              ? "Proposed pattern, not shipped: Apply and Ignore replace the production acceptance choices. Ignore is not acceptance or deletion. Leaving through navigation keeps pending reports unchanged. History retains pending, applied and ignored report states in memory until reload; no storage or external changes. Ordinary mapped, non-financing, non-superseded synthetic report demo-event. Watch remains a separate product feed."
-              : ""}
-          </p>
-        </CollapsibleContent>
-      </Collapsible>
-    </section>
+            <EvidenceReportBody item={report} statement={northstarStatement}>
+              {decision === "ignored" ? (
+                <div
+                  className="proposed-change"
+                  ref={result}
+                  tabIndex={-1}
+                  role="status"
+                  aria-label={`Ignored report for ${northstarStatement.position}`}
+                >
+                  <span>Current position value</span>
+                  <strong className="evidence-current-value">
+                    {report.priorValue}
+                  </strong>
+                  <Text variant="supporting">
+                    Ignored reported value · {report.replacementValue}
+                  </Text>
+                </div>
+              ) : (
+                /* @journey evidence-review/proposals/apply-ignore | Pending or applied position value */
+                <EvidenceValueChange
+                  comparison={pending ? "proposed" : "applied"}
+                  before={report.priorValue}
+                  reported={report.replacementValue}
+                  label={pending ? "Proposed change" : "Applied change"}
+                />
+              )}
+            </EvidenceReportBody>
+            {pending ? (
+              <>
+                {failed && (
+                  /* @journey evidence-review/proposals/apply-ignore | Save failure */
+                  <Notice tone="error">
+                    Couldn’t save the decision. Try again.
+                  </Notice>
+                )}
+                <footer className="evidence-decision-footer">
+                  <ActionGroup
+                    align="end"
+                    aria-label="Report decisions"
+                    aria-busy={busy}
+                  >
+                    <Button
+                      ref={apply}
+                      tone="primary"
+                      disabled={busy}
+                      onClick={() => decide("applied")}
+                    >
+                      {saving === "applied" ? "Applying…" : "Apply"}
+                    </Button>
+                    <Button
+                      ref={ignore}
+                      disabled={busy}
+                      onClick={() => decide("ignored")}
+                    >
+                      {saving === "ignored" ? "Ignoring…" : "Ignore"}
+                    </Button>
+                  </ActionGroup>
+                </footer>
+              </>
+            ) : decision === "applied" ? (
+              <div ref={result} tabIndex={-1}>
+                <FormMessage tone="success">
+                  Applied. {northstarStatement.position} is now{" "}
+                  {report.replacementValue}.
+                </FormMessage>
+              </div>
+            ) : null}
+          </EvidenceReportLayout>
+        </div>
+      </section>
+    </div>
   );
 }

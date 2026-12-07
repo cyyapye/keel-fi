@@ -1,13 +1,10 @@
+import { CaptureControls } from "./capture-controls";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Panel,
   PageHeader,
   Badge,
   Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  DisclosureIndicator,
   TextLink,
   Field,
   Input,
@@ -53,8 +50,9 @@ function RunwayComparison({
       }
     >
       <StatGroup>
-        <Stat label="Current" value="9" detail="months" />
+        <Stat variant="financial" label="Current" value="9" detail="months" />
         <Stat
+          variant="financial"
           label="Target"
           value={
             target === undefined
@@ -153,6 +151,48 @@ export function PlanningWalkthrough({ stepId }: { stepId: string }) {
   };
   return (
     <div className="planning-polished">
+      <CaptureControls key={stepId}>
+        <p>
+          Local simulation only: edit the goal name, measure label and optional
+          target, add a required note and save. Saving stays in Goals. Scenarios
+          and History are deliberate main-navigation choices, not redirects. No
+          scenario editor, forecast calculation, restore or real writes.
+        </p>
+        <p>
+          Product route: {["/", "/goals", "/scenarios", "/history"][idx]}.
+          Source: App.tsx OverviewGoalHero / Goals / Scenarios / ForecastHistory
+          at 06e63a7. Screen excerpts use Keel’s goal hero, goal-edit grid,
+          preview, scenario summary and history rail. Fixed synthetic measured
+          runway is 9 months, separate from the goal target
+          (dashboard.protectedRunwayMonths). Label and target changes update the
+          goal preview and saved receipt only; scenario values stay fixed.
+          Nonnegative safe integer months or blank follows parseGoalInteger and
+          GoalDraftInputSchema. Fixed fabricated scenario values; no network,
+          storage or credentials. Other product fields are omitted.
+        </p>
+        <ActionGroup wrap>
+          <Button disabled={busy} onClick={() => F(!fail)} aria-pressed={fail}>
+            Fail next goal save: {fail ? "on" : "off"}
+          </Button>
+          <Button
+            disabled={busy}
+            tone="quiet"
+            onClick={() => {
+              N("Demo reserve goal");
+              M("Protected runway");
+              T("12");
+              Q("");
+              S(false);
+              R(null);
+              E("");
+              F(false);
+              go("overview");
+            }}
+          >
+            Reset demonstration
+          </Button>
+        </ActionGroup>
+      </CaptureControls>
       <section aria-label="Synthetic application" className="planning-screen">
         <div className="planning-screen-label">
           <span>Synthetic screen</span>
@@ -162,6 +202,7 @@ export function PlanningWalkthrough({ stepId }: { stepId: string }) {
           {titles[idx]}
         </h2>
         {page === "overview" ? (
+          /* @journey-screen planning-overview |  */
           <>
             <section className="hero">
               <div>
@@ -188,6 +229,7 @@ export function PlanningWalkthrough({ stepId }: { stepId: string }) {
             </section>
           </>
         ) : page === "goals" ? (
+          /* @journey-screen planning-goal |  */
           <>
             <PageHeader
               eyebrow="Planning priorities"
@@ -309,6 +351,7 @@ export function PlanningWalkthrough({ stepId }: { stepId: string }) {
             </div>
           </>
         ) : page === "scenarios" ? (
+          /* @journey-screen planning-scenario |  */
           <>
             <PageHeader
               eyebrow="Scenario comparison"
@@ -317,11 +360,13 @@ export function PlanningWalkthrough({ stepId }: { stepId: string }) {
             />
             <StatGroup className="planning-scenario-metrics">
               <Stat
+                variant="financial"
                 label="Conditional value"
                 value="$80,000"
                 detail="If modeled liquidity events occur"
               />
               <Stat
+                variant="financial"
                 label="Liquidity"
                 value="$50,000"
                 detail="Timing-adjusted · not cash in hand"
@@ -332,6 +377,7 @@ export function PlanningWalkthrough({ stepId }: { stepId: string }) {
             </p>
           </>
         ) : (
+          /* @journey-screen planning-history | Saved version */
           <>
             <PageHeader
               eyebrow="Saved decisions"
@@ -409,58 +455,6 @@ export function PlanningWalkthrough({ stepId }: { stepId: string }) {
           ))}
         </nav>
       </section>
-      <Collapsible className="planning-context">
-        <CollapsibleTrigger layout="inline">
-          Scope, source & demo controls <DisclosureIndicator />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <p>
-            Local simulation only: edit the goal name, measure label and
-            optional target, add a required note and save. Saving stays in
-            Goals. Scenarios and History are deliberate main-navigation choices,
-            not redirects. No scenario editor, forecast calculation, restore or
-            real writes.
-          </p>
-          <p>
-            Product route: {["/", "/goals", "/scenarios", "/history"][idx]}.
-            Source: App.tsx OverviewGoalHero / Goals / Scenarios /
-            ForecastHistory at 06e63a7. Screen excerpts use Keel’s goal hero,
-            goal-edit grid, preview, scenario summary and history rail. Fixed
-            synthetic measured runway is 9 months, separate from the goal target
-            (dashboard.protectedRunwayMonths). Label and target changes update
-            the goal preview and saved receipt only; scenario values stay fixed.
-            Nonnegative safe integer months or blank follows parseGoalInteger
-            and GoalDraftInputSchema. Fixed fabricated scenario values; no
-            network, storage or credentials. Other product fields are omitted.
-          </p>
-          <ActionGroup wrap>
-            <Button
-              disabled={busy}
-              onClick={() => F(!fail)}
-              aria-pressed={fail}
-            >
-              Fail next goal save: {fail ? "on" : "off"}
-            </Button>
-            <Button
-              disabled={busy}
-              tone="quiet"
-              onClick={() => {
-                N("Demo reserve goal");
-                M("Protected runway");
-                T("12");
-                Q("");
-                S(false);
-                R(null);
-                E("");
-                F(false);
-                go("overview");
-              }}
-            >
-              Reset demonstration
-            </Button>
-          </ActionGroup>
-        </CollapsibleContent>
-      </Collapsible>
     </div>
   );
 }

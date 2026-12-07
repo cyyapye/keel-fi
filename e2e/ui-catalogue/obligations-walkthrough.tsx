@@ -1,3 +1,4 @@
+import { CaptureControls } from "./capture-controls";
 import { useEffect, useRef, useState } from "react";
 import {
   ActionGroup,
@@ -96,6 +97,7 @@ export function ObligationsWalkthrough({ stepId }: { stepId: string }) {
     setError("");
   }
   const report = review ? (
+    /* @journey obligations-proposal obligations-review obligations-impact | Reviewed treatment */
     <article className="obligations-card">
       <SectionHeader
         title="Demo revolving credit"
@@ -108,8 +110,13 @@ export function ObligationsWalkthrough({ stepId }: { stepId: string }) {
         Demo institution · Reported 15 November 2026
       </p>
       <StatGroup className="obligations-pair">
-        <Stat label="Debt added" value={review.included ? "$2,400" : "$0"} />
         <Stat
+          variant="financial"
+          label="Debt added"
+          value={review.included ? "$2,400" : "$0"}
+        />
+        <Stat
+          variant="financial"
           label="Additional payment reserve"
           value={
             review.included && review.treatment === "reserve_from_liquidity"
@@ -128,6 +135,7 @@ export function ObligationsWalkthrough({ stepId }: { stepId: string }) {
       </p>
     </article>
   ) : (
+    /* @journey obligations-proposal obligations-review obligations-impact | Pending treatment */
     <article className="obligations-card">
       <SectionHeader
         title="Demo revolving credit"
@@ -136,8 +144,13 @@ export function ObligationsWalkthrough({ stepId }: { stepId: string }) {
         descriptionProps={{ className: "catalogue-note" }}
       />
       <StatGroup className="obligations-pair">
-        <Stat label="Outstanding balance" value="$2,400" />
-        <Stat label="Next payment" value="$120" detail="Due 1 December 2026" />
+        <Stat variant="financial" label="Outstanding balance" value="$2,400" />
+        <Stat
+          variant="financial"
+          label="Next payment"
+          value="$120"
+          detail="Due 1 December 2026"
+        />
       </StatGroup>
       <Checkbox
         label="Use this obligation"
@@ -179,8 +192,8 @@ export function ObligationsWalkthrough({ stepId }: { stepId: string }) {
       >
         <SectionHeader title="Additional payment reserve" />
         <StatGroup className="obligations-pair">
-          <Stat label="Current" value="$0" />
-          <Stat label="After review" value={nextReserve} />
+          <Stat variant="financial" label="Current" value="$0" />
+          <Stat variant="financial" label="After review" value={nextReserve} />
         </StatGroup>
         <p className="catalogue-note">
           {!draft.included
@@ -225,52 +238,9 @@ export function ObligationsWalkthrough({ stepId }: { stepId: string }) {
     </article>
   );
   return (
-    <section
-      aria-label="Synthetic application"
-      className="catalogue-obligations-demo"
-    >
-      <div ref={heading} tabIndex={-1} className="decision-heading">
-        <PageHeader title="Obligations" />
-      </div>
-      <Tabs value={selectedTab} onValueChange={tab}>
-        <TabsList variant="line" aria-label="Obligation views">
-          <TabsTrigger value="inbox" onClick={() => tab("inbox")}>
-            Inbox
-          </TabsTrigger>
-          <TabsTrigger value="history" onClick={() => tab("history")}>
-            History
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value={selectedTab}>
-          {view === "report" ? (
-            report
-          ) : view === "inbox" ? (
-            <EmptyState title="No pending obligations" />
-          ) : !review ? (
-            <EmptyState title="No reviewed obligations" />
-          ) : (
-            <RecordItem
-              title="Demo revolving credit"
-              detail={review.included ? "Added to plan" : "Excluded"}
-              action={
-                <Button
-                  onClick={() => {
-                    setView("report");
-                    heading.current?.focus();
-                  }}
-                >
-                  View review
-                </Button>
-              }
-            />
-          )}
-        </TabsContent>
-      </Tabs>
-      <Collapsible className="obligations-prototype">
-        <CollapsibleTrigger layout="inline">
-          Prototype controls and source <DisclosureIndicator />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
+    <>
+      {review === null && (
+        <CaptureControls key={stepId}>
           <p className="catalogue-note">
             Synthetic new-obligation example. No requests, payment, storage or
             application writes. Choices persist through navigation in this
@@ -278,15 +248,54 @@ export function ObligationsWalkthrough({ stepId }: { stepId: string }) {
             revision 06e63a7. Excluding an update would retain a previously
             accepted obligation; this example has none.
           </p>
-          <Button
-            tone="quiet"
-            disabled={busy || review !== null}
-            onClick={() => setFail(!fail)}
-          >
+          <Button tone="quiet" disabled={busy} onClick={() => setFail(!fail)}>
             Fail next review: {fail ? "on" : "off"}
           </Button>
-        </CollapsibleContent>
-      </Collapsible>
-    </section>
+        </CaptureControls>
+      )}
+      {/* @journey-screen obligations-proposal obligations-review obligations-impact | Inbox and History */}
+      <section
+        aria-label="Synthetic application"
+        className="catalogue-obligations-demo"
+      >
+        <div ref={heading} tabIndex={-1} className="decision-heading">
+          <PageHeader title="Obligations" />
+        </div>
+        <Tabs value={selectedTab} onValueChange={tab}>
+          <TabsList variant="line" aria-label="Obligation views">
+            <TabsTrigger value="inbox" onClick={() => tab("inbox")}>
+              Inbox
+            </TabsTrigger>
+            <TabsTrigger value="history" onClick={() => tab("history")}>
+              History
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value={selectedTab}>
+            {view === "report" ? (
+              report
+            ) : view === "inbox" ? (
+              <EmptyState title="No pending obligations" />
+            ) : !review ? (
+              <EmptyState title="No reviewed obligations" />
+            ) : (
+              <RecordItem
+                title="Demo revolving credit"
+                detail={review.included ? "Added to plan" : "Excluded"}
+                action={
+                  <Button
+                    onClick={() => {
+                      setView("report");
+                      heading.current?.focus();
+                    }}
+                  >
+                    View review
+                  </Button>
+                }
+              />
+            )}
+          </TabsContent>
+        </Tabs>
+      </section>
+    </>
   );
 }

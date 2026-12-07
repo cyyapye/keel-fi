@@ -1,4 +1,5 @@
 import { formatHoldingsAmount } from "@keel/ui/money";
+import { evidenceProposalRoute } from "./journey-status";
 import { DetailLink } from "./detail-link";
 import { JourneyUsage } from "./journey-usage";
 import {
@@ -155,6 +156,7 @@ export function CheckboxExample() {
   return (
     <Example
       title="Checkbox"
+      components={["Checkbox", "FieldGroup"]}
       description="Independent choices, a mixed parent selection, disabled options and validation."
     >
       <PreviewStates
@@ -263,6 +265,7 @@ export function LoadingExample() {
   return (
     <Example
       title="LoadingStatus & Spinner"
+      components={["LoadingStatus", "Spinner"]}
       description="Pending feedback retains the last available content; failures have a local recovery action."
     >
       <PreviewStates
@@ -1677,6 +1680,39 @@ function DrillIntoDetailsExample() {
   );
 }
 
+function WatchRowsExample() {
+  return (
+    <Example
+      title="Portfolio Watch report rows"
+      description="The company and source identify the report above its headline. Dates follow the reported facts. Actions sit beside the report on desktop and below it on mobile. Separate multiline reports with a quiet divider. Keep pending decisions visible in Unread and Decisions with their review action. Ordinary and resolved updates can be marked read individually or together in Unread. Link each sourced headline directly to its document."
+      wide
+    >
+      <DataList layout="rows">
+        <DataItem
+          label={
+            <TextLink href="#journeys/evidence-watch">Financing news</TextLink>
+          }
+          value="Link the headline to its source. Keep financing terms with their published and found dates. Review decision opens the selected Evidence report."
+        />
+        <DataItem
+          label={
+            <TextLink href="#journeys/closing-price-watch-all">Filing</TextLink>
+          }
+          value="Underline the headline that opens the filing. Show its share class and filed date. Mark read updates its news status."
+        />
+        <DataItem
+          label={
+            <TextLink href="#journeys/closing-price-watch-decisions">
+              First close
+            </TextLink>
+          }
+          value="Show the price per share, trading date and affected positions. Review valuation links to the affected positions’ price-source review."
+        />
+      </DataList>
+    </Example>
+  );
+}
+
 export function Compositions() {
   return (
     <>
@@ -1686,6 +1722,30 @@ export function Compositions() {
       </p>
       <div className="catalogue-grid candidate-examples">
         <DrillIntoDetailsExample />
+        <Example
+          title="Evidence report"
+          description="Use the Evidence Inbox header and report card to connect a source and its dates to the proposed change."
+          wide
+        >
+          <DataList layout="rows">
+            <DataItem
+              label={
+                <TextLink href="#journeys/evidence-review">
+                  Current report review
+                </TextLink>
+              }
+              value="Review actions depend on the report and its mapped target."
+            />
+            <DataItem
+              label={
+                <TextLink href={"#journeys/" + evidenceProposalRoute}>
+                  Apply / Ignore proposal
+                </TextLink>
+              }
+              value="Lead with the named position and its value change. Link the supporting statement beneath the values when available, with its effective date. The scoped example offers Apply and Ignore."
+            />
+          </DataList>
+        </Example>
         <RecordGroupExample />
         <AlternatingDisclosuresExample />
         <RecordRowsExample />
@@ -1694,6 +1754,7 @@ export function Compositions() {
         <ProgressExample />
         <ProviderExample />
         <RecoveryExample />
+        <WatchRowsExample />
       </div>
     </>
   );

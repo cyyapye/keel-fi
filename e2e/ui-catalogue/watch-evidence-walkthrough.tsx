@@ -1,17 +1,13 @@
+import { EvidenceInboxHeader } from "../../apps/web/src/EvidenceReportLayout";
+import { CaptureControls } from "./capture-controls";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import {
   ActionGroup,
-  Badge,
   Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  DisclosureIndicator,
   EmptyState,
   Notice,
   PageHeader,
-  SectionHeader,
   TextLink,
 } from "@keel/ui";
 import type { EvidenceInboxItem } from "../../packages/domain/src/index";
@@ -20,9 +16,24 @@ import {
   EvidenceCard,
   WatchNewsRow,
 } from "../../apps/web/src/WatchEvidenceReport";
-import { formatCompactMoney } from "../../apps/web/src/format";
+import { WatchReportRow } from "../../apps/web/src/WatchReportRow";
+import { SampleWatchFiling } from "./watch-filing";
+import { formatDate, formatCompactMoney } from "../../apps/web/src/format";
 import { evidenceProposalRoute } from "./journey-status";
-import { inboxReports, watchObservations } from "./watch-evidence-reports";
+import {
+  PortfolioWatchScreen,
+  WatchUnreadEmptyState,
+  WatchReadAction,
+  WatchReviewBoundary,
+  watchTriage,
+  type WatchFilter,
+} from "./portfolio-watch-screen";
+import {
+  harborStatement,
+  markReport,
+  inboxReports,
+  watchObservations,
+} from "./watch-evidence-reports";
 
 const savedKey = "keel-catalogue-watch-evidence-v1";
 const reviewState = z.enum([
@@ -34,9 +45,10 @@ const reviewState = z.enum([
 const progressSchema = z.object({
   decisions: z.record(z.string(), reviewState),
   read: z.array(z.string()),
+  filter: z.enum(["unread", "decisions", "all"]).default("unread"),
 });
 type Progress = z.infer<typeof progressSchema>;
-const empty: Progress = { decisions: {}, read: [] };
+const empty: Progress = { decisions: {}, read: [], filter: "unread" };
 function readProgress(): Progress {
   try {
     return progressSchema.parse(
@@ -54,92 +66,131 @@ function openReport(id: string) {
   location.hash = inboxHref + "/" + encodeURIComponent(id);
 }
 
+const updates = [
+  ...watchObservations.map((observation) => ({
+    kind: "news" as const,
+    id: observation.id,
+    observation,
+  })),
+  { kind: "statement" as const, id: markReport.id },
+  { kind: "filing" as const, id: "cedar-ipo-filing" },
+];
+type WatchUpdate = (typeof updates)[number];
+
+function needsReview(row: WatchUpdate, progress: Progress) {
+  if (row.kind === "filing") return false;
+  if (row.kind === "statement")
+    return (
+      markReport.status === "pending_review" &&
+      !progress.decisions[markReport.id]
+    );
+  const report = row.observation;
+  return (
+    report.evidenceStatus === "pending_review" &&
+    report.financingFacts !== null &&
+    !progress.decisions[report.evidenceEventId]
+  );
+}
+
 function WatchUpdates({
   progress,
   sourceLinks,
   onRead,
+  onFilterChange,
 }: {
   progress: Progress;
   sourceLinks: ReadonlyMap<string, string>;
-  onRead: (observation: string, read: boolean) => Promise<void>;
+  onRead: (ids: readonly string[], read: boolean) => void;
+  onFilterChange: (filter: WatchFilter) => void;
 }) {
-  const [filter, setFilter] = useState("unread");
-  const unread = watchObservations.filter(
-    (row) => !progress.read.includes(row.id),
+  const filter = progress.filter;
+  const triage = watchTriage(
+    updates,
+    filter,
+    (row) => needsReview(row, progress),
+    (row) => progress.read.includes(row.id),
   );
-  const decisions = watchObservations.filter(
-    (row) => row.financingFacts && !progress.decisions[row.evidenceEventId],
-  );
-  const visible =
-    filter === "unread"
-      ? unread
-      : filter === "decisions"
-        ? decisions
-        : watchObservations;
   return (
-    <section className="watch-screen" aria-label="Watch updates">
-      <PageHeader
-        title="Portfolio Watch"
-        description="Public news and updates for your private holdings."
-      />
-      <SectionHeader
-        className="watch-updates-heading"
-        title={
-          filter === "unread"
-            ? "Unread news"
-            : filter === "decisions"
-              ? "Decisions needed"
-              : "All updates"
-        }
-        action={
-          <ActionGroup aria-label="Filter updates" role="group" wrap>
-            {(
-              [
-                ["unread", `Unread (${unread.length})`],
-                ["decisions", `Decisions (${decisions.length})`],
-                ["all", "All updates"],
-              ] as const
-            ).map(([key, label]) => (
-              <Button
-                key={key}
-                size="compact"
-                aria-pressed={filter === key}
-                onClick={() => setFilter(key)}
-              >
-                {label}
-              </Button>
-            ))}
-          </ActionGroup>
-        }
-      />
-      {visible.length ? (
+    <PortfolioWatchScreen
+      filter={filter}
+      unreadCount={triage.unreadCount}
+      decisionCount={triage.decisions.length}
+      onFilterChange={onFilterChange}
+      bulkRead={{
+        count: triage.eligibleUnread.length,
+        onMarkRead: () =>
+          onRead(
+            triage.eligibleUnread.map((row) => row.id),
+            true,
+          ),
+      }}
+    >
+      {triage.visible.length ? (
         <div className="watch-news-list">
-          {visible.map((row) => (
-            <WatchNewsRow
-              key={row.id}
-              observation={{
-                ...row,
-                readAt: progress.read.includes(row.id) ? row.retrievedAt : null,
-              }}
-              sourceHref={sourceLinks.get(row.evidenceEventId)}
-              needsDecision={decisions.includes(row)}
-              onReview={openReport}
-              onRead={onRead}
-            />
-          ))}
+          {triage.visible.map((row) => {
+            const pending = triage.decisions.includes(row);
+            const read = progress.read.includes(row.id);
+            const action = (
+              <WatchReadAction
+                pending={pending}
+                read={read}
+                onReadChange={(next) => onRead([row.id], next)}
+              />
+            );
+            if (row.kind === "filing")
+              return <SampleWatchFiling key={row.id} action={action} />;
+            if (row.kind === "statement")
+              return (
+                <WatchReportRow
+                  key={row.id}
+                  company={markReport.companyName}
+                  source="Fund administrator"
+                  headline={harborStatement.title}
+                  link={{ href: harborStatement.href, kind: "document" }}
+                  dates={
+                    <>
+                      Effective{" "}
+                      <time dateTime={markReport.effectiveDate}>
+                        {formatDate(markReport.effectiveDate)}
+                      </time>
+                    </>
+                  }
+                  review={
+                    pending
+                      ? {
+                          label: "Review decision",
+                          onClick: () => openReport(markReport.id),
+                        }
+                      : undefined
+                  }
+                  actions={action}
+                />
+              );
+            return (
+              <WatchNewsRow
+                showDecisionLabel={false}
+                key={row.id}
+                observation={{
+                  ...row.observation,
+                  readAt: read ? row.observation.retrievedAt : null,
+                }}
+                sourceHref={
+                  sourceLinks.get(row.observation.evidenceEventId) ?? null
+                }
+                needsDecision={pending}
+                onReview={openReport}
+                readControl={action}
+              />
+            );
+          })}
         </div>
+      ) : filter === "unread" ? (
+        <WatchUnreadEmptyState />
       ) : (
-        <EmptyState
-          title={
-            filter === "unread" ? "No unread updates" : "No decisions needed"
-          }
-        />
+        <EmptyState title="No decisions needed" />
       )}
-      <p className="catalogue-note">
-        Reading news does not change a holding. Financial changes have their own
-        review.
-      </p>
-    </section>
+      <WatchReviewBoundary />
+    </PortfolioWatchScreen>
   );
 }
 
@@ -257,46 +308,98 @@ export function WatchEvidenceWalkthrough({ stepId }: { stepId: string }) {
           </TextLink>
         </ActionGroup>
       </nav>
+      <CaptureControls key={stepId}>
+        <p className="catalogue-note">
+          Synthetic company news, a mapped statement and an IPO filing. Watch
+          opens the selected event in the full inbox. The administrator
+          statement has its own mapped mark. Source links open local sample
+          documents. This capture omits monitoring, grouped report
+          reconciliation and the scenario editor.
+        </p>
+        <p className="catalogue-note">
+          Product reference · Keel 33ad9f3 · PortfolioWatch, EvidenceInbox and
+          Scenarios in apps/web/src/App.tsx.
+        </p>
+        <ActionGroup wrap>
+          <Button
+            tone="quiet"
+            disabled={busy.length > 0}
+            aria-pressed={failNext}
+            onClick={() => setFailNext(!failNext)}
+          >
+            Fail next review
+          </Button>
+          <Button tone="quiet" onClick={() => openReport("unavailable-report")}>
+            Open unavailable report
+          </Button>
+          <Button
+            tone="quiet"
+            disabled={busy.length > 0}
+            onClick={() => {
+              setProgress(empty);
+              setScenario(null);
+              setError(null);
+              setFailNext(false);
+              location.hash = watchHref;
+            }}
+          >
+            Reset synthetic reports
+          </Button>
+        </ActionGroup>
+        <p className="catalogue-note">
+          Demo decisions and personal read state stay in this tab. Reloading
+          clears the scenario banner. No application requests are made.
+        </p>
+        <TextLink href={"#journeys/" + evidenceProposalRoute}>
+          Explore the Apply / Ignore proposal
+        </TextLink>
+      </CaptureControls>
       {watch ? (
+        /* @journey-screen evidence-watch | Watch reports and filters */
         <WatchUpdates
           progress={progress}
           sourceLinks={sourceLinks}
-          onRead={(id, read) => {
-            setProgress((previous) => ({
-              ...previous,
-              read: read
-                ? [...new Set([...previous.read, id])]
-                : previous.read.filter((value) => value !== id),
-            }));
-            return Promise.resolve();
+          onFilterChange={(filter) =>
+            setProgress((previous) => ({ ...previous, filter }))
+          }
+          onRead={(ids, read) => {
+            setProgress((previous) => {
+              const eligible = updates
+                .filter(
+                  (row) => ids.includes(row.id) && !needsReview(row, previous),
+                )
+                .map((row) => row.id);
+              return {
+                ...previous,
+                read: read
+                  ? [...new Set([...previous.read, ...eligible])]
+                  : previous.read.filter((id) => !eligible.includes(id)),
+              };
+            });
           }}
         />
       ) : inbox ? (
+        /* @journey-screen evidence-review | Inbox and selected report */
         <section className="evidence-screen" aria-label="Report review">
-          <PageHeader
-            eyebrow="Review before change"
-            title="Evidence Inbox"
-            description="External signals become proposals. You decide what enters the accepted record or a scenario."
-            actions={
-              <Badge tone="accent">
-                {
-                  reports.filter((item) => item.status === "pending_review")
-                    .length
-                }{" "}
-                pending
-              </Badge>
+          <EvidenceInboxHeader
+            pendingCount={
+              reports.filter((item) => item.status === "pending_review").length
             }
           />
           {selectedId && !reports.some((item) => item.id === selectedId) && (
+            /* @journey evidence-review | Unavailable report */
             <Notice tone="error">
               This update is no longer available in the inbox.
             </Notice>
           )}
           {error && <Notice tone="error">{error}</Notice>}
-          <div className="evidence-list">
+          <div className="evidence-list evidence-list--review">
             {reports.map((item) => (
               <EvidenceCard
                 key={item.id}
+                mappedStatement={
+                  item.id === markReport.id ? harborStatement : undefined
+                }
                 item={item}
                 sourceHref={sourceLinks.get(item.id)}
                 busy={busy.includes(item.id)}
@@ -307,6 +410,7 @@ export function WatchEvidenceWalkthrough({ stepId }: { stepId: string }) {
           </div>
         </section>
       ) : (
+        /* @journey-screen evidence-scenario | Reviewed report context */
         <section aria-label="Scenario workspace excerpt">
           <PageHeader title="Scenarios" />
           {scenario ? (
@@ -353,59 +457,6 @@ export function WatchEvidenceWalkthrough({ stepId }: { stepId: string }) {
           </p>
         </section>
       )}
-      <Collapsible>
-        <CollapsibleTrigger layout="inline">
-          Capture controls and source <DisclosureIndicator />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <p className="catalogue-note">
-            Synthetic reports from one company. Watch opens the selected event
-            in the full inbox. The administrator statement has its own mapped
-            mark. Source links open local sample documents. This capture omits
-            monitoring, grouped report reconciliation and the scenario editor.
-          </p>
-          <p className="catalogue-note">
-            Product reference · Keel 33ad9f3 · PortfolioWatch, EvidenceInbox and
-            Scenarios in apps/web/src/App.tsx.
-          </p>
-          <ActionGroup wrap>
-            <Button
-              tone="quiet"
-              disabled={busy.length > 0}
-              aria-pressed={failNext}
-              onClick={() => setFailNext(!failNext)}
-            >
-              Fail next review
-            </Button>
-            <Button
-              tone="quiet"
-              onClick={() => openReport("unavailable-report")}
-            >
-              Open unavailable report
-            </Button>
-            <Button
-              tone="quiet"
-              disabled={busy.length > 0}
-              onClick={() => {
-                setProgress(empty);
-                setScenario(null);
-                setError(null);
-                setFailNext(false);
-                location.hash = watchHref;
-              }}
-            >
-              Reset synthetic reports
-            </Button>
-          </ActionGroup>
-          <p className="catalogue-note">
-            Demo decisions and personal read state stay in this tab. Reloading
-            clears the scenario banner. No application requests are made.
-          </p>
-          <TextLink href={"#journeys/" + evidenceProposalRoute}>
-            Explore the Apply / Ignore proposal
-          </TextLink>
-        </CollapsibleContent>
-      </Collapsible>
     </div>
   );
 }

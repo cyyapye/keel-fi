@@ -13,6 +13,22 @@ export type WatchStep = "watch" | "watch-decisions" | "watch-all";
 export type Step =
   "holdings" | "review" | "watch-review" | WatchStep | PositionId;
 
+/** All supported hashes share this inventory with the router and the catalogue index. */
+export const valuationDestinations = (
+  Object.keys(scenarios) as Scenario[]
+).flatMap((scenario) => {
+  const steps: Step[] = ["holdings", "grove", "summit"];
+  if (scenario === "gp-choice") steps.push("vale");
+  if (scenario !== "gp-separate") steps.push("review");
+  if (scenario === "closing-price")
+    steps.push("watch", "watch-decisions", "watch-all", "watch-review");
+  return steps.map((step) => ({
+    id: scenario + (step === "holdings" ? "" : "-" + step),
+    scenario,
+    step,
+  }));
+});
+const valuationById = new Map(valuationDestinations.map((v) => [v.id, v]));
 export function valuationRoute(id = "") {
   // Keep bookmarked review and detail links on the single IPO walkthrough.
   if (/^estimate-proxy(?:-|$)/u.test(id)) {
@@ -20,28 +36,25 @@ export function valuationRoute(id = "") {
     if (id === "closing-price-harbor" || id === "closing-price-vale")
       id = "closing-price";
   }
-  for (const scenario of Object.keys(scenarios) as Scenario[]) {
-    if (id === scenario) return { scenario, step: "holdings" as Step };
-    const step = id.slice(scenario.length + 1);
-    if (!id.startsWith(scenario + "-")) continue;
-    if (
-      step === "grove" ||
-      step === "summit" ||
-      (step === "vale" && scenario === "gp-choice") ||
-      (scenario === "closing-price" &&
-        (step === "watch" ||
-          step === "watch-decisions" ||
-          step === "watch-all" ||
-          step === "watch-review")) ||
-      (step === "review" && scenario !== "gp-separate")
-    )
-      return { scenario, step: step as Step };
-  }
-  return null;
+  return valuationById.get(id) ?? null;
 }
 
-export const href = (scenario: Scenario, step: Step = "holdings") =>
-  "#journeys/" + scenario + (step === "holdings" ? "" : "-" + step);
+export const firstCloseExample = "example=first-close";
+
+export function ipoExampleParams() {
+  const params = new URLSearchParams(globalThis.location?.hash.split("?")[1]);
+  return params.get("example") === "first-close" ? params : null;
+}
+
+export function href(scenario: Scenario, step: Step = "holdings") {
+  const params = scenario === "closing-price" && ipoExampleParams();
+  return (
+    "#journeys/" +
+    scenario +
+    (step === "holdings" ? "" : "-" + step) +
+    (params ? "?" + params.toString() : "")
+  );
+}
 export const money = (minor: bigint) =>
   "$" + (minor / 100n).toLocaleString("en-US");
 export const names = {
@@ -73,6 +86,7 @@ export type PositionRow = {
   estimated: boolean;
   source: string;
   evidence: string;
+  proxy?: { source: GpSource; follows: boolean; price: bigint; date: string };
 };
 
 export function positionRows(
@@ -125,6 +139,12 @@ export function positionRows(
       id: target,
       estimated: true,
       value: quantities[target] * price,
+      proxy: {
+        source,
+        follows: linked,
+        price,
+        date: linked && updated === source ? "2026-06-02" : "2026-05-29",
+      },
       source: `${linked ? "Proxy" : "One-time proxy"} · ${names[source]}`,
       evidence: `${money(price)} per Class A share · ${markDate(linked && updated === source)}. ${linked ? "Follows future accepted prices from " + names[source] + "." : "New GP marks do not update this one-time estimate."}`,
     };

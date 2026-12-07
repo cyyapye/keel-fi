@@ -99,27 +99,14 @@
   margin: 8px 0 16px;
 }
 .cash-history__recent {
-  list-style: none;
-  padding: 0;
-  margin: 12px 0;
+  margin-block: var(--space-3);
 }
-.cash-history__recent li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 16px;
+.cash-history__recent .record-row {
+  padding: var(--space-2);
+}
+.cash-history__recent .record-row__title,
+.cash-history__recent .record-row__value {
   font-size: var(--text-supporting);
-}
-.cash-history__recent li + li {
-  margin-top: 15px;
-}
-.cash-history__recent li > span:last-of-type {
-  font-variant-numeric: tabular-nums;
-}
-.cash-history__recent small {
-  flex-basis: 100%;
-  color: var(--muted);
-  font-size: inherit;
 }
 .cash-history__paging {
   display: flex;
@@ -132,9 +119,6 @@
   color: var(--muted);
   font-size: var(--text-supporting);
   text-align: center;
-}
-.cash-history__ledger .record-row {
-  grid-template-columns: minmax(100px, 1fr) minmax(0, auto);
 }
 @media (max-width: 600px) {
   .cash-holdings__account-summary {

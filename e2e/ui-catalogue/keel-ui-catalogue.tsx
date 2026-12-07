@@ -1,7 +1,9 @@
 import { formatHoldingsAmount } from "@keel/ui/money";
+import { ScopeReference } from "./scope-reference";
+import { journeyScope } from "./journey-scope";
 import { journeyStepStatus } from "./journey-status";
 import { Journeys } from "./keel-journeys";
-import { JourneyUsage } from "./journey-usage";
+import { ComponentReferences, JourneyUsage } from "./journey-usage";
 import { groups, pages, type Page } from "./catalogue-manifest";
 import { useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -703,6 +705,38 @@ function Display() {
           when the relationship would otherwise be ambiguous, as above.
         </p>
       </Example>
+      <Example title="Value changes" components="ValueChange">
+        <UI.Text variant="supporting">Proposed position value</UI.Text>
+        <UI.ValueChange
+          before="$18,000.00"
+          after="$20,000.00"
+          beforeLabel="Current value"
+          afterLabel="Reported value"
+        />
+        <UI.RecordGroup
+          layout="value-changes"
+          aria-label="Recorded balance changes"
+        >
+          {[
+            { date: "Nov 8, 2026", before: "$81K", after: "$82.4K" },
+            { date: "Nov 2, 2026", before: "$795", after: "$81K" },
+          ].map(({ date, before, after }) => (
+            <UI.RecordRow
+              key={date}
+              title={date}
+              value={
+                <UI.ValueChange
+                  size="row"
+                  before={before}
+                  after={after}
+                  beforeLabel="Previous recorded balance"
+                  afterLabel="New recorded balance"
+                />
+              }
+            />
+          ))}
+        </UI.RecordGroup>
+      </Example>
       <Example title="Reading view" components="Panel · SectionHeader · Text">
         <Panel title="Northstar SPV I, LLC" className="catalogue-reading-view">
           <div className="catalogue-fact-values">
@@ -746,6 +780,20 @@ function Display() {
         components="Stat · StatGroup · MetricCard"
         wide
       >
+        <StatGroup aria-label="Highlighted financial metrics">
+          <Stat
+            variant="financial"
+            label="Next payment"
+            value="$120"
+            detail="Due 1 December 2026"
+          />
+          <Stat
+            variant="financial"
+            label="Latest GP mark"
+            value="$40/share"
+            detail="May 29, 2026 · Grove SPV"
+          />
+        </StatGroup>
         <StatGroup
           className="goal-signal__stats"
           aria-label="Record statistics"
@@ -867,6 +915,11 @@ function Display() {
   );
 }
 
+const typographyComponents = [
+  ...groups.Screen!.names,
+  ...groups.Typography!.names,
+];
+
 function Foundations() {
   const colors = [
     ["Ink", "--ink", "Primary text and actions"],
@@ -911,7 +964,10 @@ function Foundations() {
           </div>
         </div>
       </section>
-      <section>
+      <section
+        className="catalogue-example"
+        data-components={typographyComponents.join(" ")}
+      >
         <SectionHeader
           title="Typography"
           description="Inter with system fallbacks. Real component headings alongside the source text tokens."
@@ -920,9 +976,9 @@ function Foundations() {
           <div className="catalogue-type-label">
             Page title<code>{CATALOGUE_TOKENS["--text-title"]} · 600</code>
           </div>
-          <div className="catalogue-type-example catalogue-type-example--title">
+          <Screen className="catalogue-type-example catalogue-type-example--title">
             <PageHeader title="Your portfolio" />
-          </div>
+          </Screen>
         </div>
         <div className="catalogue-type-row">
           <div className="catalogue-type-label">
@@ -970,6 +1026,7 @@ function Foundations() {
             </Field>
           </div>
         </div>
+        <JourneyUsage components={typographyComponents} />
       </section>
       <section>
         <SectionHeader
@@ -1266,9 +1323,12 @@ function App() {
     }
   }, [route]);
   const journeyRoute =
-    page === "journeys" ? route.slice("#journeys/".length) : undefined;
+    page === "journeys"
+      ? route.split("?")[0]!.slice("#journeys/".length)
+      : undefined;
   const stepId = journeyRoute?.split("/")[0];
   const status = journeyStepStatus(journeyRoute);
+  const scope = journeyRoute && journeyScope(journeyRoute);
   const title =
     page === "journeys" ? "Journeys" : pages.find((p) => p.id === page)!.label;
   return (
@@ -1299,8 +1359,21 @@ function App() {
             )
           }
         />
+        {scope && stepId !== "observed-burn" && (
+          <ScopeReference scope={scope} />
+        )}
         {page === "journeys" ? (
-          <Journeys stepId={stepId} />
+          <>
+            <Journeys
+              key={
+                stepId === "cash-history" ? "screen-" + journeyRoute : undefined
+              }
+              stepId={stepId}
+            />
+            {scope && journeyRoute && (
+              <ComponentReferences key={journeyRoute} route={journeyRoute} />
+            )}
+          </>
         ) : page === "collection-loading" ? (
           <CollectionLoading />
         ) : page === "compositions" ? (

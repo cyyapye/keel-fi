@@ -226,6 +226,7 @@ export function searchUiGuide(query: string, guide = buildUiGuide()) {
 export function guideIndex(guide = buildUiGuide()) {
   return {
     ...guide,
+    journeys: "/ui/journeys.json",
     entries: guide.entries.map((entry) => ({
       id: entry.id,
       kind: entry.kind,
