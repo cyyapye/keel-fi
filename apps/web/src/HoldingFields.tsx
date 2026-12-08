@@ -32,11 +32,14 @@ export function HoldingShareBasis({
     <Field
       label={label}
       variant="filled"
-      description={`Shares per original share. Enter 1 before a split or 5 for 5-for-1. ${
-        required
-          ? "A basis is required for these shares."
-          : "Leave blank if undocumented."
-      }`}
+      description={
+        <span className="holding-metadata">
+          Shares per original share. Enter 1 before a split or 5 for 5-for-1.{" "}
+          {required
+            ? "A basis is required for these shares."
+            : "Leave blank if undocumented."}
+        </span>
+      }
       error={invalid ? "Enter a whole number from 1 to 1,000,000." : undefined}
     >
       {(control) => (
