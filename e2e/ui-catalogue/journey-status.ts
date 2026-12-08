@@ -77,11 +77,11 @@ const byId: Readonly<Record<string, StepStatus | undefined>> = {
     holdings,
   ),
   "holdings-total-position": shipped(
-    "Open the legal position that needs a valuation.",
-    holdings,
+    "Review net invested and the selected valuation on the legal position.",
+    "apps/web/src/SpvHoldingDetail.tsx",
   ),
   "holdings-total-valuation": shipped(
-    "Add or change the position’s valuation. Evidence choices here are simulated.",
+    "Add or change the position’s valuation. Saves apply only to this walkthrough.",
     gp,
   ),
   "planning-overview": proposal(

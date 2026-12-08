@@ -77,13 +77,15 @@ function draftFor(
 }
 export function HoldingValuationEditor({
   holding,
+  request = fetch,
   onAccepted,
   onSaved,
   onClose,
 }: {
   holding: Holding;
+  request?: (path: string, init: RequestInit) => Promise<Response>;
   onAccepted: () => Promise<void>;
-  onSaved: () => void;
+  onSaved: (receipt: PurchaseReceipt) => void;
   onClose: (saved?: boolean) => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
@@ -107,7 +109,7 @@ export function HoldingValuationEditor({
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(
+    void request(
       `/api/investment-positions/${encodeURIComponent(holding.id)}/share-price-evidence`,
       { signal: controller.signal },
     )
@@ -133,7 +135,7 @@ export function HoldingValuationEditor({
         }
       });
     return () => controller.abort();
-  }, [holding.id, reload]);
+  }, [holding.id, reload, request]);
   const capital = reviewedInvestmentFromReceipt(receipt);
   const cost = netInvestedValuation(receipt, context.snapshotId);
   const records: ValuationRecord[] = (saved?.records ?? []).filter(
@@ -389,7 +391,7 @@ export function HoldingValuationEditor({
     setDrafts((old) => ({ ...old, [source]: draft }));
     setError(null);
     try {
-      const response = await fetch(
+      const response = await request(
         `/api/investment-positions/${encodeURIComponent(holding.id)}/valuation`,
         {
           method: "POST",
@@ -405,9 +407,9 @@ export function HoldingValuationEditor({
             ? String(body.error)
             : "Valuation could not be saved.",
         );
-      PurchaseReceiptSchema.parse(body);
+      const accepted = PurchaseReceiptSchema.parse(body);
       setSavedPending(true);
-      onSaved();
+      onSaved(accepted);
       await onAccepted();
       onClose(true);
     } catch (e) {

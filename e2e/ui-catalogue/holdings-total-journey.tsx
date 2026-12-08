@@ -4,6 +4,20 @@ import {
   ExposureValueSort,
   type ExposureTab,
 } from "../../apps/web/src/HoldingsExposureSection";
+import { HoldingValuationEditor } from "../../apps/web/src/HoldingValuation";
+import { HoldingReturn } from "../../apps/web/src/HoldingSummaryDetails";
+import {
+  holdingValueSummary,
+  signedReturn,
+} from "../../apps/web/src/holding-value";
+import {
+  harborHolding,
+  harborValuationRequest,
+  initialReceipt,
+  paidIn,
+  upfrontFees,
+  receivedRefund,
+} from "./harbor-valuation";
 import { HoldingLinkButton } from "../../apps/web/src/HoldingLinkButton";
 import {
   HoldingPositionBack,
@@ -13,7 +27,7 @@ import {
 } from "../../apps/web/src/HoldingPositionFrame";
 import { CaptureControls } from "./capture-controls";
 import { formatHoldingsAmount } from "@keel/ui/money";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActionGroup,
   Button,
@@ -27,7 +41,6 @@ import {
   RecordGroup,
   RecordRow,
   Screen,
-  SectionHeader,
   Select,
   SelectContent,
   SelectItem,
@@ -35,40 +48,14 @@ import {
   SelectValue,
   TextLink,
 } from "@keel/ui";
-import { formatMoney } from "../../apps/web/src/format";
+import { formatDate, formatMoney } from "../../apps/web/src/format";
 import { multiInstitutionInvestmentHoldingsView } from "../investment-holdings-fixtures";
 
-const money = formatMoney;
 const statements = {
   initial: "Fund value only",
   partial: "40% Cloud disclosed",
   complete: "40% Cloud · 60% Infrastructure",
 } as const;
-const paidIn = 2_000_000n;
-const upfrontFees = 50_000n;
-const receivedRefund = 150_000n;
-const netInvested = paidIn - upfrontFees - receivedRefund;
-const harborEvidence = {
-  mark: {
-    name: "GP statement",
-    label: "GP mark",
-    minor: 2_500_000n,
-    detail: "The GP reports $25,000 for Horizon SPV’s Harbor position.",
-  },
-  cost: {
-    name: "Reconciled capital statement",
-    label: "At cost · Net invested",
-    minor: netInvested,
-    detail: `Net invested is ${money(netInvested)} after ${money(upfrontFees)} in upfront fees and a ${money(receivedRefund)} refund on ${money(paidIn)} paid in.`,
-  },
-  zero: {
-    name: "GP write-off",
-    label: "GP mark",
-    minor: 0n,
-    detail: "The GP reports a remaining position value of $0.",
-  },
-} as const;
-type Evidence = keyof typeof harborEvidence;
 type Row = { title: string; detail: string; minor: bigint };
 type Exposure = {
   name: string;
@@ -94,13 +81,26 @@ export function HoldingsTotalJourney({
   );
   const [statement, setStatement] =
     useState<keyof typeof statements>("initial");
-  const [harbor, setHarbor] = useState<Evidence | null>(null);
-  const [draft, setDraft] = useState<Evidence>("mark");
+  const [receipt, setReceipt] = useState(initialReceipt);
+  const holding = harborHolding(receipt);
+  const { record, reviewed, beforeReturn, afterReturn } =
+    holdingValueSummary(holding);
+  const [failNext, setFailNext] = useState(false);
+  const visit = useRef<AbortController | null>(null);
+  const request = useMemo(
+    () =>
+      harborValuationRequest(receipt, () => {
+        setFailNext(false);
+        return { fail: failNext, signal: visit.current!.signal };
+      }),
+    [receipt, failNext],
+  );
   const [tab, setTab] = useState<ExposureTab>("all");
   const [ascending, setAscending] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const editLink = useRef<HTMLAnchorElement>(null);
-  const demoTrigger = useRef<HTMLButtonElement>(null);
+  const edit = useRef<HTMLButtonElement>(null);
+  const listAction = useRef<HTMLAnchorElement>(null);
+  const previousView = useRef(view);
 
   const publicRows = positions
     .filter((p) => p.ticker === "NVDA")
@@ -175,7 +175,13 @@ export function HoldingsTotalJourney({
     infrastructure,
     "60% of fund value",
   );
-  const saved = harbor === null ? null : harborEvidence[harbor];
+  const atCost = record?.origin === "at_cost";
+  const estimate = record?.origin === "judgment";
+  const saved = record && {
+    label: atCost ? record.sourceLabel : estimate ? "My estimate" : "GP mark",
+    name: atCost ? "Reconciled capital statement" : record.sourceLabel,
+    minor: BigInt(record.valueMinor),
+  };
   exposures.push(
     saved
       ? {
@@ -185,7 +191,7 @@ export function HoldingsTotalJourney({
           rows: [
             { title: "Horizon SPV", detail: saved.name, minor: saved.minor },
           ],
-          ...(harbor === "cost" && {
+          ...(atCost && {
             note: `${formatHoldingsAmount(paidIn)} paid in · ${formatHoldingsAmount(upfrontFees)} upfront fees · ${formatHoldingsAmount(receivedRefund)} refund`,
           }),
         }
@@ -212,139 +218,183 @@ export function HoldingsTotalJourney({
     saved?.minor ?? 0n,
   );
   useEffect(() => {
-    if (view === "valuation") demoTrigger.current?.focus();
-    if (view === "position") editLink.current?.focus();
+    if (view === "position") edit.current?.focus();
+    if (view === "holdings" && previousView.current !== view)
+      listAction.current?.focus();
+    previousView.current = view;
+    if (view === "valuation") {
+      const controller = new AbortController();
+      visit.current = controller;
+      // The catalogue introduction can leave the focused source at the fold.
+      const current = document.activeElement;
+      if (current?.closest(".holding-valuation-editor"))
+        current.scrollIntoView({ block: "center" });
+      return () => controller.abort();
+    }
+    setFailNext(false);
+    return undefined;
   }, [view]);
 
   const valuationAction = (label: string) => (
-    <ButtonLink
-      ref={view === "position" ? editLink : undefined}
-      href={valuationHref}
-      tone="quiet"
-      onClick={() => setDraft(harbor ?? "mark")}
-    >
+    <ButtonLink ref={listAction} href={valuationHref} tone="quiet">
       {label}
     </ButtonLink>
   );
-  function applyEvidence() {
-    setHarbor(draft);
-    setExpanded("Harbor Health Systems");
-    setTab("all");
-    window.location.replace(positionHref);
-  }
-  const editor = (
-    <div className="catalogue-stack">
-      <strong>{harborEvidence[draft].name}</strong>
-      <p>{harborEvidence[draft].detail}</p>
-      <ActionGroup wrap>
-        <Button tone="primary" onClick={applyEvidence}>
-          Use {money(harborEvidence[draft].minor)}
-          {draft === "cost" ? " at cost" : " GP mark"}
-        </Button>
-        <Button
-          tone="plain"
-          onClick={() => window.location.replace(positionHref)}
-        >
-          Cancel
-        </Button>
-      </ActionGroup>
-    </div>
-  );
-  if (view === "position")
-    return (
-      /* @journey-screen holdings-total-position | Position and valuation */
-      <Screen
-        className="catalogue-stack"
-        role="region"
-        aria-label="Holdings total journey"
+
+  if (view !== "holdings") {
+    const editing = view === "valuation";
+    const editButton = !editing && (
+      /* @journey holdings-total-position | Add or edit valuation */
+      <Button
+        ref={edit}
+        tone="quiet"
+        aria-label={record ? "Edit valuation" : undefined}
+        onClick={() => {
+          window.location.hash = valuationHref;
+        }}
       >
-        <HoldingPositionBack href={holdingsHref}>
-          Back to holdings
-        </HoldingPositionBack>
-        <HoldingPositionFrame
-          title="Harbor Health Systems"
-          metadata="Horizon SPV · Demo Family LLC"
-          link={
-            <HoldingLinkButton
-              kind="position"
-              id="harbor"
-              href={positionHref}
-              icon
-            />
-          }
-        >
-          <section
-            className="holding-valuation-section"
-            aria-labelledby="harbor-valuation"
-          >
-            <div className="holding-section-heading">
-              <h3 id="harbor-valuation">Valuation</h3>
-              {valuationAction(saved ? "Change valuation" : "Add valuation")}
-            </div>
-            {saved ? (
-              <HoldingPositionSummary>
-                <HoldingValueMetric
-                  label={saved.label}
-                  amount={money(saved.minor)}
-                >
-                  <p className="holding-metadata">{saved.name}</p>
-                </HoldingValueMetric>
-              </HoldingPositionSummary>
-            ) : (
-              <p>Value unavailable</p>
-            )}
-          </section>
-        </HoldingPositionFrame>
-      </Screen>
+        {record ? "Edit" : "Add valuation"}
+      </Button>
     );
-  if (view === "valuation")
+    const editor = editing && (
+      /* @journey holdings-total-valuation | Edit valuation | ActionGroup Button Collapsible CollapsibleContent CollapsibleTrigger DatePicker DisclosureIndicator Field Input Notice Select SelectContent SelectItem SelectTrigger SelectValue Spinner */
+      <HoldingValuationEditor
+        holding={holding}
+        request={request}
+        onSaved={setReceipt}
+        onAccepted={async () => {}}
+        onClose={(accepted) => {
+          if (accepted) {
+            setExpanded("Harbor Health Systems");
+            setTab("all");
+          }
+          window.location.replace(positionHref);
+        }}
+      />
+    );
+    const valueLabel = atCost
+      ? "Remaining value at cost"
+      : estimate
+        ? "My estimate of remaining value"
+        : "Reported remaining value";
+    const carry =
+      record?.carryStatus === "before_carry"
+        ? "Before carry"
+        : record?.carryStatus === "after_carry"
+          ? "After carry"
+          : "Carry unspecified";
+    const performance = beforeReturn ?? afterReturn;
+    const sourceDate =
+      performance?.totalReturnPpm == null ? record?.effectiveDate : null;
+    const sourceName =
+      record && (!estimate || record.sourceUrl) ? record.sourceLabel : null;
     return (
       <>
-        <CaptureControls triggerRef={demoTrigger}>
-          <Field
-            label="Simulated valuation evidence"
-            className="catalogue-valuation-field"
-          >
-            {(control) => (
-              <Select
-                value={draft}
-                onValueChange={(v: unknown) => {
-                  if (typeof v === "string" && Object.hasOwn(harborEvidence, v))
-                    setDraft(v as Evidence);
-                }}
-              >
-                <SelectTrigger {...control}>
-                  <SelectValue>{harborEvidence[draft].name}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(harborEvidence).map(([id, item]) => (
-                    <SelectItem key={id} value={id}>
-                      {item.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </Field>
-        </CaptureControls>
-        {/* @journey-screen holdings-total-valuation | Edit valuation */}
+        {editing && (
+          <CaptureControls>
+            <p>
+              Try a GP total of $25,000 or a $0 write-off. Choose At cost to use
+              net invested.
+            </p>
+            <Button
+              aria-pressed={failNext}
+              onClick={() => setFailNext(!failNext)}
+            >
+              Fail next save
+            </Button>
+          </CaptureControls>
+        )}
+        {/* @journey-screen holdings-total-position holdings-total-valuation | Position and valuation */}
         <Screen
-          className="catalogue-stack"
+          className="holdings-screen"
           role="region"
           aria-label="Holdings total journey"
         >
-          <TextLink href={holdingsHref}>Back to holdings</TextLink>
-          <SectionHeader
-            title="Harbor Health Systems"
-            description="Horizon SPV · Demo Family LLC"
-          />
-          <section className="catalogue-stack" aria-label="Valuation">
-            <SectionHeader headingAs="h3" title="Valuation" />
-            {editor}
-          </section>
+          <HoldingPositionBack href={holdingsHref}>
+            Back to holdings
+          </HoldingPositionBack>
+          <HoldingPositionFrame
+            title={holding.exposureName!}
+            metadata={holding.positionName + " · " + holding.ownerLabel}
+            link={
+              <HoldingLinkButton
+                kind="position"
+                id={holding.id}
+                href={positionHref}
+                icon
+              />
+            }
+          >
+            <HoldingPositionSummary>
+              {record && (
+                <HoldingValueMetric
+                  label={valueLabel + " · " + carry}
+                  amount={formatMoney(record.valueMinor)}
+                  action={editButton}
+                >
+                  {performance?.totalReturnPpm != null && (
+                    <HoldingReturn
+                      percent={signedReturn(performance.totalReturnPpm)}
+                      performance={performance}
+                      estimated={estimate}
+                      date={record.effectiveDate}
+                      formatAmount={formatMoney}
+                    />
+                  )}
+                  {(sourceName || sourceDate) && (
+                    <p className="holding-metadata">
+                      {sourceDate && (
+                        <time dateTime={sourceDate}>
+                          {formatDate(sourceDate)}
+                        </time>
+                      )}
+                      {sourceDate && sourceName && " · "}
+                      {record.sourceUrl ? (
+                        <TextLink
+                          className="holding-source-link"
+                          href={record.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {sourceName}
+                        </TextLink>
+                      ) : (
+                        sourceName
+                      )}
+                    </p>
+                  )}
+                </HoldingValueMetric>
+              )}
+              <div
+                role="group"
+                aria-label="Invested capital"
+                className="holding-value-metric"
+              >
+                <p>Net invested</p>
+                <strong className="holding-value-amount">
+                  {formatMoney(reviewed!.netCapitalMinor!)}
+                </strong>
+              </div>
+            </HoldingPositionSummary>
+            {record ? (
+              editor
+            ) : (
+              <section
+                className="holding-valuation-section"
+                aria-labelledby="harbor-valuation"
+              >
+                <div className="holding-section-heading">
+                  <h3 id="harbor-valuation">Valuation</h3>
+                  {editButton}
+                </div>
+                {editor}
+              </section>
+            )}
+          </HoldingPositionFrame>
         </Screen>
       </>
     );
+  }
   return (
     <>
       <Screen

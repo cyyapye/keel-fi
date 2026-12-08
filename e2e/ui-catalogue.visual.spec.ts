@@ -573,7 +573,7 @@ test("Demo controls precede their capture and keep product actions in place", as
     [
       "holdings-total-valuation",
       '[aria-label="Holdings total journey"]',
-      "Simulated valuation evidence",
+      "Fail next save",
     ],
     ["lots", '[aria-label="Synthetic screen preview"]', "Scenario"],
   ] as const) {
@@ -603,7 +603,7 @@ test("Demo controls precede their capture and keep product actions in place", as
     await trigger.press("Enter");
     const disclosure = page.locator(".catalogue-demo-controls");
     await expect(
-      disclosure.getByRole(route === "evidence-watch" ? "button" : "combobox", {
+      disclosure.getByRole(route === "lots" ? "combobox" : "button", {
         name: action,
         exact: true,
       }),
@@ -2548,6 +2548,11 @@ test("specialized task routes preserve their native context and separate legal-e
 test("reconciles fund attribution and a missing position value independently", async ({
   page,
 }, testInfo) => {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/"))
+      requests.push(request.url());
+  });
   await page.goto("/ui/#journeys");
   await page
     .getByRole("link", { name: /^Exposure and resolution views/ })
@@ -2630,84 +2635,115 @@ test("reconciles fund attribution and a missing position value independently", a
   const add = journey.getByRole("link", { name: "Add valuation" });
   await capture("resolution");
   await add.click();
-  const picker = page.getByRole("combobox", {
-    name: "Simulated valuation evidence",
-  });
-  await expect(page).toHaveURL(/#journeys\/holdings-total-valuation$/u);
-  await expect(total).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Demo controls" }),
-  ).toBeFocused();
-  await journey.getByRole("button", { name: "Cancel" }).click();
-  await expect(add).toBeFocused();
   const position = journey.getByRole("region", {
     name: "Harbor Health Systems",
     exact: true,
   });
+  const editor = position.getByRole("form", { name: "Edit valuation" });
+  const source = editor.getByRole("combobox", { name: "Source", exact: true });
+  const amount = editor.getByLabel("Position total · $", { exact: true });
+  const save = editor.getByRole("button", { name: "Save", exact: true });
+  const cancel = editor.getByRole("button", { name: "Cancel" });
+  const back = journey.getByRole("link", { name: "Back to holdings" });
+  const edit = position.getByRole("button", { name: "Edit valuation" });
+  const change = journey.getByRole("link", { name: "Change valuation" });
+  await expect(page).toHaveURL(/#journeys\/holdings-total-valuation$/u);
+  await expect(source).toBeFocused();
+  await expect(source).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() =>
+      source.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2),
+        );
+      }),
+    )
+    .toBe(true);
   await expect(
-    position.getByText("Value unavailable", { exact: true }),
-  ).toBeVisible();
-  await add.click();
-  const change = journey.getByRole("link", {
-    name: "Change valuation",
-    exact: true,
+    position.getByRole("group", { name: "Invested capital" }),
+  ).toContainText("$18,000.00");
+  await expect(amount).toHaveValue("");
+  await expect(save).toBeDisabled();
+  await capture("missing");
+  await cancel.click();
+  const addHere = position.getByRole("button", { name: "Add valuation" });
+  await expect(addHere).toBeFocused();
+  await back.click();
+  await expect(add).toBeFocused();
+  await expect(total).toContainText("Known total");
+  await add.press("Enter");
+  await expect(source).toBeFocused();
+  await source.click();
+  await page.getByRole("option", { name: "At cost · Net invested" }).click();
+  await expect(editor).toContainText("$18,000.00");
+  await expect(editor).toContainText(
+    "$20,000.00 paid in · $500.00 upfront deductions · $1,500.00 received refund",
+  );
+  await expect(amount).toHaveCount(0);
+  await capture("cost-evidence");
+  const useCost = editor.getByRole("button", { name: "Use at cost" });
+  await useCost.click();
+  await expect(edit).toBeFocused();
+  const cost = position.getByRole("group", { name: /Remaining value at cost/ });
+  await expect(cost).toContainText("$18,000.00");
+  await back.click();
+  await expect(change).toBeFocused();
+  await expect(total).toContainText("$968K");
+  await expect(summary("Harbor Health Systems")).toContainText(
+    "At cost · Net invested",
+  );
+  await expect(summary("Infrastructure Basket")).toContainText("$54K");
+  await capture("cost-accepted");
+  await change.click();
+  await expect(source).toHaveText("At cost · Net invested");
+  await expect(useCost).toBeDisabled();
+  await source.click();
+  await page.getByRole("option", { name: "AngelList export" }).click();
+  await amount.fill("-1");
+  await expect(save).toBeDisabled();
+  await amount.fill("25000");
+  await openCaptureControls(page);
+  await page.getByRole("button", { name: "Fail next save" }).click();
+  await save.click();
+  await expect(editor.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await expect(editor).toContainText("Valuation could not be saved.");
+  await expect(amount).toHaveValue("25000");
+  await expect(cost).toContainText("$18,000.00");
+  await capture("failed");
+  await save.click();
+  await expect(edit).toBeFocused();
+  const reported = position.getByRole("group", {
+    name: /Reported remaining value/,
   });
-  for (const [evidence, button, expected, source] of [
-    [
-      "Reconciled capital statement",
-      "Use $18,000.00 at cost",
-      "$968K",
-      "At cost · Net invested",
-    ],
-    ["GP statement", "Use $25,000.00 GP mark", "$975K", "GP mark"],
-    ["GP write-off", "Use $0.00 GP mark", "$950K", "GP mark"],
-  ] as const) {
-    await openCaptureControls(page);
-    await picker.click();
-    await page.getByRole("option", { name: evidence, exact: true }).click();
-    if (evidence === "Reconciled capital statement") {
-      await expect(
-        journey.getByText(
-          /Net invested is \$18,000\.00 after \$500\.00 in upfront fees and a \$1,500\.00 refund/,
-        ),
-      ).toBeVisible();
-      await capture("cost-evidence");
-    }
-    await journey.getByRole("button", { name: button, exact: true }).click();
-    await expect(change).toBeFocused();
-    const value = position.getByRole("group", { name: source, exact: true });
-    await expect(value).toContainText(evidence);
-    await expect(value).toContainText(button.split(" ")[1]!);
-    await expect(
-      journey.getByRole("region", { name: "Valuation" }),
-    ).toContainText(source);
-    await journey.getByRole("link", { name: "Back to holdings" }).click();
-    await expect(total.locator(".stat__label")).toHaveText("Total");
-    await expect(total).toContainText(expected);
-    await expect(summary("Harbor Health Systems")).toContainText(source);
-    if (evidence === "Reconciled capital statement")
-      await capture("cost-accepted");
-    if (evidence === "GP write-off") {
-      await expect(summary("Harbor Health Systems")).toContainText("$0");
-      await capture("zero");
-      await journey
-        .getByRole("tab", { name: "Needs resolution", exact: true })
-        .click();
-      await expect(journey.getByText("All positions valued")).toBeVisible();
-    } else {
-      await expect(summary("Infrastructure Basket")).toContainText("$54K");
-      await change.click();
-      await expect(journey.getByText(evidence, { exact: true })).toBeVisible();
-      await openCaptureControls(page);
-      await expect(picker).toHaveText(evidence);
-      await journey.getByRole("button", { name: "Cancel" }).click();
-      await expect(change).toBeFocused();
-      await expect(
-        journey.getByRole("region", { name: "Valuation" }),
-      ).toContainText(source);
-      await change.click();
-    }
-  }
+  await expect(reported).toContainText("$25,000.00");
+  await expect(reported).toContainText("AngelList export");
+  await back.click();
+  await expect(total).toContainText("$975K");
+  await expect(summary("Infrastructure Basket")).toContainText("$54K");
+  await change.click();
+  await expect(amount).toHaveValue("25000");
+  await expect(save).toBeDisabled();
+  await amount.fill("0");
+  await cancel.click();
+  await expect(edit).toBeFocused();
+  await expect(reported).toContainText("$25,000.00");
+  await edit.click();
+  await expect(amount).toHaveValue("25000");
+  await amount.fill("0");
+  await save.click();
+  await expect(edit).toBeFocused();
+  await expect(reported).toContainText("$0.00");
+  await back.click();
+  await expect(total.locator(".stat__label")).toHaveText("Total");
+  await expect(total).toContainText("$950K");
+  await expect(summary("Harbor Health Systems")).toContainText("$0");
+  await capture("zero");
+  await journey
+    .getByRole("tab", { name: "Needs resolution", exact: true })
+    .click();
+  await expect(journey.getByText("All positions valued")).toBeVisible();
+  expect(requests).toEqual([]);
 });
 
 test("Cash history keeps the account and visible page through a failed read", async ({

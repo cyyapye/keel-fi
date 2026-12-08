@@ -147,6 +147,16 @@ describe("catalogue journey reference contract", () => {
       ).toBe(false);
     expect(select.some((step) => step.id === "lots")).toBe(true);
     expect(
+      componentParts("holdings-total-valuation", index).find(
+        (part) => part.state === "Edit valuation",
+      )?.components,
+    ).toEqual(
+      expect.arrayContaining(["Select", "Input", "DatePicker", "Notice"]),
+    );
+    expect(select.some((step) => step.id === "holdings-total-position")).toBe(
+      false,
+    );
+    expect(
       componentParts("source-updates-entities", index).flatMap(
         (p) => p.components,
       ),

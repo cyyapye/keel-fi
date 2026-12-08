@@ -588,7 +588,9 @@ error or result. Keep catalogue navigation and fixture controls outside the
 screen’s usage. A note, excerpt or proposal keeps its own scope when it links to
 a component. Check every registered route for a screen owner, and check required
 controls against their actual render. The Source selector in the GP price-source
-review links to Select and back to that review.
+review links to Select and back to that review. In Holdings reconciliation, link
+Select and DatePicker to the open `HoldingValuationEditor`. The closed position
+and the fund statement example do not use those editor controls.
 
 In a journey fixture, place an `@journey-screen <step IDs> | <description>`
 comment immediately before the JSX for that screen or state. The catalogue build
@@ -632,8 +634,17 @@ The Holdings total journey at `/ui/#journeys/holdings-total` counts each valued
 legal position once. It demonstrates a fund with undisclosed, partially
 disclosed and fully disclosed weights, a confirmed single-company SPV, and
 resolution from a GP mark, verified net invested after fees and refunds, or an
-explicit zero. The position can change valuation evidence while retaining the
-current fund statement. The catalogue simulates these choices in memory.
+explicit zero. The [position summary](/ui/#journeys/holdings-total-position) and
+[valuation editor](/ui/#journeys/holdings-total-valuation) share
+`HoldingPositionFrame` and the net invested amount. Use `HoldingValuationEditor`
+as in `SpvHoldingDetail`. Open on Source, keep a missing GP amount blank and let
+the editor derive **At cost · Net invested** from reviewed capital. A reported
+$0 resolves the position without increasing the total. Cancel and save return to
+the position. Preserve the selected fund statement on return to Holdings. Only
+the example notes and failed-save switch belong in Demo controls. The catalogue
+supplies synthetic evidence and keeps the validated receipt in memory for this
+walkthrough. It makes no portfolio requests.
+
 Holdings counts each valued noncash legal position once per currency. It keeps
 the undisclosed remainder at the vehicle and shows positions awaiting a
 valuation in both views. Add valuation and Change valuation open the editor on

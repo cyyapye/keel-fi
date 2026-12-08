@@ -29,6 +29,13 @@ export const history = {
   lots: crop('.investment-history__record-trigger:has-text("40 shares")'),
 };
 
+export const reconciliation = {
+  "holdings-total-position": crop(".holding-section-heading"),
+  "holdings-total-valuation": crop(
+    ".holding-valuation-editor > fieldset > .field",
+  ),
+};
+
 export const canonical = {
   portfolio: crop(".catalogue-drill-in-row"),
   company: crop(row("Brokerage A")),
