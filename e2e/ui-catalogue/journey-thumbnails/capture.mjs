@@ -11,7 +11,7 @@ import { queued } from "./queued-recipes.mjs";
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const documents = {
   reconciliation: [
-    "48fa95c341713498607a6a790101ce36884588867df9f3385318623754a26227",
+    "5b6eecdcb947d3dff97257e5d389f72a04519ceb55b17b42ce03be61a8402394",
   ],
   exposures: [
     "582d1bce69c2581083b7886526b8ba286f0ece5304716cdc3e16e42e6a263723",

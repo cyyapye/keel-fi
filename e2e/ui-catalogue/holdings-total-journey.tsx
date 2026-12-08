@@ -260,7 +260,7 @@ export function HoldingsTotalJourney({
       /* @journey holdings-total-valuation | Edit valuation | ActionGroup Button Collapsible CollapsibleContent CollapsibleTrigger DatePicker DisclosureIndicator Field Input Notice Select SelectContent SelectItem SelectTrigger SelectValue Spinner */
       <HoldingValuationEditor
         holding={holding}
-        request={request}
+        fetch={request}
         onSaved={setReceipt}
         onAccepted={async () => {}}
         onClose={(accepted) => {
