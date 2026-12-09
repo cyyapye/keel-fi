@@ -1,0 +1,86 @@
+name: Verify the shared valuation editor on canonical Chromium
+
+on:
+  push:
+    branches: [codex/h4-valuation-canonical]
+    paths: [.github/workflows/h4-valuation-canonical.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      KEEL_SCREENSHOT_MODE: canonical
+      KEEL_BROWSER_LANE: stateful-b
+      KEEL_E2E_ISOLATED: "1"
+      EXPECTED_REFERENCE: e2e/purchase-details.visual.spec.ts-snapshots/valuation-choice-chromium-linux.png
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the immutable source and runner
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/h4-valuation-canonical
+          test "$(git rev-parse HEAD^)" = 8e32094065f4bdd003263819f576eb0a60d5b463
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/h4-valuation-canonical.yml
+          test "$(uname -m)" = x86_64
+          . /etc/os-release
+          test "$ID-$VERSION_ID" = ubuntu-24.04
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+          run_install: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.13.0
+      - name: Prepare the locked browser and production app
+        run: |
+          set -euo pipefail
+          make bootstrap-ci
+          pnpm exec playwright install-deps chromium
+          node --version
+          pnpm --version
+          pnpm exec playwright --version
+          node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch(); console.log(browser.version()); await browser.close()'
+          pnpm --filter @keel/web build
+          make db-verify-e2e
+          mkdir -p .keel-local/e2e-lanes
+          cp -R .keel-local/e2e .keel-local/e2e-lanes/stateful-b
+      - name: Verify the control, render the affected reference and replay
+        run: |
+          set -euo pipefail
+          export KEEL_LOCAL_PERSIST_TO="$GITHUB_WORKSPACE/.keel-local/e2e-lanes/stateful-b"
+          spec=e2e/purchase-details.visual.spec.ts
+          title='valuation choices compare both amounts and preserve investment shares after save'
+          pnpm exec playwright test "$spec" --project=chromium --grep 'holding summary pairs value and return and keeps fees in Investment' --retries=0 --workers=1 --reporter=list --update-snapshots=none
+          git diff --exit-code
+          for mode in changed none; do
+            pnpm exec playwright test "$spec" --project=chromium --grep "$title" --retries=0 --workers=1 --reporter=list --update-snapshots="$mode"
+            test "$(git diff --name-only)" = "$EXPECTED_REFERENCE"
+          done
+          python3 - <<'PY'
+          import hashlib, os, pathlib, struct
+          p = pathlib.Path(os.environ["EXPECTED_REFERENCE"])
+          assert p.is_file() and not p.is_symlink()
+          data = p.read_bytes()
+          assert data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) < 2*1024*1024
+          width, height = struct.unpack(">II", data[16:24])
+          assert width == 964 and height > 0
+          print("Verified canonical PNG", hashlib.sha256(data).hexdigest(), len(data))
+          PY
+      - name: Retain the replayed reference on this verification branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/h4-valuation-canonical
+          git add -- "$EXPECTED_REFERENCE"
+          test "$(git diff --cached --name-only)" = "$EXPECTED_REFERENCE"
+          git -c user.name='Keel visual verification' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh the canonical shared valuation editor screenshot'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/codex/h4-valuation-canonical
