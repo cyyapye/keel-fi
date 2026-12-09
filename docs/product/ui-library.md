@@ -638,12 +638,15 @@ explicit zero. The [position summary](/ui/#journeys/holdings-total-position) and
 [valuation editor](/ui/#journeys/holdings-total-valuation) share
 `HoldingPositionFrame` and the net invested amount. Use `HoldingValuationEditor`
 as in `SpvHoldingDetail`. Open on Source, keep a missing GP amount blank and let
-the editor derive **At cost · Net invested** from reviewed capital. A reported
-$0 resolves the position without increasing the total. Cancel and save return to
-the position. Preserve the selected fund statement on return to Holdings. Only
-the example notes and failed-save switch belong in Demo controls. The catalogue
-supplies synthetic evidence and keeps the validated receipt in memory for this
-walkthrough. It makes no portfolio requests.
+the editor derive **At cost · Net invested** from reviewed capital. Keep the
+valuation date beside the position total and the share price date beside the
+quote. Group share class and split basis with the quote. Source details hold the
+supporting link and, for a GP source, an explicit **Rename source** action. A
+reported $0 resolves the position without increasing the total. Cancel and save
+return to the position. Preserve the selected fund statement on return to
+Holdings. Only the example notes and failed-save switch belong in Demo controls.
+The catalogue supplies synthetic evidence and keeps the validated receipt in
+memory for this walkthrough. It makes no portfolio requests.
 
 Holdings counts each valued noncash legal position once per currency. It keeps
 the undisclosed remainder at the vehicle and shows positions awaiting a

@@ -673,7 +673,7 @@ test("custom price share bases save, reload and preserve equivalent valuations",
   await expect(summary).toContainText("$16,880.00");
   await page.getByRole("button", { name: "Edit valuation" }).click();
   await page
-    .getByRole("button", { name: "Source details", exact: true })
+    .getByRole("button", { name: "Share class and split basis", exact: true })
     .click();
   await expect(basis).toBeVisible();
   for (const invalid of ["0", "-1", "1.5", "abc", "1e1", "0x5", "1000001"]) {
@@ -687,11 +687,7 @@ test("custom price share bases save, reload and preserve equivalent valuations",
   await checkBasisKeyboardNavigation(page, {
     previous: page.getByRole("textbox", { name: "Share class", exact: true }),
     basis,
-    following: [
-      page.getByRole("textbox", { name: "Source name", exact: true }),
-      page.getByRole("textbox", { name: "Source link", exact: true }),
-      save,
-    ],
+    following: [save],
   });
   state.reject(true);
   await save.click();
@@ -721,7 +717,7 @@ test("custom price share bases save, reload and preserve equivalent valuations",
   await expect(summary).toContainText("$16,880.00");
   await page.getByRole("button", { name: "Edit valuation" }).click();
   await page
-    .getByRole("button", { name: "Source details", exact: true })
+    .getByRole("button", { name: "Share class and split basis", exact: true })
     .click();
   await expect(basis).toHaveValue("5");
   await expect(price).toHaveValue("40");
@@ -738,7 +734,7 @@ test("custom price share bases save, reload and preserve equivalent valuations",
   await expect(summary).toContainText("$16,880.00");
   await page.getByRole("button", { name: "Edit valuation" }).click();
   await page
-    .getByRole("button", { name: "Source details", exact: true })
+    .getByRole("button", { name: "Share class and split basis", exact: true })
     .click();
   await expect(basis).toHaveValue("10");
   await expect(price).toHaveValue("20");
@@ -752,7 +748,7 @@ test("custom price share bases save, reload and preserve equivalent valuations",
   await page.reload();
   await page.getByRole("button", { name: "Edit valuation" }).click();
   await page
-    .getByRole("button", { name: "Source details", exact: true })
+    .getByRole("button", { name: "Share class and split basis", exact: true })
     .click();
   await expect(basis).toHaveValue("");
 });
