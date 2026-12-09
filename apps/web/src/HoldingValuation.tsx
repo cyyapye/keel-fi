@@ -604,6 +604,7 @@ export function HoldingValuationEditor({
                 numeric
               />
               <HoldingDate
+                anchorToField
                 label="Valuation date"
                 value={draft.date}
                 onChange={(v) => update("date", v)}
@@ -630,6 +631,7 @@ export function HoldingValuationEditor({
               />
               {draft.price.trim() && (
                 <HoldingDate
+                  anchorToField
                   label="Share price date"
                   value={draft.priceDate}
                   onChange={(v) => update("priceDate", v)}

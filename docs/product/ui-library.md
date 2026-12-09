@@ -278,7 +278,8 @@ visible label, description and error associations:
 The form owns date requirements and validation. DatePicker's `required` option
 also removes the clear action. Keep optional dates clearable, including when a
 related amount requires a date before saving. Preserve the task's bounds and
-disabled state when replacing a native date field.
+disabled state when replacing a native date field. For paired dates in a form,
+use `anchorToField` to keep the visible field label clear of the open calendar.
 
 Show a Spinner with meaningful pending text on the action being performed.
 LoadingStatus supplies one polite status announcement. Disable duplicate

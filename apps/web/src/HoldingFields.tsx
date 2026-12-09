@@ -92,17 +92,20 @@ export function HoldingDate({
   value,
   onChange,
   description,
+  anchorToField = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   description?: ReactNode;
+  anchorToField?: boolean;
 }) {
   return (
     <Field label={label} variant="filled" description={description}>
       {(control) => (
         <DatePicker
           {...control}
+          anchorToField={anchorToField}
           aria-label={label}
           value={value}
           onValueChange={onChange}

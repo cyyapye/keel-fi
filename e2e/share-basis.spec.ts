@@ -347,6 +347,22 @@ test("custom price factors persist through the API and D1 with equivalent valuat
     .click();
   await expect(priceDate).toContainText("Sep 30, 2026");
   await priceDate.click();
+  const calendar = page.getByRole("dialog", {
+    name: "Share price date calendar",
+  });
+  const fieldLabel = page.getByText("Share price date", { exact: true });
+  await expect(calendar).toBeVisible();
+  await expect
+    .poll(async () => {
+      const label = await fieldLabel.boundingBox();
+      const popup = await calendar.boundingBox();
+      return (
+        label !== null &&
+        popup !== null &&
+        (popup.y + popup.height <= label.y || label.y + label.height <= popup.y)
+      );
+    })
+    .toBe(true);
   await page
     .getByRole("button", { name: "Sunday, September 20, 2026" })
     .click();
