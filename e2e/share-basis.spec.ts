@@ -359,7 +359,10 @@ test("custom price factors persist through the API and D1 with equivalent valuat
       return (
         label !== null &&
         popup !== null &&
-        (popup.y + popup.height <= label.y || label.y + label.height <= popup.y)
+        (popup.y + popup.height <= label.y ||
+          label.y + label.height <= popup.y ||
+          popup.x + popup.width <= label.x ||
+          label.x + label.width <= popup.x)
       );
     })
     .toBe(true);
