@@ -588,20 +588,19 @@ test("choosing a GP proxy through Holdings prices only the unvalued SPV", async 
   page,
 }) => {
   await page.goto("/ui/#journeys/gp-choice");
-  const headerGaps = (title: string) =>
-    page
-      .getByRole("heading", { name: title, exact: true })
-      .evaluate((heading) => {
-        const titleBounds = heading.getBoundingClientRect();
-        return [
-          titleBounds.top -
-            heading.previousElementSibling!.getBoundingClientRect().bottom,
-          heading.nextElementSibling!.getBoundingClientRect().top -
-            titleBounds.bottom,
-        ];
-      });
-  // A journey wrapper must preserve the spacing of the shared page header.
-  expect(await headerGaps("Holdings")).toEqual(await headerGaps("Journeys"));
+  const headerGaps = await page
+    .getByRole("heading", { name: "Holdings", exact: true })
+    .evaluate((heading) => {
+      const titleBounds = heading.getBoundingClientRect();
+      return [
+        titleBounds.top -
+          heading.previousElementSibling!.getBoundingClientRect().bottom,
+        heading.nextElementSibling!.getBoundingClientRect().top -
+          titleBounds.bottom,
+      ];
+    });
+  // Preserve the shared PageHeader spacing around the embedded Holdings title.
+  expect(headerGaps).toEqual([10, 14]);
   const review = page.getByRole("link", {
     name: "Review valuation for Cedar Robotics",
   });
