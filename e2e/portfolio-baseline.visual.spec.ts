@@ -700,10 +700,10 @@ test(
     }
     await expect(
       page.getByText(
-        "The portfolio or forecast changed. Review the latest baseline before confirming.",
+        /Your decision wasn’t saved. The portfolio or forecast changed/,
       ),
     ).toBeVisible();
-    await expect(cashField).toBeEditable();
+    await expect(cashField).not.toBeEditable();
     await expect(cashField).toHaveValue("20,000.00");
     await reviewUpdatedCash(page);
     await page.getByRole("button", { name: "Include account balance" }).click();

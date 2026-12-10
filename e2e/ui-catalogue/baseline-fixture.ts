@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { StalePortfolioBaselineError } from "../../apps/web/src/portfolio-baseline-refresh";
 import {
   addMinorUnits,
   createPortfolioBaselineImpact,
@@ -290,11 +291,7 @@ export function exampleSource(example: Example) {
         input.baseForecastSnapshotId !== state.baseForecastSnapshotId ||
         input.baseForecastSnapshotVersion !== state.baseForecastSnapshotVersion
       )
-        return Promise.reject(
-          new Error(
-            "The portfolio or forecast changed. Review the latest baseline before confirming.",
-          ),
-        );
+        return Promise.reject(new StalePortfolioBaselineError());
       if (key === cashException.key) progress.includedCash = true;
       if (key === holdingOverlap.key) progress.includedIncoming = true;
       if (key === removedException.key) progress.retainedMissing = false;

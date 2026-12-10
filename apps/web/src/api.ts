@@ -229,6 +229,7 @@ import {
   type PlanActualSnoozeInput,
 } from "@keel/domain/plan-actual-monitoring";
 
+import { StalePortfolioBaselineError } from "./portfolio-baseline-refresh";
 import {
   takeAlphaPreload,
   takeHoldingsPagePreload,
@@ -1025,6 +1026,7 @@ export async function confirmPortfolioBaseline(
     },
     body: JSON.stringify(body),
   });
+  if (response.status === 409) throw new StalePortfolioBaselineError();
   if (!response.ok) {
     throw await responseError(
       response,

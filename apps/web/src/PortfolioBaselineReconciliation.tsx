@@ -1,3 +1,4 @@
+import { StalePortfolioBaselineError } from "./portfolio-baseline-refresh";
 import { useEffect, useRef, useState } from "react";
 import {
   addMinorUnits,
@@ -59,7 +60,8 @@ export function PortfolioBaselineExceptions({
     minorUnitsToDollarInput(state.suggestedOtherFiEligibleLiquidMinor),
   );
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const stale = error instanceof StalePortfolioBaselineError;
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (selectedKey !== null) headingRef.current?.focus();
@@ -97,6 +99,7 @@ export function PortfolioBaselineExceptions({
         );
   const apply = async () => {
     if (
+      stale ||
       selected === undefined ||
       otherCash === null ||
       state.sourceRevision === null ||
@@ -124,8 +127,8 @@ export function PortfolioBaselineExceptions({
     } catch (failure) {
       setError(
         failure instanceof Error
-          ? failure.message
-          : "The decision could not be saved. Try again.",
+          ? failure
+          : new Error("The decision could not be saved. Try again."),
       );
       setWorking(false);
       return;
@@ -135,7 +138,9 @@ export function PortfolioBaselineExceptions({
       await onUpdated();
     } catch {
       setError(
-        "Your decision was saved, but the plan could not be reloaded. Refresh to see it.",
+        new Error(
+          "Your decision was saved, but the plan could not be reloaded. Refresh to see it.",
+        ),
       );
     } finally {
       setWorking(false);
@@ -256,6 +261,7 @@ export function PortfolioBaselineExceptions({
                       {...inputProps}
                       inputMode="decimal"
                       disabled={working}
+                      readOnly={stale}
                       value={cashInput}
                       onChange={(event) =>
                         setCashInput(event.currentTarget.value)
@@ -289,15 +295,23 @@ export function PortfolioBaselineExceptions({
               plan. It does not record a sale or change the source holding.
             </p>
           )}
+          {error && <Notice tone="error">{error.message}</Notice>}
           <ActionGroup as="footer" wrap>
             <Button
               tone="quiet"
               disabled={working}
-              onClick={() => setSelectedKey(null)}
+              onClick={() => {
+                setError(null);
+                setSelectedKey(null);
+              }}
             >
               Decide later
             </Button>
-            {
+            {stale ? (
+              <Button tone="primary" onClick={() => window.location.reload()}>
+                Reload latest values
+              </Button>
+            ) : (
               <Button
                 tone="primary"
                 disabled={working || otherCash === null}
@@ -313,11 +327,11 @@ export function PortfolioBaselineExceptions({
                         ? "Include as separate source"
                         : "Include account balance"}
               </Button>
-            }
+            )}
           </ActionGroup>
         </>
       )}
-      {error !== null && <Notice tone="error">{error}</Notice>}
+      {!selected && error && <Notice tone="error">{error.message}</Notice>}
     </section>
   );
 }

@@ -2913,16 +2913,16 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   });
   await save.click();
   await expect(selected).toContainText(
-    "The portfolio or forecast changed. Review the latest baseline before confirming.",
+    "Your decision wasn’t saved. The portfolio or forecast changed.",
   );
   await expect(
     selected.getByLabel("Cash held elsewhere", { exact: true }),
   ).toHaveValue("20,000.00");
   await capture("save-error", selected);
-  await save.press("Enter");
-  await expect(selected).toContainText(
-    "Review the latest baseline before confirming.",
-  );
+  await expect(save).toHaveCount(0);
+  await expect(
+    selected.getByRole("button", { name: "Reload latest values" }),
+  ).toBeVisible();
   await reviewUpdatedCash(page);
   await save.click();
   await page.reload();

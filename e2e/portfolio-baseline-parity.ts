@@ -16,7 +16,7 @@ export async function adjustOverlappingCash(page: Page) {
 
 /** A real revision conflict requires reading and reviewing the new source. */
 export async function reviewUpdatedCash(page: Page) {
-  await page.reload();
+  await page.getByRole("button", { name: "Reload latest values" }).click();
   await page.getByRole("button", { name: "Review Everyday Savings" }).click();
   const amount = page.getByLabel("Cash held elsewhere", { exact: true });
   await expect(amount).toHaveValue("25,000.00");
