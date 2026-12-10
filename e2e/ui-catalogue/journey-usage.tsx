@@ -1,5 +1,6 @@
 import {
   ActionGroup,
+  Panel,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -19,36 +20,33 @@ export function ComponentReferences({ route }: { route: string }) {
   if (!parts.length) return null;
   const multipleScreens = parts.some((part) => part.screen);
   return (
-    <div className="catalogue-journey-usage">
-      <Collapsible>
-        <CollapsibleTrigger layout="inline">
-          Components used <DisclosureIndicator />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          {parts.map(({ state, screen, components }) => (
-            <section key={state}>
-              {state && (
-                <h3>
-                  {multipleScreens &&
-                    (screen ?? journeyScope(route)!.screen) + " · "}
-                  {state}
-                </h3>
-              )}
-              <ActionGroup wrap>
-                {components.map((name) => (
-                  <TextLink
-                    key={name}
-                    href={`#${componentPage(name)}?component=${name}`}
-                  >
-                    {name}
-                  </TextLink>
-                ))}
-              </ActionGroup>
-            </section>
-          ))}
-        </CollapsibleContent>
-      </Collapsible>
-    </div>
+    <Panel
+      title="Components used"
+      aria-label="Components used"
+      className="catalogue-journey-usage catalogue-components-panel"
+    >
+      {parts.map(({ state, screen, components }) => (
+        <section key={state}>
+          {state && (
+            <h3>
+              {multipleScreens &&
+                (screen ?? journeyScope(route)!.screen) + " · "}
+              {state}
+            </h3>
+          )}
+          <ActionGroup wrap>
+            {components.map((name) => (
+              <TextLink
+                key={name}
+                href={`#${componentPage(name)}?component=${name}`}
+              >
+                {name}
+              </TextLink>
+            ))}
+          </ActionGroup>
+        </section>
+      ))}
+    </Panel>
   );
 }
 

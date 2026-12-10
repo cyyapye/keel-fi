@@ -1,5 +1,5 @@
-import { ScopeReference } from "./scope-reference";
-import { journeyScope, monitoringScope } from "./journey-scope";
+import { JourneyHeader } from "./journey-header";
+import { monitoringScope } from "./journey-scope";
 import { CaptureControls } from "./capture-controls";
 import { ActionGroup, Button, Screen, SectionHeader, TextLink } from "@keel/ui";
 import { useEffect, useRef, useState } from "react";
@@ -34,8 +34,9 @@ export function ObservedBurnWalkthrough() {
   const comparisonBase = example.comparisonBase();
   return (
     <>
-      <ScopeReference
-        scope={overview ? monitoringScope : journeyScope("observed-burn")!}
+      <JourneyHeader
+        route="observed-burn"
+        scope={overview ? monitoringScope : undefined}
       />
       {(overview || example.canOpenLaterObservation()) && (
         <CaptureControls key={screen}>

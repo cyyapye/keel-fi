@@ -540,14 +540,13 @@ unchanged because the reused control contracts are unchanged.
 
 ## Journey screen scope
 
-Keep each journey together. Inside each step, identify the product screen and
-the scope of the example. A full-screen capture renders the complete product
-screen. A component excerpt names the part shown. A walkthrough or note explains
-a task with synthetic or abbreviated screens. A proposal shows the design under
-consideration, including a design approved for implementation. Link to the
-complete product screen when a real entry exists. Name the actual destination
-when the app requires choosing a position or another record first. Keep the
-behavior status separate from the example scope.
+Use the discovery title in the journey breadcrumb. **Journeys** returns to the
+index. Keep the current step in the step strip when the journey has one. A
+**Shipped ↗** pill opens the available Keel screen in a new tab. Name its real
+destination in the accessible link label. A step that requires a specific
+request and has no reusable URL shows its status as text. Proposals and approved
+designs also show their status without a product link. Discovery and component
+reverse references retain each example’s screen and scope.
 
 ## Journey discovery thumbnails
 
@@ -582,6 +581,7 @@ can come fully into view.
 
 ## Journey component references
 
+Show **Components used** in a muted panel at the end of the journey step.
 Generate both directions of each component reference from the named product
 screen and its rendered example. Identify the shared components used by the
 task, including controls that appear only for a particular decision, draft,

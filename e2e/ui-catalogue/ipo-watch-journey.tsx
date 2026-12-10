@@ -186,7 +186,6 @@ export function IpoWatch({
   return (
     <>
       <Screen className="catalogue-stack">
-        <TextLink href="#journeys">All journeys</TextLink>
         <CaptureControls key={step}>
           {!hasClose ? (
             <Button

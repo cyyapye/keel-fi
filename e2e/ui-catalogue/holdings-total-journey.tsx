@@ -402,8 +402,6 @@ export function HoldingsTotalJourney({
         role="region"
         aria-label="Holdings total journey"
       >
-        <TextLink href="#journeys">All journeys</TextLink>
-
         <CaptureControls>
           <Field
             label="Simulated fund statement"

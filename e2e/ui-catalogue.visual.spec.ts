@@ -469,6 +469,27 @@ test("Journeys preserves company scope, lot uncertainty and component round trip
   page,
 }) => {
   await page.goto("/ui/#journeys/portfolio");
+  const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(
+    breadcrumb.getByRole("link", { name: "Journeys" }),
+  ).toHaveAttribute("href", "#journeys");
+  await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(
+    /What do I own in this company/,
+  );
+  const shipped = page.getByRole("link", {
+    name: /Shipped.*Open Overview in Keel/,
+  });
+  const [overview] = await Promise.all([
+    page.waitForEvent("popup"),
+    shipped.click(),
+  ]);
+  await expect(overview).toHaveURL(new URL("/", page.url()).href);
+  await overview.close();
+  await expect(
+    page
+      .getByRole("region", { name: "Components used" })
+      .getByRole("link", { name: "ChartContainer", exact: true }),
+  ).toBeVisible();
   await page
     .getByRole("link", { name: /View Northstar Robotics holdings detail/u })
     .click();
@@ -550,7 +571,6 @@ test("Journeys preserves company scope, lot uncertainty and component round trip
   await expect(
     page.getByRole("button", { name: /NSTR 2 positions.*\$30K/u }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Components used" }).click();
   await page.getByRole("link", { name: "RecordGroup", exact: true }).click();
   await expect(page).toHaveURL(/#compositions\?component=RecordGroup/);
   await page
@@ -621,7 +641,9 @@ test("Demo controls precede their capture and keep product actions in place", as
   }
   for (const route of ["company", "observed-burn", "source-updates-entities"]) {
     await page.goto("/ui/#journeys/" + route);
-    await expect(page.locator(".catalogue-scope")).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: "Breadcrumb" }),
+    ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Demo controls" }),
     ).toHaveCount(0);
@@ -659,7 +681,6 @@ test("Journeys component references resolve to real examples and recover safely"
   await page.goto("/ui/#journeys/gp-choice-review");
   const source = page.getByRole("combobox", { name: "Source", exact: true });
   await expect(source).toBeVisible();
-  await page.getByRole("button", { name: "Components used" }).click();
   await page.getByRole("link", { name: "Select", exact: true }).click();
   await expect(page).toHaveURL(/#interactions\?component=Select$/);
   const card = page
@@ -1507,7 +1528,10 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
   expect(requests).toEqual([]);
   for (const file of Object.values(thumbnails))
     indexImages.add(new URL("/ui/journey-thumbnails/" + file, page.url()).href);
-  await page.getByRole("link", { name: "All journeys", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Journeys", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", {
       name: "What can a connected app access?",
@@ -1552,7 +1576,9 @@ test("every former area entry is reachable through journey search", async ({
       await thumbnail.press("Enter");
       await expect(page).toHaveURL(new RegExp(`#journeys/${step}$`));
       await expect(
-        page.getByRole("link", { name: "All journeys", exact: true }),
+        page
+          .getByRole("navigation", { name: "Breadcrumb" })
+          .getByRole("link", { name: "Journeys", exact: true }),
       ).toBeVisible();
       await page.goBack();
       await expect(search).toHaveValue(title);
@@ -1857,7 +1883,9 @@ test("journey search finds former area entries and keeps consistent return links
             exact: true,
           });
     await expect(arrival).toBeFocused();
-    const back = page.getByRole("link", { name: "All journeys", exact: true });
+    const back = page
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .getByRole("link", { name: "Journeys", exact: true });
     await back.focus();
     await expect(back).toBeFocused();
     await page.keyboard.press("Enter");
@@ -2066,7 +2094,10 @@ test("accepted source journey explains value reuse and preserves a selected alte
   await expect(
     outcome.getByText("Latest source report", { exact: true }),
   ).not.toBeVisible();
-  await page.getByRole("link", { name: "All journeys", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Journeys", exact: true })
+    .click();
   await expect(
     page.getByRole("searchbox", { name: "Search journeys" }),
   ).toBeVisible();
@@ -2520,7 +2551,8 @@ test("specialized task routes preserve their native context and separate legal-e
         ),
       ).toBe(true);
       await page
-        .getByRole("link", { name: "All journeys", exact: true })
+        .getByRole("navigation", { name: "Breadcrumb" })
+        .getByRole("link", { name: "Journeys", exact: true })
         .click();
       await expect(
         page.getByRole("searchbox", { name: "Search journeys" }),
@@ -2539,7 +2571,10 @@ test("specialized task routes preserve their native context and separate legal-e
   ).toBeVisible();
   await expect(page.getByText(legal.context, { exact: true })).toBeVisible();
   await expect(page.getByText(legal.alternate, { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Previous step", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Journey steps" })
+    .getByRole("link", { name: /Policy outcome & exceptions/ })
+    .click();
   await expect(
     page.getByRole("region", { name: "Accepted source value outcome" }),
   ).toBeVisible();

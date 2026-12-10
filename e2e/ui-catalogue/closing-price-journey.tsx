@@ -469,7 +469,6 @@ export function ValuationJourney({
   return (
     <>
       <Screen className="catalogue-stack">
-        <TextLink href="#journeys">All journeys</TextLink>
         <CaptureControls key={step}>
           <ScenarioPicker scenario={scenario} />
           {(previewNext ||

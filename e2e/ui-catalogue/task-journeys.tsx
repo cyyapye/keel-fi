@@ -8,7 +8,6 @@ import { WatchEvidenceWalkthrough } from "./watch-evidence-walkthrough";
 import { EvidenceWalkthrough } from "./evidence-walkthrough";
 import { PlanningWalkthrough } from "./planning-walkthrough";
 import {
-  ActionGroup,
   EmptyState,
   RecordItem,
   Screen,
@@ -30,25 +29,21 @@ export function TaskJourney({ stepId }: { stepId: string }) {
         actions={<TextLink href="#journeys">Return to Journeys</TextLink>}
       />
     );
-  if (
-    journey.id === "cash" ||
-    journey.id === "baseline" ||
-    journey.id === "observed-burn"
-  ) {
+  if (journey.id === "observed-burn") return <ObservedBurnWalkthrough />;
+  if (journey.id === "cash" || journey.id === "baseline") {
     return (
       <Screen>
-        <TextLink href="#journeys">All journeys</TextLink>
-        {journey.id !== "baseline" && <SectionHeader title={journey.title} />}
         {journey.id === "cash" ? (
-          <CashHistoryWalkthrough
-            key={stepId}
-            view={location.hash.split("/")[2]}
-            accountId={location.hash.split("/")[3]}
-          />
-        ) : journey.id === "baseline" ? (
-          <BaselineWalkthrough key={stepId} stepId={stepId} />
+          <>
+            <SectionHeader title={journey.title} />
+            <CashHistoryWalkthrough
+              key={stepId}
+              view={location.hash.split("/")[2]}
+              accountId={location.hash.split("/")[3]}
+            />
+          </>
         ) : (
-          <ObservedBurnWalkthrough />
+          <BaselineWalkthrough key={stepId} stepId={stepId} />
         )}
       </Screen>
     );
@@ -57,7 +52,6 @@ export function TaskJourney({ stepId }: { stepId: string }) {
   if (journey.id === "evidence") {
     return (
       <Screen>
-        <TextLink href="#journeys">All journeys</TextLink>
         <SectionHeader
           title={proposal ? "Apply or ignore a reported value" : journey.title}
         />
@@ -74,12 +68,10 @@ export function TaskJourney({ stepId }: { stepId: string }) {
       </Screen>
     );
   }
-  const index = journey.steps.indexOf(step);
   const sourceValueStep =
     journey.id === "source-updates" && stepId !== "source-updates-entities";
   return (
     <Screen>
-      <TextLink href="#journeys">All journeys</TextLink>
       <SectionHeader
         title={
           sourceValueStep
@@ -158,25 +150,6 @@ export function TaskJourney({ stepId }: { stepId: string }) {
           </div>
         </RecordItem>
       )}
-      {!sourceValueStep &&
-        journey.id !== "planning" &&
-        journey.id !== "obligations" &&
-        journey.id !== "app-access" && (
-          <ActionGroup wrap>
-            {index > 0 && (
-              <TextLink href={`#journeys/${journey.steps[index - 1]!.id}`}>
-                Previous step
-              </TextLink>
-            )}
-            {index < journey.steps.length - 1 ? (
-              <TextLink href={`#journeys/${journey.steps[index + 1]!.id}`}>
-                Inspect next: {journey.steps[index + 1]!.title}
-              </TextLink>
-            ) : (
-              <TextLink href="#journeys">Back to journeys</TextLink>
-            )}
-          </ActionGroup>
-        )}
     </Screen>
   );
 }

@@ -29,7 +29,6 @@ test("named IPO reviews start at the first close independently of Watch progress
   await expect(review).toBeVisible();
   // Component references must also open the named example with an unfinished
   // Watch walkthrough. Return to the thumbnail before continuing its own path.
-  await button("Components used").click();
   await link(/^Select$/)
     .first()
     .click();

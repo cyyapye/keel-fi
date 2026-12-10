@@ -19,11 +19,9 @@ import { taskJourneys } from "./task-journey-spec";
 import { OwnershipChart, OwnershipExposures } from "./ownership-entry";
 import { useState } from "react";
 import {
-  ActionGroup,
   EmptyState,
   Field,
   Screen,
-  SectionHeader,
   Select,
   SelectContent,
   SelectItem,
@@ -48,7 +46,6 @@ export function Journeys({ stepId }: { stepId?: string | undefined }) {
       if (!suffix || review)
         return (
           <Screen>
-            <TextLink href="#journeys">All journeys</TextLink>
             <DiscoveryWatch
               key={route}
               review={review}
@@ -99,10 +96,8 @@ export function Journeys({ stepId }: { stepId?: string | undefined }) {
         <JourneyDiscovery />
       </Screen>
     );
-  const index = steps.indexOf(step);
   return (
     <Screen>
-      <TextLink href="#journeys">All journeys</TextLink>
       <nav aria-label="Journey steps" className="catalogue-journey-navigation">
         <ol>
           {steps.map((item, i) => (
@@ -175,31 +170,6 @@ export function Journeys({ stepId }: { stepId?: string | undefined }) {
           />
         )}
       </section>
-      <div className="catalogue-grid">
-        <section>
-          <SectionHeader title="Action and result" />
-          <p>
-            <strong>Trigger:</strong> {step.trigger}
-          </p>
-          <p>
-            <strong>Result:</strong> {step.result}
-          </p>
-          <p>
-            <strong>Context:</strong> {step.context}
-          </p>
-        </section>
-      </div>
-
-      <ActionGroup wrap>
-        {index > 0 && (
-          <TextLink href={href(steps[index - 1]!.id)}>Previous step</TextLink>
-        )}
-        {index < steps.length - 1 ? (
-          <TextLink href={href(steps[index + 1]!.id)}>Next step</TextLink>
-        ) : (
-          <TextLink href={href("company")}>Recover company context</TextLink>
-        )}
-      </ActionGroup>
     </Screen>
   );
 }
