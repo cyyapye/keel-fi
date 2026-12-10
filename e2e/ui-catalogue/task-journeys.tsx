@@ -38,7 +38,7 @@ export function TaskJourney({ stepId }: { stepId: string }) {
     return (
       <Screen>
         <TextLink href="#journeys">All journeys</TextLink>
-        <SectionHeader title={journey.title} />
+        {journey.id !== "baseline" && <SectionHeader title={journey.title} />}
         {journey.id === "cash" ? (
           <CashHistoryWalkthrough
             key={stepId}

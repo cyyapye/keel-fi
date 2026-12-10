@@ -43,7 +43,7 @@ export const taskJourneys: TaskJourney[] = [
   },
   {
     id: "baseline",
-    title: "Which holdings need a planning decision?",
+    title: "What counts toward my financial independence target?",
     areas: ["holdings"],
     steps: [
       {

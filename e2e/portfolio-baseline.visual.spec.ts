@@ -681,9 +681,7 @@ test(
       "portfolio-baseline-exception-decision.png",
       { animations: "disabled" },
     );
-    await page
-      .getByRole("button", { name: "Include cash with this amount" })
-      .click();
+    await page.getByRole("button", { name: "Include account balance" }).click();
     await expect(
       page.getByText(
         "The portfolio or forecast changed. Review the latest baseline before confirming.",
@@ -693,9 +691,7 @@ test(
       page.getByLabel("Cash held elsewhere", { exact: true }),
     ).toHaveValue("20,000.00");
     await reviewUpdatedCash(page);
-    await page
-      .getByRole("button", { name: "Include cash with this amount" })
-      .click();
+    await page.getByRole("button", { name: "Include account balance" }).click();
     await expect(
       page.getByRole("heading", { name: "1 source needs your decision" }),
     ).toBeVisible();
@@ -709,15 +705,11 @@ test(
     await expect(
       page.getByRole("heading", { name: "1 source needs your decision" }),
     ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Review Synthetic missing holding" })
-      .click();
+    await page.getByRole("button", { name: "Review NVIDIA (NVDA)" }).click();
     await expect(page.getByText("$1,000.00", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Decide later" }).click();
     expect(decisions).toHaveLength(1);
-    await page
-      .getByRole("button", { name: "Review Synthetic missing holding" })
-      .click();
+    await page.getByRole("button", { name: "Review NVIDIA (NVDA)" }).click();
     await page.getByRole("button", { name: "Remove from plan" }).click();
     await expect(page.locator(".portfolio-baseline-review")).toHaveCount(0);
     expect(decisions[1]).toMatchObject({

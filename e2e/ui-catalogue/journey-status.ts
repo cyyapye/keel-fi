@@ -40,11 +40,11 @@ const simplifiedEvidence: StepStatus = {
 
 const byId: Readonly<Record<string, StepStatus | undefined>> = {
   "baseline-refresh": shipped(
-    "Routine changes refresh the established planning baseline in Holdings.",
+    "Holdings updates the liquid assets counted toward the financial independence target.",
     app,
   ),
   "baseline-exceptions": shipped(
-    "Review one source and its effect on the planning baseline in Holdings.",
+    "Review which holdings and cash count toward the financial independence target.",
     "apps/web/src/PortfolioBaselineReconciliation.tsx",
   ),
   "observed-burn": shipped(

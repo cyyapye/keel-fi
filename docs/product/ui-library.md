@@ -631,6 +631,12 @@ product design and its recorded artifact hash. Approval to build a catalogue
 fixture applies only to that fixture. The initial assessment uses app revision
 `33ad9f3b`; it does not certify live account data or deployment.
 
+The planning baseline walkthrough shows the active example and its selector
+above the review. Holdings shows the liquid assets counted toward the household
+financial independence target. A source decision previews the change to those
+assets. Use the plan's actual target in the shared review. Demo controls own
+switching and restarting examples.
+
 The Holdings total journey at `/ui/#journeys/holdings-total` counts each valued
 legal position once. It demonstrates a fund with undisclosed, partially
 disclosed and fully disclosed weights, a confirmed single-company SPV, and

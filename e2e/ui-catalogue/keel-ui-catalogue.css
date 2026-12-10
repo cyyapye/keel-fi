@@ -36,6 +36,22 @@
 .watch-screen .watch-news-row + .watch-news-row {
   border-top: 1px solid var(--line-soft);
 }
+.baseline-example-intro {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 42rem;
+}
+
+.baseline-example-intro .field {
+  max-width: 24rem;
+}
+
+.baseline-example-intro p {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+
 .catalogue-demo-controls {
   grid-column: 1 / -1;
   min-width: 0;

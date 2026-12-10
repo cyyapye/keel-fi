@@ -20,6 +20,7 @@ import {
 import {
   exampleSource,
   savedExample,
+  scenarioCopy,
   restartExample,
   routineExamples,
   reviewExamples,
@@ -82,9 +83,10 @@ function BaselineExample({ example }: { example: Example }) {
     );
   return (
     <p className="catalogue-note" role="status">
-      Capture result · The plan now uses{" "}
-      {formatMoney(state.planning.currentFiEligibleLiquidMinor)} in FI-eligible
-      liquid. No sources need a decision in Holdings.
+      Your financial independence plan now counts{" "}
+      {formatMoney(state.planning.currentFiEligibleLiquidMinor)} in liquid
+      assets toward its {formatMoney(state.planning.fiTargetMinor)} target. No
+      sources need a decision in Holdings.
     </p>
   );
 }
@@ -98,6 +100,33 @@ export function BaselineWalkthrough({ stepId }: { stepId: string }) {
   const [run, setRun] = useState(0);
   return (
     <>
+      <div className="baseline-example-intro">
+        <Field label="Example scenario" variant="filled">
+          <Select
+            value={example}
+            onValueChange={(value) => {
+              const selected = examples.find((item) => item === value);
+              if (selected && selected !== example) {
+                restartExample(routine);
+                setExample(selected);
+              }
+            }}
+          >
+            <SelectTrigger aria-label="Example scenario">
+              <SelectValue>{scenarioCopy[example].title}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {examples.map((item) => (
+                <SelectItem key={item} value={item}>
+                  {scenarioCopy[item].title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <p>{scenarioCopy[example].description}</p>
+      </div>
+      <BaselineExample key={example + run} example={example} />
       <CaptureControls key={stepId}>
         <TextLink
           href={
@@ -110,29 +139,7 @@ export function BaselineWalkthrough({ stepId }: { stepId: string }) {
             ? "Inspect a source that needs review"
             : "See the routine refresh"}
         </TextLink>
-        <Field label="Baseline example">
-          <Select
-            value={example}
-            onValueChange={(value) => {
-              const selected = examples.find((item) => item === value);
-              if (selected && selected !== example) {
-                restartExample(routine);
-                setExample(selected);
-              }
-            }}
-          >
-            <SelectTrigger aria-label="Baseline example">
-              <SelectValue>{example}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {examples.map((item) => (
-                <SelectItem key={item} value={item}>
-                  {item}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
+
         <ActionGroup>
           <Button
             tone="quiet"
@@ -145,12 +152,10 @@ export function BaselineWalkthrough({ stepId }: { stepId: string }) {
           </Button>
         </ActionGroup>
         <p className="catalogue-note">
-          Product reference · Holdings planning baseline at 32ee1909. This tab
-          keeps synthetic decisions through a page reload. Restart example
+          Decisions stay in this example when you reload. Restart example
           restores its starting values.
         </p>
       </CaptureControls>
-      <BaselineExample key={example + run} example={example} />
     </>
   );
 }

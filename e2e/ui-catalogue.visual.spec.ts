@@ -2869,18 +2869,18 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
     name: "Demo controls",
   });
   const choose = async (name: string) => {
-    await controls.click();
-    await page.getByRole("combobox", { name: "Baseline example" }).click();
+    await page.getByRole("combobox", { name: "Example scenario" }).click();
     await page.getByRole("option", { name, exact: true }).click();
-    await controls.click();
   };
-  const finished = page.getByText(/Capture result · The plan now uses/);
+  const finished = page.getByText(
+    /Your financial independence plan now counts/,
+  );
   await page.goto("/ui/#journeys/baseline-refresh");
   await expect(page.getByText("Shipped", { exact: true })).toBeVisible();
   await expect(finished).toContainText("$263,000.00");
   await expect(page.locator(".portfolio-baseline-review")).toHaveCount(0);
   await capture("routine");
-  await choose("Refresh fails once");
+  await choose("Interrupted price update");
   const retry = page.getByRole("button", { name: "Retry automatic update" });
   await expect(retry).toBeVisible();
   await capture("refresh-error", page.locator(".portfolio-baseline--error"));
@@ -2896,15 +2896,20 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
     name: /sources? needs? your decision/,
   });
   await expect(
-    queue.getByRole("heading", { name: "2 sources need your decision" }),
+    queue.getByRole("heading", { name: "1 source needs your decision" }),
   ).toBeVisible();
+  await expect(controls).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    page.getByRole("combobox", { name: "Example scenario" }),
+  ).toHaveText("New savings account");
+  await expect(queue).toContainText("$3,250,000.00");
   await capture("queue", queue);
-  await choose("Source changes during review");
+  await choose("New report during review");
   await adjustOverlappingCash(page);
-  const selected = page.getByRole("region", { name: "Synthetic reserve cash" });
+  const selected = page.getByRole("region", { name: "Everyday Savings" });
   await capture("cash", selected);
   const save = selected.getByRole("button", {
-    name: "Include cash with this amount",
+    name: "Include account balance",
   });
   await save.click();
   await expect(selected).toContainText(
@@ -2925,25 +2930,23 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
     queue.getByRole("heading", { name: "1 source needs your decision" }),
   ).toBeVisible();
   await expect(
-    queue.getByRole("button", { name: "Review Synthetic reserve cash" }),
+    queue.getByRole("button", { name: "Review Everyday Savings" }),
   ).toHaveCount(0);
-  await queue
-    .getByRole("button", { name: "Review Synthetic missing holding" })
-    .click();
+  await queue.getByRole("button", { name: "Review NVIDIA (NVDA)" }).click();
   await expect(
     page.getByText("$264,000.00 → $263,000.00", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Decide later" }).click();
   await expect(
-    queue.getByRole("button", { name: "Review Synthetic missing holding" }),
+    queue.getByRole("button", { name: "Review NVIDIA (NVDA)" }),
   ).toBeVisible();
 
-  await choose("Possible holding overlap");
+  await choose("Two NVIDIA (NVDA) records");
   await queue
-    .getByRole("button", { name: "Review Synthetic incoming holding" })
+    .getByRole("button", { name: "Review NVIDIA common stock (NVDA)" })
     .click();
   const holding = page.getByRole("region", {
-    name: "Synthetic incoming holding",
+    name: "NVIDIA common stock (NVDA)",
   });
   await expect(holding).toContainText("same account or ownership scope");
   await expect(
@@ -2953,9 +2956,7 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   await holding
     .getByRole("button", { name: "Include as separate source" })
     .click();
-  await queue
-    .getByRole("button", { name: "Review Synthetic missing holding" })
-    .click();
+  await queue.getByRole("button", { name: "Review NVIDIA (NVDA)" }).click();
   await expect(
     page.getByText("$263,750.00 → $262,750.00", { exact: true }),
   ).toBeVisible();

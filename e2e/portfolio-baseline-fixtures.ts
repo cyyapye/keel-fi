@@ -3,8 +3,8 @@ import type { PortfolioBaselineException } from "../packages/domain/src/index";
 export const cashException: PortfolioBaselineException = {
   key: "cash:synthetic-new-cash",
   kind: "cash",
-  name: "Synthetic reserve cash",
-  context: "Northstar Demo Bank · savings",
+  name: "Everyday Savings",
+  context: "Northstar Bank · Savings",
   reason: "cash_overlap",
   previousValueMinor: null,
   proposedValueMinor: 500_000,
@@ -14,8 +14,8 @@ export const cashException: PortfolioBaselineException = {
 export const removedException: PortfolioBaselineException = {
   key: "position:synthetic-removed",
   kind: "position",
-  name: "Synthetic missing holding",
-  context: "Plaid Investments · Synthetic brokerage",
+  name: "NVIDIA (NVDA)",
+  context: "Fidelity · Individual brokerage",
   reason: "removed",
   previousValueMinor: 100_000,
   proposedValueMinor: null,
