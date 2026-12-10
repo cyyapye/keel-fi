@@ -255,6 +255,7 @@ export function PortfolioBaselineExceptions({
                     <Input
                       {...inputProps}
                       inputMode="decimal"
+                      disabled={working}
                       value={cashInput}
                       onChange={(event) =>
                         setCashInput(event.currentTarget.value)

@@ -39,14 +39,15 @@
 .baseline-example-intro {
   display: grid;
   gap: var(--space-3);
-  max-width: 42rem;
 }
 
-.baseline-example-intro .field {
+.baseline-example-intro > .field {
   max-width: 24rem;
 }
 
-.baseline-example-intro p {
+.baseline-example-story,
+.baseline-example-outcome p {
+  max-width: 42rem;
   margin: 0;
   font-size: var(--text-body);
   line-height: 1.5;
@@ -578,4 +579,17 @@
 .catalogue-scope-list .keel-link {
   max-width: 100%;
   white-space: normal;
+}
+
+.baseline-example-intro
+  > :is(
+    .baseline-decision,
+    .baseline-example-outcome,
+    .portfolio-baseline--error
+  ) {
+  margin-top: var(--space-5);
+}
+
+.baseline-example-outcome h2 {
+  margin: 0 0 var(--space-2);
 }

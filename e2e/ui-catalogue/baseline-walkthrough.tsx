@@ -65,29 +65,42 @@ function BaselineExample({ example }: { example: Example }) {
     retry(controller.signal);
     return () => controller.abort();
   }, [retry]);
-  if (!state || state.automaticUpdateCount)
+  const complete =
+    state && !state.automaticUpdateCount && !state.exceptions?.length;
+  if (complete) {
     return (
-      /* @journey-screen baseline-refresh baseline-exceptions | Refresh and retry */ <BaselineRefreshStatus
-        error={error}
-        onRetry={() => retry()}
-      />
+      <section className="baseline-example-outcome" aria-label="Updated plan">
+        <h2>{scenarioCopy[example].outcome}</h2>
+        <p role="status">
+          Your financial independence plan now counts{" "}
+          <strong>
+            {formatMoney(state.planning.currentFiEligibleLiquidMinor)}
+          </strong>{" "}
+          in liquid assets toward its{" "}
+          {formatMoney(state.planning.fiTargetMinor)} target. No sources need a
+          decision in Holdings.
+        </p>
+      </section>
     );
-  if (state.exceptions?.length)
-    return (
-      /* @journey baseline-exceptions | Review an exception */
-      <PortfolioBaselineExceptions
-        state={state}
-        onConfirm={source.confirm}
-        onUpdated={reload}
-      />
-    );
+  }
   return (
-    <p className="catalogue-note" role="status">
-      Your financial independence plan now counts{" "}
-      {formatMoney(state.planning.currentFiEligibleLiquidMinor)} in liquid
-      assets toward its {formatMoney(state.planning.fiTargetMinor)} target. No
-      sources need a decision in Holdings.
-    </p>
+    <>
+      <p className="baseline-example-story">
+        {scenarioCopy[example].description}
+      </p>
+      {!state || state.automaticUpdateCount ? (
+        /* @journey-screen baseline-refresh baseline-exceptions | Refresh and retry */ <BaselineRefreshStatus
+          error={error}
+          onRetry={() => retry()}
+        />
+      ) : (
+        /* @journey baseline-exceptions | Review an exception */ <PortfolioBaselineExceptions
+          state={state}
+          onConfirm={source.confirm}
+          onUpdated={reload}
+        />
+      )}
+    </>
   );
 }
 
@@ -124,9 +137,8 @@ export function BaselineWalkthrough({ stepId }: { stepId: string }) {
             </SelectContent>
           </Select>
         </Field>
-        <p>{scenarioCopy[example].description}</p>
+        <BaselineExample key={example + run} example={example} />
       </div>
-      <BaselineExample key={example + run} example={example} />
       <CaptureControls key={stepId}>
         <TextLink
           href={

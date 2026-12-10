@@ -36,30 +36,38 @@ export const reviewExamples = [
 export const scenarioCopy = {
   "Routine update": {
     title: "Index fund price update",
+    outcome: "Index fund value updated",
     description:
       "The brokerage reported a higher value for your index fund. Holdings updates the liquid assets counted toward your financial independence target automatically.",
   },
   "Refresh fails once": {
     title: "Interrupted price update",
+    outcome: "Index fund value updated",
     description:
       "Retry the refresh to count the new index fund value toward your financial independence target.",
   },
   "Possible cash overlap": {
     title: "New savings account",
+    outcome: "Everyday Savings is counted in your plan",
     description:
       "You linked Everyday Savings with a $5,000 balance. Did you already include it in the $25,000 you entered as cash held elsewhere?",
   },
   "Possible holding overlap": {
     title: "Two NVIDIA (NVDA) records",
+    outcome: "NVIDIA records reviewed",
     description:
       "One report listed NVIDIA (NVDA). The next lists NVIDIA common stock (NVDA) under a new identifier. Decide whether the two records represent separate holdings.",
   },
   "Source changes during review": {
     title: "New report during review",
+    outcome: "Account and holding reviewed",
     description:
       "Everyday Savings needs a cash decision and NVIDIA is missing from the brokerage report. A newer report arrives on your first save.",
   },
-} satisfies Record<Example, { title: string; description: string }>;
+} satisfies Record<
+  Example,
+  { title: string; description: string; outcome: string }
+>;
 
 const examples = z.enum([...routineExamples, ...reviewExamples]);
 export type Example = z.infer<typeof examples>;

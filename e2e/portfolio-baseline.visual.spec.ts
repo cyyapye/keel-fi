@@ -591,6 +591,10 @@ test(
     } as Record<string, unknown>;
     let refreshCount = 0;
     let failNext = true;
+    let releaseDecision!: () => void;
+    const pendingDecision = new Promise<void>((resolve) => {
+      releaseDecision = resolve;
+    });
     const decisions: Record<string, unknown>[] = [];
     await routeHoldingsPage(page, {
       householdName: alphaFixture.dashboard.householdName,
@@ -621,6 +625,7 @@ test(
     await page.route("**/api/portfolio-baselines", async (route) => {
       const body = route.request().postDataJSON() as Record<string, unknown>;
       if (failNext) {
+        await pendingDecision;
         failNext = false;
         baselineState = {
           ...baselineState,
@@ -681,15 +686,25 @@ test(
       "portfolio-baseline-exception-decision.png",
       { animations: "disabled" },
     );
-    await page.getByRole("button", { name: "Include account balance" }).click();
+    const cashField = page.getByLabel("Cash held elsewhere", { exact: true });
+    try {
+      await page
+        .getByRole("button", { name: "Include account balance" })
+        .click();
+      await expect(cashField).toBeDisabled();
+      await expect(
+        page.getByRole("button", { name: "Saving…" }),
+      ).toBeDisabled();
+    } finally {
+      releaseDecision();
+    }
     await expect(
       page.getByText(
         "The portfolio or forecast changed. Review the latest baseline before confirming.",
       ),
     ).toBeVisible();
-    await expect(
-      page.getByLabel("Cash held elsewhere", { exact: true }),
-    ).toHaveValue("20,000.00");
+    await expect(cashField).toBeEditable();
+    await expect(cashField).toHaveValue("20,000.00");
     await reviewUpdatedCash(page);
     await page.getByRole("button", { name: "Include account balance" }).click();
     await expect(

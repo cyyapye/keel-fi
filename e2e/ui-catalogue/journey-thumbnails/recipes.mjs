@@ -30,9 +30,7 @@ export const history = {
 };
 
 export const baseline = {
-  "baseline-refresh": crop(
-    'p[role="status"]:has-text("Your financial independence plan now counts")',
-  ),
+  "baseline-refresh": crop(".baseline-example-outcome"),
   "baseline-exceptions": crop(
     'article:has(strong:text-is("Everyday Savings"))',
   ),

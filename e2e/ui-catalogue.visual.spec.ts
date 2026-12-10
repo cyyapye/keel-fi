@@ -2962,6 +2962,10 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   ).toBeVisible();
   await page.getByRole("button", { name: "Remove from plan" }).click();
   await expect(finished).toContainText("$262,750.00");
+  await expect(
+    page.getByRole("heading", { name: "NVIDIA records reviewed" }),
+  ).toBeVisible();
+  await expect(page.getByText(/Decide whether the two records/)).toHaveCount(0);
   await expect
     .poll(() =>
       page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

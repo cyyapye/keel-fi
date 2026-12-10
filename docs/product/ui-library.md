@@ -634,8 +634,9 @@ fixture applies only to that fixture. The initial assessment uses app revision
 The planning baseline walkthrough shows the active example and its selector
 above the review. Holdings shows the liquid assets counted toward the household
 financial independence target. A source decision previews the change to those
-assets. Use the plan's actual target in the shared review. Demo controls own
-switching and restarting examples.
+assets. Use the plan's actual target in the shared review. After saving, show
+the result in place of the example question. Demo controls restart an example or
+link to the other baseline journey.
 
 The Holdings total journey at `/ui/#journeys/holdings-total` counts each valued
 legal position once. It demonstrates a fund with undisclosed, partially
