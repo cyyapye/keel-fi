@@ -51,7 +51,7 @@ export const scenarioCopy = {
     title: "New savings account",
     outcome: "Everyday Savings is counted in your plan",
     description:
-      "You linked Everyday Savings with a $5,000 balance. Did you already include it in the $25,000 you entered as cash held elsewhere?",
+      "You linked Everyday Savings with a $5,000 balance. You had already counted $2,000 of it in the $25,000 you entered as cash held elsewhere.",
   },
   "Possible holding overlap": {
     title: "Two NVIDIA (NVDA) records",

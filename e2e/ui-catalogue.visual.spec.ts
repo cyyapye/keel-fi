@@ -2904,6 +2904,15 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   ).toHaveText("New savings account");
   await expect(queue).toContainText("$3,250,000.00");
   await capture("queue", queue);
+  await queue.getByRole("button", { name: "Review Everyday Savings" }).click();
+  await page
+    .getByLabel("Cash held elsewhere", { exact: true })
+    .fill("23,000.00");
+  await expect(
+    page.getByText("$262,000.00 → $265,000.00", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Include account balance" }).click();
+  await expect(finished).toContainText("$265,000.00");
   await choose("New report during review");
   await adjustOverlappingCash(page);
   const selected = page.getByRole("region", { name: "Everyday Savings" });

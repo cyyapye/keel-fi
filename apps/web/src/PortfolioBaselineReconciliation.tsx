@@ -74,7 +74,7 @@ export function PortfolioBaselineExceptions({
     unavailable:
       "The latest source has no usable value. Your plan keeps its previous treatment until you decide otherwise.",
     cash_overlap:
-      "Your plan already counts the cash you entered manually. If that amount includes this account, subtract its balance from “Cash held elsewhere” before including the account.",
+      "Your plan already counts the cash you entered manually. Reduce “Cash held elsewhere” by the amount of this account’s balance you already counted there.",
     overlap:
       "This new source appeared alongside a missing source in the same account or ownership scope. Review the missing source first if this is its replacement, or include it as a separate source.",
   };
