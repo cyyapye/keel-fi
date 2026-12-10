@@ -17,6 +17,7 @@ type DatePickerProps = Pick<
   "id" | "aria-labelledby" | "aria-describedby" | "aria-invalid"
 > & {
   "aria-label": string;
+  anchorToField?: boolean;
   className?: string;
   disabled?: boolean;
   max?: string;
@@ -115,6 +116,7 @@ export function DatePicker({
   "aria-labelledby": ariaLabelledBy,
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
+  anchorToField = false,
   className,
   disabled = false,
   id,
@@ -139,6 +141,7 @@ export function DatePicker({
   const [visibleMonth, setVisibleMonth] = useState(startOfMonth(initialDate));
   const [activeDate, setActiveDate] = useState(initialDate);
   const activeButtonRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const monthLabelId = useId();
   const days = useMemo(() => calendarDays(visibleMonth), [visibleMonth]);
 
@@ -231,6 +234,7 @@ export function DatePicker({
       open={open}
     >
       <PopoverPrimitive.Trigger
+        ref={triggerRef}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
         aria-describedby={ariaDescribedBy}
@@ -254,6 +258,11 @@ export function DatePicker({
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Positioner
           align="end"
+          anchor={
+            anchorToField
+              ? () => triggerRef.current?.labels?.[0] ?? triggerRef.current
+              : undefined
+          }
           className="date-picker__positioner"
           sideOffset={8}
         >

@@ -100,8 +100,8 @@ const fixed: Record<string, JourneyScope | undefined> = {
   ),
   "holdings-total-position": position,
   "holdings-total-valuation": capture(
-    "Walkthrough",
-    "Choose valuation evidence",
+    "Component excerpt",
+    "Edit the position’s valuation",
     "Holding valuation",
     "holdings",
   ),

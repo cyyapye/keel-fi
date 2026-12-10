@@ -306,7 +306,7 @@ test(
       page.getByLabel("Position total · $", { exact: true }),
     ).toHaveValue("");
     await expect(
-      page.getByRole("button", { name: "As of", exact: true }),
+      page.getByRole("button", { name: "Valuation date", exact: true }),
     ).toContainText(/choose date|not set|select date/iu);
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page

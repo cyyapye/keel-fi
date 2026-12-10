@@ -58,6 +58,10 @@ steps from the reviewed brokerage workspace.
 The `exposures` capture refreshes the reconciliation, IPO, and four GP Holdings
 entries using their original anchors in the shared Exposures section.
 
+The `reconciliation` capture uses `buildUiCatalogue("/")` and the same command
+with `reconciliation` in place of `ownership`. Its two direct-entry crops show
+the position’s Add valuation action and the editor’s Source field.
+
 ## Check coverage
 
 Export an independent JSON array of IDs from the consuming catalogue's index,

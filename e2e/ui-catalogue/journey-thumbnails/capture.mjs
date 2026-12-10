@@ -5,11 +5,14 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import { approvedCash, approvedDiscoveryWatch, canonical } from "./recipes.mjs";
-import { ownership, history } from "./recipes.mjs";
+import { ownership, history, reconciliation } from "./recipes.mjs";
 import { queued } from "./queued-recipes.mjs";
 
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const documents = {
+  reconciliation: [
+    "4a48d5646e74670ac312c61d0696d139c2f590b9b346383e3247fed6055d2f8a",
+  ],
   exposures: [
     "582d1bce69c2581083b7886526b8ba286f0ece5304716cdc3e16e42e6a263723",
   ],
@@ -36,7 +39,7 @@ const approved = {
 const [lane, input, output, discoveryImages] = process.argv.slice(2);
 assert(
   Object.hasOwn(documents, lane),
-  "Choose canonical, queued, ownership, history or exposures",
+  "Choose a capture from " + Object.keys(documents).join(", "),
 );
 assert(input && output, "Supply a frozen HTML file and a new output directory");
 const html = await readFile(input);
@@ -198,7 +201,7 @@ try {
   );
   let failures = 0;
   for (const [id, recipe] of Object.entries(
-    { canonical, queued, ownership, history, exposures }[lane],
+    { canonical, queued, ownership, history, exposures, reconciliation }[lane],
   )) {
     try {
       await render(id, recipe, encoder, routes);

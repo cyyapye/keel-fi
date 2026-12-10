@@ -77,13 +77,15 @@ function draftFor(
 }
 export function HoldingValuationEditor({
   holding,
+  fetch = globalThis.fetch,
   onAccepted,
   onSaved,
   onClose,
 }: {
   holding: Holding;
+  fetch?: (path: string, init: RequestInit) => Promise<Response>;
   onAccepted: () => Promise<void>;
-  onSaved: () => void;
+  onSaved: (receipt: PurchaseReceipt) => void;
   onClose: (saved?: boolean) => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
@@ -133,7 +135,7 @@ export function HoldingValuationEditor({
         }
       });
     return () => controller.abort();
-  }, [holding.id, reload]);
+  }, [holding.id, reload, fetch]);
   const capital = reviewedInvestmentFromReceipt(receipt);
   const cost = netInvestedValuation(receipt, context.snapshotId);
   const records: ValuationRecord[] = (saved?.records ?? []).filter(
@@ -405,9 +407,9 @@ export function HoldingValuationEditor({
             ? String(body.error)
             : "Valuation could not be saved.",
         );
-      PurchaseReceiptSchema.parse(body);
+      const accepted = PurchaseReceiptSchema.parse(body);
       setSavedPending(true);
-      onSaved();
+      onSaved(accepted);
       await onAccepted();
       onClose(true);
     } catch (e) {
@@ -484,9 +486,56 @@ export function HoldingValuationEditor({
                 ? "My estimate"
                 : r.origin === "proxy" && r.followSource
                   ? `Follow ${r.sourceLabel} price`
-                  : r.sourceLabel,
+                  : drafts[r.id]?.label.trim() || r.sourceLabel,
           }))}
         />
+        {(record.origin === "gp" || record.origin === "judgment") && (
+          <Collapsible>
+            <CollapsibleTrigger layout="inline">
+              Source details
+              <DisclosureIndicator />
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="holding-fields">
+                <HoldingInput
+                  label="Source link"
+                  value={draft.url}
+                  onChange={(v) => update("url", v)}
+                />
+                {record.origin === "judgment" &&
+                  (evidence?.watch.length ?? 0) > 0 && (
+                    <HoldingSelect
+                      label="Portfolio Watch evidence"
+                      value={draft.watch || "none"}
+                      onChange={(v) => update("watch", v === "none" ? "" : v)}
+                      options={[
+                        { value: "none", label: "None" },
+                        ...evidence!.watch.map((w) => ({
+                          value: w.id,
+                          label: w.title,
+                        })),
+                      ]}
+                    />
+                  )}
+                {record.origin === "gp" && (
+                  <Collapsible>
+                    <CollapsibleTrigger layout="inline">
+                      Rename source
+                      <DisclosureIndicator />
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <HoldingInput
+                        label="Source name"
+                        value={draft.label}
+                        onChange={(v) => update("label", v)}
+                      />
+                    </CollapsibleContent>
+                  </Collapsible>
+                )}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
         {loadError && (
           <Notice tone="error">
             Valuation sources could not be loaded.{" "}
@@ -554,14 +603,9 @@ export function HoldingValuationEditor({
                 onChange={(v) => update("total", v)}
                 numeric
               />
-              <HoldingInput
-                label="Share price · $"
-                value={draft.price}
-                onChange={(v) => update("price", v)}
-                numeric
-              />
               <HoldingDate
-                label="As of"
+                anchorToField
+                label="Valuation date"
                 value={draft.date}
                 onChange={(v) => update("date", v)}
               />
@@ -578,20 +622,29 @@ export function HoldingValuationEditor({
                 />
               )}
             </div>
+            <div className="holding-fields">
+              <HoldingInput
+                label="Share price · $"
+                value={draft.price}
+                onChange={(v) => update("price", v)}
+                numeric
+              />
+              {draft.price.trim() && (
+                <HoldingDate
+                  anchorToField
+                  label="Share price date"
+                  value={draft.priceDate}
+                  onChange={(v) => update("priceDate", v)}
+                />
+              )}
+            </div>
             <Collapsible>
               <CollapsibleTrigger layout="inline">
-                Source details
+                Share class and split basis
                 <DisclosureIndicator />
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <div className="holding-fields">
-                  {draft.price.trim() && (
-                    <HoldingDate
-                      label="Share price as of"
-                      value={draft.priceDate}
-                      onChange={(v) => update("priceDate", v)}
-                    />
-                  )}
                   <HoldingInput
                     label="Share class"
                     value={draft.shareClass}
@@ -602,33 +655,6 @@ export function HoldingValuationEditor({
                     value={draft.basis}
                     onChange={(v) => update("basis", v)}
                   />
-                  {record.origin === "gp" && (
-                    <HoldingInput
-                      label="Source name"
-                      value={draft.label}
-                      onChange={(v) => update("label", v)}
-                    />
-                  )}
-                  <HoldingInput
-                    label="Source link"
-                    value={draft.url}
-                    onChange={(v) => update("url", v)}
-                  />
-                  {record.origin === "judgment" &&
-                    (evidence?.watch.length ?? 0) > 0 && (
-                      <HoldingSelect
-                        label="Portfolio Watch evidence"
-                        value={draft.watch || "none"}
-                        onChange={(v) => update("watch", v === "none" ? "" : v)}
-                        options={[
-                          { value: "none", label: "None" },
-                          ...evidence!.watch.map((w) => ({
-                            value: w.id,
-                            label: w.title,
-                          })),
-                        ]}
-                      />
-                    )}
                 </div>
               </CollapsibleContent>
             </Collapsible>

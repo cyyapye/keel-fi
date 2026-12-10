@@ -327,8 +327,65 @@ test("custom price factors persist through the API and D1 with equivalent valuat
   await page
     .getByRole("button", { name: "Edit valuation", exact: true })
     .click();
+  const valuationDate = page.getByRole("button", {
+    name: "Valuation date",
+    exact: true,
+  });
+  const priceDate = page.getByRole("button", {
+    name: "Share price date",
+    exact: true,
+  });
+  await page
+    .getByRole("textbox", { name: "Position total · $", exact: true })
+    .press("Tab");
+  await expect(valuationDate).toBeFocused();
+  await price.press("Tab");
+  await expect(priceDate).toBeFocused();
+  await valuationDate.click();
+  await page
+    .getByRole("button", { name: "Thursday, September 17, 2026" })
+    .click();
+  await expect(priceDate).toContainText("Sep 30, 2026");
+  await priceDate.click();
+  const calendar = page.getByRole("dialog", {
+    name: "Share price date calendar",
+  });
+  const fieldLabel = page.getByText("Share price date", { exact: true });
+  await expect(calendar).toBeVisible();
+  await expect
+    .poll(async () => {
+      const label = await fieldLabel.boundingBox();
+      const popup = await calendar.boundingBox();
+      return (
+        label !== null &&
+        popup !== null &&
+        (popup.y + popup.height <= label.y ||
+          label.y + label.height <= popup.y ||
+          popup.x + popup.width <= label.x ||
+          label.x + label.width <= popup.x)
+      );
+    })
+    .toBe(true);
+  await page
+    .getByRole("button", { name: "Sunday, September 20, 2026" })
+    .click();
+  await expect(valuationDate).toContainText("Sep 17, 2026");
+
   await page
     .getByRole("button", { name: "Source details", exact: true })
+    .click();
+  const sourceName = page.getByRole("textbox", {
+    name: "Source name",
+    exact: true,
+  });
+  await expect(sourceName).toBeHidden();
+  await page
+    .getByRole("button", { name: "Rename source", exact: true })
+    .click();
+  await expect(sourceName).toHaveValue("Synthetic basis GP");
+  await sourceName.fill("September GP statement");
+  await page
+    .getByRole("button", { name: "Share class and split basis", exact: true })
     .click();
   for (const change of [
     {
@@ -368,7 +425,9 @@ test("custom price factors persist through the API and D1 with equivalent valuat
     ).toMatchObject({
       totalMinor: null,
       priceMicros: change.priceMicros,
-      priceDate: "2026-09-30",
+      effectiveDate: "2026-09-17",
+      priceDate: "2026-09-20",
+      sourceLabel: "September GP statement",
       shareBasis: {
         key: "issuer-original",
         unitsPerOriginal: change.unitsPerOriginal,
@@ -380,8 +439,13 @@ test("custom price factors persist through the API and D1 with equivalent valuat
     await page
       .getByRole("button", { name: "Edit valuation", exact: true })
       .click();
+    await expect(
+      page.getByRole("combobox", { name: "Source", exact: true }),
+    ).toHaveText("September GP statement");
+    await expect(valuationDate).toContainText("Sep 17, 2026");
+    await expect(priceDate).toContainText("Sep 20, 2026");
     await page
-      .getByRole("button", { name: "Source details", exact: true })
+      .getByRole("button", { name: "Share class and split basis", exact: true })
       .click();
     await expect(basis).toHaveValue(change.factor);
     await expect(price).toHaveValue(change.price);
