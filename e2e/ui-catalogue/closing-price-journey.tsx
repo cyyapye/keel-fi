@@ -246,7 +246,7 @@ export function ValuationJourney({
   const reviewChip = (
     /* @journey closing-price gp-choice | Available valuation decision */
     <TextLink
-      className="catalogue-valuation-pill"
+      className="catalogue-pill-link"
       href={reviewLink}
       aria-label={pending ? `Review valuation for ${company}` : undefined}
     >

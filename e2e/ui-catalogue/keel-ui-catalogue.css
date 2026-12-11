@@ -556,12 +556,16 @@
   color: var(--muted);
 }
 
-.keel-link.catalogue-valuation-pill:hover:not([aria-disabled="true"]) {
+.keel-link.catalogue-pill-link:hover:not([aria-disabled="true"]) {
   opacity: 1;
   text-decoration: none;
 }
 
-.catalogue-valuation-pill:hover .badge {
+.catalogue-pill-link .badge {
+  gap: var(--space-1);
+}
+
+.catalogue-pill-link:hover .badge {
   color: var(--canvas);
   background: var(--ink);
   border-color: var(--ink);
@@ -605,14 +609,6 @@
 
 .catalogue-journey-meta .keel-link {
   min-height: 44px;
-}
-
-.keel-link.catalogue-status-link:hover:not([aria-disabled="true"]) {
-  text-decoration: none;
-}
-
-.catalogue-status-link .badge {
-  gap: var(--space-1);
 }
 
 .catalogue-components-panel {

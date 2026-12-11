@@ -478,6 +478,7 @@ test("Journeys preserves company scope, lot uncertainty and component round trip
   });
   await shipped.hover();
   await expect(shipped).toHaveCSS("text-decoration-line", "none");
+  await expect(shipped).toHaveCSS("opacity", "1");
   const [overview] = await Promise.all([
     page.waitForEvent("popup"),
     shipped.click(),

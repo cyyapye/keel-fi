@@ -40,7 +40,7 @@ export function JourneyHeader({
           </nav>
           {target ? (
             <TextLink
-              className="catalogue-status-link"
+              className="catalogue-pill-link"
               href={
                 new URL(
                   target.path,
