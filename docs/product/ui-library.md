@@ -452,10 +452,12 @@ labelled **Demo controls**. Show the actions on entry, immediately above the
 captured screen and after journey navigation and context. Preserve that order in
 the DOM, keyboard sequence and both viewport layouts. Source notes may accompany
 the actions. When the only demo control is a scenario picker, its visible field
-label is sufficient. Cash history uses the filled **History example** picker.
-Omit the group in a state with no demo action. Keep product inputs, review
-actions and navigation inside their screen. When a reset opens the initial
-screen, keep keyboard focus on its reset action.
+label is sufficient. Cash history uses the filled **History example** picker. In
+the valuation Holdings walkthrough, the filled **Walkthrough scenario** picker
+labels the choice. Place its preview or restart action beneath it and a divider
+across the content below the controls. Omit the group in a state with no demo
+action. Keep product inputs, review actions and navigation inside their screen.
+When a reset opens the initial screen, keep keyboard focus on its reset action.
 
 When a journey opens a holding position, use the standard position screen with
 its position title, return link to the originating view and shared value

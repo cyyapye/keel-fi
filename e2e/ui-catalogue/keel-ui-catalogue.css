@@ -62,6 +62,10 @@
   min-width: 0;
   text-align: start;
 }
+.catalogue-scenario-controls {
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--line-soft);
+}
 .catalogue-stack p:not(:where([data-slot="page-header"] *)) {
   margin-bottom: 0;
 }

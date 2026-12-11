@@ -60,7 +60,11 @@ import {
 
 function ScenarioPicker({ scenario }: { scenario: Scenario }) {
   return (
-    <Field label="Walkthrough scenario" className="catalogue-valuation-field">
+    <Field
+      label="Walkthrough scenario"
+      variant="filled"
+      className="catalogue-valuation-field"
+    >
       {(control) => (
         <Select
           value={scenario}
@@ -469,7 +473,12 @@ export function ValuationJourney({
   return (
     <>
       <Screen className="catalogue-stack">
-        <CaptureControls key={step}>
+        <div
+          key={step}
+          role="group"
+          aria-label="Walkthrough controls"
+          className="catalogue-demo-controls catalogue-scenario-controls"
+        >
           <ScenarioPicker scenario={scenario} />
           {(previewNext ||
             next ||
@@ -510,7 +519,7 @@ export function ValuationJourney({
               )}
             </ActionGroup>
           )}
-        </CaptureControls>
+        </div>
         {/* @journey-screen valuation-holdings | Exposure and available decisions */}
         <Screen className="holdings-screen">
           <PageHeader
