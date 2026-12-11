@@ -1,14 +1,5 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import { expect } from "./api-mocked-test";
-
-export async function openCaptureControls(page: Page) {
-  const toggle = page.getByRole("button", {
-    name: "Demo controls",
-    exact: true,
-  });
-  if ((await toggle.getAttribute("aria-expanded")) !== "true")
-    await toggle.click();
-}
 
 export async function expectWatchUnreadEmpty(watch: Locator) {
   await expect(

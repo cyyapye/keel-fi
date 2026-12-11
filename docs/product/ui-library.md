@@ -446,15 +446,14 @@ separately. The owner approved the mapped card and lighter comparison at
 [shipped report review](/ui/#journeys/evidence-review) continues to show the
 actions applicable to each report.
 
-Use one shared `CaptureControls` disclosure labelled **Demo controls** for
-catalogue-only actions that advance a simulated event or date, switch fixture
-data, inject a failure or reset an example. Place it on its own left-aligned
-line after journey navigation and context, immediately above the captured
-screen. Preserve that order in the DOM, keyboard sequence and both viewport
-layouts. Start closed. Source notes may accompany the actions. Omit the
-disclosure in a state with no demo action. Keep product inputs, review actions
-and navigation inside their screen. A reset that removes its focused control
-should close the disclosure and return focus to its trigger.
+Show catalogue-only actions that advance a simulated event or date, switch
+fixture data, inject a failure or reset an example in a `CaptureControls` group
+labelled **Demo controls**. Show the actions on entry, immediately above the
+captured screen and after journey navigation and context. Preserve that order in
+the DOM, keyboard sequence and both viewport layouts. Source notes may accompany
+the actions. Omit the group in a state with no demo action. Keep product inputs,
+review actions and navigation inside their screen. When a reset opens the
+initial screen, keep keyboard focus on its reset action.
 
 When a journey opens a holding position, use the standard position screen with
 its position title, return link to the originating view and shared value
@@ -542,11 +541,12 @@ unchanged because the reused control contracts are unchanged.
 
 Use the discovery title in the journey breadcrumb. **Journeys** returns to the
 index. Keep the current step in the step strip when the journey has one. A
-**Shipped ↗** pill opens the available Keel screen in a new tab. Name its real
-destination in the accessible link label. A step that requires a specific
-request and has no reusable URL shows its status as text. Proposals and approved
-designs also show their status without a product link. Discovery and component
-reverse references retain each example’s screen and scope.
+**Shipped ↗** pill opens the available Keel screen in a new tab. Keep the pill
+unadorned on hover and show the standard focus outline for keyboard navigation.
+Name its real destination in the accessible link label. A step that requires a
+specific request and has no reusable URL shows its status as text. Proposals and
+approved designs also show their status without a product link. Discovery and
+component reverse references retain each example’s screen and scope.
 
 ## Journey discovery thumbnails
 

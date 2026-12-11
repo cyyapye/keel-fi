@@ -79,12 +79,10 @@ export function DiscoveryWatch({
   const [saving, setSaving] = useState<Saved | null>(null);
   const [failure, setFailure] = useState<Saved | null>(null);
   const [failNext, setFailNext] = useState(false);
-  const [controlsOpen, setControlsOpen] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const apply = useRef<HTMLButtonElement>(null);
   const ignore = useRef<HTMLButtonElement>(null);
   const status = useRef<HTMLHeadingElement>(null);
-  const controls = useRef<HTMLButtonElement>(null);
   const pending = decision === "pending";
   const reviewSuffix = "/review" + (pending ? "" : "/" + decision);
   const triage = watchTriage(
@@ -142,11 +140,12 @@ export function DiscoveryWatch({
     setSaving(null);
     setFailure(null);
     setFailNext(false);
-    setControlsOpen(false);
-    controls.current?.focus();
     if (review) {
       history.replaceState(null, "", url(""));
       window.dispatchEvent(new HashChangeEvent("hashchange"));
+      requestAnimationFrame(() =>
+        document.getElementById("reset-watch-journey")?.focus(),
+      );
     }
   }
   function decide(next: Saved) {
@@ -172,13 +171,9 @@ export function DiscoveryWatch({
         <p className="discovery-scope">
           Single-position proposal · Fictional reports, fund and values
         </p>
-        <CaptureControls
-          open={controlsOpen}
-          onOpenChange={setControlsOpen}
-          triggerRef={controls}
-        >
+        <CaptureControls>
           <ActionGroup wrap>
-            <Button tone="quiet" onClick={reset}>
+            <Button id="reset-watch-journey" tone="quiet" onClick={reset}>
               Reset journey
             </Button>
             {review && pending && (

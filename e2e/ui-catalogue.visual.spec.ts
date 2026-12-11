@@ -20,10 +20,7 @@ import { taskJourneys } from "./ui-catalogue/task-journey-spec";
 import { fileURLToPath } from "node:url";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "./api-mocked-test";
-import {
-  expectWatchUnreadEmpty,
-  openCaptureControls,
-} from "./ui-catalogue-controls";
+import { expectWatchUnreadEmpty } from "./ui-catalogue-controls";
 
 test("financial summaries keep their primary amount and supporting facts distinct", async ({
   page,
@@ -479,6 +476,8 @@ test("Journeys preserves company scope, lot uncertainty and component round trip
   const shipped = page.getByRole("link", {
     name: /Shipped.*Open Overview in Keel/,
   });
+  await shipped.hover();
+  await expect(shipped).toHaveCSS("text-decoration-line", "none");
   const [overview] = await Promise.all([
     page.waitForEvent("popup"),
     shipped.click(),
@@ -553,7 +552,6 @@ test("Journeys preserves company scope, lot uncertainty and component round trip
   await expect(history.getByRole("listitem").first()).toContainText(
     "60 shares",
   );
-  await openCaptureControls(page);
   await page.getByRole("combobox", { name: "Scenario", exact: true }).click();
   await page
     .getByRole("option", { name: "No reported lots", exact: true })
@@ -598,12 +596,11 @@ test("Demo controls precede their capture and keep product actions in place", as
     ["lots", '[aria-label="Synthetic screen preview"]', "Scenario"],
   ] as const) {
     await page.goto("/ui/#journeys/" + route);
-    const trigger = page.getByRole("button", {
+    const controls = page.getByRole("group", {
       name: "Demo controls",
       exact: true,
     });
-    await expect(trigger).toHaveCount(1);
-    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(controls).toBeVisible();
     const capture = page.locator(screen);
     const position = await capture.evaluate((el) => {
       const controls = document.querySelector(".catalogue-demo-controls")!;
@@ -619,11 +616,8 @@ test("Demo controls precede their capture and keep product actions in place", as
       };
     });
     expect(position).toEqual({ before: true, outside: true, above: true });
-    await trigger.focus();
-    await trigger.press("Enter");
-    const disclosure = page.locator(".catalogue-demo-controls");
     await expect(
-      disclosure.getByRole(route === "lots" ? "combobox" : "button", {
+      controls.getByRole(route === "lots" ? "combobox" : "button", {
         name: action,
         exact: true,
       }),
@@ -645,7 +639,7 @@ test("Demo controls precede their capture and keep product actions in place", as
       page.getByRole("navigation", { name: "Breadcrumb" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Demo controls" }),
+      page.getByRole("group", { name: "Demo controls" }),
     ).toHaveCount(0);
   }
 });
@@ -1400,13 +1394,8 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
     requests.push(request.method() + " " + request.url());
   });
   const demo = page.getByRole("region", { name: "App access walkthrough" });
-  const controls = page.getByRole("button", {
-    name: "Demo controls",
-  });
   const choose = async (name: string) => {
-    await controls.click();
     await page.getByRole("button", { name, exact: true }).click();
-    await controls.click();
   };
   const view = () =>
     demo.getByRole("button", { name: "View access", exact: true });
@@ -1786,7 +1775,6 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
   await page
     .getByLabel("What changed", { exact: true })
     .fill("Synthetic rename");
-  await page.getByText("Demo controls", { exact: true }).click();
   await page.getByRole("button", { name: "Fail next goal save: off" }).click();
   await save.click();
   await expect(
@@ -2062,9 +2050,6 @@ test("accepted source journey explains value reuse and preserves a selected alte
   await expect(
     outcome.getByText("Latest source report", { exact: true }),
   ).not.toBeVisible();
-  await page
-    .getByRole("button", { name: "Demo controls", exact: true })
-    .click();
   for (const [label, value, title, asOf] of [
     [
       "Selected estimate",
@@ -2351,10 +2336,6 @@ test("Watch opens the selected report and offers decisions for its claim", async
       .toBe(true);
   }
   await capture("financing", selected);
-  const controls = page.getByRole("button", {
-    name: "Demo controls",
-  });
-  await controls.click();
   await page.getByRole("button", { name: "Fail next review" }).click();
   await selected.getByRole("button", { name: "Scenario only" }).click();
   await expect(page.getByText("Evidence review returned 503.")).toBeVisible();
@@ -2420,7 +2401,6 @@ test("Watch opens the selected report and offers decisions for its claim", async
   await mapped.getByRole("button", { name: "Mark read" }).click();
   await expectWatchUnreadEmpty(watch);
   await page.getByRole("link", { name: "Evidence Inbox", exact: true }).click();
-  await controls.click();
   await page.getByRole("button", { name: "Open unavailable report" }).click();
   await expect(
     page.getByText("This update is no longer available in the inbox."),
@@ -2470,9 +2450,7 @@ test("Watch opens the selected report and offers decisions for its claim", async
     /confidence|estimated middle-outcome impact|snapshot|a review preserves both values/i,
   );
   await expect(decisions).toHaveCount(2);
-  await openCaptureControls(page);
   await page.getByRole("button", { name: "Fail next decision" }).click();
-  await controls.click();
   await ignore.click();
   await expect(
     report.getByRole("button", { name: "Ignoring…" }),
@@ -2493,14 +2471,11 @@ test("Watch opens the selected report and offers decisions for its claim", async
   await expect(report.getByRole("definition")).toHaveCount(0);
   await expect(proposal.getByText("0 pending", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Back to Watch capture" }).click();
-  await openCaptureControls(page);
   await page
     .getByRole("link", { name: "Explore the Apply / Ignore proposal" })
     .click();
   await expect(retained.getByText("$18,000.00", { exact: true })).toBeVisible();
-  await openCaptureControls(page);
   await page.getByRole("button", { name: "Reset example" }).click();
-  await controls.click();
   await apply.click();
   await expect(
     report.getByRole("button", { name: "Applying…" }),
@@ -2611,7 +2586,6 @@ test("reconciles fund attribution and a missing position value independently", a
     });
   }
   async function statement(label: string) {
-    await openCaptureControls(page);
     await page
       .getByRole("combobox", { name: "Simulated fund statement" })
       .click();
@@ -2738,7 +2712,6 @@ test("reconciles fund attribution and a missing position value independently", a
   await amount.fill("-1");
   await expect(save).toBeDisabled();
   await amount.fill("25000");
-  await openCaptureControls(page);
   await page.getByRole("button", { name: "Fail next save" }).click();
   await save.click();
   await expect(editor.getByRole("button", { name: "Saving…" })).toBeDisabled();
@@ -2796,14 +2769,9 @@ test("Cash history keeps the account and visible page through a failed read", as
   const full = cash.getByRole("button", { name: "View full history" });
   const back = cash.getByRole("button", { name: "← Back to cash" });
   const retry = cash.getByRole("button", { name: "Try again" });
-  const controls = page.getByRole("button", {
-    name: "Demo controls",
-  });
   const choose = async (name: string) => {
-    await controls.click();
     await page.getByRole("combobox", { name: "History example" }).click();
     await page.getByRole("option", { name, exact: true }).click();
-    await controls.click();
   };
   const capture = async (state: string, area = cash) => {
     const out = process.env.KEEL_CASH_JOURNEY_REVIEW_DIR;
@@ -2825,12 +2793,10 @@ test("Cash history keeps the account and visible page through a failed read", as
   await expect(savings).toBeVisible();
   await capture("accounts");
   if (process.env.KEEL_CASH_JOURNEY_REVIEW_DIR) {
-    await controls.click();
     await capture(
       "controls",
-      page.locator('[data-slot="collapsible"]').filter({ has: controls }),
+      page.getByRole("group", { name: "Demo controls" }),
     );
-    await controls.click();
   }
   await choose("Older page fails once");
   await savings.press("Enter");
@@ -2900,9 +2866,6 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
       animations: "disabled",
     });
   };
-  const controls = page.getByRole("button", {
-    name: "Demo controls",
-  });
   const choose = async (name: string) => {
     await page.getByRole("combobox", { name: "Example scenario" }).click();
     await page.getByRole("option", { name, exact: true }).click();
@@ -2922,7 +2885,6 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   await retry.press("Enter");
   await expect(finished).toContainText("$263,000.00");
 
-  await openCaptureControls(page);
   await page
     .getByRole("link", { name: "Inspect a source that needs review" })
     .click();
@@ -2933,7 +2895,6 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   await expect(
     queue.getByRole("heading", { name: "1 source needs your decision" }),
   ).toBeVisible();
-  await expect(controls).toHaveAttribute("aria-expanded", "false");
   await expect(
     page.getByRole("combobox", { name: "Example scenario" }),
   ).toHaveText("New savings account");
@@ -3029,7 +2990,6 @@ test("Observed burn capture keeps draft, save and later reviewed drift distinct"
   await page.goto("/ui/#journeys/observed-burn");
   await expect(page.getByText("Shipped", { exact: true })).toBeVisible();
   await expectBurnPlanFollowUp(page, async () => {
-    await openCaptureControls(page);
     await page
       .getByRole("button", { name: "Continue capture to the later Overview" })
       .click();

@@ -81,7 +81,7 @@ export const guidance: Record<string, Guidance> = {
   },
   Disclosure: {
     useWhen:
-      "Optional supporting detail. In a journey, use CaptureControls for demo actions on a separate line immediately above the example. Keep information required for comparison visible.",
+      "Optional supporting detail. Keep demo actions and information required for comparison visible.",
     rules: [navigation, "Alternating record rows"],
     examples: example("Interactions", "Collapsible"),
   },

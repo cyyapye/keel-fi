@@ -54,6 +54,9 @@
 }
 
 .catalogue-demo-controls {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
   grid-column: 1 / -1;
   min-width: 0;
   text-align: start;
@@ -602,6 +605,10 @@
 
 .catalogue-journey-meta .keel-link {
   min-height: 44px;
+}
+
+.keel-link.catalogue-status-link:hover:not([aria-disabled="true"]) {
+  text-decoration: none;
 }
 
 .catalogue-status-link .badge {
