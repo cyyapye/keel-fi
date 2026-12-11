@@ -6,7 +6,7 @@ import {
 import { ValuationPosition } from "./valuation-position";
 import { CaptureControls } from "./capture-controls";
 import { formatHoldingsAmount } from "@keel/ui/money";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { ClosingPriceComparison } from "../../apps/web/src/ClosingPriceComparison";
 import { formatDate } from "../../apps/web/src/format";
 import {
@@ -58,7 +58,13 @@ import {
   type Step,
 } from "./valuation-scenarios";
 
-function ScenarioPicker({ scenario }: { scenario: Scenario }) {
+function ScenarioPicker({
+  scenario,
+  triggerRef,
+}: {
+  scenario: Scenario;
+  triggerRef: Ref<HTMLButtonElement>;
+}) {
   return (
     <Field
       label="Walkthrough scenario"
@@ -76,7 +82,7 @@ function ScenarioPicker({ scenario }: { scenario: Scenario }) {
             }
           }}
         >
-          <SelectTrigger {...control}>
+          <SelectTrigger {...control} ref={triggerRef}>
             <SelectValue>{scenarios[scenario]}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -142,6 +148,7 @@ export function ValuationJourney({
     return () => window.clearTimeout(saveTimer.current);
   }, [step]);
   const [exposureTab, setExposureTab] = useState<ExposureTab>("all");
+  const scenarioTrigger = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const exposure = useRef<HTMLElement>(null);
@@ -464,12 +471,31 @@ export function ValuationJourney({
       </>
     );
 
+  const startsWithPreview = scenario === "gp-refresh" || scenario === "gp-once";
   const previewNext =
-    !next &&
-    (publicClose ||
-      scenario === "gp-refresh" ||
-      scenario === "gp-once" ||
-      (choice && followed));
+    !next && (publicClose || startsWithPreview || (choice && followed));
+  const canRestart = next || kept || publicClose || (choice && followed);
+  const previewLabel = ipo
+    ? "Preview next trading day"
+    : "Preview next GP mark";
+  function preview() {
+    if (ipo) setIpoState((s) => ({ ...s, close: "next" }));
+    else {
+      setNext(true);
+      setUpdated(followed ?? "grove");
+    }
+    setExpanded(true);
+  }
+  function restart() {
+    if (ipo) setIpoState(initialIpo("first"));
+    setKept(false);
+    setNext(false);
+    setUpdated(null);
+    setFollowed(scenario === "gp-refresh" ? "grove" : null);
+    setExposureTab("all");
+    setExpanded(false);
+    if (!startsWithPreview) scenarioTrigger.current?.focus();
+  }
   return (
     <>
       <Screen className="catalogue-stack">
@@ -479,41 +505,17 @@ export function ValuationJourney({
           aria-label="Walkthrough controls"
           className="catalogue-demo-controls catalogue-scenario-controls"
         >
-          <ScenarioPicker scenario={scenario} />
-          {(previewNext ||
-            next ||
-            kept ||
-            publicClose ||
-            (choice && followed)) && (
+          <ScenarioPicker scenario={scenario} triggerRef={scenarioTrigger} />
+          {(previewNext || canRestart) && (
             <ActionGroup wrap>
-              {previewNext && (
-                <Button
-                  onClick={() => {
-                    if (ipo) setIpoState((s) => ({ ...s, close: "next" }));
-                    else {
-                      setNext(true);
-                      setUpdated(followed ?? "grove");
-                    }
-                    setExpanded(true);
-                  }}
-                >
-                  {ipo ? "Preview next trading day" : "Preview next GP mark"}
-                </Button>
-              )}
-              {(next || kept || publicClose || (choice && followed)) && (
-                <Button
-                  tone="quiet"
-                  onClick={() => {
-                    if (ipo) setIpoState(initialIpo("first"));
-                    setKept(false);
-                    setNext(false);
-                    setUpdated(null);
-                    setFollowed(scenario === "gp-refresh" ? "grove" : null);
-                    setExposureTab("all");
-                    setExpanded(false);
-                    trigger.current?.focus();
-                  }}
-                >
+              <Button
+                tone={previewNext ? "secondary" : "quiet"}
+                onClick={previewNext ? preview : restart}
+              >
+                {previewNext ? previewLabel : "Restart walkthrough"}
+              </Button>
+              {previewNext && canRestart && (
+                <Button tone="quiet" onClick={restart}>
                   Restart walkthrough
                 </Button>
               )}

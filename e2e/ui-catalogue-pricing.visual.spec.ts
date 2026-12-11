@@ -533,7 +533,12 @@ test("GP marks respect the source selected for each position", async ({
     await expect(
       page.getByRole("combobox", { name: "Walkthrough scenario" }),
     ).toHaveText(scenario!);
-    await next.click();
+    await next.press("Enter");
+    const restart = page.getByRole("button", { name: "Restart walkthrough" });
+    await expect(restart).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(next).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(pending).toHaveCount(0);
     await expect(position("Grove SPV")).toContainText("$4K");
     await expect(position("Summit SPV")).toContainText(expected!);

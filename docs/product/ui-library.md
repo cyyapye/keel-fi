@@ -455,9 +455,11 @@ the actions. When the only demo control is a scenario picker, its visible field
 label is sufficient. Cash history uses the filled **History example** picker. In
 the valuation Holdings walkthrough, the filled **Walkthrough scenario** picker
 labels the choice. Place its preview or restart action beneath it and a divider
-across the content below the controls. Omit the group in a state with no demo
-action. Keep product inputs, review actions and navigation inside their screen.
-When a reset opens the initial screen, keep keyboard focus on its reset action.
+across the content below the controls. Keep keyboard focus on the action when
+Preview and Restart replace one another. If restarting leaves only the scenario
+picker, focus the picker. Omit the group in a state with no demo action. Keep
+product inputs, review actions and navigation inside their screen. When a reset
+opens the initial screen, keep keyboard focus on its reset action.
 
 When a journey opens a holding position, use the standard position screen with
 its position title, return link to the originating view and shared value
