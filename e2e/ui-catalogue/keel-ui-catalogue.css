@@ -41,7 +41,8 @@
   gap: var(--space-3);
 }
 
-.baseline-example-intro > .field {
+.baseline-example-intro > .field,
+.catalogue-example-picker {
   max-width: 24rem;
 }
 

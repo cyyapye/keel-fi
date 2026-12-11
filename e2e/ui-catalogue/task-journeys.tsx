@@ -34,14 +34,11 @@ export function TaskJourney({ stepId }: { stepId: string }) {
     return (
       <Screen>
         {journey.id === "cash" ? (
-          <>
-            <SectionHeader title={journey.title} />
-            <CashHistoryWalkthrough
-              key={stepId}
-              view={location.hash.split("/")[2]}
-              accountId={location.hash.split("/")[3]}
-            />
-          </>
+          <CashHistoryWalkthrough
+            key={stepId}
+            view={location.hash.split("/")[2]}
+            accountId={location.hash.split("/")[3]}
+          />
         ) : (
           <BaselineWalkthrough key={stepId} stepId={stepId} />
         )}

@@ -2770,8 +2770,9 @@ test("Cash history keeps the account and visible page through a failed read", as
   const full = cash.getByRole("button", { name: "View full history" });
   const back = cash.getByRole("button", { name: "← Back to cash" });
   const retry = cash.getByRole("button", { name: "Try again" });
+  const picker = page.getByRole("combobox", { name: "History example" });
   const choose = async (name: string) => {
-    await page.getByRole("combobox", { name: "History example" }).click();
+    await picker.click();
     await page.getByRole("option", { name, exact: true }).click();
   };
   const capture = async (state: string, area = cash) => {
@@ -2793,12 +2794,7 @@ test("Cash history keeps the account and visible page through a failed read", as
   };
   await expect(savings).toBeVisible();
   await capture("accounts");
-  if (process.env.KEEL_CASH_JOURNEY_REVIEW_DIR) {
-    await capture(
-      "controls",
-      page.getByRole("group", { name: "Demo controls" }),
-    );
-  }
+  await capture("controls", picker);
   await choose("Older page fails once");
   await savings.press("Enter");
   await expect(cash.getByText("Latest 5 of 12 entries")).toBeVisible();

@@ -1,4 +1,3 @@
-import { CaptureControls } from "./capture-controls";
 import {
   Field,
   Select,
@@ -127,8 +126,12 @@ export function CashHistoryWalkthrough({
   const [initialHistory, setInitialHistory] = useState(location.initialHistory);
   return (
     <>
-      <CaptureControls>
-        <Field label="History example">
+      <Field
+        label="History example"
+        variant="filled"
+        className="catalogue-example-picker"
+      >
+        {(control) => (
           <Select
             value={example}
             onValueChange={(value) => {
@@ -140,7 +143,7 @@ export function CashHistoryWalkthrough({
               }
             }}
           >
-            <SelectTrigger aria-label="History example">
+            <SelectTrigger {...control}>
               <SelectValue>{example}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -151,15 +154,8 @@ export function CashHistoryWalkthrough({
               ))}
             </SelectContent>
           </Select>
-        </Field>
-        <p className="catalogue-note">
-          Changing the example returns to the account list. In Holdings, opening
-          history reads the selected account’s recorded balances.
-        </p>
-        <p className="catalogue-note">
-          Product reference · Holdings · CashHoldings.tsx at 7815d2cb.
-        </p>
-      </CaptureControls>
+        )}
+      </Field>
       <CashExample
         key={example}
         example={example}
