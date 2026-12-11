@@ -583,7 +583,10 @@ can come fully into view.
 
 ## Journey component references
 
-Show **Components used** in a muted panel at the end of the journey step.
+Show **Components used** in a muted panel at the end of the journey step. Keep
+wrapped component links close together within each state. Leave more space
+between states and retain 44px-high touch targets.
+
 Generate both directions of each component reference from the named product
 screen and its rendered example. Identify the shared components used by the
 task, including controls that appear only for a particular decision, draft,

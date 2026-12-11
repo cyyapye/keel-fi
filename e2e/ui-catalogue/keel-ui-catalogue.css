@@ -629,6 +629,25 @@
 .catalogue-components-panel section + section {
   margin-top: var(--space-4);
 }
+
+.catalogue-components-panel .action-group {
+  row-gap: 0;
+}
+
+@media (min-width: 701px) and (pointer: fine) {
+  .catalogue-components-panel h3 {
+    margin-bottom: var(--space-2);
+  }
+
+  .catalogue-components-panel .action-group {
+    row-gap: var(--space-1);
+  }
+
+  .catalogue-components-panel .keel-link {
+    min-height: var(--space-6);
+  }
+}
+
 .catalogue-scope-list {
   padding-inline-start: var(--space-5);
 }
