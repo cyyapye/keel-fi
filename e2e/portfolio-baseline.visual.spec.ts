@@ -705,6 +705,13 @@ test(
     ).toBeVisible();
     await expect(cashField).not.toBeEditable();
     await expect(cashField).toHaveValue("20,000.00");
+    await page.getByRole("button", { name: "Decide later" }).click();
+    await expect(
+      page.getByRole("button", { name: "Review Everyday Savings" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Review NVIDIA (NVDA)" }),
+    ).toBeDisabled();
     await reviewUpdatedCash(page);
     await page.getByRole("button", { name: "Include account balance" }).click();
     await expect(

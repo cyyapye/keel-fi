@@ -43,15 +43,32 @@ export function BaselineRefreshStatus({
   );
 }
 
-export function PortfolioBaselineExceptions({
-  state,
-  onConfirm,
-  onUpdated,
-}: {
+type ExceptionProps = {
   state: PortfolioBaselineState;
   onConfirm: (input: PortfolioBaselineConfirmInput) => Promise<unknown>;
   onUpdated: () => Promise<void>;
-}) {
+};
+
+export function PortfolioBaselineExceptions(props: ExceptionProps) {
+  const {
+    sourceRevision,
+    baseForecastSnapshotId,
+    baseForecastSnapshotVersion,
+  } = props.state;
+  // A draft and any conflict belong to the same revision as the save.
+  return (
+    <ExceptionReview
+      key={JSON.stringify([
+        sourceRevision,
+        baseForecastSnapshotId,
+        baseForecastSnapshotVersion,
+      ])}
+      {...props}
+    />
+  );
+}
+
+function ExceptionReview({ state, onConfirm, onUpdated }: ExceptionProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(
     PORTFOLIO_BASELINE_CHANGE_PAGE_SIZE,
@@ -62,6 +79,11 @@ export function PortfolioBaselineExceptions({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const stale = error instanceof StalePortfolioBaselineError;
+  const reloadAction = (
+    <Button tone="primary" onClick={() => window.location.reload()}>
+      Reload latest values
+    </Button>
+  );
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (selectedKey !== null) headingRef.current?.focus();
@@ -70,7 +92,7 @@ export function PortfolioBaselineExceptions({
   const selected = exceptions.find((item) => item.key === selectedKey);
   const explanations = {
     removed:
-      "The latest report no longer lists this source. Your plan still counts its previous value. Removing it here changes the plan only.",
+      "This source is missing from the current planning data. Removing it changes only your plan and does not record a sale.",
     unavailable:
       "The latest source has no usable value. Your plan keeps its previous treatment until you decide otherwise.",
     cash_overlap:
@@ -79,7 +101,7 @@ export function PortfolioBaselineExceptions({
       "This new source appeared alongside a missing source in the same account or ownership scope. Review the missing source first if this is its replacement, or include it as a separate source.",
   };
   const reasonLabels = {
-    removed: "Missing from the latest report",
+    removed: "Missing from current planning data",
     unavailable: "Value unavailable",
     cash_overlap: "May already be counted as cash held elsewhere",
     overlap: "Possible holding overlap",
@@ -178,6 +200,12 @@ export function PortfolioBaselineExceptions({
           </p>
         )}
       </header>
+      {!selected && error && (
+        <>
+          <Notice tone="error">{error.message}</Notice>
+          {stale && <ActionGroup>{reloadAction}</ActionGroup>}
+        </>
+      )}
       {selected === undefined ? (
         <div>
           <RecordGroup aria-label="Sources to review">
@@ -190,6 +218,7 @@ export function PortfolioBaselineExceptions({
                 action={
                   <Button
                     tone="secondary"
+                    disabled={stale || working}
                     aria-label={`Review ${item.name}`}
                     onClick={() => {
                       setSelectedKey(item.key);
@@ -224,7 +253,7 @@ export function PortfolioBaselineExceptions({
         <>
           <div className="baseline-decision__facts">
             <div className="baseline-decision__fact">
-              <span>Previously counted from this source</span>
+              <span>Previous source value</span>
               <strong>
                 {selected.previousValueMinor === null
                   ? "None"
@@ -274,7 +303,7 @@ export function PortfolioBaselineExceptions({
             <div className="baseline-decision__impact">
               <span>
                 {selected.reason === "removed"
-                  ? "Effect of removing this source"
+                  ? "Liquid assets after removal"
                   : "Liquid assets after this decision"}
               </span>
               <strong>
@@ -301,16 +330,14 @@ export function PortfolioBaselineExceptions({
               tone="quiet"
               disabled={working}
               onClick={() => {
-                setError(null);
+                if (!stale) setError(null);
                 setSelectedKey(null);
               }}
             >
               Decide later
             </Button>
             {stale ? (
-              <Button tone="primary" onClick={() => window.location.reload()}>
-                Reload latest values
-              </Button>
+              reloadAction
             ) : (
               <Button
                 tone="primary"
@@ -331,7 +358,6 @@ export function PortfolioBaselineExceptions({
           </ActionGroup>
         </>
       )}
-      {!selected && error && <Notice tone="error">{error.message}</Notice>}
     </section>
   );
 }

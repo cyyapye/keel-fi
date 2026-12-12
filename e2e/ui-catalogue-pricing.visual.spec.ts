@@ -672,6 +672,9 @@ test("a bookmarked GP estimate review enters the same IPO decision and retries w
   page,
 }) => {
   await page.goto("/ui/#journeys/estimate-proxy-review");
+  await expect(
+    page.getByRole("navigation", { name: "Breadcrumb" }),
+  ).toContainText("IPO listing");
   const selector = page.getByRole("combobox", {
     name: "Source for 2 positions",
   });

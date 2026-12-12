@@ -2,6 +2,7 @@ import { Badge, PageHeader, TextLink } from "@keel/ui";
 import { discoveryGroups } from "./discovery-routes";
 import { journeyScope, productDestination } from "./journey-scope";
 import { journeyStepStatus } from "./journey-status";
+import { valuationRoute } from "./valuation-scenarios";
 
 declare const CATALOGUE_RETURN_URL: string;
 
@@ -12,9 +13,10 @@ export function JourneyHeader({
   route: string;
   scope?: ReturnType<typeof journeyScope>;
 }) {
+  const canonical = valuationRoute(route)?.id ?? route;
   const journey = discoveryGroups.find((group) =>
     [...group.steps, ...(group.alternatives ?? [])].some(
-      (step) => route === step.id || route.startsWith(step.id + "/"),
+      (step) => canonical === step.id || canonical.startsWith(step.id + "/"),
     ),
   );
   const status = journeyStepStatus(route);
@@ -61,6 +63,9 @@ export function JourneyHeader({
             status && <Badge title={status.detail}>{status.stage}</Badge>
           )}
         </div>
+      )}
+      {status?.proposalNote && (
+        <p className="catalogue-note">{status.proposalNote}</p>
       )}
     </div>
   );
