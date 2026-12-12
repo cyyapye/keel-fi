@@ -317,6 +317,11 @@ Use visible sections when information is needed together for comparison, and
 disclosures for optional supporting detail. A screen being mobile does not by
 itself require tabs to become disclosures.
 
+Use **DropdownNavigation** to switch between a short list of destinations. Show
+the current destination and chevron on a transparent trigger with no underline.
+Keep the label and keyboard focus outline visible. Choosing a destination opens
+that view and browser Back returns to the previous view.
+
 Catalogue examples live in their permanent categories: choice and form controls
 under Forms & actions, responsive navigation under Interactions, and both
 collection modes under Collection loading. The former additions URL opens Forms
@@ -453,13 +458,13 @@ captured screen and after journey navigation and context. Preserve that order in
 the DOM, keyboard sequence and both viewport layouts. Source notes may accompany
 the actions. When the only demo control is a scenario picker, its visible field
 label is sufficient. Cash history uses the filled **History example** picker. In
-the valuation Holdings walkthrough, the filled **Walkthrough scenario** picker
-labels the choice. Place its preview or restart action beneath it and a divider
-across the content below the controls. Keep keyboard focus on the action when
-Preview and Restart replace one another. If restarting leaves only the scenario
-picker, focus the picker. Omit the group in a state with no demo action. Keep
-product inputs, review actions and navigation inside their screen. When a reset
-opens the initial screen, keep keyboard focus on its reset action.
+the valuation Holdings walkthrough, the **Walkthrough scenario** navigation
+dropdown labels the choice. Place its preview or restart action beneath it and a
+divider across the content below the controls. Keep keyboard focus on the action
+when Preview and Restart replace one another. If restarting leaves only the
+scenario picker, focus the picker. Omit the group in a state with no demo
+action. Keep product inputs, review actions and navigation inside their screen.
+When a reset opens the initial screen, keep keyboard focus on its reset action.
 
 When a journey opens a holding position, use the standard position screen with
 its position title, return link to the originating view and shared value
@@ -589,7 +594,8 @@ can come fully into view.
 
 Show **Components used** in a muted panel at the end of the journey step. Keep
 wrapped component links close together within each state. Leave more space
-between states and retain 44px-high touch targets.
+between states and retain 44px-high touch targets. Show state headings only when
+the panel contains more than one component list.
 
 Generate both directions of each component reference from the named product
 screen and its rendered example. Identify the shared components used by the

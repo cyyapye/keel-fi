@@ -97,6 +97,12 @@ export const guidance: Record<string, Guidance> = {
     rules: [controls],
     examples: example("Interactions", "Searchable dropdown"),
   },
+  DropdownNavigation: {
+    useWhen:
+      "Navigate between a short list of named destinations, showing the current view.",
+    rules: [navigation],
+    examples: example("Interactions", "Dropdown navigation"),
+  },
   InfoTip: {
     useWhen:
       "Optional explanation that is reachable by keyboard and touch. Keep essential meaning visible.",

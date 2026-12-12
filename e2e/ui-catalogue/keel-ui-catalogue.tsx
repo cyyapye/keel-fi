@@ -47,6 +47,7 @@ const {
   SelectTrigger,
   SelectValue,
   SearchSelect,
+  DropdownNavigation,
   InfoTip,
   DatePicker,
   Tabs,
@@ -262,6 +263,16 @@ function Interactions() {
             </SelectContent>
           </Select>
         </Field>
+      </Example>
+      <Example title="Dropdown navigation" components="DropdownNavigation">
+        <DropdownNavigation
+          label="Catalogue section"
+          items={pages.map(({ id, label }) => ({ value: id, label }))}
+          value="interactions"
+          onNavigate={(section) => {
+            window.location.hash = section;
+          }}
+        />
       </Example>
       <Example title="Searchable dropdown" components="SearchSelect">
         <SearchSelect

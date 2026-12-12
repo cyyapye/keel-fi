@@ -17,6 +17,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   DisclosureIndicator,
+  DropdownNavigation,
   EmptyState,
   PageHeader,
   Field,
@@ -58,6 +59,11 @@ import {
   type Step,
 } from "./valuation-scenarios";
 
+const scenarioItems = Object.entries(scenarios).map(([value, label]) => ({
+  value,
+  label,
+}));
+
 function ScenarioPicker({
   scenario,
   triggerRef,
@@ -66,35 +72,18 @@ function ScenarioPicker({
   triggerRef: Ref<HTMLButtonElement>;
 }) {
   return (
-    <Field
+    <DropdownNavigation
       label="Walkthrough scenario"
-      variant="filled"
       className="catalogue-valuation-field"
-    >
-      {(control) => (
-        <Select
-          value={scenario}
-          onValueChange={(value) => {
-            if (typeof value === "string" && Object.hasOwn(scenarios, value)) {
-              if (value === "closing-price" && scenario !== value)
-                startIpoWalkthrough();
-              window.location.hash = href(value as Scenario);
-            }
-          }}
-        >
-          <SelectTrigger {...control} ref={triggerRef}>
-            <SelectValue>{scenarios[scenario]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {Object.entries(scenarios).map(([id, label]) => (
-              <SelectItem key={id} value={id}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-    </Field>
+      triggerRef={triggerRef}
+      items={scenarioItems}
+      value={scenario}
+      onNavigate={(destination) => {
+        if (!Object.hasOwn(scenarios, destination)) return;
+        if (destination === "closing-price") startIpoWalkthrough();
+        window.location.hash = href(destination as Scenario);
+      }}
+    />
   );
 }
 

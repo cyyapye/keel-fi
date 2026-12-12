@@ -27,7 +27,7 @@ export function ComponentReferences({ route }: { route: string }) {
     >
       {parts.map(({ state, screen, components }) => (
         <section key={state}>
-          {state && (
+          {parts.length > 1 && state && (
             <h3>
               {multipleScreens &&
                 (screen ?? journeyScope(route)!.screen) + " · "}

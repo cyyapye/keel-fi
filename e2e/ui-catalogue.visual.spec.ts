@@ -1612,6 +1612,30 @@ test("step strips indicate current location without redundant status copy", asyn
   }
 });
 
+test("Dropdown navigation commits a destination and Back restores the catalogue example", async ({
+  page,
+}) => {
+  await page.goto("/ui/#interactions?component=DropdownNavigation");
+  const picker = page.getByRole("combobox", { name: "Catalogue section" });
+  await expect(picker).toHaveText("Interactions");
+  await picker.press("ArrowDown");
+  await expect(
+    page.getByRole("option", { name: "Interactions", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByRole("option", { name: "Forms & actions", exact: true }),
+  ).toBeFocused();
+  await expect(page).toHaveURL(/#interactions\?component=DropdownNavigation$/);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#forms$/);
+  await expect(
+    page.getByRole("heading", { name: "Forms & actions", exact: true }).first(),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(picker).toHaveText("Interactions");
+});
+
 test("Collapsible reference keeps source inline and disabled state intact", async ({
   page,
 }) => {

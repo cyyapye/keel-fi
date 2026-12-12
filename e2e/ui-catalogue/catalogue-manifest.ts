@@ -74,6 +74,11 @@ export const groups: Record<
     names: ["SearchSelect"],
     states: "Search, selected, empty result, disabled",
   },
+  DropdownNavigation: {
+    page: "interactions",
+    names: ["DropdownNavigation"],
+    states: "Current destination, open list, keyboard selection and Back",
+  },
   InfoTip: {
     page: "interactions",
     names: ["InfoTip"],
