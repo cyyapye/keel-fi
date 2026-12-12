@@ -43,32 +43,15 @@ export function BaselineRefreshStatus({
   );
 }
 
-type ExceptionProps = {
+export function PortfolioBaselineExceptions({
+  state,
+  onConfirm,
+  onUpdated,
+}: {
   state: PortfolioBaselineState;
   onConfirm: (input: PortfolioBaselineConfirmInput) => Promise<unknown>;
   onUpdated: () => Promise<void>;
-};
-
-export function PortfolioBaselineExceptions(props: ExceptionProps) {
-  const {
-    sourceRevision,
-    baseForecastSnapshotId,
-    baseForecastSnapshotVersion,
-  } = props.state;
-  // A draft and any conflict belong to the same revision as the save.
-  return (
-    <ExceptionReview
-      key={JSON.stringify([
-        sourceRevision,
-        baseForecastSnapshotId,
-        baseForecastSnapshotVersion,
-      ])}
-      {...props}
-    />
-  );
-}
-
-function ExceptionReview({ state, onConfirm, onUpdated }: ExceptionProps) {
+}) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(
     PORTFOLIO_BASELINE_CHANGE_PAGE_SIZE,
@@ -78,6 +61,19 @@ function ExceptionReview({ state, onConfirm, onUpdated }: ExceptionProps) {
   );
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const revision = JSON.stringify([
+    state.sourceRevision,
+    state.baseForecastSnapshotId,
+    state.baseForecastSnapshotVersion,
+  ]);
+  const [reviewRevision, setReviewRevision] = useState(revision);
+  if (reviewRevision !== revision) {
+    // Clear only the old draft and conflict. Keep the pending Overview
+    // readback mounted so it can still report a failure after a saved decision.
+    setReviewRevision(revision);
+    setSelectedKey(null);
+    if (error instanceof StalePortfolioBaselineError) setError(null);
+  }
   const stale = error instanceof StalePortfolioBaselineError;
   const reloadAction = (
     <Button tone="primary" onClick={() => window.location.reload()}>

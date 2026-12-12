@@ -479,11 +479,23 @@ test("Journeys preserves company scope, lot uncertainty and component round trip
   await shipped.hover();
   await expect(shipped).toHaveCSS("text-decoration-line", "none");
   await expect(shipped).toHaveCSS("opacity", "1");
+  // Only the destination and new browsing context are under test. Keep the
+  // opened document from booting a second application against the mock lane.
+  const overviewUrl = new URL("/", page.url()).href;
+  await page.context().route(
+    overviewUrl,
+    (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<title>Overview</title>",
+      }),
+    { times: 1 },
+  );
   const [overview] = await Promise.all([
     page.waitForEvent("popup"),
     shipped.click(),
   ]);
-  await expect(overview).toHaveURL(new URL("/", page.url()).href);
+  await expect(overview).toHaveURL(overviewUrl);
   await overview.close();
   await expect(
     page
