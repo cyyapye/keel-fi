@@ -2,17 +2,7 @@ import { CaptureControls } from "./capture-controls";
 import { readPlanningBaseline } from "../../apps/web/src/portfolio-baseline-refresh";
 import { useCallback, useEffect, useState } from "react";
 import type { PortfolioBaselineState } from "../../packages/domain/src/index";
-import {
-  ActionGroup,
-  Button,
-  Field,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  TextLink,
-} from "@keel/ui";
+import { ActionGroup, Button, DropdownNavigation, TextLink } from "@keel/ui";
 import {
   BaselineRefreshStatus,
   PortfolioBaselineExceptions,
@@ -20,6 +10,7 @@ import {
 import {
   exampleSource,
   savedExample,
+  scenarioCopy,
   restartExample,
   routineExamples,
   reviewExamples,
@@ -64,28 +55,42 @@ function BaselineExample({ example }: { example: Example }) {
     retry(controller.signal);
     return () => controller.abort();
   }, [retry]);
-  if (!state || state.automaticUpdateCount)
+  const complete =
+    state && !state.automaticUpdateCount && !state.exceptions?.length;
+  if (complete) {
     return (
-      /* @journey-screen baseline-refresh baseline-exceptions | Refresh and retry */ <BaselineRefreshStatus
-        error={error}
-        onRetry={() => retry()}
-      />
+      <section className="baseline-example-outcome" aria-label="Updated plan">
+        <h2>{scenarioCopy[example].outcome}</h2>
+        <p role="status">
+          Your financial independence plan now counts{" "}
+          <strong>
+            {formatMoney(state.planning.currentFiEligibleLiquidMinor)}
+          </strong>{" "}
+          in liquid assets toward its{" "}
+          {formatMoney(state.planning.fiTargetMinor)} target. No sources need a
+          decision in Holdings.
+        </p>
+      </section>
     );
-  if (state.exceptions?.length)
-    return (
-      /* @journey baseline-exceptions | Review an exception */
-      <PortfolioBaselineExceptions
-        state={state}
-        onConfirm={source.confirm}
-        onUpdated={reload}
-      />
-    );
+  }
   return (
-    <p className="catalogue-note" role="status">
-      Capture result · The plan now uses{" "}
-      {formatMoney(state.planning.currentFiEligibleLiquidMinor)} in FI-eligible
-      liquid. No sources need a decision in Holdings.
-    </p>
+    <>
+      <p className="baseline-example-story">
+        {scenarioCopy[example].description}
+      </p>
+      {!state || state.automaticUpdateCount ? (
+        /* @journey-screen baseline-refresh baseline-exceptions | Refresh and retry */ <BaselineRefreshStatus
+          error={error}
+          onRetry={() => retry()}
+        />
+      ) : (
+        /* @journey baseline-exceptions | Review an exception */ <PortfolioBaselineExceptions
+          state={state}
+          onConfirm={source.confirm}
+          onUpdated={reload}
+        />
+      )}
+    </>
   );
 }
 
@@ -99,41 +104,32 @@ export function BaselineWalkthrough({ stepId }: { stepId: string }) {
   return (
     <>
       <CaptureControls key={stepId}>
-        <TextLink
-          href={
-            routine
-              ? "#journeys/baseline-exceptions"
-              : "#journeys/baseline-refresh"
-          }
-        >
-          {routine
-            ? "Inspect a source that needs review"
-            : "See the routine refresh"}
-        </TextLink>
-        <Field label="Baseline example">
-          <Select
-            value={example}
-            onValueChange={(value) => {
-              const selected = examples.find((item) => item === value);
-              if (selected && selected !== example) {
-                restartExample(routine);
-                setExample(selected);
-              }
-            }}
+        <DropdownNavigation
+          label="Example scenario"
+          value={example}
+          items={examples.map((value) => ({
+            value,
+            label: scenarioCopy[value].title,
+          }))}
+          onNavigate={(value) => {
+            const selected = examples.find((item) => item === value);
+            if (!selected) return;
+            restartExample(routine);
+            setExample(selected);
+          }}
+        />
+        <ActionGroup wrap>
+          <TextLink
+            href={
+              routine
+                ? "#journeys/baseline-exceptions"
+                : "#journeys/baseline-refresh"
+            }
           >
-            <SelectTrigger aria-label="Baseline example">
-              <SelectValue>{example}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {examples.map((item) => (
-                <SelectItem key={item} value={item}>
-                  {item}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <ActionGroup>
+            {routine
+              ? "Inspect a source that needs review"
+              : "See the routine refresh"}
+          </TextLink>
           <Button
             tone="quiet"
             onClick={() => {
@@ -144,13 +140,10 @@ export function BaselineWalkthrough({ stepId }: { stepId: string }) {
             Restart example
           </Button>
         </ActionGroup>
-        <p className="catalogue-note">
-          Product reference · Holdings planning baseline at 32ee1909. This tab
-          keeps synthetic decisions through a page reload. Restart example
-          restores its starting values.
-        </p>
       </CaptureControls>
-      <BaselineExample key={example + run} example={example} />
+      <div className="baseline-example-intro">
+        <BaselineExample key={example + run} example={example} />
+      </div>
     </>
   );
 }

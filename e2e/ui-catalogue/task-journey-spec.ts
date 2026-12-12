@@ -43,7 +43,7 @@ export const taskJourneys: TaskJourney[] = [
   },
   {
     id: "baseline",
-    title: "Which holdings need a planning decision?",
+    title: "What counts toward my financial independence target?",
     areas: ["holdings"],
     steps: [
       {
@@ -323,13 +323,13 @@ export const taskJourneys: TaskJourney[] = [
         owner:
           "SavedEntityProfile, legal entity workspace; holdings subnavigation in app-navigation.ts.",
         action:
-          "Manually choose Legal entities in Holdings subnavigation when ownership context needs inspection.",
+          "In Holdings, open Legal entities to check who owns a position.",
         result:
-          "Inspect the legal vehicle and ownership profile without combining distinct vehicles that invest in the same company.",
+          "Different funds can hold the same company and still have separate ownership profiles.",
         context:
-          "This is a manual navigation edge, not the outcome screen\u2019s Back to holdings action. No import-selected entity or scroll restoration is asserted.",
+          "After an import, Back to holdings returns to the list. Choose the entity you want to inspect.",
         alternate:
-          "Invalid source rows need a corrected import. Masked identity details remain masked; the reference contains no real identifier or source document.",
+          "Identity details stay masked. To fix invalid rows, correct the import.",
       },
     ],
   },

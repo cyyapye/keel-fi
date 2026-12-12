@@ -152,24 +152,6 @@ export function PlanningWalkthrough({ stepId }: { stepId: string }) {
   return (
     <div className="planning-polished">
       <CaptureControls key={stepId}>
-        <p>
-          Local simulation only: edit the goal name, measure label and optional
-          target, add a required note and save. Saving stays in Goals. Scenarios
-          and History are deliberate main-navigation choices, not redirects. No
-          scenario editor, forecast calculation, restore or real writes.
-        </p>
-        <p>
-          Product route: {["/", "/goals", "/scenarios", "/history"][idx]}.
-          Source: App.tsx OverviewGoalHero / Goals / Scenarios / ForecastHistory
-          at 06e63a7. Screen excerpts use Keel’s goal hero, goal-edit grid,
-          preview, scenario summary and history rail. Fixed synthetic measured
-          runway is 9 months, separate from the goal target
-          (dashboard.protectedRunwayMonths). Label and target changes update the
-          goal preview and saved receipt only; scenario values stay fixed.
-          Nonnegative safe integer months or blank follows parseGoalInteger and
-          GoalDraftInputSchema. Fixed fabricated scenario values; no network,
-          storage or credentials. Other product fields are omitted.
-        </p>
         <ActionGroup wrap>
           <Button disabled={busy} onClick={() => F(!fail)} aria-pressed={fail}>
             Fail next goal save: {fail ? "on" : "off"}
@@ -189,15 +171,11 @@ export function PlanningWalkthrough({ stepId }: { stepId: string }) {
               go("overview");
             }}
           >
-            Reset demonstration
+            Restart walkthrough
           </Button>
         </ActionGroup>
       </CaptureControls>
       <section aria-label="Synthetic application" className="planning-screen">
-        <div className="planning-screen-label">
-          <span>Synthetic screen</span>
-          <span>{titles[idx]}</span>
-        </div>
         <h2 ref={head} tabIndex={-1} className="visually-hidden">
           {titles[idx]}
         </h2>
@@ -402,7 +380,7 @@ export function PlanningWalkthrough({ stepId }: { stepId: string }) {
                         </h2>
                       </div>
                     </header>
-                    <p>{receipt?.note || "Existing synthetic baseline"}</p>
+                    <p>{receipt?.note || "Starting plan"}</p>
                     {receipt && (
                       <div className="history-comparison">
                         <span>

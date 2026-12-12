@@ -1,5 +1,6 @@
 import {
   ActionGroup,
+  Panel,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -13,42 +14,46 @@ import {
 } from "./component-references";
 import { componentPage } from "./journey-spec";
 import { journeyScope } from "./journey-scope";
+import { groups } from "./catalogue-manifest";
+
+// These parts all lead to their parent control's example. Other groups, such
+// as Fields, also contain independent controls with their own examples.
+const compoundExamples = [
+  groups.Select!.names,
+  groups.Tabs!.names,
+  groups.Disclosure!.names,
+  groups.Chart!.names,
+  groups.Carousel!.names,
+  ["DataList", "DataItem"],
+];
 
 export function ComponentReferences({ route }: { route: string }) {
-  const parts = componentParts(route).filter((p) => p.components.length);
-  if (!parts.length) return null;
-  const multipleScreens = parts.some((part) => part.screen);
+  const components = new Set(
+    componentParts(route).flatMap((part) => part.components),
+  );
+  if (!components.size) return null;
+  for (const [root, ...parts] of compoundExamples) {
+    if (root && components.has(root)) {
+      for (const part of parts) components.delete(part);
+    }
+  }
   return (
-    <div className="catalogue-journey-usage">
-      <Collapsible>
-        <CollapsibleTrigger layout="inline">
-          Components used <DisclosureIndicator />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          {parts.map(({ state, screen, components }) => (
-            <section key={state}>
-              {state && (
-                <h3>
-                  {multipleScreens &&
-                    (screen ?? journeyScope(route)!.screen) + " · "}
-                  {state}
-                </h3>
-              )}
-              <ActionGroup wrap>
-                {components.map((name) => (
-                  <TextLink
-                    key={name}
-                    href={`#${componentPage(name)}?component=${name}`}
-                  >
-                    {name}
-                  </TextLink>
-                ))}
-              </ActionGroup>
-            </section>
-          ))}
-        </CollapsibleContent>
-      </Collapsible>
-    </div>
+    <Panel
+      title="Components used"
+      aria-label="Components used"
+      className="catalogue-journey-usage catalogue-components-panel"
+    >
+      <ActionGroup wrap>
+        {[...components].sort().map((name) => (
+          <TextLink
+            key={name}
+            href={`#${componentPage(name)}?component=${name}`}
+          >
+            {name}
+          </TextLink>
+        ))}
+      </ActionGroup>
+    </Panel>
   );
 }
 

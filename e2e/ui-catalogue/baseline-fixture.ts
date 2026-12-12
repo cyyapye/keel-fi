@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { StalePortfolioBaselineError } from "../../apps/web/src/portfolio-baseline-refresh";
 import {
   addMinorUnits,
   createPortfolioBaselineImpact,
@@ -16,7 +17,7 @@ import {
 const holdingOverlap: PortfolioBaselineException = {
   key: "position:synthetic-new",
   kind: "position",
-  name: "Synthetic incoming holding",
+  name: "NVIDIA common stock (NVDA)",
   context: removedException.context,
   reason: "overlap",
   previousValueMinor: null,
@@ -33,6 +34,42 @@ export const reviewExamples = [
   "Possible holding overlap",
   "Source changes during review",
 ] as const;
+export const scenarioCopy = {
+  "Routine update": {
+    title: "Index fund price update",
+    outcome: "Index fund value updated",
+    description:
+      "The brokerage reported a higher value for your index fund. Holdings updates the liquid assets counted toward your financial independence target automatically.",
+  },
+  "Refresh fails once": {
+    title: "Interrupted price update",
+    outcome: "Index fund value updated",
+    description:
+      "Retry the refresh to count the new index fund value toward your financial independence target.",
+  },
+  "Possible cash overlap": {
+    title: "New savings account",
+    outcome: "Everyday Savings is counted in your plan",
+    description:
+      "You linked Everyday Savings with a $5,000 balance. You had already counted $2,000 of it in the $25,000 you entered as cash held elsewhere.",
+  },
+  "Possible holding overlap": {
+    title: "Two NVIDIA (NVDA) records",
+    outcome: "NVIDIA records reviewed",
+    description:
+      "One report listed NVIDIA (NVDA). The next lists NVIDIA common stock (NVDA) under a new identifier. Decide whether the two records represent separate holdings.",
+  },
+  "Source changes during review": {
+    title: "New report during review",
+    outcome: "Account and holding reviewed",
+    description:
+      "Everyday Savings needs a cash decision and NVIDIA is missing from the brokerage report. A newer report arrives on your first save.",
+  },
+} satisfies Record<
+  Example,
+  { title: string; description: string; outcome: string }
+>;
+
 const examples = z.enum([...routineExamples, ...reviewExamples]);
 export type Example = z.infer<typeof examples>;
 
@@ -78,6 +115,8 @@ export function exampleSource(example: Example) {
   const cash = !routine && !holding;
   // The exception baseline retains $1,000 from the missing holding. Its other
   // public position is $1,000 smaller than the routine example's position.
+  const hasMissingHolding =
+    holding || example === "Source changes during review";
   const previousQuote = routine ? 22_800_000 : 22_700_000;
   const saved = readProgress(routine);
   const progress: Progress =
@@ -88,7 +127,7 @@ export function exampleSource(example: Example) {
           version: 4,
           acceptedQuote: previousQuote,
           otherCash: 2_500_000,
-          retainedMissing: !routine,
+          retainedMissing: hasMissingHolding,
           includedIncoming: false,
           includedCash: false,
           newReport: false,
@@ -126,7 +165,12 @@ export function exampleSource(example: Example) {
     };
     const [stock, ...privateHoldings] = automaticReadyState.positions;
     const positions: PortfolioBaselinePosition[] = [
-      { ...stock!, valueMinor: quote },
+      {
+        ...stock!,
+        positionName: "Vanguard Total Stock Market ETF",
+        ticker: "VTI",
+        valueMinor: quote,
+      },
       ...privateHoldings,
     ];
     if (holding)
@@ -134,13 +178,16 @@ export function exampleSource(example: Example) {
         ...stock!,
         id: "synthetic-new",
         positionName: holdingOverlap.name,
+        ticker: "NVDA",
+        sourceLabel: "Fidelity",
+        ownerLabel: "Individual brokerage",
         valueMinor: 75_000,
       });
     const cashAccounts = cash
       ? [
           {
             id: "synthetic-new-cash",
-            institutionLabel: "Northstar Demo Bank",
+            institutionLabel: "Northstar Bank",
             accountLabel: cashException.name,
             subtype: "savings",
             valueState: "reported",
@@ -244,11 +291,7 @@ export function exampleSource(example: Example) {
         input.baseForecastSnapshotId !== state.baseForecastSnapshotId ||
         input.baseForecastSnapshotVersion !== state.baseForecastSnapshotVersion
       )
-        return Promise.reject(
-          new Error(
-            "The portfolio or forecast changed. Review the latest baseline before confirming.",
-          ),
-        );
+        return Promise.reject(new StalePortfolioBaselineError());
       if (key === cashException.key) progress.includedCash = true;
       if (key === holdingOverlap.key) progress.includedIncoming = true;
       if (key === removedException.key) progress.retainedMissing = false;

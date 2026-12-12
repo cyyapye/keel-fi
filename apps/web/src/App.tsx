@@ -8749,6 +8749,8 @@ export function App() {
           data={holdingsPageData}
           navigationVersion={holdingsNavigationVersion}
           onBaselineConfirmed={async () => {
+            // Never reuse a forecast from before the accepted decision.
+            setData(null);
             await refreshAlphaData(true);
           }}
           onCashAccepted={async () => {

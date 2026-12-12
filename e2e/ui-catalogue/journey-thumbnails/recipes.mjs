@@ -29,6 +29,13 @@ export const history = {
   lots: crop('.investment-history__record-trigger:has-text("40 shares")'),
 };
 
+export const baseline = {
+  "baseline-refresh": crop(".baseline-example-outcome"),
+  "baseline-exceptions": crop(
+    'article:has(strong:text-is("Everyday Savings"))',
+  ),
+};
+
 export const reconciliation = {
   "holdings-total-position": crop(".holding-section-heading"),
   "holdings-total-valuation": crop(

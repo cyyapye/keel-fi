@@ -3,6 +3,14 @@ import {
   type PortfolioBaselineState,
 } from "@keel/domain";
 
+export class StalePortfolioBaselineError extends Error {
+  constructor() {
+    super(
+      "Your decision wasn’t saved. The portfolio or forecast changed. Reload the page to see the latest amounts.",
+    );
+  }
+}
+
 type ReadBaseline = (signal?: AbortSignal) => Promise<PortfolioBaselineState>;
 
 /** Read the projection first. Only accepted-source changes eligible for the

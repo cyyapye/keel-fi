@@ -1,3 +1,4 @@
+import { StalePortfolioBaselineError } from "./portfolio-baseline-refresh";
 import { useEffect, useRef, useState } from "react";
 import {
   addMinorUnits,
@@ -11,6 +12,8 @@ import {
   Input,
   InputGroup,
   Notice,
+  RecordGroup,
+  RecordRow,
 } from "@keel/ui";
 import {
   dollarInputToMinorUnits,
@@ -57,7 +60,26 @@ export function PortfolioBaselineExceptions({
     minorUnitsToDollarInput(state.suggestedOtherFiEligibleLiquidMinor),
   );
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const revision = JSON.stringify([
+    state.sourceRevision,
+    state.baseForecastSnapshotId,
+    state.baseForecastSnapshotVersion,
+  ]);
+  const [reviewRevision, setReviewRevision] = useState(revision);
+  if (reviewRevision !== revision) {
+    // Clear only the old draft and conflict. Keep the pending Overview
+    // readback mounted so it can still report a failure after a saved decision.
+    setReviewRevision(revision);
+    setSelectedKey(null);
+    if (error instanceof StalePortfolioBaselineError) setError(null);
+  }
+  const stale = error instanceof StalePortfolioBaselineError;
+  const reloadAction = (
+    <Button tone="primary" onClick={() => window.location.reload()}>
+      Reload latest values
+    </Button>
+  );
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (selectedKey !== null) headingRef.current?.focus();
@@ -66,18 +88,18 @@ export function PortfolioBaselineExceptions({
   const selected = exceptions.find((item) => item.key === selectedKey);
   const explanations = {
     removed:
-      "This source is no longer included in synced planning sources. Its previous value stays in your plan until you decide to remove it.",
+      "This source is missing from the current planning data. Removing it changes only your plan and does not record a sale.",
     unavailable:
       "The latest source has no usable value. Your plan keeps its previous treatment until you decide otherwise.",
     cash_overlap:
-      "This newly linked cash may already be included in cash held elsewhere. It stays outside your plan until you check for double counting.",
+      "Your plan already counts the cash you entered manually. Reduce “Cash held elsewhere” by the amount of this account’s balance you already counted there.",
     overlap:
       "This new source appeared alongside a missing source in the same account or ownership scope. Review the missing source first if this is its replacement, or include it as a separate source.",
   };
   const reasonLabels = {
-    removed: "Source no longer included",
+    removed: "Missing from current planning data",
     unavailable: "Value unavailable",
-    cash_overlap: "Possible cash overlap",
+    cash_overlap: "May already be counted as cash held elsewhere",
     overlap: "Possible holding overlap",
   };
   const otherCash =
@@ -95,6 +117,7 @@ export function PortfolioBaselineExceptions({
         );
   const apply = async () => {
     if (
+      stale ||
       selected === undefined ||
       otherCash === null ||
       state.sourceRevision === null ||
@@ -122,8 +145,8 @@ export function PortfolioBaselineExceptions({
     } catch (failure) {
       setError(
         failure instanceof Error
-          ? failure.message
-          : "The decision could not be saved. Try again.",
+          ? failure
+          : new Error("The decision could not be saved. Try again."),
       );
       setWorking(false);
       return;
@@ -133,7 +156,9 @@ export function PortfolioBaselineExceptions({
       await onUpdated();
     } catch {
       setError(
-        "Your decision was saved, but the plan could not be reloaded. Refresh to see it.",
+        new Error(
+          "Your decision was saved, but the plan could not be reloaded. Refresh to see it.",
+        ),
       );
     } finally {
       setWorking(false);
@@ -141,48 +166,72 @@ export function PortfolioBaselineExceptions({
   };
   return (
     <section
-      className="portfolio-baseline-review"
+      className="portfolio-baseline-review baseline-decision"
       aria-labelledby="baseline-exceptions-title"
     >
       <header className="portfolio-baseline-review__heading">
-        <p className="eyebrow">Planning baseline</p>
+        <p className="eyebrow">Financial independence plan</p>
         <h2 id="baseline-exceptions-title" ref={headingRef} tabIndex={-1}>
           {selected === undefined
             ? `${exceptions.length} ${exceptions.length === 1 ? "source needs" : "sources need"} your decision`
             : selected.name}
         </h2>
-        <p>
-          {selected === undefined
-            ? "Routine updates are applied automatically. These sources keep their previous planning treatment until you decide."
-            : explanations[selected.reason]}
+        <p className="baseline-decision__context">
+          {selected ? (
+            selected.context
+          ) : (
+            <>
+              Your plan counts{" "}
+              <strong>
+                {formatMoney(state.planning.currentFiEligibleLiquidMinor)}
+              </strong>{" "}
+              in liquid assets toward your financial independence target of{" "}
+              <strong>{formatMoney(state.planning.fiTargetMinor)}</strong>.
+            </>
+          )}
         </p>
+        {selected && (
+          <p className="baseline-decision__explanation">
+            {explanations[selected.reason]}
+          </p>
+        )}
       </header>
+      {!selected && error && (
+        <>
+          <Notice tone="error">{error.message}</Notice>
+          {stale && <ActionGroup>{reloadAction}</ActionGroup>}
+        </>
+      )}
       {selected === undefined ? (
-        <div className="baseline-position-list">
-          {exceptions.slice(0, visibleCount).map((item) => (
-            <article key={item.key}>
-              <div>
-                <strong>{item.name}</strong>
-                <span>{item.context}</span>
-                <small>{reasonLabels[item.reason]}</small>
-              </div>
-              <Button
-                tone="secondary"
-                aria-label={`Review ${item.name}`}
-                onClick={() => {
-                  setSelectedKey(item.key);
-                  setCashInput(
-                    minorUnitsToDollarInput(
-                      state.suggestedOtherFiEligibleLiquidMinor,
-                    ),
-                  );
-                  setError(null);
-                }}
-              >
-                Review
-              </Button>
-            </article>
-          ))}
+        <div>
+          <RecordGroup aria-label="Sources to review">
+            {exceptions.slice(0, visibleCount).map((item) => (
+              <RecordRow
+                key={item.key}
+                title={item.name}
+                detail={reasonLabels[item.reason]}
+                metadata={item.context}
+                action={
+                  <Button
+                    tone="secondary"
+                    disabled={stale || working}
+                    aria-label={`Review ${item.name}`}
+                    onClick={() => {
+                      setSelectedKey(item.key);
+                      setCashInput(
+                        minorUnitsToDollarInput(
+                          state.suggestedOtherFiEligibleLiquidMinor,
+                        ),
+                      );
+                      setError(null);
+                    }}
+                  >
+                    Review
+                  </Button>
+                }
+              />
+            ))}
+          </RecordGroup>
           {visibleCount < exceptions.length && (
             <Button
               tone="quiet"
@@ -198,13 +247,12 @@ export function PortfolioBaselineExceptions({
         </div>
       ) : (
         <>
-          <p>{selected.context}</p>
-          <div className="baseline-liquid-composition">
-            <div className="baseline-liquid-composition__row">
-              <span>Currently used by the plan</span>
+          <div className="baseline-decision__facts">
+            <div className="baseline-decision__fact">
+              <span>Previous source value</span>
               <strong>
                 {selected.previousValueMinor === null
-                  ? "No reported value included"
+                  ? "None"
                   : formatMoney(selected.previousValueMinor)}
               </strong>
             </div>
@@ -213,7 +261,7 @@ export function PortfolioBaselineExceptions({
                 Previous value as of {formatDate(selected.previousObservedAt)}
               </p>
             )}
-            <div className="baseline-liquid-composition__row">
+            <div className="baseline-decision__fact">
               <span>Latest source value</span>
               <strong>
                 {selected.proposedValueMinor === null
@@ -222,30 +270,37 @@ export function PortfolioBaselineExceptions({
               </strong>
             </div>
             {selected.reason === "cash_overlap" && (
-              <Field htmlFor="exception-other-cash" label="Cash held elsewhere">
-                <InputGroup prefix="$">
-                  <Input
-                    aria-label="Cash held elsewhere"
-                    id="exception-other-cash"
-                    inputMode="decimal"
-                    value={cashInput}
-                    onChange={(event) =>
-                      setCashInput(event.currentTarget.value)
-                    }
-                    aria-invalid={otherCash === null || undefined}
-                  />
-                </InputGroup>
-                <p>
-                  Reduce this amount if it already includes the newly linked
-                  cash.
-                </p>
+              <Field
+                variant="filled"
+                className="baseline-decision__cash"
+                htmlFor="exception-other-cash"
+                label="Cash held elsewhere"
+                description="Enter the cash remaining outside your linked accounts."
+                error={
+                  otherCash === null ? "Enter a valid cash amount." : undefined
+                }
+              >
+                {(inputProps) => (
+                  <InputGroup prefix="$">
+                    <Input
+                      {...inputProps}
+                      inputMode="decimal"
+                      disabled={working}
+                      readOnly={stale}
+                      value={cashInput}
+                      onChange={(event) =>
+                        setCashInput(event.currentTarget.value)
+                      }
+                    />
+                  </InputGroup>
+                )}
               </Field>
             )}
-            <div className="baseline-liquid-composition__row">
+            <div className="baseline-decision__impact">
               <span>
                 {selected.reason === "removed"
-                  ? "Effect of removing this source"
-                  : "FI-eligible liquid after this decision"}
+                  ? "Liquid assets after removal"
+                  : "Liquid assets after this decision"}
               </span>
               <strong>
                 {formatMoney(state.planning.currentFiEligibleLiquidMinor)} →{" "}
@@ -253,6 +308,10 @@ export function PortfolioBaselineExceptions({
                   ? "Enter a valid amount"
                   : formatMoney(proposedLiquid)}
               </strong>
+              <span>
+                Financial independence target ·{" "}
+                {formatMoney(state.planning.fiTargetMinor)}
+              </span>
             </div>
           </div>
           {selected.reason === "unavailable" && (
@@ -261,15 +320,21 @@ export function PortfolioBaselineExceptions({
               plan. It does not record a sale or change the source holding.
             </p>
           )}
-          <ActionGroup as="footer" layout="split" mobileLayout="stack">
+          {error && <Notice tone="error">{error.message}</Notice>}
+          <ActionGroup as="footer" wrap>
             <Button
               tone="quiet"
               disabled={working}
-              onClick={() => setSelectedKey(null)}
+              onClick={() => {
+                if (!stale) setError(null);
+                setSelectedKey(null);
+              }}
             >
               Decide later
             </Button>
-            {
+            {stale ? (
+              reloadAction
+            ) : (
               <Button
                 tone="primary"
                 disabled={working || otherCash === null}
@@ -283,13 +348,12 @@ export function PortfolioBaselineExceptions({
                       ? "Exclude unavailable value"
                       : selected.reason === "overlap"
                         ? "Include as separate source"
-                        : "Include cash with this amount"}
+                        : "Include account balance"}
               </Button>
-            }
+            )}
           </ActionGroup>
         </>
       )}
-      {error !== null && <Notice tone="error">{error}</Notice>}
     </section>
   );
 }

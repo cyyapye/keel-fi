@@ -1,13 +1,13 @@
 import { CaptureControls } from "./capture-controls";
 import { useEffect, useRef, useState } from "react";
 import {
-  ActionGroup,
   Button,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
   DataItem,
   DataList,
+  DropdownNavigation,
   RecordItem,
   SectionHeader,
   Stat,
@@ -128,32 +128,20 @@ export function SourceUpdatesWalkthrough({ stepId }: { stepId: string }) {
   return (
     <>
       <CaptureControls key={stepId}>
-        <ActionGroup wrap>
-          {(Object.keys(cases) as Case[]).map((key) => (
-            <Button
-              key={key}
-              aria-pressed={scenario === key}
-              tone={scenario === key ? "primary" : "secondary"}
-              onClick={() => {
-                selectedScenario = key;
-                setScenario(key);
-                setDetails(false);
-              }}
-            >
-              {labels[key]}
-            </Button>
-          ))}
-        </ActionGroup>
-        <p className="catalogue-note">
-          Synthetic accepted-source examples. No upload, acceptance or financial
-          write is performed. This value outcome is separate from unresolved
-          import exceptions and legal-entity review.
-        </p>
-        <p className="catalogue-note">
-          Canonical policy: packages/database/src/gp-reported-totals.ts. Only an
-          explicitly followed, eligible, dated GP total updates the selected
-          value; other selected values remain unchanged.
-        </p>
+        <DropdownNavigation
+          label="Source update"
+          value={scenario}
+          items={Object.entries(labels).map(([value, label]) => ({
+            value,
+            label,
+          }))}
+          onNavigate={(value) => {
+            if (!Object.hasOwn(cases, value)) return;
+            selectedScenario = value as Case;
+            setScenario(selectedScenario);
+            setDetails(false);
+          }}
+        />
       </CaptureControls>
       {/* @journey-screen source-updates-outcome | Selected value */}
       <section

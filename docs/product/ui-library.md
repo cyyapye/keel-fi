@@ -317,6 +317,12 @@ Use visible sections when information is needed together for comparison, and
 disclosures for optional supporting detail. A screen being mobile does not by
 itself require tabs to become disclosures.
 
+Use **DropdownNavigation** to switch between a short list of destinations. Show
+the current destination and chevron on a transparent trigger with no underline.
+Keep the label and keyboard focus outline visible. For route changes, browser
+Back returns to the previous view. A picker that switches examples in place
+keeps the current journey and its existing reset behavior.
+
 Catalogue examples live in their permanent categories: choice and form controls
 under Forms & actions, responsive navigation under Interactions, and both
 collection modes under Collection loading. The former additions URL opens Forms
@@ -446,15 +452,19 @@ separately. The owner approved the mapped card and lighter comparison at
 [shipped report review](/ui/#journeys/evidence-review) continues to show the
 actions applicable to each report.
 
-Use one shared `CaptureControls` disclosure labelled **Demo controls** for
-catalogue-only actions that advance a simulated event or date, switch fixture
-data, inject a failure or reset an example. Place it on its own left-aligned
-line after journey navigation and context, immediately above the captured
-screen. Preserve that order in the DOM, keyboard sequence and both viewport
-layouts. Start closed. Source notes may accompany the actions. Omit the
-disclosure in a state with no demo action. Keep product inputs, review actions
-and navigation inside their screen. A reset that removes its focused control
-should close the disclosure and return focus to its trigger.
+Show example pickers, simulated events, failure switches and resets in one
+`CaptureControls` group immediately above the captured screen, after journey
+navigation. Preserve that order in the DOM, keyboard sequence and both viewport
+layouts. Give the group an accessible name and show its controls directly. Omit
+duplicate journey titles, group headings and implementation notes. Use
+**DropdownNavigation** for switching examples, with a short label such as
+**History example**. Place any preview or failure buttons and quiet reset
+actions beneath it. A single divider spans the content below the group. Keep
+keyboard focus on the action when Preview and Restart replace one another. If
+restarting leaves only the scenario picker, focus the picker. Omit the group in
+a state with no demo action. Keep product inputs, review actions and navigation
+inside their screen. When a reset opens the initial screen, keep keyboard focus
+on its reset action.
 
 When a journey opens a holding position, use the standard position screen with
 its position title, return link to the originating view and shared value
@@ -540,14 +550,14 @@ unchanged because the reused control contracts are unchanged.
 
 ## Journey screen scope
 
-Keep each journey together. Inside each step, identify the product screen and
-the scope of the example. A full-screen capture renders the complete product
-screen. A component excerpt names the part shown. A walkthrough or note explains
-a task with synthetic or abbreviated screens. A proposal shows the design under
-consideration, including a design approved for implementation. Link to the
-complete product screen when a real entry exists. Name the actual destination
-when the app requires choosing a position or another record first. Keep the
-behavior status separate from the example scope.
+Use the discovery title in the journey breadcrumb. **Journeys** returns to the
+index. Keep the current step in the step strip when the journey has one. A
+**Shipped ↗** pill opens the available Keel screen in a new tab. Keep the pill
+unadorned on hover and show the standard focus outline for keyboard navigation.
+Name its real destination in the accessible link label. A step that requires a
+specific request and has no reusable URL shows its status as text. Proposals and
+approved designs also show their status without a product link. Discovery and
+component reverse references retain each example’s screen and scope.
 
 ## Journey discovery thumbnails
 
@@ -581,6 +591,13 @@ pointer, touch and keyboard navigation through the row so the final thumbnail
 can come fully into view.
 
 ## Journey component references
+
+Show **Components used** in a muted panel at the end of the journey step. Use a
+single alphabetical list of distinct links in a lighter weight than the heading.
+Link a compound control such as Select once through its main example. Keep
+wrapped links close together and retain 44px-high touch targets. Keep the
+individual parts and state descriptions in the component index and the reverse
+**Used in Journeys** references.
 
 Generate both directions of each component reference from the named product
 screen and its rendered example. Identify the shared components used by the
@@ -631,6 +648,13 @@ product design and its recorded artifact hash. Approval to build a catalogue
 fixture applies only to that fixture. The initial assessment uses app revision
 `33ad9f3b`; it does not certify live account data or deployment.
 
+The planning baseline walkthrough shows the active example and its selector
+above the review. Holdings shows the liquid assets counted toward the household
+financial independence target. A source decision previews the change to those
+assets. Use the plan's actual target in the shared review. After saving, show
+the result in place of the example question. Group the restart action and link
+to the other baseline journey with the example picker.
+
 The Holdings total journey at `/ui/#journeys/holdings-total` counts each valued
 legal position once. It demonstrates a fund with undisclosed, partially
 disclosed and fully disclosed weights, a confirmed single-company SPV, and
@@ -645,9 +669,9 @@ quote. Group share class and split basis with the quote. Source details hold the
 supporting link and, for a GP source, an explicit **Rename source** action. A
 reported $0 resolves the position without increasing the total. Cancel and save
 return to the position. Preserve the selected fund statement on return to
-Holdings. Only the example notes and failed-save switch belong in Demo controls.
-The catalogue supplies synthetic evidence and keeps the validated receipt in
-memory for this walkthrough. It makes no portfolio requests.
+Holdings. Keep the failed-save switch above the editor. The catalogue supplies
+synthetic evidence and keeps the validated receipt in memory for this
+walkthrough. It makes no portfolio requests.
 
 Holdings counts each valued noncash legal position once per currency. It keeps
 the undisclosed remainder at the vehicle and shows positions awaiting a

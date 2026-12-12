@@ -1,8 +1,5 @@
 import { expect, test } from "./api-mocked-test";
-import {
-  expectWatchUnreadEmpty,
-  openCaptureControls,
-} from "./ui-catalogue-controls";
+import { expectWatchUnreadEmpty } from "./ui-catalogue-controls";
 
 test("named IPO reviews start at the first close independently of Watch progress", async ({
   page,
@@ -29,7 +26,6 @@ test("named IPO reviews start at the first close independently of Watch progress
   await expect(review).toBeVisible();
   // Component references must also open the named example with an unfinished
   // Watch walkthrough. Return to the thumbnail before continuing its own path.
-  await button("Components used").click();
   await link(/^Select$/)
     .first()
     .click();
@@ -57,13 +53,11 @@ test("named IPO reviews start at the first close independently of Watch progress
   // The real in-journey link still requires a close.
   await page.goto("/ui/#journeys/closing-price-watch-review");
   await expect(page).toHaveURL(/#journeys\/closing-price-watch-decisions$/);
-  await openCaptureControls(page);
   await button("Preview first close").click();
   await link(/^Review valuation for Cedar Robotics$/).click();
   await button("Follow CDR for 2 positions").click();
   await expect(button("Decisions (0)")).toBeVisible();
   await link(/^View Holdings$/).click();
-  await openCaptureControls(page);
   await button("Preview next trading day").click();
   await expect(
     page.getByText("$52/share", { exact: false }).first(),
@@ -247,7 +241,6 @@ test("one exposure decision applies each close to both SPVs", async ({
   await expect(closingPrice).toContainText("Jun 2, 2026 · Demo Exchange");
   await expect(gpMark).toContainText("$40/share");
   await expect(gpMark).toContainText("May 29, 2026");
-  await openCaptureControls(page);
   await page.getByRole("button", { name: "Preview next GP mark" }).click();
   await expect(gpMark).toContainText("$42/share");
   await expect(gpMark).toContainText("Jun 3, 2026");
@@ -263,7 +256,6 @@ test("one exposure decision applies each close to both SPVs", async ({
   await expect(gpEstimate).toContainText("$2,700");
   await expect(gpEstimate).toContainText("May 29, 2026");
   await page.getByRole("link", { name: "Back to Holdings" }).click();
-  await openCaptureControls(page);
   await page.getByRole("button", { name: "Preview next trading day" }).click();
   await expect(grove).toContainText("$5.2K");
   await expect(summit).toContainText("$2.8K");
@@ -398,11 +390,12 @@ test("an IPO filing is news and one Watch decision resolves both Holdings estima
   await expect(chip).toHaveCount(0);
   await link("Portfolio Watch").click();
   await expect(watchTitle).toBeVisible();
-  const captureControls = button("Demo controls");
-  await expect(captureControls).toHaveAttribute("aria-expanded", "false");
-  await expect(button("Preview first close")).toHaveCount(0);
-  await captureControls.press("Enter");
-  await expect(captureControls).toHaveAttribute("aria-expanded", "true");
+  const captureControls = page.getByRole("group", {
+    name: "Walkthrough controls",
+  });
+  await expect(
+    captureControls.getByRole("button", { name: "Preview first close" }),
+  ).toBeVisible();
   await expect(
     watch.getByRole("button", { name: "Preview first close" }),
   ).toHaveCount(0);
@@ -477,7 +470,6 @@ test("an IPO filing is news and one Watch decision resolves both Holdings estima
   await page.reload();
   await expect(company).toContainText("$7.7K");
   await expect(chip).toHaveCount(0);
-  await openCaptureControls(page);
   await button("Preview next trading day").click();
   await expect(position("Grove SPV")).toContainText("$5.2K");
   await expect(position("Summit SPV")).toContainText("$2.8K");
@@ -538,14 +530,17 @@ test("GP marks respect the source selected for each position", async ({
     ["Followed GP mark", "$2.5K"],
     ["One-time GP proxy", "$2.4K"],
   ]) {
-    await openCaptureControls(page);
     await page.getByRole("combobox", { name: "Walkthrough scenario" }).click();
     await page.getByRole("option", { name: scenario!, exact: true }).click();
     await expect(
       page.getByRole("combobox", { name: "Walkthrough scenario" }),
-    ).toHaveCount(0);
-    await openCaptureControls(page);
-    await next.click();
+    ).toHaveText(scenario!);
+    await next.press("Enter");
+    const restart = page.getByRole("button", { name: "Restart walkthrough" });
+    await expect(restart).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(next).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(pending).toHaveCount(0);
     await expect(position("Grove SPV")).toContainText("$4K");
     await expect(position("Summit SPV")).toContainText(expected!);
@@ -589,20 +584,19 @@ test("choosing a GP proxy through Holdings prices only the unvalued SPV", async 
   page,
 }) => {
   await page.goto("/ui/#journeys/gp-choice");
-  const headerGaps = (title: string) =>
-    page
-      .getByRole("heading", { name: title, exact: true })
-      .evaluate((heading) => {
-        const titleBounds = heading.getBoundingClientRect();
-        return [
-          titleBounds.top -
-            heading.previousElementSibling!.getBoundingClientRect().bottom,
-          heading.nextElementSibling!.getBoundingClientRect().top -
-            titleBounds.bottom,
-        ];
-      });
-  // A journey wrapper must preserve the spacing of the shared page header.
-  expect(await headerGaps("Holdings")).toEqual(await headerGaps("Journeys"));
+  const headerGaps = await page
+    .getByRole("heading", { name: "Holdings", exact: true })
+    .evaluate((heading) => {
+      const titleBounds = heading.getBoundingClientRect();
+      return [
+        titleBounds.top -
+          heading.previousElementSibling!.getBoundingClientRect().bottom,
+        heading.nextElementSibling!.getBoundingClientRect().top -
+          titleBounds.bottom,
+      ];
+    });
+  // Preserve the shared PageHeader spacing around the embedded Holdings title.
+  expect(headerGaps).toEqual([10, 14]);
   const review = page.getByRole("link", {
     name: "Review valuation for Cedar Robotics",
   });
@@ -646,7 +640,6 @@ test("choosing a GP proxy through Holdings prices only the unvalued SPV", async 
     .filter({ hasText: "Estimate before carry" });
   await expect(preview).toContainText("$900");
   await expect(preview).toContainText("20 shares × $45/share · May 29");
-  await page.getByRole("button", { name: "Demo controls" }).click();
   await page.getByRole("button", { name: "Preview a failed save" }).click();
   await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
   await expect(page.getByRole("alert")).toContainText(
@@ -660,7 +653,6 @@ test("choosing a GP proxy through Holdings prices only the unvalued SPV", async 
   await expect(total).toContainText("$7.6K");
   await expect(company).not.toContainText("2 of 3");
   await expect(company).not.toContainText("Known value");
-  await openCaptureControls(page);
   await page.getByRole("button", { name: "Preview next GP mark" }).click();
   await expect(vale).toContainText("$940");
   await expect(company).toContainText("$7.6K");
@@ -680,13 +672,15 @@ test("a bookmarked GP estimate review enters the same IPO decision and retries w
   page,
 }) => {
   await page.goto("/ui/#journeys/estimate-proxy-review");
+  await expect(
+    page.getByRole("navigation", { name: "Breadcrumb" }),
+  ).toContainText("IPO listing");
   const selector = page.getByRole("combobox", {
     name: "Source for 2 positions",
   });
   await selector.focus();
   await page.keyboard.press("ArrowDown");
   await page.getByRole("option", { name: "Keep current sources" }).click();
-  await page.getByRole("button", { name: "Demo controls" }).click();
   await page.getByRole("button", { name: "Preview a failed save" }).click();
   await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
   await expect(page.getByRole("alert")).toContainText("Couldn’t save");
@@ -696,13 +690,10 @@ test("a bookmarked GP estimate review enters the same IPO decision and retries w
     .getByRole("button", { name: "Keep sources for 2 positions" })
     .click();
   await expect(page).toHaveURL(/#journeys\/closing-price$/u);
-  await openCaptureControls(page);
   const scenario = page.getByRole("combobox", { name: "Walkthrough scenario" });
   await expect(scenario).toContainText("IPO listing");
   await scenario.click();
   await expect(page.getByRole("option", { name: /IPO/u })).toHaveCount(1);
   await page.getByRole("option", { name: "Different GP marks" }).click();
-  await expect(scenario).toHaveCount(0);
-  await openCaptureControls(page);
   await expect(scenario).toHaveText("Different GP marks");
 });

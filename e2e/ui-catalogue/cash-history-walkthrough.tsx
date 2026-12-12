@@ -1,12 +1,5 @@
 import { CaptureControls } from "./capture-controls";
-import {
-  Field,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@keel/ui";
+import { DropdownNavigation } from "@keel/ui";
 import type { ComponentProps } from "react";
 import { useMemo, useState } from "react";
 import { CashHoldingsView } from "../../apps/web/src/CashHoldings";
@@ -128,37 +121,18 @@ export function CashHistoryWalkthrough({
   return (
     <>
       <CaptureControls>
-        <Field label="History example">
-          <Select
-            value={example}
-            onValueChange={(value) => {
-              const selected = examples.find((item) => item === value);
-              if (selected) {
-                setInitialHistory(undefined);
-                location.onHistoryView?.("accounts", savings.id);
-                setExample(selected);
-              }
-            }}
-          >
-            <SelectTrigger aria-label="History example">
-              <SelectValue>{example}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {examples.map((item) => (
-                <SelectItem key={item} value={item}>
-                  {item}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <p className="catalogue-note">
-          Changing the example returns to the account list. In Holdings, opening
-          history reads the selected account’s recorded balances.
-        </p>
-        <p className="catalogue-note">
-          Product reference · Holdings · CashHoldings.tsx at 7815d2cb.
-        </p>
+        <DropdownNavigation
+          label="History example"
+          value={example}
+          items={examples.map((value) => ({ value, label: value }))}
+          onNavigate={(value) => {
+            const selected = examples.find((item) => item === value);
+            if (!selected) return;
+            setInitialHistory(undefined);
+            location.onHistoryView?.("accounts", savings.id);
+            setExample(selected);
+          }}
+        />
       </CaptureControls>
       <CashExample
         key={example}

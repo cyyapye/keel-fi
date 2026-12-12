@@ -591,6 +591,10 @@ test(
     } as Record<string, unknown>;
     let refreshCount = 0;
     let failNext = true;
+    let releaseDecision!: () => void;
+    const pendingDecision = new Promise<void>((resolve) => {
+      releaseDecision = resolve;
+    });
     const decisions: Record<string, unknown>[] = [];
     await routeHoldingsPage(page, {
       householdName: alphaFixture.dashboard.householdName,
@@ -621,6 +625,7 @@ test(
     await page.route("**/api/portfolio-baselines", async (route) => {
       const body = route.request().postDataJSON() as Record<string, unknown>;
       if (failNext) {
+        await pendingDecision;
         failNext = false;
         baselineState = {
           ...baselineState,
@@ -653,7 +658,8 @@ test(
         ...baselineState,
         exceptions: remaining,
         status: remaining.length === 0 ? "current" : "ready",
-        baseForecastSnapshotVersion: 5 + decisions.length,
+        baseForecastSnapshotVersion: 6 + decisions.length,
+        baseForecastSnapshotId: `synthetic-forecast-${6 + decisions.length}`,
         suggestedOtherFiEligibleLiquidMinor: body.otherFiEligibleLiquidMinor,
         latestBaseline: {
           ...automaticConfirmationResult.baseline,
@@ -681,23 +687,61 @@ test(
       "portfolio-baseline-exception-decision.png",
       { animations: "disabled" },
     );
-    await page
-      .getByRole("button", { name: "Include cash with this amount" })
-      .click();
+    const cashField = page.getByLabel("Cash held elsewhere", { exact: true });
+    try {
+      await page
+        .getByRole("button", { name: "Include account balance" })
+        .click();
+      await expect(cashField).toBeDisabled();
+      await expect(
+        page.getByRole("button", { name: "Saving…" }),
+      ).toBeDisabled();
+    } finally {
+      releaseDecision();
+    }
     await expect(
       page.getByText(
-        "The portfolio or forecast changed. Review the latest baseline before confirming.",
+        /Your decision wasn’t saved. The portfolio or forecast changed/,
       ),
     ).toBeVisible();
+    await expect(cashField).not.toBeEditable();
+    await expect(cashField).toHaveValue("20,000.00");
+    await page.getByRole("button", { name: "Decide later" }).click();
     await expect(
-      page.getByLabel("Cash held elsewhere", { exact: true }),
-    ).toHaveValue("20,000.00");
+      page.getByRole("button", { name: "Review Everyday Savings" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Review NVIDIA (NVDA)" }),
+    ).toBeDisabled();
     await reviewUpdatedCash(page);
-    await page
-      .getByRole("button", { name: "Include cash with this amount" })
-      .click();
+    // Hold the second read until Holdings has received the new revision.
+    let failOverview!: () => void;
+    const overviewPending = new Promise<void>((resolve) => {
+      failOverview = resolve;
+    });
+    await page.route(
+      "**/api/alpha",
+      async (route) => {
+        await overviewPending;
+        await route.fulfill({
+          status: 503,
+          json: { error: "Overview unavailable" },
+        });
+      },
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "Include account balance" }).click();
+    try {
+      await expect(
+        page.getByRole("heading", { name: "1 source needs your decision" }),
+      ).toBeVisible();
+    } finally {
+      failOverview();
+    }
     await expect(
-      page.getByRole("heading", { name: "1 source needs your decision" }),
+      page.getByText(
+        /Your decision was saved, but the plan could not be reloaded/,
+      ),
     ).toBeVisible();
     expect(decisions[0]).toMatchObject({
       sourceRevision: "e".repeat(64),
@@ -709,15 +753,11 @@ test(
     await expect(
       page.getByRole("heading", { name: "1 source needs your decision" }),
     ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Review Synthetic missing holding" })
-      .click();
+    await page.getByRole("button", { name: "Review NVIDIA (NVDA)" }).click();
     await expect(page.getByText("$1,000.00", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Decide later" }).click();
     expect(decisions).toHaveLength(1);
-    await page
-      .getByRole("button", { name: "Review Synthetic missing holding" })
-      .click();
+    await page.getByRole("button", { name: "Review NVIDIA (NVDA)" }).click();
     await page.getByRole("button", { name: "Remove from plan" }).click();
     await expect(page.locator(".portfolio-baseline-review")).toHaveCount(0);
     expect(decisions[1]).toMatchObject({

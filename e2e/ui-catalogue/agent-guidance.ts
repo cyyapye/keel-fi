@@ -81,7 +81,7 @@ export const guidance: Record<string, Guidance> = {
   },
   Disclosure: {
     useWhen:
-      "Optional supporting detail. In a journey, use CaptureControls for demo actions on a separate line immediately above the example. Keep information required for comparison visible.",
+      "Optional supporting detail. Keep demo actions and information required for comparison visible.",
     rules: [navigation, "Alternating record rows"],
     examples: example("Interactions", "Collapsible"),
   },
@@ -96,6 +96,12 @@ export const guidance: Record<string, Guidance> = {
       "Searchable dropdown choices with empty results and clear selection.",
     rules: [controls],
     examples: example("Interactions", "Searchable dropdown"),
+  },
+  DropdownNavigation: {
+    useWhen:
+      "Navigate between a short list of named destinations, showing the current view.",
+    rules: [navigation],
+    examples: example("Interactions", "Dropdown navigation"),
   },
   InfoTip: {
     useWhen:

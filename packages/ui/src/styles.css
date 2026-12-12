@@ -1030,6 +1030,10 @@ h3 {
   border-bottom-color: var(--ink);
 }
 
+.dropdown-navigation > .select-trigger {
+  border-bottom: 0;
+}
+
 .field > :is(.input, .select-trigger, .date-picker__trigger):focus-visible {
   border-bottom-color: var(--ink);
   box-shadow: none;

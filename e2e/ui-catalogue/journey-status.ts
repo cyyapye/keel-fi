@@ -5,19 +5,31 @@ import { valuationRoute } from "./valuation-scenarios";
 type StepStatus = {
   detail: string;
   evidence: string;
+  proposalNote?: string;
 } & (
   | { stage: "Proposal" | "Shipped" }
   | { stage: "Approved for implementation"; approvalSha256: string }
 );
 
-function shipped(detail: string, evidence: string): StepStatus {
-  return { stage: "Shipped", detail, evidence };
+function shipped(
+  detail: string,
+  evidence: string,
+  proposalNote?: string,
+): StepStatus {
+  return {
+    stage: "Shipped",
+    detail,
+    evidence,
+    ...(proposalNote && { proposalNote }),
+  };
 }
 function proposal(detail: string, evidence: string): StepStatus {
   return { stage: "Proposal", detail, evidence };
 }
 
 const app = "apps/web/src/App.tsx";
+const watchProposal =
+  "Watch lets you mark one update as read at a time. This proposal lets you mark several at once and keeps pending decisions unread.";
 const holdings = "apps/web/src/InvestmentHoldings.tsx";
 const history = "apps/web/src/InvestmentHistory.tsx";
 const access = "apps/web/src/AppAccess.tsx";
@@ -40,11 +52,11 @@ const simplifiedEvidence: StepStatus = {
 
 const byId: Readonly<Record<string, StepStatus | undefined>> = {
   "baseline-refresh": shipped(
-    "Routine changes refresh the established planning baseline in Holdings.",
+    "Holdings updates the liquid assets counted toward the financial independence target.",
     app,
   ),
   "baseline-exceptions": shipped(
-    "Review one source and its effect on the planning baseline in Holdings.",
+    "Review which holdings and cash count toward the financial independence target.",
     "apps/web/src/PortfolioBaselineReconciliation.tsx",
   ),
   "observed-burn": shipped(
@@ -101,8 +113,9 @@ const byId: Readonly<Record<string, StepStatus | undefined>> = {
     app,
   ),
   "evidence-watch": shipped(
-    "Open a Watch update to review that report in Evidence. Protected pending rows and bulk read are catalogue proposals.",
+    "Open a Watch update to review that report in Evidence.",
     app,
+    watchProposal,
   ),
   "evidence-review": shipped(
     "Review the chosen report with the decisions available for its claim. The mapped example shows the approved value-first layout and a synthetic supporting statement.",
@@ -155,8 +168,9 @@ const closeDecision = shipped(
   "apps/web/src/MarketCloseReview.tsx",
 );
 const watch = shipped(
-  "Inspect filing news and pending valuation decisions in Portfolio Watch. The feed is simulated. Protected pending rows and bulk read are catalogue proposals.",
+  "Inspect filing news and pending valuation decisions in Portfolio Watch. The feed is simulated.",
   "apps/web/src/PortfolioWatchMonitor.tsx",
+  watchProposal,
 );
 const closeDetail = shipped(
   "Inspect the position’s current value, its GP evidence and any available closing price.",

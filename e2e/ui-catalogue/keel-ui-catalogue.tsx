@@ -1,7 +1,6 @@
 import { formatHoldingsAmount } from "@keel/ui/money";
-import { ScopeReference } from "./scope-reference";
+import { JourneyHeader } from "./journey-header";
 import { journeyScope } from "./journey-scope";
-import { journeyStepStatus } from "./journey-status";
 import { Journeys } from "./keel-journeys";
 import { ComponentReferences, JourneyUsage } from "./journey-usage";
 import { groups, pages, type Page } from "./catalogue-manifest";
@@ -48,6 +47,7 @@ const {
   SelectTrigger,
   SelectValue,
   SearchSelect,
+  DropdownNavigation,
   InfoTip,
   DatePicker,
   Tabs,
@@ -263,6 +263,16 @@ function Interactions() {
             </SelectContent>
           </Select>
         </Field>
+      </Example>
+      <Example title="Dropdown navigation" components="DropdownNavigation">
+        <DropdownNavigation
+          label="Catalogue section"
+          items={pages.map(({ id, label }) => ({ value: id, label }))}
+          value="interactions"
+          onNavigate={(section) => {
+            window.location.hash = section;
+          }}
+        />
       </Example>
       <Example title="Searchable dropdown" components="SearchSelect">
         <SearchSelect
@@ -1327,7 +1337,6 @@ function App() {
       ? route.split("?")[0]!.slice("#journeys/".length)
       : undefined;
   const stepId = journeyRoute?.split("/")[0];
-  const status = journeyStepStatus(journeyRoute);
   const scope = journeyRoute && journeyScope(journeyRoute);
   const title =
     page === "journeys" ? "Journeys" : pages.find((p) => p.id === page)!.label;
@@ -1346,21 +1355,13 @@ function App() {
       pageTitle={title}
     >
       <Screen>
-        <PageHeader
-          title={title}
-          eyebrow={status ? "Synthetic walkthrough" : undefined}
-          description={
-            status ? (
-              <>
-                <strong>{status.stage}</strong> · {status.detail}
-              </>
-            ) : (
-              `Keel @keel/ui · ${CATALOGUE_REVISION} · synthetic browser fixtures`
-            )
-          }
-        />
-        {scope && stepId !== "observed-burn" && (
-          <ScopeReference scope={scope} />
+        {journeyRoute ? (
+          stepId !== "observed-burn" && <JourneyHeader route={journeyRoute} />
+        ) : (
+          <PageHeader
+            title={title}
+            description={`Keel @keel/ui · ${CATALOGUE_REVISION} · synthetic browser fixtures`}
+          />
         )}
         {page === "journeys" ? (
           <>

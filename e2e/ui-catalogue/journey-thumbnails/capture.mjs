@@ -5,11 +5,14 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import { approvedCash, approvedDiscoveryWatch, canonical } from "./recipes.mjs";
-import { ownership, history, reconciliation } from "./recipes.mjs";
+import { ownership, history, reconciliation, baseline } from "./recipes.mjs";
 import { queued } from "./queued-recipes.mjs";
 
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const documents = {
+  baseline: [
+    "0bb1d3cb3774ddc1168205312b797d0e2b3f689b0bd92a6c3cb17e3af750ba57",
+  ],
   reconciliation: [
     "4a48d5646e74670ac312c61d0696d139c2f590b9b346383e3247fed6055d2f8a",
   ],
@@ -201,7 +204,15 @@ try {
   );
   let failures = 0;
   for (const [id, recipe] of Object.entries(
-    { canonical, queued, ownership, history, exposures, reconciliation }[lane],
+    {
+      canonical,
+      queued,
+      ownership,
+      history,
+      exposures,
+      reconciliation,
+      baseline,
+    }[lane],
   )) {
     try {
       await render(id, recipe, encoder, routes);

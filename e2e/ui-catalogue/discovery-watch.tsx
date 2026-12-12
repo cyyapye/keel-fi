@@ -79,12 +79,10 @@ export function DiscoveryWatch({
   const [saving, setSaving] = useState<Saved | null>(null);
   const [failure, setFailure] = useState<Saved | null>(null);
   const [failNext, setFailNext] = useState(false);
-  const [controlsOpen, setControlsOpen] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const apply = useRef<HTMLButtonElement>(null);
   const ignore = useRef<HTMLButtonElement>(null);
   const status = useRef<HTMLHeadingElement>(null);
-  const controls = useRef<HTMLButtonElement>(null);
   const pending = decision === "pending";
   const reviewSuffix = "/review" + (pending ? "" : "/" + decision);
   const triage = watchTriage(
@@ -142,11 +140,12 @@ export function DiscoveryWatch({
     setSaving(null);
     setFailure(null);
     setFailNext(false);
-    setControlsOpen(false);
-    controls.current?.focus();
     if (review) {
       history.replaceState(null, "", url(""));
       window.dispatchEvent(new HashChangeEvent("hashchange"));
+      requestAnimationFrame(() =>
+        document.getElementById("reset-watch-journey")?.focus(),
+      );
     }
   }
   function decide(next: Saved) {
@@ -167,33 +166,23 @@ export function DiscoveryWatch({
   }
 
   return (
-    <div className="discovery-watch">
-      <div className="discovery-demo">
-        <p className="discovery-scope">
-          Single-position proposal · Fictional reports, fund and values
-        </p>
-        <CaptureControls
-          open={controlsOpen}
-          onOpenChange={setControlsOpen}
-          triggerRef={controls}
-        >
-          <ActionGroup wrap>
-            <Button tone="quiet" onClick={reset}>
-              Reset journey
+    <div className="discovery-watch catalogue-stack">
+      <CaptureControls>
+        <ActionGroup wrap>
+          <Button id="reset-watch-journey" tone="quiet" onClick={reset}>
+            Reset journey
+          </Button>
+          {review && pending && (
+            <Button
+              disabled={saving !== null}
+              aria-pressed={failNext}
+              onClick={() => setFailNext(!failNext)}
+            >
+              Fail next decision
             </Button>
-            {review && pending && (
-              <Button
-                tone="quiet"
-                disabled={saving !== null}
-                aria-pressed={failNext}
-                onClick={() => setFailNext(!failNext)}
-              >
-                Fail next decision
-              </Button>
-            )}
-          </ActionGroup>
-        </CaptureControls>
-      </div>
+          )}
+        </ActionGroup>
+      </CaptureControls>
       {review ? (
         /* @journey-screen watch/anthropic-alder-spv-i-quarterly-statement/review | Single-position decision */
         <section aria-label="Single-position report">

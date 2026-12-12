@@ -309,27 +309,15 @@ export function WatchEvidenceWalkthrough({ stepId }: { stepId: string }) {
         </ActionGroup>
       </nav>
       <CaptureControls key={stepId}>
-        <p className="catalogue-note">
-          Synthetic company news, a mapped statement and an IPO filing. Watch
-          opens the selected event in the full inbox. The administrator
-          statement has its own mapped mark. Source links open local sample
-          documents. This capture omits monitoring, grouped report
-          reconciliation and the scenario editor.
-        </p>
-        <p className="catalogue-note">
-          Product reference · Keel 33ad9f3 · PortfolioWatch, EvidenceInbox and
-          Scenarios in apps/web/src/App.tsx.
-        </p>
         <ActionGroup wrap>
           <Button
-            tone="quiet"
             disabled={busy.length > 0}
             aria-pressed={failNext}
             onClick={() => setFailNext(!failNext)}
           >
             Fail next review
           </Button>
-          <Button tone="quiet" onClick={() => openReport("unavailable-report")}>
+          <Button onClick={() => openReport("unavailable-report")}>
             Open unavailable report
           </Button>
           <Button
@@ -343,13 +331,9 @@ export function WatchEvidenceWalkthrough({ stepId }: { stepId: string }) {
               location.hash = watchHref;
             }}
           >
-            Reset synthetic reports
+            Reset reports
           </Button>
         </ActionGroup>
-        <p className="catalogue-note">
-          Demo decisions and personal read state stay in this tab. Reloading
-          clears the scenario banner. No application requests are made.
-        </p>
         <TextLink href={"#journeys/" + evidenceProposalRoute}>
           Explore the Apply / Ignore proposal
         </TextLink>

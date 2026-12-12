@@ -7,16 +7,9 @@ import { ObligationsWalkthrough } from "./obligations-walkthrough";
 import { WatchEvidenceWalkthrough } from "./watch-evidence-walkthrough";
 import { EvidenceWalkthrough } from "./evidence-walkthrough";
 import { PlanningWalkthrough } from "./planning-walkthrough";
-import {
-  ActionGroup,
-  EmptyState,
-  RecordItem,
-  Screen,
-  SectionHeader,
-  TextLink,
-} from "@keel/ui";
+import { EmptyState, RecordItem, Screen, TextLink } from "@keel/ui";
 import { evidenceProposalRoute } from "./journey-status";
-import { taskJourneys, taskSourceRevision } from "./task-journey-spec";
+import { taskJourneys } from "./task-journey-spec";
 
 export function TaskJourney({ stepId }: { stepId: string }) {
   const journey = taskJourneys.find((item) =>
@@ -30,25 +23,18 @@ export function TaskJourney({ stepId }: { stepId: string }) {
         actions={<TextLink href="#journeys">Return to Journeys</TextLink>}
       />
     );
-  if (
-    journey.id === "cash" ||
-    journey.id === "baseline" ||
-    journey.id === "observed-burn"
-  ) {
+  if (journey.id === "observed-burn") return <ObservedBurnWalkthrough />;
+  if (journey.id === "cash" || journey.id === "baseline") {
     return (
       <Screen>
-        <TextLink href="#journeys">All journeys</TextLink>
-        <SectionHeader title={journey.title} />
         {journey.id === "cash" ? (
           <CashHistoryWalkthrough
             key={stepId}
             view={location.hash.split("/")[2]}
             accountId={location.hash.split("/")[3]}
           />
-        ) : journey.id === "baseline" ? (
-          <BaselineWalkthrough key={stepId} stepId={stepId} />
         ) : (
-          <ObservedBurnWalkthrough />
+          <BaselineWalkthrough key={stepId} stepId={stepId} />
         )}
       </Screen>
     );
@@ -57,10 +43,6 @@ export function TaskJourney({ stepId }: { stepId: string }) {
   if (journey.id === "evidence") {
     return (
       <Screen>
-        <TextLink href="#journeys">All journeys</TextLink>
-        <SectionHeader
-          title={proposal ? "Apply or ignore a reported value" : journey.title}
-        />
         {proposal ? (
           <>
             <EvidenceWalkthrough />
@@ -74,30 +56,10 @@ export function TaskJourney({ stepId }: { stepId: string }) {
       </Screen>
     );
   }
-  const index = journey.steps.indexOf(step);
   const sourceValueStep =
     journey.id === "source-updates" && stepId !== "source-updates-entities";
   return (
     <Screen>
-      <TextLink href="#journeys">All journeys</TextLink>
-      <SectionHeader
-        title={
-          sourceValueStep
-            ? "What value does Keel use after this update?"
-            : journey.title
-        }
-      />
-      <p className="catalogue-note">
-        {sourceValueStep
-          ? "See what an accepted source report changed, and which value remains in use. Synthetic walkthrough."
-          : journey.id === "obligations"
-            ? "Review an obligation and its next-payment treatment. Synthetic walkthrough."
-            : journey.id === "planning"
-              ? "Edit a goal, save a version, then inspect its forecast record. Synthetic walkthrough."
-              : journey.id === "app-access"
-                ? "Inspect permissions and access lifetime. Synthetic read-only walkthrough."
-                : "Source-backed current-state walkthrough · synthetic reference only. Links inspect the next reference screen; they do not perform the described product action."}
-      </p>
       {!sourceValueStep &&
         journey.id !== "obligations" &&
         journey.id !== "app-access" && (
@@ -135,48 +97,16 @@ export function TaskJourney({ stepId }: { stepId: string }) {
         <ObligationsWalkthrough stepId={stepId} />
       ) : (
         /* @journey-screen source-updates-entities | Written route note */
-        <RecordItem
-          title={step.title}
-          detail={`Product route: ${step.route}`}
-          metadata="Product route shown for orientation, not an external link"
-        >
+        <RecordItem title={step.title} detail={`Product route: ${step.route}`}>
           <div className="catalogue-fact-values">
-            <h4 className="candidate-source-heading">Action</h4>
-            <p>{step.action}</p>
-            <h4 className="candidate-source-heading">Result</h4>
-            <p>{step.result}</p>
-            <h4 className="candidate-source-heading">Context carried</h4>
-            <p>{step.context}</p>
-            <h4 className="candidate-source-heading">Alternate & boundary</h4>
-            <p className="catalogue-note">{step.alternate}</p>
-            <h4 className="candidate-source-heading">Source</h4>
-            <p className="catalogue-note">
-              {step.source} · {step.owner} Inspected revision{" "}
-              {taskSourceRevision}. Source inspection, not a deployed visual
-              audit.
+            <p>
+              {step.action} {step.result}
             </p>
+            <p>{step.context}</p>
+            <p className="catalogue-note">{step.alternate}</p>
           </div>
         </RecordItem>
       )}
-      {!sourceValueStep &&
-        journey.id !== "planning" &&
-        journey.id !== "obligations" &&
-        journey.id !== "app-access" && (
-          <ActionGroup wrap>
-            {index > 0 && (
-              <TextLink href={`#journeys/${journey.steps[index - 1]!.id}`}>
-                Previous step
-              </TextLink>
-            )}
-            {index < journey.steps.length - 1 ? (
-              <TextLink href={`#journeys/${journey.steps[index + 1]!.id}`}>
-                Inspect next: {journey.steps[index + 1]!.title}
-              </TextLink>
-            ) : (
-              <TextLink href="#journeys">Back to journeys</TextLink>
-            )}
-          </ActionGroup>
-        )}
     </Screen>
   );
 }

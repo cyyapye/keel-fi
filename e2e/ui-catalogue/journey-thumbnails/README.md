@@ -62,6 +62,9 @@ The `reconciliation` capture uses `buildUiCatalogue("/")` and the same command
 with `reconciliation` in place of `ownership`. Its two direct-entry crops show
 the position’s Add valuation action and the editor’s Source field.
 
+The `baseline` capture refreshes the routine financial independence update and
+the savings account review row from the current planning walkthrough.
+
 ## Check coverage
 
 Export an independent JSON array of IDs from the consuming catalogue's index,

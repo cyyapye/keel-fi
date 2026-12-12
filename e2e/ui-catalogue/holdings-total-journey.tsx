@@ -37,15 +37,10 @@ import {
   CollapsibleTrigger,
   DisclosureIndicator,
   EmptyState,
-  Field,
+  DropdownNavigation,
   RecordGroup,
   RecordRow,
   Screen,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   TextLink,
 } from "@keel/ui";
 import { formatDate, formatMoney } from "../../apps/web/src/format";
@@ -292,10 +287,6 @@ export function HoldingsTotalJourney({
       <>
         {editing && (
           <CaptureControls>
-            <p>
-              Try a GP total of $25,000 or a $0 write-off. Choose At cost to use
-              net invested.
-            </p>
             <Button
               aria-pressed={failNext}
               onClick={() => setFailNext(!failNext)}
@@ -402,34 +393,19 @@ export function HoldingsTotalJourney({
         role="region"
         aria-label="Holdings total journey"
       >
-        <TextLink href="#journeys">All journeys</TextLink>
-
         <CaptureControls>
-          <Field
+          <DropdownNavigation
             label="Simulated fund statement"
-            className="catalogue-valuation-field"
-          >
-            {(control) => (
-              <Select
-                value={statement}
-                onValueChange={(v: unknown) => {
-                  if (typeof v === "string" && Object.hasOwn(statements, v))
-                    setStatement(v as keyof typeof statements);
-                }}
-              >
-                <SelectTrigger {...control}>
-                  <SelectValue>{statements[statement]}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(statements).map(([id, text]) => (
-                    <SelectItem key={id} value={id}>
-                      {text}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </Field>
+            value={statement}
+            items={Object.entries(statements).map(([value, label]) => ({
+              value,
+              label,
+            }))}
+            onNavigate={(value) => {
+              if (Object.hasOwn(statements, value))
+                setStatement(value as keyof typeof statements);
+            }}
+          />
         </CaptureControls>
         {/* @journey-screen holdings-total | Exposure and resolution views */}
         <Screen

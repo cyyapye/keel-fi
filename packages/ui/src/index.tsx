@@ -1,6 +1,7 @@
 export { AppShell, type NavigationItem } from "./components/app-shell";
 export { Badge } from "./components/badge";
 export { BrandMark } from "./components/brand-mark";
+export { DropdownNavigation } from "./components/dropdown-navigation";
 export { Button, ButtonLink } from "./components/button";
 export {
   Carousel,

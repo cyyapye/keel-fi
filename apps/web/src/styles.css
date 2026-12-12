@@ -2298,6 +2298,73 @@ h1,
   scroll-margin-top: 72px;
 }
 
+.baseline-decision {
+  max-width: 48rem;
+  gap: 24px;
+}
+
+.baseline-decision .portfolio-baseline-review__heading > p:not(.eyebrow) {
+  font-size: var(--text-body);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.baseline-decision__context strong {
+  color: var(--ink);
+}
+
+.baseline-decision__explanation {
+  margin-top: 12px;
+}
+
+.baseline-decision__facts {
+  display: grid;
+  gap: 16px;
+}
+
+.baseline-decision__fact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  font-size: var(--text-body);
+}
+
+.baseline-decision__fact > span {
+  color: var(--muted);
+}
+
+.baseline-decision__cash {
+  max-width: 32rem;
+}
+
+.baseline-decision__cash .field__value {
+  max-width: 18rem;
+}
+
+.baseline-decision__cash [data-slot="field-description"] {
+  color: var(--muted);
+}
+
+.baseline-decision__impact {
+  display: grid;
+  gap: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.baseline-decision__impact > span {
+  font-size: var(--text-supporting);
+  color: var(--muted);
+}
+
+.baseline-decision__impact strong {
+  font-size: var(--text-lead);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .baseline-changes {
   display: grid;
   gap: 14px;
