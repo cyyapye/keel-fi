@@ -512,15 +512,7 @@
   min-width: 0;
 }
 .planning-screen {
-  border-top: 1px solid var(--line-soft);
-  padding-top: 20px;
-}
-.planning-screen-label {
-  display: flex;
-  justify-content: space-between;
-  color: var(--muted);
-  font-size: 12px;
-  margin-bottom: 24px;
+  padding-top: var(--space-5);
 }
 .planning-polished .hero {
   margin: 0;

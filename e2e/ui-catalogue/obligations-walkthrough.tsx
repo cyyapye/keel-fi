@@ -241,14 +241,11 @@ export function ObligationsWalkthrough({ stepId }: { stepId: string }) {
     <>
       {review === null && (
         <CaptureControls key={stepId}>
-          <p className="catalogue-note">
-            Synthetic new-obligation example. No requests, payment, storage or
-            application writes. Choices persist through navigation in this
-            preview; reloading resets the demo. Source: Obligations.tsx,
-            revision 06e63a7. Excluding an update would retain a previously
-            accepted obligation; this example has none.
-          </p>
-          <Button tone="quiet" disabled={busy} onClick={() => setFail(!fail)}>
+          <Button
+            aria-pressed={fail}
+            disabled={busy}
+            onClick={() => setFail(!fail)}
+          >
             Fail next review: {fail ? "on" : "off"}
           </Button>
         </CaptureControls>

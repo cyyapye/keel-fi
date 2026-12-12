@@ -166,29 +166,23 @@ export function DiscoveryWatch({
   }
 
   return (
-    <div className="discovery-watch">
-      <div className="discovery-demo">
-        <p className="discovery-scope">
-          Single-position proposal · Fictional reports, fund and values
-        </p>
-        <CaptureControls>
-          <ActionGroup wrap>
-            <Button id="reset-watch-journey" tone="quiet" onClick={reset}>
-              Reset journey
+    <div className="discovery-watch catalogue-stack">
+      <CaptureControls>
+        <ActionGroup wrap>
+          <Button id="reset-watch-journey" tone="quiet" onClick={reset}>
+            Reset journey
+          </Button>
+          {review && pending && (
+            <Button
+              disabled={saving !== null}
+              aria-pressed={failNext}
+              onClick={() => setFailNext(!failNext)}
+            >
+              Fail next decision
             </Button>
-            {review && pending && (
-              <Button
-                tone="quiet"
-                disabled={saving !== null}
-                aria-pressed={failNext}
-                onClick={() => setFailNext(!failNext)}
-              >
-                Fail next decision
-              </Button>
-            )}
-          </ActionGroup>
-        </CaptureControls>
-      </div>
+          )}
+        </ActionGroup>
+      </CaptureControls>
       {review ? (
         /* @journey-screen watch/anthropic-alder-spv-i-quarterly-statement/review | Single-position decision */
         <section aria-label="Single-position report">

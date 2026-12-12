@@ -390,7 +390,9 @@ test("an IPO filing is news and one Watch decision resolves both Holdings estima
   await expect(chip).toHaveCount(0);
   await link("Portfolio Watch").click();
   await expect(watchTitle).toBeVisible();
-  const captureControls = page.getByRole("group", { name: "Demo controls" });
+  const captureControls = page.getByRole("group", {
+    name: "Walkthrough controls",
+  });
   await expect(
     captureControls.getByRole("button", { name: "Preview first close" }),
   ).toBeVisible();

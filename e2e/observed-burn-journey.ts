@@ -99,17 +99,17 @@ export async function expectEditedBurnDraftKeepsItsOwnVersion(page: Page) {
   await expect(editor.getByRole("status")).toHaveText(
     "Plan saved with forecast version 4.",
   );
-  await expect(page.getByRole("group", { name: "Demo controls" })).toHaveCount(
-    0,
-  );
   await expect(
-    page.getByRole("button", {
-      name: "Continue capture to the later Overview",
-    }),
+    page.getByRole("group", { name: "Walkthrough controls" }),
   ).toHaveCount(0);
   await expect(
-    page.getByText(/Capture context · Compare burn uses version 3/),
-  ).toContainText("current saved version 4");
+    page.getByRole("button", {
+      name: "Compare spending in Overview",
+    }),
+  ).toHaveCount(0);
+  await expect(page.getByText(/Compare burn uses version 3/)).toContainText(
+    "current saved version 4",
+  );
   await flow.getByRole("button", { name: "Load plan draft" }).click();
   await expect(household).toHaveValue("5,000");
   await save.click();
@@ -127,7 +127,7 @@ export async function expectEditedBurnDraftKeepsItsOwnVersion(page: Page) {
   await expect(household).toHaveValue("8,000");
   await save.click();
   const later = page.getByRole("button", {
-    name: "Continue capture to the later Overview",
+    name: "Compare spending in Overview",
   });
   await expect(later).toBeVisible();
   await household.fill("10000");

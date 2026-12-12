@@ -584,11 +584,11 @@ test("Journeys preserves company scope, lot uncertainty and component round trip
   ).toBe(true);
 });
 
-test("Demo controls precede their capture and keep product actions in place", async ({
+test("Walkthrough controls precede their capture and keep product actions in place", async ({
   page,
 }) => {
   for (const [route, screen, action] of [
-    ["evidence-watch", ".watch-news-list", "Reset synthetic reports"],
+    ["evidence-watch", ".watch-news-list", "Reset reports"],
     [
       "holdings-total-valuation",
       '[aria-label="Holdings total journey"]',
@@ -598,7 +598,7 @@ test("Demo controls precede their capture and keep product actions in place", as
   ] as const) {
     await page.goto("/ui/#journeys/" + route);
     const controls = page.getByRole("group", {
-      name: "Demo controls",
+      name: "Walkthrough controls",
       exact: true,
     });
     await expect(controls).toBeVisible();
@@ -640,7 +640,7 @@ test("Demo controls precede their capture and keep product actions in place", as
       page.getByRole("navigation", { name: "Breadcrumb" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("group", { name: "Demo controls" }),
+      page.getByRole("group", { name: "Walkthrough controls" }),
     ).toHaveCount(0);
   }
 });
@@ -676,7 +676,14 @@ test("Journeys component references resolve to real examples and recover safely"
   await page.goto("/ui/#journeys/gp-choice-review");
   const source = page.getByRole("combobox", { name: "Source", exact: true });
   await expect(source).toBeVisible();
-  await page.getByRole("link", { name: "Select", exact: true }).click();
+  const references = page.getByRole("region", { name: "Components used" });
+  await expect(
+    references.getByRole("link", { name: "TextLink", exact: true }),
+  ).toHaveCount(1);
+  await expect(references.getByRole("link", { name: /^Select/ })).toHaveCount(
+    1,
+  );
+  await references.getByRole("link", { name: "Select", exact: true }).click();
   await expect(page).toHaveURL(/#interactions\?component=Select$/);
   const card = page
     .locator('.catalogue-example[data-components~="Select"]')
@@ -1396,7 +1403,10 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
   });
   const demo = page.getByRole("region", { name: "App access walkthrough" });
   const choose = async (name: string) => {
-    await page.getByRole("button", { name, exact: true }).click();
+    await page
+      .getByRole("combobox", { name: /^(Access|Request) example$/ })
+      .click();
+    await page.getByRole("option", { name, exact: true }).click();
   };
   const view = () =>
     demo.getByRole("button", { name: "View access", exact: true });
@@ -2104,7 +2114,8 @@ test("accepted source journey explains value reuse and preserves a selected alte
     ["Missing date", "$24,000", "Previous value retained", "1 November 2026"],
     ["Next report", "$28,000", "Updated automatically", "16 November 2026"],
   ] as const) {
-    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.getByRole("combobox", { name: "Source update" }).click();
+    await page.getByRole("option", { name: label, exact: true }).click();
     await expect(outcome.getByText(value, { exact: true })).toBeVisible();
     await expect(outcome.getByText(title, { exact: true })).toBeVisible();
     await expect(outcome.getByText(new RegExp(`As of ${asOf}$`))).toBeVisible();
@@ -2546,8 +2557,10 @@ test("specialized task routes preserve their native context and separate legal-e
     for (const step of journey.steps) {
       await page.goto(`/ui/#journeys/${step.id}`);
       await expect(
-        page.getByRole("heading", { name: journey.title, exact: true }),
-      ).toBeVisible();
+        page
+          .getByRole("navigation", { name: "Breadcrumb" })
+          .locator('[aria-current="page"]'),
+      ).toContainText(journey.title);
       await expect(
         page.getByRole("heading", {
           name: "Obligations",
@@ -3030,7 +3043,7 @@ test("Observed burn capture keeps draft, save and later reviewed drift distinct"
   await expect(page.getByText("Shipped", { exact: true })).toBeVisible();
   await expectBurnPlanFollowUp(page, async () => {
     await page
-      .getByRole("button", { name: "Continue capture to the later Overview" })
+      .getByRole("button", { name: "Compare spending in Overview" })
       .click();
     await expect(
       page.getByRole("region", { name: "Overview capture" }),

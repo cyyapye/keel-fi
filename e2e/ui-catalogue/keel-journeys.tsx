@@ -18,17 +18,7 @@ import { TaskJourney } from "./task-journeys";
 import { taskJourneys } from "./task-journey-spec";
 import { OwnershipChart, OwnershipExposures } from "./ownership-entry";
 import { useState } from "react";
-import {
-  EmptyState,
-  Field,
-  Screen,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  TextLink,
-} from "@keel/ui";
+import { EmptyState, DropdownNavigation, Screen, TextLink } from "@keel/ui";
 import { steps, type StepId } from "./journey-spec";
 
 const href = (id: StepId) => `#journeys/${id}`;
@@ -121,28 +111,15 @@ export function Journeys({ stepId }: { stepId?: string | undefined }) {
 
       {step.id === "lots" && (
         <CaptureControls key={step.id}>
-          <Field label="Scenario">
-            <Select
-              value={scenario}
-              onValueChange={(value) =>
-                setScenario(typeof value === "string" ? value : "ordinary")
-              }
-            >
-              <SelectTrigger aria-label="Scenario">
-                <SelectValue>
-                  {scenario === "missing"
-                    ? "No reported lots"
-                    : "Reported lots · incomplete timing"}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ordinary">
-                  Reported lots · incomplete timing
-                </SelectItem>
-                <SelectItem value="missing">No reported lots</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
+          <DropdownNavigation
+            label="Scenario"
+            value={scenario}
+            onNavigate={setScenario}
+            items={[
+              { value: "ordinary", label: "Reported lots · incomplete timing" },
+              { value: "missing", label: "No reported lots" },
+            ]}
+          />
         </CaptureControls>
       )}
       <section

@@ -5,6 +5,7 @@ import {
   Button,
   DataItem,
   DataList,
+  DropdownNavigation,
   EmptyState,
   LoadingStatus,
   Notice,
@@ -34,6 +35,11 @@ const examples: Record<Example, string> = {
   empty: "Empty list",
   expired: "Expired",
   disconnected: "Disconnected",
+};
+const requests = {
+  valid: "Valid request",
+  invalid: "Invalid request",
+  failed: "Request unavailable",
 };
 const areas = ["Goals", "Holdings & valuations", "Cash & debts", "Evidence"];
 let selectedMethod: Method = "apps";
@@ -71,43 +77,22 @@ export function AppAccessWalkthrough({ stepId }: { stepId: string }) {
   return (
     <>
       <CaptureControls key={stepId}>
-        <ActionGroup wrap>
-          {request
-            ? ["valid", "invalid", "failed"].map((value) => (
-                <Button
-                  key={value}
-                  tone={requestState === value ? "primary" : "secondary"}
-                  aria-pressed={requestState === value}
-                  onClick={() => setRequestState(value)}
-                >
-                  {value === "valid"
-                    ? "Valid request"
-                    : value === "invalid"
-                      ? "Invalid request"
-                      : "Request unavailable"}
-                </Button>
-              ))
-            : (Object.keys(examples) as Example[]).map((value) => (
-                <Button
-                  key={value}
-                  tone={example === value ? "primary" : "secondary"}
-                  aria-pressed={example === value}
-                  onClick={() => {
-                    selectedExample = value;
-                    setExample(value);
-                    setExpanded(false);
-                  }}
-                >
-                  {examples[value]}
-                </Button>
-              ))}
-        </ActionGroup>
-        <p className="catalogue-note">
-          Synthetic read-only examples, evaluated 18 November 2026. No
-          authorization, credentials, clipboard, redirects or access changes.
-          Source: apps/web/src/AppAccess.tsx and
-          packages/domain/src/app-access.ts.
-        </p>
+        <DropdownNavigation
+          label={request ? "Request example" : "Access example"}
+          value={request ? requestState : example}
+          items={Object.entries(request ? requests : examples).map(
+            ([value, label]) => ({ value, label }),
+          )}
+          onNavigate={(value) => {
+            if (request) {
+              setRequestState(value);
+            } else if (Object.hasOwn(examples, value)) {
+              selectedExample = value as Example;
+              setExample(selectedExample);
+              setExpanded(false);
+            }
+          }}
+        />
       </CaptureControls>
       <section
         className="catalogue-decision-demo app-access-demo"

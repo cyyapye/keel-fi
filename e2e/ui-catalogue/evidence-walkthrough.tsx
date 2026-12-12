@@ -65,26 +65,27 @@ export function EvidenceWalkthrough() {
   return (
     <div className="catalogue-stack">
       <CaptureControls>
-        <Button
-          tone="quiet"
-          disabled={busy || !pending}
-          aria-pressed={failNext}
-          onClick={() => setFailNext(!failNext)}
-        >
-          Fail next decision
-        </Button>
-        <Button
-          tone="quiet"
-          disabled={busy}
-          onClick={() => {
-            exampleDecision = "pending";
-            setDecision("pending");
-            setFailNext(false);
-            setFailed(null);
-          }}
-        >
-          Reset example
-        </Button>
+        <ActionGroup wrap>
+          <Button
+            disabled={busy || !pending}
+            aria-pressed={failNext}
+            onClick={() => setFailNext(!failNext)}
+          >
+            Fail next decision
+          </Button>
+          <Button
+            tone="quiet"
+            disabled={busy}
+            onClick={() => {
+              exampleDecision = "pending";
+              setDecision("pending");
+              setFailNext(false);
+              setFailed(null);
+            }}
+          >
+            Reset example
+          </Button>
+        </ActionGroup>
       </CaptureControls>
       {/* @journey-screen evidence-review/proposals/apply-ignore | Mapped report */}
       <section className="evidence-screen" aria-label="Proposed report review">

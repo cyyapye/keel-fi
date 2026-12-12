@@ -319,8 +319,9 @@ itself require tabs to become disclosures.
 
 Use **DropdownNavigation** to switch between a short list of destinations. Show
 the current destination and chevron on a transparent trigger with no underline.
-Keep the label and keyboard focus outline visible. Choosing a destination opens
-that view and browser Back returns to the previous view.
+Keep the label and keyboard focus outline visible. For route changes, browser
+Back returns to the previous view. A picker that switches examples in place
+keeps the current journey and its existing reset behavior.
 
 Catalogue examples live in their permanent categories: choice and form controls
 under Forms & actions, responsive navigation under Interactions, and both
@@ -451,20 +452,19 @@ separately. The owner approved the mapped card and lighter comparison at
 [shipped report review](/ui/#journeys/evidence-review) continues to show the
 actions applicable to each report.
 
-Show catalogue-only actions that advance a simulated event or date, switch
-fixture data, inject a failure or reset an example in a `CaptureControls` group
-labelled **Demo controls**. Show the actions on entry, immediately above the
-captured screen and after journey navigation and context. Preserve that order in
-the DOM, keyboard sequence and both viewport layouts. Source notes may accompany
-the actions. When the only demo control is a scenario picker, its visible field
-label is sufficient. Cash history uses the filled **History example** picker. In
-the valuation Holdings walkthrough, the **Walkthrough scenario** navigation
-dropdown labels the choice. Place its preview or restart action beneath it and a
-divider across the content below the controls. Keep keyboard focus on the action
-when Preview and Restart replace one another. If restarting leaves only the
-scenario picker, focus the picker. Omit the group in a state with no demo
-action. Keep product inputs, review actions and navigation inside their screen.
-When a reset opens the initial screen, keep keyboard focus on its reset action.
+Show example pickers, simulated events, failure switches and resets in one
+`CaptureControls` group immediately above the captured screen, after journey
+navigation. Preserve that order in the DOM, keyboard sequence and both viewport
+layouts. Give the group an accessible name and show its controls directly. Omit
+duplicate journey titles, group headings and implementation notes. Use
+**DropdownNavigation** for switching examples, with a short label such as
+**History example**. Place any preview or failure buttons and quiet reset
+actions beneath it. A single divider spans the content below the group. Keep
+keyboard focus on the action when Preview and Restart replace one another. If
+restarting leaves only the scenario picker, focus the picker. Omit the group in
+a state with no demo action. Keep product inputs, review actions and navigation
+inside their screen. When a reset opens the initial screen, keep keyboard focus
+on its reset action.
 
 When a journey opens a holding position, use the standard position screen with
 its position title, return link to the originating view and shared value
@@ -592,10 +592,12 @@ can come fully into view.
 
 ## Journey component references
 
-Show **Components used** in a muted panel at the end of the journey step. Keep
-wrapped component links close together within each state. Leave more space
-between states and retain 44px-high touch targets. Show state headings only when
-the panel contains more than one component list.
+Show **Components used** in a muted panel at the end of the journey step. Use a
+single alphabetical list of distinct links in a lighter weight than the heading.
+Link a compound control such as Select once through its main example. Keep
+wrapped links close together and retain 44px-high touch targets. Keep the
+individual parts and state descriptions in the component index and the reverse
+**Used in Journeys** references.
 
 Generate both directions of each component reference from the named product
 screen and its rendered example. Identify the shared components used by the
@@ -650,8 +652,8 @@ The planning baseline walkthrough shows the active example and its selector
 above the review. Holdings shows the liquid assets counted toward the household
 financial independence target. A source decision previews the change to those
 assets. Use the plan's actual target in the shared review. After saving, show
-the result in place of the example question. Demo controls restart an example or
-link to the other baseline journey.
+the result in place of the example question. Group the restart action and link
+to the other baseline journey with the example picker.
 
 The Holdings total journey at `/ui/#journeys/holdings-total` counts each valued
 legal position once. It demonstrates a fund with undisclosed, partially
@@ -667,9 +669,9 @@ quote. Group share class and split basis with the quote. Source details hold the
 supporting link and, for a GP source, an explicit **Rename source** action. A
 reported $0 resolves the position without increasing the total. Cancel and save
 return to the position. Preserve the selected fund statement on return to
-Holdings. Only the example notes and failed-save switch belong in Demo controls.
-The catalogue supplies synthetic evidence and keeps the validated receipt in
-memory for this walkthrough. It makes no portfolio requests.
+Holdings. Keep the failed-save switch above the editor. The catalogue supplies
+synthetic evidence and keeps the validated receipt in memory for this
+walkthrough. It makes no portfolio requests.
 
 Holdings counts each valued noncash legal position once per currency. It keeps
 the undisclosed remainder at the vehicle and shows positions awaiting a

@@ -1,11 +1,5 @@
-import {
-  Field,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@keel/ui";
+import { CaptureControls } from "./capture-controls";
+import { DropdownNavigation } from "@keel/ui";
 import type { ComponentProps } from "react";
 import { useMemo, useState } from "react";
 import { CashHoldingsView } from "../../apps/web/src/CashHoldings";
@@ -126,36 +120,20 @@ export function CashHistoryWalkthrough({
   const [initialHistory, setInitialHistory] = useState(location.initialHistory);
   return (
     <>
-      <Field
-        label="History example"
-        variant="filled"
-        className="catalogue-example-picker"
-      >
-        {(control) => (
-          <Select
-            value={example}
-            onValueChange={(value) => {
-              const selected = examples.find((item) => item === value);
-              if (selected) {
-                setInitialHistory(undefined);
-                location.onHistoryView?.("accounts", savings.id);
-                setExample(selected);
-              }
-            }}
-          >
-            <SelectTrigger {...control}>
-              <SelectValue>{example}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {examples.map((item) => (
-                <SelectItem key={item} value={item}>
-                  {item}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      </Field>
+      <CaptureControls>
+        <DropdownNavigation
+          label="History example"
+          value={example}
+          items={examples.map((value) => ({ value, label: value }))}
+          onNavigate={(value) => {
+            const selected = examples.find((item) => item === value);
+            if (!selected) return;
+            setInitialHistory(undefined);
+            location.onHistoryView?.("accounts", savings.id);
+            setExample(selected);
+          }}
+        />
+      </CaptureControls>
       <CashExample
         key={example}
         example={example}

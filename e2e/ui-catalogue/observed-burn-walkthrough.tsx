@@ -44,25 +44,16 @@ export function ObservedBurnWalkthrough() {
             <ActionGroup>
               <Button onClick={laterOverview}>
                 {screen === "august"
-                  ? "Continue capture to the later Overview"
-                  : "Return to the later Overview"}
+                  ? "Compare spending in Overview"
+                  : "Return to Overview"}
               </Button>
             </ActionGroup>
           )}
-          <p className="catalogue-note">
-            The sample starts with May–July spending. Save the reviewed amounts
-            to continue to Overview and compare the plan with August–October
-            spending. In Keel, open Overview separately.
-          </p>
           {overview && (
             <TextLink onClick={() => setScreen("november")}>
               Return to Scenarios
             </TextLink>
           )}
-          <p className="catalogue-note">
-            Product reference · Scenarios and Overview · ObservedCashFlow,
-            PlanInputsEditor and PlanActualMonitoring at 32ee1909.
-          </p>
         </CaptureControls>
       )}
       <section aria-label={area + " capture"} ref={screenRegion} tabIndex={-1}>
@@ -71,16 +62,15 @@ export function ObservedBurnWalkthrough() {
             title={area}
             description={
               screen === "august"
-                ? "Aug 15, 2026 · Synthetic observation"
-                : "Nov 15, 2026 · Later reviewed observation"
+                ? "Aug 15, 2026 · May–July spending"
+                : "Nov 15, 2026 · August–October spending"
             }
             descriptionPlacement="title-group"
           />
           {!overview && comparisonBase && (
             <p className="catalogue-note">
-              Capture context · Compare burn uses version{" "}
-              {comparisonBase.source}. Plan inputs show the current saved
-              version {comparisonBase.saved}.
+              Compare burn uses version {comparisonBase.source}. Plan inputs
+              show the current saved version {comparisonBase.saved}.
             </p>
           )}
           {overview ? (

@@ -2,17 +2,7 @@ import { CaptureControls } from "./capture-controls";
 import { readPlanningBaseline } from "../../apps/web/src/portfolio-baseline-refresh";
 import { useCallback, useEffect, useState } from "react";
 import type { PortfolioBaselineState } from "../../packages/domain/src/index";
-import {
-  ActionGroup,
-  Button,
-  Field,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  TextLink,
-} from "@keel/ui";
+import { ActionGroup, Button, DropdownNavigation, TextLink } from "@keel/ui";
 import {
   BaselineRefreshStatus,
   PortfolioBaselineExceptions,
@@ -113,46 +103,33 @@ export function BaselineWalkthrough({ stepId }: { stepId: string }) {
   const [run, setRun] = useState(0);
   return (
     <>
-      <div className="baseline-example-intro">
-        <Field label="Example scenario" variant="filled">
-          <Select
-            value={example}
-            onValueChange={(value) => {
-              const selected = examples.find((item) => item === value);
-              if (selected && selected !== example) {
-                restartExample(routine);
-                setExample(selected);
-              }
-            }}
-          >
-            <SelectTrigger aria-label="Example scenario">
-              <SelectValue>{scenarioCopy[example].title}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {examples.map((item) => (
-                <SelectItem key={item} value={item}>
-                  {scenarioCopy[item].title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <BaselineExample key={example + run} example={example} />
-      </div>
       <CaptureControls key={stepId}>
-        <TextLink
-          href={
-            routine
-              ? "#journeys/baseline-exceptions"
-              : "#journeys/baseline-refresh"
-          }
-        >
-          {routine
-            ? "Inspect a source that needs review"
-            : "See the routine refresh"}
-        </TextLink>
-
-        <ActionGroup>
+        <DropdownNavigation
+          label="Example scenario"
+          value={example}
+          items={examples.map((value) => ({
+            value,
+            label: scenarioCopy[value].title,
+          }))}
+          onNavigate={(value) => {
+            const selected = examples.find((item) => item === value);
+            if (!selected) return;
+            restartExample(routine);
+            setExample(selected);
+          }}
+        />
+        <ActionGroup wrap>
+          <TextLink
+            href={
+              routine
+                ? "#journeys/baseline-exceptions"
+                : "#journeys/baseline-refresh"
+            }
+          >
+            {routine
+              ? "Inspect a source that needs review"
+              : "See the routine refresh"}
+          </TextLink>
           <Button
             tone="quiet"
             onClick={() => {
@@ -163,11 +140,10 @@ export function BaselineWalkthrough({ stepId }: { stepId: string }) {
             Restart example
           </Button>
         </ActionGroup>
-        <p className="catalogue-note">
-          Decisions stay in this example when you reload. Restart example
-          restores its starting values.
-        </p>
       </CaptureControls>
+      <div className="baseline-example-intro">
+        <BaselineExample key={example + run} example={example} />
+      </div>
     </>
   );
 }

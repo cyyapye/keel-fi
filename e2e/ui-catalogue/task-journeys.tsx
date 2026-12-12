@@ -7,15 +7,9 @@ import { ObligationsWalkthrough } from "./obligations-walkthrough";
 import { WatchEvidenceWalkthrough } from "./watch-evidence-walkthrough";
 import { EvidenceWalkthrough } from "./evidence-walkthrough";
 import { PlanningWalkthrough } from "./planning-walkthrough";
-import {
-  EmptyState,
-  RecordItem,
-  Screen,
-  SectionHeader,
-  TextLink,
-} from "@keel/ui";
+import { EmptyState, RecordItem, Screen, TextLink } from "@keel/ui";
 import { evidenceProposalRoute } from "./journey-status";
-import { taskJourneys, taskSourceRevision } from "./task-journey-spec";
+import { taskJourneys } from "./task-journey-spec";
 
 export function TaskJourney({ stepId }: { stepId: string }) {
   const journey = taskJourneys.find((item) =>
@@ -49,9 +43,6 @@ export function TaskJourney({ stepId }: { stepId: string }) {
   if (journey.id === "evidence") {
     return (
       <Screen>
-        <SectionHeader
-          title={proposal ? "Apply or ignore a reported value" : journey.title}
-        />
         {proposal ? (
           <>
             <EvidenceWalkthrough />
@@ -69,24 +60,6 @@ export function TaskJourney({ stepId }: { stepId: string }) {
     journey.id === "source-updates" && stepId !== "source-updates-entities";
   return (
     <Screen>
-      <SectionHeader
-        title={
-          sourceValueStep
-            ? "What value does Keel use after this update?"
-            : journey.title
-        }
-      />
-      <p className="catalogue-note">
-        {sourceValueStep
-          ? "See what an accepted source report changed, and which value remains in use. Synthetic walkthrough."
-          : journey.id === "obligations"
-            ? "Review an obligation and its next-payment treatment. Synthetic walkthrough."
-            : journey.id === "planning"
-              ? "Edit a goal, save a version, then inspect its forecast record. Synthetic walkthrough."
-              : journey.id === "app-access"
-                ? "Inspect permissions and access lifetime. Synthetic read-only walkthrough."
-                : "Source-backed current-state walkthrough · synthetic reference only. Links inspect the next reference screen; they do not perform the described product action."}
-      </p>
       {!sourceValueStep &&
         journey.id !== "obligations" &&
         journey.id !== "app-access" && (
@@ -124,26 +97,13 @@ export function TaskJourney({ stepId }: { stepId: string }) {
         <ObligationsWalkthrough stepId={stepId} />
       ) : (
         /* @journey-screen source-updates-entities | Written route note */
-        <RecordItem
-          title={step.title}
-          detail={`Product route: ${step.route}`}
-          metadata="Product route shown for orientation, not an external link"
-        >
+        <RecordItem title={step.title} detail={`Product route: ${step.route}`}>
           <div className="catalogue-fact-values">
-            <h4 className="candidate-source-heading">Action</h4>
-            <p>{step.action}</p>
-            <h4 className="candidate-source-heading">Result</h4>
-            <p>{step.result}</p>
-            <h4 className="candidate-source-heading">Context carried</h4>
-            <p>{step.context}</p>
-            <h4 className="candidate-source-heading">Alternate & boundary</h4>
-            <p className="catalogue-note">{step.alternate}</p>
-            <h4 className="candidate-source-heading">Source</h4>
-            <p className="catalogue-note">
-              {step.source} · {step.owner} Inspected revision{" "}
-              {taskSourceRevision}. Source inspection, not a deployed visual
-              audit.
+            <p>
+              {step.action} {step.result}
             </p>
+            <p>{step.context}</p>
+            <p className="catalogue-note">{step.alternate}</p>
           </div>
         </RecordItem>
       )}

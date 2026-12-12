@@ -74,7 +74,6 @@ function ScenarioPicker({
   return (
     <DropdownNavigation
       label="Walkthrough scenario"
-      className="catalogue-valuation-field"
       triggerRef={triggerRef}
       items={scenarioItems}
       value={scenario}
@@ -275,11 +274,7 @@ export function ValuationJourney({
         {(reviewing || (ipo && selected?.id === "grove" && publicClose)) && (
           <CaptureControls key={step}>
             {reviewing ? (
-              <Button
-                tone="quiet"
-                disabled={!canSave || saving}
-                onClick={() => save(true)}
-              >
+              <Button disabled={!canSave || saving} onClick={() => save(true)}>
                 Preview a failed save
               </Button>
             ) : (
@@ -488,12 +483,7 @@ export function ValuationJourney({
   return (
     <>
       <Screen className="catalogue-stack">
-        <div
-          key={step}
-          role="group"
-          aria-label="Walkthrough controls"
-          className="catalogue-demo-controls catalogue-scenario-controls"
-        >
+        <CaptureControls key={step}>
           <ScenarioPicker scenario={scenario} triggerRef={scenarioTrigger} />
           {(previewNext || canRestart) && (
             <ActionGroup wrap>
@@ -510,7 +500,7 @@ export function ValuationJourney({
               )}
             </ActionGroup>
           )}
-        </div>
+        </CaptureControls>
         {/* @journey-screen valuation-holdings | Exposure and available decisions */}
         <Screen className="holdings-screen">
           <PageHeader
