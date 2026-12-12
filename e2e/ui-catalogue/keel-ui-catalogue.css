@@ -11,6 +11,12 @@
 .catalogue-example--wide {
   grid-column: 1 / -1;
 }
+@media (max-width: 980px) {
+  /* Direct component links scroll below the sticky mobile topbar. */
+  .catalogue-example {
+    scroll-margin-top: 56px;
+  }
+}
 .catalogue-source,
 .catalogue-note {
   color: var(--muted);

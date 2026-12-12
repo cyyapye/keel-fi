@@ -1616,6 +1616,24 @@ test("Dropdown navigation commits a destination and Back restores the catalogue 
   page,
 }) => {
   await page.goto("/ui/#interactions?component=DropdownNavigation");
+  const example = page.locator(
+    '.catalogue-example[data-components="DropdownNavigation"]',
+  );
+  await expect(example).toBeFocused();
+  const title = example.getByRole("heading", { name: "Dropdown navigation" });
+  await expect
+    .poll(() =>
+      title.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(
+            bounds.left + 1,
+            bounds.top + bounds.height / 2,
+          ),
+        );
+      }),
+    )
+    .toBe(true);
   const picker = page.getByRole("combobox", { name: "Catalogue section" });
   await expect(picker).toHaveText("Interactions");
   await picker.press("ArrowDown");
