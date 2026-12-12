@@ -29,7 +29,7 @@ function proposal(detail: string, evidence: string): StepStatus {
 
 const app = "apps/web/src/App.tsx";
 const watchProposal =
-  "Proposed for Watch — keep pending decisions unread and mark multiple updates read at once.";
+  "Watch lets you mark one update as read at a time. This proposal lets you mark several at once and keeps pending decisions unread.";
 const holdings = "apps/web/src/InvestmentHoldings.tsx";
 const history = "apps/web/src/InvestmentHistory.tsx";
 const access = "apps/web/src/AppAccess.tsx";
