@@ -311,6 +311,18 @@ subsequent holdings/document capture. Failed background recovery closes its
 page, preserving the profile. No authentication guard or identity read runs
 while idle.
 
+During background Sydecar recovery, Chromium can issue the first Google
+navigation before the popup has a frame. Only the bound account's Google sign-in
+action on the Sydecar login page can admit one such GET to Google's OAuth entry
+point with a Sydecar referrer. Subsequent requests must belong to that login
+page's Google popup. The restored-tab filter remains in place. These requests
+pass through the existing authentication limit and, during renewal, the
+whole-operation limit. There is no additional browser, retry, timer, Keel
+request or storage operation on idle, failed or successful days. Verify
+activation on the existing OVH Sydecar unit with a leased background capture, a
+bounded recovery event when sign-in is required, and a completed import. Check
+the next renewal separately.
+
 For one deployment and the existing three-provider envelope, conservatively
 reserve 17 bounded preparations per useful/intermittent/failure day: daily
 Tokenfolio capture, Sydecar capture plus up to nine maintenance attempts, and

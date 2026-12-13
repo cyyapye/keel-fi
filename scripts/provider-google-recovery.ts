@@ -1,4 +1,4 @@
-import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { BrowserContext, Page, Request, Route } from "@playwright/test";
 import type { ProviderPortfolioAgentProvider } from "../packages/domain/src/index";
 import {
   matchingGoogleAccount,
@@ -9,6 +9,13 @@ import {
 export type ProviderRecoveryState =
   "ready" | "waiting" | "input_required" | "unavailable";
 export const PROVIDER_AUTH_REQUEST_CHAIN_LIMIT = 150;
+
+// Pass only the individual requests admitted by the recovery guard through
+// Sydecar's restored-tab filter. Never exempt a page from the renewal limit.
+const popupRequests = new WeakSet<Request>();
+export function isSydecarGooglePopupRequest(request: Request): boolean {
+  return popupRequests.has(request);
+}
 
 export function providerGoogleLoginUrl(
   url: URL,
@@ -44,6 +51,43 @@ export function createProviderGoogleRecovery(options: {
   let readyHash: string | null = null;
   let identity: Promise<string | null> | undefined;
   const ownedPopups = new Set<Page>();
+  let popupLaunch: "armed" | "sent" | undefined;
+  let popup: Page | undefined;
+  const trackPopup = (candidate: Page) => {
+    popup = candidate;
+    ownedPopups.add(candidate);
+  };
+  const admitPopupRequest = (request: Request) => {
+    if (disposed || !popupLaunch || !primary) return;
+    let page: Page | undefined;
+    try {
+      page = request.frame().page();
+    } catch {
+      // Chromium sends the opening navigation before exposing its frame.
+    }
+    if (popupLaunch === "armed") {
+      const url = new URL(request.url());
+      if (
+        page !== popup ||
+        !request.isNavigationRequest() ||
+        request.method() !== "GET" ||
+        url.origin !== "https://accounts.google.com" ||
+        url.pathname !== "/o/oauth2/v2/auth" ||
+        !/^https:\/\/app\.sydecar\.io\/(?:login(?:[?#].*)?)?$/u.test(
+          request.headers().referer ?? "",
+        ) ||
+        !providerGoogleLoginUrl(new URL(primary.url()), "sydecar")
+      )
+        return;
+      popupLaunch = "sent";
+    } else if (
+      !popup ||
+      page !== popup ||
+      new URL(popup.url()).origin !== "https://accounts.google.com"
+    )
+      return;
+    popupRequests.add(request);
+  };
   const admit = async (route: Route) => {
     if (
       Date.now() >= options.deadline ||
@@ -53,6 +97,7 @@ export function createProviderGoogleRecovery(options: {
       await route.abort("blockedbyclient").catch(() => undefined);
     } else {
       admitted++;
+      admitPopupRequest(route.request());
       await route.fallback().catch(() => undefined);
     }
   };
@@ -221,6 +266,14 @@ export function createProviderGoogleRecovery(options: {
         if (!googleStarted && (await google.isEnabled())) {
           await guard();
           googleStarted = true;
+          if (
+            options.provider === "sydecar" &&
+            !options.interactive &&
+            auth === primary
+          ) {
+            popupLaunch = "armed";
+            primary.once("popup", trackPopup);
+          }
           await google
             .click({
               timeout: Math.max(
@@ -250,6 +303,7 @@ export function createProviderGoogleRecovery(options: {
     async dispose(success = false): Promise<void> {
       if (disposed) return;
       disposed = true;
+      primary?.off("popup", trackPopup);
       // Failed automatic recovery must not leave a provider/OAuth page running
       // outside admission. Interactive pages remain available until lease teardown.
       const pages = [...ownedPopups];
