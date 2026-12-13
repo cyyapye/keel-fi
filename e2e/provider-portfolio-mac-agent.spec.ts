@@ -792,6 +792,8 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
       metadataReads = 0;
     let firstEnrollment = false;
     const accountUrl = "https://accounts.google.com/v3/signin/accountchooser";
+    const popupUrl = "https://accounts.google.com/o/oauth2/v2/auth";
+    let popupStarts = 0;
     const finish =
       provider === "sydecar"
         ? `opener.location.href=${JSON.stringify(portfolio)};window.close()`
@@ -817,6 +819,13 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
     });
     await context.route("https://accounts.google.com/**", (route) => {
       const path = new URL(route.request().url()).pathname;
+      if (path === "/o/oauth2/v2/auth") {
+        popupStarts++;
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<script>location.replace(${JSON.stringify(accountUrl)})</script>`,
+        });
+      }
       if (path === "/selected") {
         selected++;
         if (needsMfa)
@@ -848,7 +857,6 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
         body: `<h1>Choose an account</h1>${firstEnrollment ? "" : '<div role="link" data-identifier="other@example.invalid"><div data-email="other@example.invalid">Other</div></div>'}<div role="link" tabindex="0" data-identifier="known@example.invalid" onclick="location.href='/selected'"><div data-email="known@example.invalid">Known</div></div>`,
       });
     });
-    const page = await context.newPage();
     await context.route(`${app}/**`, (route) => {
       if (!authenticated)
         return route.fulfill({
@@ -869,15 +877,24 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
         body:
           provider === "tokenfolio"
             ? `<button onclick="location.href='${accountUrl}'">Continue with Google</button>`
-            : `<button type="button" style="position:relative;width:220px;height:44px"><div><iframe title="Sign in with Google Button" style="position:absolute;inset:0;width:100%;height:100%;border:0" srcdoc="<body style='margin:0'><button style='width:100%;height:44px' onclick='parent.open(&quot;${accountUrl}&quot;)'>Continue as Synthetic User</button>"></iframe></div></button>`,
+            : `<button type="button" style="position:relative;width:220px;height:44px"><div><iframe title="Sign in with Google Button" style="position:absolute;inset:0;width:100%;height:100%;border:0" srcdoc="<body style='margin:0'><button style='width:100%;height:44px' onclick='parent.open(&quot;${popupUrl}&quot;)'>Continue as Synthetic User</button>"></iframe></div></button>`,
       }),
     );
-    for (const mode of ["background", "interactive-mfa", "first-enrollment"]) {
+    for (const mode of ["interactive-mfa", "first-enrollment", "background"]) {
       const interactive = mode !== "background";
       firstEnrollment = mode === "first-enrollment";
       authenticated = false;
       needsMfa = mode === "interactive-mfa";
-      await page.goto(login);
+      // The background worker owns a cold, request-filtered browser. An
+      // interactive page alone cannot exercise the restored-tab guard.
+      const page = interactive
+        ? await context.newPage()
+        : await __providerPortfolioMacAgentTest.portfolioPage(
+            context,
+            provider,
+          );
+      if (interactive) await page.goto(login);
+      await page.waitForURL(login);
       const recovery = createProviderGoogleRecovery({
         provider,
         context,
@@ -917,8 +934,10 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
         await recovery.dispose(true);
       } finally {
         await recovery.dispose();
+        await page.close();
       }
     }
+    expect(popupStarts).toBe(provider === "sydecar" ? 3 : 0);
     expect(selected).toBe(3);
     expect(mfaSubmitted).toBe(1);
     expect(metadataReads).toBe(provider === "sydecar" ? 3 : 0);
@@ -1010,6 +1029,66 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
     },
   );
 }
+
+test(
+  "Sydecar background recovery admits only one Google launch from its login page",
+  { tag: "@desktop-only" },
+  async ({ context }) => {
+    const { createProviderGoogleRecovery } =
+      await import("../scripts/provider-google-recovery");
+    const app = "https://app.sydecar.io";
+    const google = "https://accounts.google.com/o/oauth2/v2/auth";
+    const delivered: string[] = [];
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== app) delivered.push(url.href);
+      return route.fulfill({ contentType: "text/html", body: "Synthetic" });
+    });
+    for (const [target, omitReferrer] of [
+      ["https://foreign.example/o/oauth2/v2/auth", false],
+      ["https://accounts.google.com/unrelated", false],
+      [google, true],
+      [google, false],
+    ] as const) {
+      const page = await __providerPortfolioMacAgentTest.portfolioPage(
+        context,
+        "sydecar",
+      );
+      await page.goto(`${app}/login`);
+      await page.setContent(`
+        ${omitReferrer ? '<meta name="referrer" content="no-referrer">' : ""}
+        <button onclick="window.open('${target}')">Continue with Google</button>
+      `);
+      const allowed = target === google && !omitReferrer;
+      const recovery = createProviderGoogleRecovery({
+        provider: "sydecar",
+        context,
+        expectedHash: "a".repeat(64),
+        interactive: false,
+        deadline: Date.now() + 10_000,
+        isReady: () => Promise.resolve(false),
+      });
+      try {
+        const [popup] = await Promise.all([
+          page.waitForEvent("popup"),
+          recovery.check(page),
+        ]);
+        if (allowed) {
+          const [second] = await Promise.all([
+            page.waitForEvent("popup"),
+            page.getByRole("button").click(),
+          ]);
+          await second.close();
+        }
+        expect(delivered).toEqual(allowed ? [google] : []);
+        await recovery.dispose();
+        expect(popup.isClosed()).toBe(true);
+      } finally {
+        await recovery.dispose();
+      }
+    }
+  },
+);
 
 test(
   "Google recovery cannot act on foreign pages or exceed its authentication request allowance",

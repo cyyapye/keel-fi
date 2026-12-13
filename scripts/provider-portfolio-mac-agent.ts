@@ -34,7 +34,10 @@ import {
   storeProviderGoogleAccount,
   verifiedProviderGoogleAccount,
 } from "./provider-google-account";
-import { createProviderGoogleRecovery } from "./provider-google-recovery";
+import {
+  createProviderGoogleRecovery,
+  isSydecarGooglePopupRequest,
+} from "./provider-google-recovery";
 import { runProviderAgentPolling } from "./provider-agent-polling";
 import {
   MacAgentAccessError,
@@ -614,7 +617,10 @@ async function newControlledPage(context: BrowserContext): Promise<Page> {
       } catch {
         // Restored tabs can navigate before Chromium exposes their frame.
       }
-      if (requestPage !== null && owned.pages.has(requestPage)) {
+      if (
+        (requestPage !== null && owned.pages.has(requestPage)) ||
+        isSydecarGooglePopupRequest(route.request())
+      ) {
         await route.fallback();
       } else {
         await route.abort("blockedbyclient").catch(() => undefined);
