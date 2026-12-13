@@ -1041,27 +1041,25 @@ test(
     const delivered: string[] = [];
     await context.route("**/*", (route) => {
       const url = new URL(route.request().url());
-      if (url.origin === app)
-        return route.fulfill({
-          contentType: "text/html",
-          body: '<button onclick="window.open(window.target)">Continue with Google</button>',
-        });
-      delivered.push(url.href);
+      if (url.origin !== app) delivered.push(url.href);
       return route.fulfill({ contentType: "text/html", body: "Synthetic" });
     });
-    for (const target of [
-      "https://foreign.example/o/oauth2/v2/auth",
-      "https://accounts.google.com/unrelated",
-      google,
-    ]) {
+    for (const [target, omitReferrer] of [
+      ["https://foreign.example/o/oauth2/v2/auth", false],
+      ["https://accounts.google.com/unrelated", false],
+      [google, true],
+      [google, false],
+    ] as const) {
       const page = await __providerPortfolioMacAgentTest.portfolioPage(
         context,
         "sydecar",
       );
       await page.goto(`${app}/login`);
-      await page.evaluate((url) => {
-        Object.assign(window, { target: url });
-      }, target);
+      await page.setContent(`
+        ${omitReferrer ? '<meta name="referrer" content="no-referrer">' : ""}
+        <button onclick="window.open('${target}')">Continue with Google</button>
+      `);
+      const allowed = target === google && !omitReferrer;
       const recovery = createProviderGoogleRecovery({
         provider: "sydecar",
         context,
@@ -1075,14 +1073,14 @@ test(
           page.waitForEvent("popup"),
           recovery.check(page),
         ]);
-        if (target === google) {
+        if (allowed) {
           const [second] = await Promise.all([
             page.waitForEvent("popup"),
             page.getByRole("button").click(),
           ]);
           await second.close();
         }
-        expect(delivered).toEqual(target === google ? [google] : []);
+        expect(delivered).toEqual(allowed ? [google] : []);
         await recovery.dispose();
         expect(popup.isClosed()).toBe(true);
       } finally {
