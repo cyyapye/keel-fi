@@ -780,9 +780,19 @@ test(
         id: "position_demo_related",
       },
       sourceDisplayName: "Demo Nebula Robotics",
+      sourceNames: ["Demo Orbit Round", "Demo Portal"],
+      mappedCompany: {
+        mappingId: "mapping-related",
+        companyId: "company-related",
+        companyName: "Demo Constellation",
+      },
     };
     let inventory: LegalEntityInventory = {
       ...initialInventory,
+      companyAliases: [
+        { companyId: "company-related", name: "Sky Instruments" },
+        { companyId: "company-unrelated", name: "Unrelated Alias" },
+      ],
       entities: [
         ...Array.from({ length: 140 }, (_, index) => ({
           ...initialInventory.entities[0]!,
@@ -917,13 +927,25 @@ test(
       caret: "hide",
       fullPage: true,
     });
-    await search.fill("Nebula");
+    for (const term of [
+      "Constellation",
+      "Sky Instruments",
+      "Orbit Round",
+      "Demo Portal",
+      "Nebula",
+      "138 Instruments",
+    ]) {
+      await search.fill(term);
+      const result = page.locator(".legal-entities__known .legal-entity-row");
+      await expect(result).toHaveCount(1);
+      await expect(result).toContainText("Synthetic 138 LLC");
+      await expect(result).toContainText("Demo Constellation");
+      await expect(result).not.toContainText("Nebula");
+    }
+    await search.fill("Unrelated Alias");
     await expect(
       page.locator(".legal-entities__known .legal-entity-row"),
-    ).toHaveCount(1);
-    await expect(
-      page.locator(".legal-entities__known .legal-entity-row"),
-    ).toContainText("Synthetic 138 LLC");
+    ).toHaveCount(0);
     await search.fill("no matching synthetic entity");
     await expect(
       page.locator(".legal-entities__search [role=status]"),

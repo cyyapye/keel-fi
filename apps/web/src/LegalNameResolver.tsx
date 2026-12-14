@@ -47,22 +47,34 @@ export function LegalNameResolver({
       document.scan?.outcome === "clean" ||
       (reviewKind === "conflict" && document.scan === undefined),
   );
-  const choices = [
-    ...new Map(
-      documents.flatMap((document) =>
-        (structure
-          ? (document.structure?.parties ?? []).filter(
-              (party) => party.role !== "representative",
-            )
-          : (document.citations ?? [])
-        ).map(
-          (citation) => [citation.legalName, { document, citation }] as const,
-        ),
-      ),
-    ).values(),
-  ];
+  const alternatives = documents.flatMap((document) =>
+    (structure
+      ? (document.structure?.parties ?? []).filter(
+          (party) => party.role !== "representative",
+        )
+      : (document.citations ?? [])
+    ).map((citation) => [citation.legalName, { document, citation }] as const),
+  );
+  // One choice per exact name. A second agreement with the same title
+  // must not displace the subscription page that identifies the class.
+  const byName = new Map(alternatives);
+  for (const [name, item] of alternatives) {
+    if (item.citation.role !== "subscription_issuer") continue;
+    if (
+      item.citation.interestClass ||
+      byName.get(name)?.citation.role !== "subscription_issuer"
+    )
+      byName.set(name, item);
+  }
+  const choices = [...byName.values()];
+  const proposedIssuer =
+    reviewKind === "document" &&
+    choices.length === 1 &&
+    choices[0]?.citation.role === "subscription_issuer"
+      ? choices[0].citation.legalName
+      : null;
   const [choice, setChoice] = useState(
-    reviewKind === "document" ? "correction" : "",
+    proposedIssuer ?? (reviewKind === "document" ? "correction" : ""),
   );
   const [documentId, setDocumentId] = useState(
     documents.length === 1 ? documents[0]!.id : "",
@@ -170,16 +182,20 @@ export function LegalNameResolver({
       <h4>
         {structure
           ? "Review structure"
-          : reviewKind === "document"
-            ? "Enter the name from the agreement"
-            : "Resolve name"}
+          : proposedIssuer
+            ? "Confirm the issuing vehicle"
+            : reviewKind === "document"
+              ? "Enter the name from the agreement"
+              : "Resolve name"}
       </h4>
       <p>
         {structure
           ? "Keep the compartment and its representative separate. Confirm the entity type from the agreement when adding the record."
-          : reviewKind === "document"
-            ? "Read the PDF in Documents, then enter the exact name and page."
-            : "Different vehicles may be separate investments. Assign their agreements in Documents; choose a name here only for this investment."}
+          : proposedIssuer
+            ? "Check the exact legal name against the agreement."
+            : reviewKind === "document"
+              ? "Read the PDF in Documents, then enter the exact name and page."
+              : "Different vehicles may be separate investments. Assign their agreements in Documents; choose a name here only for this investment."}
       </p>
       {structure &&
         documents.map((document) =>
@@ -232,6 +248,9 @@ export function LegalNameResolver({
             />
             <span>
               <strong>{citation.legalName}</strong>
+              {"interestClass" in citation && citation.interestClass && (
+                <span>Interest class: {citation.interestClass}</span>
+              )}
               {structure && (
                 <span>
                   {citation.role === "compartment" ? "Compartment" : "Issuer"}

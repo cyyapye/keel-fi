@@ -144,12 +144,19 @@ it("preserves positions, values, source citations and historical decisions when 
     subject,
     positionView,
   );
+  expect(inventory.companyAliases).toContainEqual({
+    companyId: "synthetic-canonical",
+    name: oldCompany.companyName,
+  });
   expect([
     ...inventory.entities.flatMap((entity) => entity.sources),
     ...inventory.candidates,
   ]).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
+        mappedCompany: expect.objectContaining({
+          companyName: "Synthetic Orchard",
+        }),
         companyReview: expect.objectContaining({
           companyId: "synthetic-canonical",
           citation: original.companyReceipt!.citation,
@@ -261,6 +268,15 @@ it("does not attach a different company's agreement citation to a grouped multi-
     citation: null,
     sourceDocument: null,
   });
+  const inventory = await new D1LegalEntityRepository(d1.asD1()).getState(
+    subject,
+    new D1InvestmentPositionViewRepository(d1.asD1()).list(subject),
+  );
+  const source = inventory.entities
+    .flatMap((entity) => entity.sources)
+    .find((item) => item.source.id === ids[0]);
+  expect(source?.mappedCompany).toBeNull();
+  expect(source?.companyReview).toBeUndefined();
   expect(
     d1.sqlite
       .prepare(

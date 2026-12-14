@@ -281,6 +281,11 @@ claiming the exact legal vehicle name.
   version 1–3 observations remain readable; ordinary bounded source updates
   re-extract older versions after the agent upgrade. These updates still use the
   existing provider download flow; they do not parse R2 objects on a GET.
+- Version 8 adds individual review for standalone LLC issuers identified on
+  subscription, execution, acceptance and operating agreement pages. **Review
+  PDF** shows the cited name and any stated class separately, with the file,
+  page and excerpt. Confirm the cited name or enter a correction. Conflicting
+  names still require an explicit choice. The class stays in the evidence.
 - All source review actions open in the source row. The attention queue precedes
   reviewed records: manual PDF/structure review, conflicting names, found names,
   then sources waiting on documents. These are explicit evidence categories, not
@@ -306,6 +311,15 @@ Deploy migration `0047` and the API before updating existing provider agent
 services. No new connector, account, credential, schedule, or second worker is
 required. Queue a normal source update to backfill accepted positions. Reconnect
 the existing agent only if its provider session has expired.
+
+For version 8, release the API and web app before upgrading the existing OVH
+Tokenfolio and Sydecar agents. No schema change or new import is needed.
+**Recheck agreement** targets a saved PDF. Ordinary updates also queue older
+extractions within the existing download budget, even before seven days. The
+agent needs access to the provider original. Identical bytes reuse the stored
+PDF and record new evidence without replacing a prior review decision. Verify
+the new citation in **Review PDF**, then confirm the name to include the vehicle
+in the current inventory and counsel export.
 
 The Linux service checks for queued work every minute; D1 still determines when
 daily or weekly portfolio captures are due. A queued update does not need a

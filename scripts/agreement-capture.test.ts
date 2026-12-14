@@ -278,7 +278,14 @@ for (const provider of ["sydecar", "tokenfolio"] as const) {
         renew: () => Promise.resolve(),
         download: () => {
           downloads += 1;
-          return Promise.resolve(new Response(syntheticAgreementPdf()));
+          return Promise.resolve(
+            new Response(
+              syntheticAgreementPdf([
+                "Subscription Agreement",
+                "Accepted by: Synthetic Atlas SPV LLC, Class B",
+              ]),
+            ),
+          );
         },
         scan: (bytes) => {
           scans += 1;
@@ -329,7 +336,7 @@ for (const provider of ["sydecar", "tokenfolio"] as const) {
           ...document,
           extraction: {
             ...document.extraction,
-            version: 6,
+            version: 7,
             problem: "name_not_found",
             citations: [],
           },
@@ -341,9 +348,15 @@ for (const provider of ["sydecar", "tokenfolio"] as const) {
     expect(downloads).toBe(2);
     expect(scans).toBe(1); // A current clean scan can feed a newer extractor.
     expect(saved.at(-1)?.documents[0]?.extraction).toMatchObject({
-      version: 7,
+      version: 8,
       problem: null,
-      citations: [{ legalName: "Synthetic Atlas SPV LLC" }],
+      citations: [
+        {
+          legalName: "Synthetic Atlas SPV LLC",
+          interestClass: "Class B",
+          role: "subscription_issuer",
+        },
+      ],
     });
     const refresh = run({ version: 1, captures }, nextWeek);
     await collect(refresh, position, provider);

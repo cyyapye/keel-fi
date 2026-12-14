@@ -6,6 +6,87 @@ import {
 import { syntheticAgreementPdf } from "./test-support/legal-documents";
 
 describe("local legal document extraction", () => {
+  it("separates a subscription issuer, class and portfolio company on each supported page", () => {
+    const name = "Synthetic Coastal Investments VIII LLC";
+    for (const excerpt of [
+      "Subscription Agreement for Class B Membership Interests in " + name,
+      "SUBSCRIPTION AGREEMENT\nClass B Interests of\n" + name,
+      "Subscription Agreement\nFOR\n" + name + "\nClass B",
+      name + ", Class B\nSUBSCRIPTION AGREEMENT",
+      "ACCEPTED AND AGREED TO:\n" + name + ", Class B",
+      "Execution Page\nCompany: " + name + " (Class B)",
+      "Subscription Agreement\n" +
+        name +
+        ", Class B, a Delaware limited liability company (the “Company”).",
+      "Operating Agreement\nOF\n" + name + " – Class B",
+      "Issuer: " + name + ", Class B",
+      "Issuer: " + name + "\nClass B",
+      "Issuer: Class B Units of " + name,
+      "Acceptance of Subscription\nCompany:\n" + name + "\nClass B",
+      "The undersigned hereby subscribes for Class B interests in " +
+        name +
+        ", a Delaware limited liability company (the “Company”).",
+    ]) {
+      const result = extractLegalNameFromPages([
+        "Portfolio Company: Synthetic Coastal Storage LLC\nManager: Synthetic Advisory LLC",
+        excerpt +
+          "\nBy: Synthetic Advisory LLC, its Manager\nAdministrator: Synthetic Admin LLC\nPayment beneficiary: Synthetic Escrow LLC",
+      ]);
+      expect(result, excerpt).toMatchObject({
+        problem: null,
+        citations: [
+          {
+            legalName: name,
+            interestClass: "Class B",
+            page: 2,
+            role: "subscription_issuer",
+            quote: excerpt.replace(/\s+/gu, " "),
+          },
+        ],
+        companyCitations: [
+          { companyName: "Synthetic Coastal Storage LLC", page: 1 },
+        ],
+      });
+    }
+    expect(
+      extractLegalNameFromPages(["Accepted by Fund Ridge LLC, Class B"]),
+    ).toMatchObject({
+      citations: [{ legalName: "Fund Ridge LLC", interestClass: "Class B" }],
+    });
+    expect(
+      extractLegalNameFromPages([
+        "Subscription Agreement\nSynthetic First LLC",
+        "Accepted by: Synthetic Second LLC",
+      ]),
+    ).toMatchObject({
+      problem: "conflicting",
+      citations: [
+        { legalName: "Synthetic First LLC" },
+        { legalName: "Synthetic Second LLC" },
+      ],
+    });
+  });
+  it("rejects unrelated parties and incomplete subscription names", () => {
+    for (const text of [
+      "Accepted by: Synthetic Advisors LLC, as Manager",
+      "ACCEPTED BY:\nAdministrator: Synthetic Services LLC",
+      "Wire instructions\nPayment Beneficiary: Synthetic Account LLC",
+      "Wire instructions\nCompany: Synthetic Payee LLC",
+      "Operating Agreement\nOF\nManager: Synthetic Advisory LLC",
+      "Subscriber: Synthetic Member LLC\nClass B interests",
+      "Operating Agreement of Synthetic Storage LLC\nPortfolio Company: Synthetic Storage LLC",
+      "Accepted by: Synthetic Partners LLC\nManager: Synthetic Partners LLC",
+      "Signature Page\nSynthetic Member LLC\nBy: Synthetic Director",
+      "Operating Agreement of Synthetic Storage LLC\nUnderlying Company\nSynthetic Storage LLC",
+      "Execution Page\nBy: Synthetic Partners LLC",
+      "Subscription Agreement for Synthetic Split\nName LLC",
+      "Accepted by: Synthetic First LLC or Synthetic Second LLC",
+    ])
+      expect(
+        extractLegalNameFromPages(["Subscription Agreement", text]),
+        text,
+      ).toMatchObject({ problem: "name_not_found", citations: [] });
+  });
   it.each([
     "“Portfolio Investment”: The entity referred to as Synthetic Orchard Global, LLC.",
     '"Portfolio Investment": The entity referred to as\nSynthetic Orchard Global, LLC.',
@@ -219,7 +300,7 @@ describe("local legal document extraction", () => {
       const prefix = ending === "Parent" ? "under the Parent" : "under the";
       const definition = `“Fund”: ${name}, established as a Series ${prefix}\n${nextLine}`;
       expect(extractLegalNameFromPages([definition])).toMatchObject({
-        version: 7,
+        version: 8,
         problem: null,
         citations: [
           {

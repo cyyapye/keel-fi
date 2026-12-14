@@ -36,6 +36,7 @@ import {
 } from "@keel/domain/position-read-model";
 import {
   LegalDocumentScanSchema,
+  requiresIssuerReview,
   type LegalNameDocumentReference,
 } from "@keel/domain/provider-legal-documents";
 import {
@@ -471,6 +472,7 @@ export class D1AutomaticInvestmentReviewRepository implements AutomaticInvestmen
         [],
       );
       const legalName = automaticLegalName(currentEvidence);
+      const reviewIssuer = requiresIssuerReview(currentEvidence.documents);
       const identityConflict =
         row.entity_decision_source === "policy" &&
         row.entity_version === 1 &&
@@ -623,6 +625,7 @@ export class D1AutomaticInvestmentReviewRepository implements AutomaticInvestmen
         resolved.push("identity");
       } else if (
         legalName !== null &&
+        !reviewIssuer &&
         !row.evidence_oversized &&
         entityType !== null &&
         !historicalNames.has(legalName) &&
@@ -702,9 +705,11 @@ export class D1AutomaticInvestmentReviewRepository implements AutomaticInvestmen
           issue(
             "identity",
             legalName === null ? "missing" : "ambiguous_identity",
-            legalName === null
-              ? "The exact legal vehicle name needs supporting evidence."
-              : "Confirm the entity type or whether this is an existing legal vehicle.",
+            reviewIssuer && legalName !== null
+              ? "Confirm the issuing vehicle named in the agreement."
+              : legalName === null
+                ? "The exact legal vehicle name needs supporting evidence."
+                : "Confirm the entity type or whether this is an existing legal vehicle.",
           ),
         );
 
@@ -1045,6 +1050,7 @@ export class D1AutomaticInvestmentReviewRepository implements AutomaticInvestmen
           const decision = automaticEconomics(
             context,
             !identityConflict &&
+              !reviewIssuer &&
               guard.incoming.length === 0 &&
               currentEvidence.state !== "unavailable"
               ? supportedDocuments

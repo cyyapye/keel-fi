@@ -5,9 +5,10 @@ import {
   type InvestmentExposurePosition,
 } from "@keel/domain/exposure-read-model";
 import type { InvestmentHoldingsView } from "@keel/domain/investment-holdings-view";
-import type {
-  LegalEntityInventory,
-  LegalEntitySourceSummary,
+import {
+  legalEntityCompany,
+  type LegalEntityInventory,
+  type LegalEntitySourceSummary,
 } from "@keel/domain/legal-entities";
 import {
   matchesSearchTokens,
@@ -65,6 +66,8 @@ export function buildHoldingsSearchIndex(
           ? record?.acceptedLegalName
           : undefined,
         position.legalVehicleName,
+        record?.mappedCompany?.companyName,
+        record?.renamedCompany?.formerName,
         position.reportedExposureName,
         position.ticker,
         position.institutionLabel,
@@ -139,9 +142,16 @@ export function searchHoldings(
 function sourceFields(
   source: LegalEntitySourceSummary,
 ): (string | null | undefined)[] {
+  const company = legalEntityCompany(source);
   return [
     source.sourceDisplayName,
+    ...(source.sourceNames ?? []),
+    company?.companyName,
     source.legalEntityNameEvidence.legalName,
+    ...(source.legalEntityNameEvidence.documents ?? []).flatMap((document) => [
+      document.fileName,
+      ...(document.citations ?? []).map((citation) => citation.legalName),
+    ]),
     source.nameResolution?.legalName,
     source.sourceLabel,
     source.currentOwner,
@@ -153,28 +163,54 @@ export function legalEntitySourceKey(source: LegalEntitySourceSummary): string {
 }
 
 export function buildLegalEntitySearchIndex(inventory: LegalEntityInventory) {
-  const entities = new Map(
-    inventory.entities.map((entity) => [
-      entity.id,
-      prepare([
-        entity.legalName,
-        entity.currentOwner,
-        entity.jurisdiction,
-        ...entity.sources.flatMap(sourceFields),
-      ]),
-    ]),
+  const aliases = new Map<string, string[]>();
+  for (const { companyId, name } of inventory.companyAliases ?? []) {
+    const names = aliases.get(companyId) ?? [];
+    names.push(name);
+    aliases.set(companyId, names);
+  }
+  // Keep each company's aliases once, even if it has many separate vehicles.
+  const aliasText = new Map(
+    [...aliases].map(([id, names]) => [id, prepare(names)]),
   );
   const sources = new Map(
     [
       ...inventory.candidates,
       ...inventory.excludedCandidates,
       ...inventory.entities.flatMap((entity) => entity.sources),
-    ].map((source) => [
-      legalEntitySourceKey(source),
-      prepare(sourceFields(source)),
-    ]),
+    ].map((source) => {
+      const company = legalEntityCompany(source);
+      return [
+        legalEntitySourceKey(source),
+        {
+          text: prepare(sourceFields(source)),
+          companyIds: company ? [company.companyId] : [],
+        },
+      ] as const;
+    }),
   );
-  return { entities, sources };
+  const entities = new Map(
+    inventory.entities.map((entity) => {
+      const linked = entity.sources.map((source) =>
+        sources.get(legalEntitySourceKey(source))!,
+      );
+      return [
+        entity.id,
+        {
+          text: [
+            prepare([
+              entity.legalName,
+              entity.currentOwner,
+              entity.jurisdiction,
+            ]),
+            ...linked.map((item) => item.text),
+          ].join(" "),
+          companyIds: [...new Set(linked.flatMap((item) => item.companyIds))],
+        },
+      ] as const;
+    }),
+  );
+  return { entities, sources, aliasText };
 }
 
 export function searchLegalEntities(
@@ -183,10 +219,29 @@ export function searchLegalEntities(
 ) {
   const tokens = searchTokens(query);
   if (tokens.length === 0 || index === null) return null;
-  const matchedIds = (records: ReadonlyMap<string, string>) =>
+  const aliases = tokens.map(
+    (token) =>
+      new Set(
+        [...index.aliasText]
+          .filter(([, text]) => text.includes(token))
+          .map(([id]) => id),
+      ),
+  );
+  const matchedIds = (
+    records: ReadonlyMap<
+      string,
+      { text: string; companyIds: readonly string[] }
+    >,
+  ) =>
     new Set(
       [...records]
-        .filter(([, text]) => matchesSearchTokens(text, tokens))
+        .filter(([, record]) =>
+          tokens.every(
+            (token, i) =>
+              record.text.includes(token) ||
+              record.companyIds.some((id) => aliases[i]!.has(id)),
+          ),
+        )
         .map(([id]) => id),
     );
   return {

@@ -19,6 +19,7 @@ import { legalReviewIssues } from "@keel/domain/automatic-investment-review";
 import { legalNameEvidenceRevision } from "@keel/domain/legal-entities";
 import { D1LegalEntityRepository } from "./legal-entities";
 import { D1InvestmentPositionViewRepository } from "./position-read-model";
+import { legalEntityExportRows } from "../../../apps/api/src/legal-entity-export";
 
 const subject = "synthetic-access-subject";
 let d1: LegalDocumentTestD1;
@@ -80,6 +81,136 @@ async function seedExactCompany(companyName: string | null = null) {
 }
 
 describe("exception-based investment review", () => {
+  it("requires a cited subscription issuer decision and exports the confirmed vehicle without changing the investment", async () => {
+    setUpRepository();
+    const legalName = "Synthetic Coastal Investments VIII LLC";
+    const quote = "Accepted by: " + legalName + ", Class B";
+    const db = d1.asD1();
+    const [id] = await seedAutomaticInvestments(
+      db,
+      1,
+      [],
+      false,
+      subject,
+      undefined,
+      1,
+      {
+        issuerLine: quote,
+        companyName: "Synthetic Coastal Storage LLC",
+      },
+    );
+    const automatic = new D1AutomaticInvestmentReviewRepository(db);
+    const positions = new D1InvestmentPositionViewRepository(db);
+    const entities = new D1LegalEntityRepository(db);
+    await automatic.resolve(subject);
+    const investments = new D1InvestmentReviewRepository(db);
+    const original = await investments.getContext(subject, id!);
+    expect(original.economics?.acceptedTerms).toBeNull();
+    const reviewed = await new D1PositionEconomicsRepository(db).accept(
+      subject,
+      id!,
+      {
+        expectedSnapshotId: original.snapshotId!,
+        expectedTermsId: null,
+        capitalBasis: "net_invested",
+        grossCommitmentMinor: 4_000_000,
+        annualAdminFeePpm: 60_000,
+        adminFeeYears: 1,
+        setupFeePpm: 12_500,
+        carryPpm: 125_000,
+        note: "Synthetic reviewed terms differ from the agreement.",
+      },
+    );
+    await automatic.resolve(subject);
+    const view = await positions.list(subject);
+    const inventory = await entities.getState(subject, view);
+    const candidate = inventory.candidates.find(
+      (item) => item.source.id === id,
+    )!;
+    const evidence = candidate.legalEntityNameEvidence;
+    const document = evidence.documents![0]!;
+    expect(inventory.exactBatch.sourceCount).toBe(0);
+    expect(legalReviewIssues(candidate.automaticReview)).toMatchObject([
+      { section: "identity" },
+    ]);
+    const profile = {
+      legalName,
+      entityType: "llc" as const,
+      relationship: "investment_vehicle" as const,
+      currentOwner: null,
+      jurisdiction: null,
+      formedOn: null,
+      einLastFour: null,
+      ownershipInterestPpm: null,
+      interestStatus: "unknown" as const,
+      taxClassification: null,
+      notes: null,
+    };
+    const source = { reference: candidate.source, expectedDecisionId: null };
+    await expect(
+      entities.create(subject, { profile, source }, view),
+    ).rejects.toMatchObject({ code: "invalid_source" });
+    const nameResolution = {
+      kind: "document_choice" as const,
+      documentId: document.id,
+      legalName,
+      page: 1,
+      quote,
+      reason: null,
+      expectedEvidenceRevision: await legalNameEvidenceRevision(evidence),
+    };
+    await expect(
+      entities.create(
+        subject,
+        {
+          profile,
+          source: { ...source, nameResolution: { ...nameResolution, page: 2 } },
+        },
+        view,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_source" });
+    await entities.create(
+      subject,
+      { profile, source: { ...source, nameResolution } },
+      view,
+    );
+    const saved = await entities.getState(subject, positions.list(subject));
+    const confirmed = saved.entities.find(
+      (item) => item.legalName === legalName,
+    )!;
+    expect(legalReviewIssues(confirmed.sources[0]?.automaticReview)).toEqual(
+      [],
+    );
+    await automatic.resolve(subject);
+    const after = await entities.getState(subject, positions.list(subject));
+    expect(after.candidates.some((item) => item.source.id === id)).toBe(false);
+    const linked = after.entities.find((item) => item.legalName === legalName)!
+      .sources[0]!;
+    expect(legalReviewIssues(linked.automaticReview)).toEqual([]);
+    expect(linked.financials).toEqual(candidate.financials);
+    expect(linked.currentOwner).toBe(candidate.currentOwner);
+    const current = await investments.getContext(subject, id!);
+    expect(current.snapshotId).toBe(original.snapshotId);
+    expect(current.economics?.acceptedTerms).toMatchObject({
+      id: reviewed.id,
+      carryPpm: 125_000,
+      decisionSource: "manual",
+    });
+    expect(current.mappings).toEqual(original.mappings);
+    expect(
+      linked.nameResolution?.evidence.documents?.[0]?.citations?.[0]
+        ?.interestClass,
+    ).toBe("Class B");
+    const row = legalEntityExportRows(after, {
+      fields: ["legal_name", "underlying_company", "name_evidence"],
+      includeNeedsReview: false,
+      includeHistorical: false,
+      includeOtherEntityTypes: false,
+    }).find((item) => item.legal_name === legalName)!;
+    expect(row.underlying_company).toContain("Synthetic Coastal Storage LLC");
+    expect(row.name_evidence).toContain(document.fileName + ", page 1");
+    expect(row.name_evidence).toContain(quote);
+  });
   it("keeps contradictory agreement evidence in review after an exact-company policy decision", async () => {
     setUpRepository();
     const id = await seedExactCompany("Synthetic Different Company");
@@ -132,6 +263,25 @@ describe("exception-based investment review", () => {
       { section: "economics", code: "missing" },
     ]);
     const mappingsBefore = context.mappings.map((mapping) => mapping.id);
+    const inventory = await new D1LegalEntityRepository(d1.asD1()).getState(
+      subject,
+      new D1InvestmentPositionViewRepository(d1.asD1()).list(subject),
+    );
+    const entity = inventory.entities.find((item) =>
+      item.sources.some((s) => s.source.id === id),
+    )!;
+    expect(entity.sources[0]?.companyReview).toBeUndefined();
+    expect(entity.sources[0]?.mappedCompany?.companyName).toBe(
+      context.mappings[0]!.companyName,
+    );
+    expect(
+      legalEntityExportRows(inventory, {
+        fields: ["underlying_company"],
+        includeHistorical: false,
+        includeNeedsReview: false,
+        includeOtherEntityTypes: false,
+      }).find((row) => row.legal_name === entity.legalName)?.underlying_company,
+    ).toContain(": " + context.mappings[0]!.companyName);
     const result = await new D1AutomaticInvestmentReviewRepository(
       d1.asD1(),
     ).resolve(subject);

@@ -13,6 +13,7 @@ import {
   formatOwnershipInterestPpm,
   exactLegalEntityTypeFromName,
   legalEntityReviewKind,
+  legalEntityCompany,
   needsLegalEntityReview,
   compareLegalEntityAttention,
   ownershipPercentTextToPpm,
@@ -27,8 +28,10 @@ import {
   type LegalNameResolutionInput,
 } from "@keel/domain/legal-entities";
 import {
+  LEGAL_DOCUMENT_EXTRACTOR_VERSION,
   LEGAL_DOCUMENT_PROBLEM_COPY,
   LEGAL_DOCUMENT_SCAN_REASON_COPY,
+  type LegalNameDocumentReference,
 } from "@keel/domain/provider-legal-documents";
 import { LegalNameResolver } from "./LegalNameResolver";
 import {
@@ -265,11 +268,21 @@ function candidateKey(candidate: LegalEntitySourceSummary): string {
 }
 
 function sourceSummary(source: LegalEntitySourceSummary): string {
-  const sourceRecord =
-    source.legalEntityNameEvidence.legalName === source.sourceDisplayName
-      ? ""
-      : `${source.sourceDisplayName} · `;
+  const legalName = source.legalEntityNameEvidence.legalName;
+  const label = legalName
+    ? (legalEntityCompany(source)?.companyName ?? source.sourceDisplayName)
+    : source.sourceDisplayName;
+  const sourceRecord = legalName === label ? "" : `${label} · `;
   return `${sourceRecord}${source.sourceLabel} · ${formatDate(source.sourceAsOf)}`;
+}
+
+function canRecheckMissedName(document: LegalNameDocumentReference) {
+  return (
+    document.provider !== undefined &&
+    document.scan?.outcome === "clean" &&
+    (document.extractorVersion ?? 0) < LEGAL_DOCUMENT_EXTRACTOR_VERSION &&
+    document.extractionProblem === "name_not_found"
+  );
 }
 
 export function AgreementEvidence({
@@ -487,6 +500,7 @@ export function AgreementEvidence({
                   <p>Checked {formatDate(document.scan.scannedAt)}</p>
                 )}
                 {(blocked ||
+                  canRecheckMissedName(document) ||
                   sources.some(
                     (source) =>
                       source.legalEntityNameEvidence.state === "unavailable" &&
@@ -939,7 +953,7 @@ function EntityRow({
     ...new Set(
       positions.map(
         (source) =>
-          source.companyReview?.companyName ?? source.sourceDisplayName,
+          legalEntityCompany(source)?.companyName ?? source.sourceDisplayName,
       ),
     ),
   ].filter((name) => name !== entity.legalName);
@@ -1111,6 +1125,7 @@ function CandidateRow({
           <h3>
             <SearchHighlight query={searchQuery}>
               {candidate.legalEntityNameEvidence.legalName ??
+                legalEntityCompany(candidate)?.companyName ??
                 candidate.sourceDisplayName}
             </SearchHighlight>
           </h3>
@@ -1141,7 +1156,9 @@ function CandidateRow({
               : kind === "structure"
                 ? "Confirm the named vehicle and its structure."
                 : kind === "document"
-                  ? "Read the agreement and enter its exact legal name."
+                  ? candidate.legalEntityNameEvidence.legalName
+                    ? "Confirm the issuing vehicle named in the agreement."
+                    : "Read the agreement and enter its exact legal name."
                   : kind === "found"
                     ? `Legal name reported in ${candidate.legalEntityNameEvidence.sourceField}.`
                     : "The source does not identify the exact legal vehicle. Add a supporting agreement or check the available evidence."}
@@ -1350,7 +1367,9 @@ function EntityReviewWorkspace({
   const editor =
     entity !== undefined
       ? editorForEntity(entity)
-      : source !== undefined && legalName
+      : source !== undefined &&
+          legalName &&
+          (resolution !== undefined || reviewKind === "found")
         ? editorForCandidate(source, resolution)
         : target.kind === "new"
           ? {
@@ -1538,11 +1557,14 @@ function EntityReviewWorkspace({
         {source.legalEntityNameEvidence.state === "unavailable" &&
           source.legalEntityNameEvidence.problem !== undefined && (
             <p>
-              {
-                LEGAL_DOCUMENT_PROBLEM_COPY[
-                  source.legalEntityNameEvidence.problem
-                ]
-              }
+              {source.legalEntityNameEvidence.problem === "name_not_found" &&
+              (documents ?? source.legalEntityNameEvidence.documents)?.some(
+                canRecheckMissedName,
+              )
+                ? "The earlier check found no exact vehicle name. You can also enter the name and page from the PDF in Identity."
+                : LEGAL_DOCUMENT_PROBLEM_COPY[
+                    source.legalEntityNameEvidence.problem
+                  ]}
             </p>
           )}
       </>
@@ -1591,6 +1613,7 @@ function EntityReviewWorkspace({
           ) : undefined
         }
         title={
+          (source && legalEntityCompany(source)?.companyName) ??
           source?.sourceDisplayName ??
           entity?.legalName ??
           (target.kind === "new" ? "New legal entity" : "Review unavailable")

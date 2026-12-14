@@ -10,6 +10,7 @@ import {
   type LegalDocumentProblem,
 } from "../packages/domain/src/provider-legal-documents";
 import { PdfSandboxError, readPdfInSandbox } from "./pdf-sandbox";
+import { subscriptionIssuers } from "./subscription-issuer";
 import {
   agreementEconomicsLine,
   MAX_ECONOMICS_CITATIONS,
@@ -173,7 +174,10 @@ export function extractLegalNameFromPages(
           }
         }
         const name = value.replace(seriesQualification, "");
-        if (entitySuffix.test(name))
+        if (
+          entitySuffix.test(name) &&
+          !/^class \S+ .*?\b(?:units?|interests?)\b/iu.test(name)
+        )
           citations.push({
             legalName: name,
             page: index + 1,
@@ -189,14 +193,19 @@ export function extractLegalNameFromPages(
       ) {
         // A standalone title + OF + complete vehicle line. Do not reconstruct
         // a split or truncated legal name, or take the first LLC in prose.
-        const following = lines
-          .slice(lineIndex + 1)
-          .filter((part) => compact(part) !== "")
-          .slice(0, 2);
+        const following: string[] = [];
+        for (
+          let i = lineIndex + 1;
+          i < lines.length && following.length < 2;
+          i++
+        )
+          if (compact(lines[i]!) !== "") following.push(lines[i]!);
         const name = compact(following[1] ?? "");
         if (
           /^of$/iu.test(compact(following[0] ?? "")) &&
-          entitySuffix.test(name)
+          entitySuffix.test(name) &&
+          !name.includes(":") &&
+          !/^class \S+ .*?\b(?:units?|interests?)\b/iu.test(name)
         ) {
           titles.push({
             legalName: name,
@@ -282,7 +291,21 @@ export function extractLegalNameFromPages(
   const definesParent = pages.some((page) =>
     /["“]?(?:Parent|Master)\s+(?:LLC|LP|Agreement)["”]?\s*:/iu.test(page),
   );
-  if (citations.length === 0 && !definesParent) citations.push(...titles);
+  if (!definesParent) {
+    const issuers = subscriptionIssuers(pages, titles);
+    if (citations.length === 0) citations.push(...issuers);
+    else {
+      // Preserve an explicit definition, preferring the exact same name
+      // with an interest class over a second mention without it.
+      const byName = new Map(
+        issuers
+          .filter((item) => item.interestClass)
+          .map((item) => [item.legalName, item]),
+      );
+      for (const [i, citation] of citations.entries())
+        citations[i] = byName.get(citation.legalName) ?? citation;
+    }
+  }
   if (citations.length === 0)
     return {
       ...failed("name_not_found", pages.length),

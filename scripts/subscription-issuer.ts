@@ -1,0 +1,183 @@
+import type { LegalDocumentCitation } from "../packages/domain/src/provider-legal-documents";
+
+// Use a complete name in a subscription role on a single page. Neither a
+// nearby LLC nor an isolated class label identifies the issuing vehicle.
+const title =
+  /^(?:amended and restated )?(?:subscription|operating|limited liability company) agreement\b/iu;
+const acceptance =
+  /^(?:subscription (?:acceptance|accepted(?: by)?)|acceptance (?:of (?:the )?subscription|by (?:the )?(?:company|issuer|fund))|(?:agreed and )?accepted(?: and (?:agreed(?: to)?|acknowledged))?(?: by)?|countersigned by|company acceptance)\b/iu;
+const execution =
+  /^(?:(?:company|issuer|fund) )?(?:execution|signature|acceptance) page\b/iu;
+const otherRole =
+  /\b(?:manager|managing member|administrator|beneficiary|payee|subscriber|investor|portfolio (?:company|investment)|underlying (?:company|investment)|target company|general partner|payment instructions|wire instructions|parent|custodian|agent|bank)\b/iu;
+const classLine = /^Class [A-Z0-9-]{1,24}$/iu;
+const classSuffix =
+  /(?:, | [-–—] | \(| )(Class [A-Z0-9-]{1,24})(?: (?:membership |limited liability company )?(?:units?|interests?))?\)?\.?$/iu;
+const classPrefix =
+  /^(Class [A-Z0-9-]{1,24}) (?:membership |limited liability company )?(?:interests?|units?) (?:in|of) /iu;
+const definition =
+  /^(.+?\bL\.?L\.?C\.?(?:, Class [A-Z0-9-]{1,24})?)(?:, a [A-Za-z ]{2,40} limited liability company)? \((?:the )?["“](?:company|fund|issuer)["”]\)[.,]?$/iu;
+
+function issuer(
+  value: string,
+  quote: string,
+  page: number,
+): LegalDocumentCitation | null {
+  if (quote.length > 2_000 || otherRole.test(value)) return null;
+  value = definition.exec(value)?.[1] ?? value;
+  const suffix = classSuffix.exec(value);
+  const prefix = classPrefix.exec(value);
+  const interestClass = suffix?.[1] ?? prefix?.[1];
+  const legalName = value.slice(prefix?.[0].length ?? 0, suffix?.index);
+  if (
+    (prefix && suffix) ||
+    legalName.length > 1_000 ||
+    !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &,'’./()-]*[ ,]L\.?L\.?C\.?$/iu.test(
+      legalName,
+    ) ||
+    /\b(?:or|as|from|by|through|for|of|to|with|the undersigned|agreement|class|company name|on behalf|accepts?|signed|dated|interests?|units?)\b/iu.test(
+      legalName,
+    ) ||
+    (legalName.match(/\bL\.?L\.?C\b/giu)?.length ?? 0) !== 1
+  )
+    return null;
+  return {
+    legalName,
+    role: "subscription_issuer",
+    page,
+    quote,
+    ...(interestClass ? { interestClass } : {}),
+  };
+}
+
+export function subscriptionIssuers(
+  pages: readonly string[],
+  titles: readonly LegalDocumentCitation[],
+) {
+  const candidates: LegalDocumentCitation[] = [];
+  const excluded = new Set<string>();
+  const subscription = pages.some((page) =>
+    /\bsubscription\s+agreement\b/iu.test(page),
+  );
+  for (const [index, page] of pages.entries()) {
+    const lines = page
+      .split(/\r?\n/u)
+      .map((line) => line.replace(/\s+/gu, " ").trim())
+      .filter(Boolean);
+    for (const [i, line] of lines.entries()) {
+      if (line.length > 2_000) continue;
+      const next = lines[i + 1] ?? "";
+      const previous = lines[i - 1] ?? "";
+      // Do not offer an attached operating agreement for a separately
+      // identified portfolio company or an agent signing for the issuer.
+      const label = /^["“]?([^:]{1,60}?)["”]?: *(.*)$/u.exec(line);
+      if (
+        (label && otherRole.test(label[1]!)) ||
+        otherRole.exec(line)?.[0] === line
+      ) {
+        const party = label?.[2] || next;
+        excluded.add(party.replace(classSuffix, "").toLowerCase());
+        continue;
+      }
+      const propose = (value: string, start = i, end = i) => {
+        const following = lines[end + 1] ?? "";
+        if (classLine.test(following)) {
+          value += " " + following;
+          end++;
+        }
+        const result = issuer(
+          value,
+          lines.slice(start, end + 1).join(" "),
+          index + 1,
+        );
+        if (result) candidates.push(result);
+      };
+      if (
+        label &&
+        /^(?:legal )?(?:issuer|fund|series)(?: (?:legal )?name)?$/iu.test(
+          label[1]!,
+        )
+      ) {
+        const value = label[2]!;
+        if (
+          !value ||
+          classSuffix.test(value) ||
+          classPrefix.test(value) ||
+          classLine.test(next)
+        )
+          propose(value || next, i, value ? i : i + 1);
+      }
+
+      const heading = title.exec(line);
+      if (heading) {
+        const rest = line.slice(heading[0].length).replace(/^ *[:–—-]? */u, "");
+        let end = rest ? i : i + 1;
+        let value = rest || next;
+        if (/^(?:of|for|in)$/iu.test(value)) value = lines[++end] ?? "";
+        value = value.replace(/^(?:of|for|in) /iu, "");
+        if (classPrefix.exec(value + " ")?.[0] === value + " ")
+          value += " " + (lines[++end] ?? "");
+        propose(value, i, end);
+        if (!rest && previous) {
+          const start = classLine.test(previous) && i >= 2 ? i - 2 : i - 1;
+          propose(lines.slice(start, i).join(" "), start);
+        }
+      }
+      const accepted = acceptance.exec(line);
+      if (accepted) {
+        const rest = line
+          .slice(accepted[0].length)
+          .replace(
+            /^(?: (?:the )?(?:company|fund|issuer)(?= *:|$))? *:? */iu,
+            "",
+          );
+        const party = (rest || next).replace(
+          /^(?:company|fund|issuer): */iu,
+          "",
+        );
+        propose(party, i, rest ? i : i + 1);
+      }
+      if (
+        /^(?:company|issuing company|issuing entity|investment vehicle)(?::|$)/iu.test(
+          line,
+        )
+      ) {
+        const value = label?.[2];
+        const end = value ? i : i + 1;
+        const context =
+          execution.test(previous) ||
+          acceptance.test(previous) ||
+          title.test(previous);
+        const signed = /^by:/iu.test(lines[end + 1] ?? "");
+        if (context || (subscription && (signed || !/^company\b/iu.test(line))))
+          propose(value || next, context ? i - 1 : i, end);
+      }
+      // A generic signature page may instead name the subscriber.
+      if (
+        execution.test(line) &&
+        /^(?:company|issuer|fund) /iu.test(line) &&
+        /^by:/iu.test(lines[i + 2] ?? "")
+      ) {
+        propose(next, i, i + 1);
+      }
+      const clause =
+        /^(?:the )?(?:undersigned|subscriber)(?: hereby)? subscribes for (.+)$/iu.exec(
+          line,
+        );
+      if (clause && classPrefix.test(clause[1]!)) {
+        propose(clause[1]!.replace(/(LLC)\.$/iu, "$1"));
+      } else if (subscription && definition.test(line)) {
+        propose(line);
+      }
+    }
+  }
+  // Keep a class-bearing excerpt when several pages give the same exact name.
+  const byName = new Map<string, LegalDocumentCitation>();
+  for (const candidate of [...titles, ...candidates]) {
+    if (excluded.has(candidate.legalName.toLowerCase())) continue;
+    const prior = byName.get(candidate.legalName);
+    if (!prior || (!prior.interestClass && candidate.interestClass))
+      byName.set(candidate.legalName, candidate);
+  }
+  return [...byName.values()];
+}
