@@ -90,6 +90,7 @@ async function setup(
   evidence:
     | "conflicting"
     | "name_not_found"
+    | "limit_reached"
     | "legacy_name_not_found"
     | "classes"
     | "issuer" = "conflicting",
@@ -100,7 +101,7 @@ async function setup(
       state: "unavailable",
       legalName: null,
       sourceField: null,
-      problem: "name_not_found",
+      problem: evidence === "limit_reached" ? evidence : "name_not_found",
       documents: [
         {
           id: "11111111-1111-4111-8111-111111111111",
@@ -125,15 +126,16 @@ async function setup(
   }
   if (
     evidence === "name_not_found" ||
+    evidence === "limit_reached" ||
     evidence === "issuer" ||
     evidence === "classes"
   ) {
     candidate.sourceLabel = "Tokenfolio agreement";
     const document = candidate.legalEntityNameEvidence.documents![0]!;
     document.provider = "tokenfolio";
-    if (evidence === "name_not_found") {
+    if (evidence === "name_not_found" || evidence === "limit_reached") {
       document.extractorVersion = 7;
-      document.extractionProblem = "name_not_found";
+      document.extractionProblem = evidence;
     }
   }
   if (evidence === "issuer" || evidence === "classes") {
@@ -159,7 +161,8 @@ async function setup(
           ...subscription,
           page: 4,
           quote,
-          extractorVersion: 8,
+          extractorVersion: 9,
+          ...(evidence === "issuer" ? { partialPageCount: 150 } : {}),
           citations: [
             {
               role: "subscription_issuer",
@@ -338,7 +341,8 @@ async function setup(
   if (
     evidence !== "issuer" &&
     evidence !== "classes" &&
-    evidence !== "name_not_found"
+    evidence !== "name_not_found" &&
+    evidence !== "limit_reached"
   )
     await page.addStyleTag({
       content: ".topbar, .mobile-nav { visibility: hidden !important; }",
@@ -390,42 +394,51 @@ async function capture(page: Page, testInfo: TestInfo, state: string) {
   }
 }
 
-test("queues a targeted recheck for an older clean agreement with no legal name", async ({
-  page,
-}, testInfo) => {
-  const { row, writes } = await setup(page, "name_not_found");
-  await row.getByRole("button", { name: "Review PDF", exact: true }).click();
-  await selectReviewSection(page, "Documents");
-  const requests: unknown[] = [];
-  await page.route(
-    "**/api/legal-entity-documents/11111111-1111-4111-8111-111111111111/recheck",
-    (route) => {
-      requests.push(route.request().postDataJSON());
-      return route.fulfill({
-        status: 202,
-        json: {
-          version: 1,
-          provider: "tokenfolio",
-          runId: crypto.randomUUID(),
-          status: "queued",
+for (const problem of ["name_not_found", "limit_reached"] as const) {
+  test(
+    problem === "limit_reached"
+      ? "queues a targeted recheck after the previous reader reached its limit"
+      : "queues a targeted recheck for an older clean agreement with no legal name",
+    async ({ page }, testInfo) => {
+      const { row, writes } = await setup(page, problem);
+      await row
+        .getByRole("button", { name: "Review PDF", exact: true })
+        .click();
+      await selectReviewSection(page, "Documents");
+      const requests: unknown[] = [];
+      await page.route(
+        "**/api/legal-entity-documents/11111111-1111-4111-8111-111111111111/recheck",
+        (route) => {
+          requests.push(route.request().postDataJSON());
+          return route.fulfill({
+            status: 202,
+            json: {
+              version: 1,
+              provider: "tokenfolio",
+              runId: crypto.randomUUID(),
+              status: "queued",
+            },
+          });
         },
-      });
+      );
+      await expect(row).toContainText(
+        problem === "limit_reached"
+          ? "The earlier check reached its reading limit."
+          : "The earlier check found no exact vehicle name.",
+      );
+      if (problem === "limit_reached") await capture(page, testInfo, "missed");
+      await row.getByRole("button", { name: "Recheck agreement" }).click();
+      await expect(
+        row.getByRole("button", { name: "Check queued" }),
+      ).toBeDisabled();
+      await expect(row.getByText("View source progress")).toBeVisible();
+      expect(requests).toEqual([{ provider: "tokenfolio" }]);
+      expect(writes).toEqual([]);
+      await noOverflow(page);
+      if (problem === "limit_reached") await capture(page, testInfo, "recheck");
     },
   );
-  await expect(row).toContainText(
-    "The earlier check found no exact vehicle name.",
-  );
-  await capture(page, testInfo, "missed");
-  await row.getByRole("button", { name: "Recheck agreement" }).click();
-  await expect(
-    row.getByRole("button", { name: "Check queued" }),
-  ).toBeDisabled();
-  await expect(row.getByText("View source progress")).toBeVisible();
-  expect(requests).toEqual([{ provider: "tokenfolio" }]);
-  expect(writes).toEqual([]);
-  await noOverflow(page);
-  await capture(page, testInfo, "recheck");
-});
+}
 
 test("requires a choice between different interest classes of the same LLC", async ({
   page,
@@ -474,6 +487,9 @@ test("confirms the cited LLC without retyping its name or including the interest
   ).toBeChecked();
   await expect(resolver).toContainText("Interest class: Class B");
   await expect(resolver).toContainText("demo-subscription.pdf · page 4");
+  await expect(resolver).toContainText(
+    "Keel read only the first 150 pages. Check the full PDF before confirming.",
+  );
   await expect(resolver).toContainText(
     "Subscription accepted by: " + legalName + ", Class B",
   );

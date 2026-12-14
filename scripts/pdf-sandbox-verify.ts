@@ -206,6 +206,54 @@ async function main() {
         console.log(
           `PASS: 512-stream synthetic PDF scanned and exact name extracted (${(Date.now() - started).toString()} ms, ${manyStreams.length.toString()} input bytes)`,
         );
+        const quote = "Accepted by: Synthetic Atlas SPV LLC, Class B";
+        const subscription = [
+          quote,
+          "Management fee: 2%",
+          "Underlying Company: Synthetic Orchard Inc.",
+        ];
+        const long = await extractLegalNameFromPdf(
+          syntheticAgreementPdf(
+            ["Subscription Agreement"],
+            [
+              subscription,
+              ...Array.from({ length: 148 }, () => ["Attachment"]),
+              ["Accepted by: Synthetic Other LLC"],
+            ],
+          ),
+        );
+        const dense = await extractLegalNameFromPdf(
+          syntheticAgreementPdf(
+            ["Subscription Agreement"],
+            [
+              subscription,
+              ...Array.from({ length: 100 }, () =>
+                Array.from({ length: 86 }, () =>
+                  "Synthetic agreement dense page. ".repeat(8),
+                ),
+              ),
+            ],
+          ),
+        );
+        assert.equal(long.pageCount, 150);
+        assert.ok(dense.pageCount >= 2 && dense.pageCount < 102);
+        for (const prefix of [long, dense]) {
+          assert.equal(prefix.partial, true);
+          assert.equal(prefix.companyCitations, undefined);
+          assert.equal(prefix.economicsCitations, undefined);
+          assert.deepEqual(prefix.citations, [
+            {
+              role: "subscription_issuer",
+              legalName: "Synthetic Atlas SPV LLC",
+              interestClass: "Class B",
+              page: 2,
+              quote,
+            },
+          ]);
+        }
+        console.log(
+          "PASS: page and text limits retain only complete, reviewable issuer evidence",
+        );
         if (layoutDraft) {
           console.log(
             "LAYOUT DRAFT: the late embedded signature probe runs in full verification",

@@ -33,7 +33,7 @@ describe("agreement download boundary", () => {
       problem: "name_not_found",
       citations: [],
     };
-    for (const version of [1, 2, 3, 4, 5, 6, 7, 8])
+    for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9])
       expect(
         LegalDocumentExtractionSchema.safeParse({ ...extraction, version })
           .success,
@@ -52,7 +52,16 @@ describe("agreement download boundary", () => {
       citations: [citation],
     };
     expect(LegalDocumentExtractionSchema.safeParse(current).success).toBe(true);
+    const prefix = { ...current, version: 9, partial: true };
+    expect(LegalDocumentExtractionSchema.safeParse(prefix).success).toBe(true);
     for (const invalid of [
+      { ...prefix, version: 8 },
+      { ...prefix, economicsCitations: [] },
+      { ...prefix, companyCitations: [] },
+      {
+        ...prefix,
+        citations: [{ ...citation, role: "issuer", interestClass: undefined }],
+      },
       { ...current, version: 7 },
       { ...current, citations: [{ ...citation, interestClass: "Class C" }] },
       {
@@ -64,7 +73,7 @@ describe("agreement download boundary", () => {
         false,
       );
     expect(
-      LegalDocumentExtractionSchema.safeParse({ ...extraction, version: 9 })
+      LegalDocumentExtractionSchema.safeParse({ ...extraction, version: 10 })
         .success,
     ).toBe(false);
   });

@@ -281,7 +281,8 @@ function canRecheckMissedName(document: LegalNameDocumentReference) {
     document.provider !== undefined &&
     document.scan?.outcome === "clean" &&
     (document.extractorVersion ?? 0) < LEGAL_DOCUMENT_EXTRACTOR_VERSION &&
-    document.extractionProblem === "name_not_found"
+    (document.extractionProblem === "name_not_found" ||
+      document.extractionProblem === "limit_reached")
   );
 }
 
@@ -1557,11 +1558,14 @@ function EntityReviewWorkspace({
         {source.legalEntityNameEvidence.state === "unavailable" &&
           source.legalEntityNameEvidence.problem !== undefined && (
             <p>
-              {source.legalEntityNameEvidence.problem === "name_not_found" &&
+              {(source.legalEntityNameEvidence.problem === "name_not_found" ||
+                source.legalEntityNameEvidence.problem === "limit_reached") &&
               (documents ?? source.legalEntityNameEvidence.documents)?.some(
                 canRecheckMissedName,
               )
-                ? "The earlier check found no exact vehicle name. You can also enter the name and page from the PDF in Identity."
+                ? source.legalEntityNameEvidence.problem === "limit_reached"
+                  ? "The earlier check reached its reading limit. Recheck the agreement for a cited name or enter the name and page in Identity."
+                  : "The earlier check found no exact vehicle name. You can also enter the name and page from the PDF in Identity."
                 : LEGAL_DOCUMENT_PROBLEM_COPY[
                     source.legalEntityNameEvidence.problem
                   ]}

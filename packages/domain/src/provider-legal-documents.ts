@@ -13,7 +13,7 @@ export const MAX_LEGAL_DOCUMENTS_PER_POSITION = 6;
 export const MAX_LEGAL_DOCUMENTS_PER_RUN = 24;
 export const MAX_LEGAL_DOCUMENT_RUN_BYTES = 64 * 1024 * 1024;
 export const MAX_LEGAL_DOCUMENT_POSITION_BYTES = 16 * 1024 * 1024;
-export const LEGAL_DOCUMENT_EXTRACTOR_VERSION = 8;
+export const LEGAL_DOCUMENT_EXTRACTOR_VERSION = 9;
 export const MAX_LEGAL_NAME_CITATIONS_PER_DOCUMENT = 8;
 export const LEGAL_DOCUMENT_RECHECK_MS = 7 * 24 * 60 * 60 * 1_000;
 export const LEGAL_DOCUMENT_SCANNER_VERSION = 2;
@@ -217,9 +217,11 @@ export const LegalDocumentExtractionSchema = z
       z.literal(5),
       z.literal(6),
       z.literal(7),
+      z.literal(8),
       z.literal(LEGAL_DOCUMENT_EXTRACTOR_VERSION),
     ]),
     pageCount: z.number().int().min(0).max(MAX_LEGAL_DOCUMENT_PAGES),
+    partial: z.literal(true).optional(),
     problem: LegalDocumentProblemSchema.nullable(),
     citations: z
       .array(LegalDocumentCitationSchema)
@@ -249,6 +251,16 @@ export const LegalDocumentExtractionSchema = z
           : value.citations.length === 0;
     if (
       !validState ||
+      (value.partial &&
+        (value.version < 9 ||
+          value.citations.length === 0 ||
+          value.citations.some(
+            (citation) => citation.role !== "subscription_issuer",
+          ) ||
+          value.structure !== undefined ||
+          value.companyCitations !== undefined ||
+          value.economicsCitations !== undefined ||
+          value.economicsProblem !== undefined)) ||
       ((value.economicsCitations !== undefined ||
         value.economicsProblem !== undefined) &&
         (value.version < 6 ||
@@ -437,6 +449,12 @@ export const LegalNameDocumentReferenceSchema = z
     sha256: DigestSchema,
     page: z.number().int().min(1).max(MAX_LEGAL_DOCUMENT_PAGES).nullable(),
     quote: z.string().trim().min(1).max(2_000).nullable(),
+    partialPageCount: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_LEGAL_DOCUMENT_PAGES)
+      .optional(),
     // Optional for previously saved references; never infer names from quotes.
     citations: z
       .array(LegalDocumentCitationSchema)

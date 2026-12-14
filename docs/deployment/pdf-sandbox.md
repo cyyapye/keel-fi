@@ -39,6 +39,15 @@ extraction. Missing/unsafe infrastructure returns `extractor_unavailable`, with
 no unrestricted fallback. Existing holding capture can continue, and the
 legal-name gap remains explicit.
 
+Reader version 9 requests at most the first 150 pages. Poppler writes into an
+unnamed file in the container's bounded tmpfs. A file-size limit allows one
+overflow byte beyond 1 MiB. The reader discards that byte and the entire
+interrupted page before decoding. A complete-page prefix can supply cited LLC
+issuer choices for individual review only. No financial terms, underlying
+company evidence or automatic identity decision can come from a partial read. If
+there is no usable prefix, the agreement remains unresolved. A timeout, failed
+scan or invalid PDF never supplies a partial citation.
+
 Admission is separate from execution: at most eight requests (including the
 active request) wait for one daemon, for at most 120 seconds. The owner has a
 180-second lifetime before cancellation and bounded cleanup. Excess capacity,
@@ -226,6 +235,13 @@ image in use by another run.
 For a live update, build and verify using a candidate configuration path, not
 the active service configuration. Switch the service to that candidate only
 after verification passes. Keep the last verified configuration for rollback.
+
+For a reader-only change, build the Dockerfile's `reader` target on each agent's
+existing rootless socket. Stage its immutable image ID with the same socket and
+the existing verified probe and scanner bindings. Run the full isolation proof
+against that candidate under the service identity. Deploy the matching API
+first, then activate the verified reader and agent code together while idle. The
+scanner and its signature refresh schedule stay unchanged.
 
 Native CI prepares its own rootless daemon on a disposable GitHub-hosted VM.
 `scripts/ci-disposable-linux.py` uses VM-level privileges only for provisioning.

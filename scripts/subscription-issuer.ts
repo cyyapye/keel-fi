@@ -64,6 +64,7 @@ export function vehicleCitations(
   definitions: readonly LegalDocumentCitation[],
   titles: readonly LegalDocumentCitation[],
   companyNames: readonly string[],
+  partial = false,
 ) {
   const candidates: LegalDocumentCitation[] = [];
   const excluded = new Set(companyNames.map((name) => name.toLowerCase()));
@@ -157,6 +158,8 @@ export function vehicleCitations(
           propose(lines.slice(start, i).join(" "), start);
         }
       }
+      const cover = /^(.+?)(?: +[-–—])? +subscription agreement$/iu.exec(line);
+      if (cover && !definesParent) propose(cover[1]!);
       const accepted = acceptance.exec(line);
       if (accepted) {
         const rest = line
@@ -205,8 +208,15 @@ export function vehicleCitations(
       }
     }
   }
-  const primary =
+  const explicit =
     definitions.length > 0 || definesParent ? definitions : titles;
+  // A standalone LLC definition on an incomplete agreement is only an
+  // issuer proposal. Apply the same name and role exclusions as a heading.
+  const primary = partial
+    ? explicit.map(
+        (item) => issuer(item.legalName, item.quote, item.page) ?? item,
+      )
+    : explicit;
   // A governing-agreement title already recognized above retains its role.
   // A separate clause or a longer class-bearing excerpt is distinct.
   const recognized = new Set(primary.map((item) => item.quote));
