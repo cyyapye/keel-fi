@@ -324,6 +324,32 @@ test(
     await expect(livePreview.getByRole("meter")).toHaveCount(0);
     await targetValue.fill("36");
     await expect(saveVersion).toBeEnabled();
+    let releaseSave!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    const targets: number[] = [];
+    await page.route("**/api/goals", async (route) => {
+      targets.push(route.request().postDataJSON().targetValueInteger);
+      await pending;
+      await route.fulfill({ status: 204 });
+    });
+    await saveVersion.click();
+    try {
+      await expect(targetValue).toBeDisabled();
+      await expect(selector).toBeDisabled();
+      await expect(newGoalAction).toBeDisabled();
+      await expect(page.getByRole("button", { name: /Saving/ })).toBeDisabled();
+    } finally {
+      releaseSave();
+    }
+    await expect(page.getByText(/Saved as version 2/)).toBeVisible();
+    await expect(saveVersion).toBeDisabled();
+    await targetValue.fill("37");
+    await expect(page.getByText(/Saved as version/)).toHaveCount(0);
+    await saveVersion.click();
+    await expect(page.getByText(/Saved as version/)).toBeVisible();
+    expect(targets).toEqual([36, 37]);
     await selector.click();
     await page
       .getByRole("option", {

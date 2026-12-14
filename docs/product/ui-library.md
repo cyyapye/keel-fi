@@ -779,7 +779,9 @@ for those selects and the review note. Preparing a draft records the choices and
 shows them as text. Plan inputs shows unsaved edits and their effect on runway.
 Only Save plan changes the saved amounts and creates a forecast version. Keep a
 conflicting draft visible, disable saving and explain that Reset to latest plan
-discards the draft before reloading the saved values.
+discards the draft before reloading the saved values. Prevent a spending
+suggestion from replacing a conflicting draft. Label comparisons from a previous
+plan and disable loading them once the saved version has moved on.
 
 Use one ordered navigation row in Planning. Keep the save failure control with
 the goal editor. Show the observation date and period outside the captured
@@ -799,23 +801,24 @@ Keep the saved runway and target together in the walkthrough.
 `planning-walkthrough.tsx` uses Keel's goal hero, goal-edit grid, preview,
 scenario metrics and history rail within the journey-first catalogue shell. The
 local synthetic editor supports name, measure label, optional nonnegative
-safe-integer target in months, and required change note. It deliberately saves
-an immutable demonstration receipt; failure retains the draft for retry. The
-example keeps measured runway at 9 months. In the app and the walkthrough, use
-`GoalHeroContent` and `RunwayComparison` for the saved goal in Overview. Keep
-the metric and any target date visible. Goals uses the same comparison for the
-live draft, including on mobile. Pair Current and Target with an accessible,
-noninteractive meter. Below target, leave the remaining track muted. At the
-target, fill the whole track. Above target, size the track to the current
-months, mark the target with a vertical tick and stripe the extra months. Keep
-completion capped at 100% and show the exact number of months above or below
-target, or “Target met” at equality. Omit the meter and gap when current is
-unavailable or the target is blank, invalid or zero. Keep available values
-visible. Show corrections beside the affected inputs. Enable saving only for
-complete, valid drafts with a change note. Saving stays in Goals. Scenarios and
-History require explicit navigation. Scenario outputs remain fixed,
-timing-adjusted liquidity is not cash in hand, and no forecast calculation,
-scenario editor, restore or product write is added. State lives only in the
-mounted fixture; cold deep links start at baseline. No APIs, storage or
-credentials are involved. Shared controls are reused unchanged. Other journeys,
-full-row links and inline Source treatments remain.
+safe-integer target in months, and required change note. It deliberately saves a
+new version on each successful edit. Retain earlier versions in Forecast History
+and keep the draft for retry after a failure. Lock the goal and plan editors
+during their respective saves. The example keeps measured runway at 9 months. In
+the app and the walkthrough, use `GoalHeroContent` and `RunwayComparison` for
+the saved goal in Overview. Keep the metric and any target date visible. Goals
+uses the same comparison for the live draft, including on mobile. Pair Current
+and Target with an accessible, noninteractive meter. Below target, leave the
+remaining track muted. At the target, fill the whole track. Above target, size
+the track to the current months, mark the target with a vertical tick and stripe
+the extra months. Keep completion capped at 100% and show the exact number of
+months above or below target, or “Target met” at equality. Omit the meter and
+gap when current is unavailable or the target is blank, invalid or zero. Keep
+available values visible. Show corrections beside the affected inputs. Enable
+saving only for complete, valid drafts with a change note. Saving stays in
+Goals. Scenarios and History require explicit navigation. Scenario outputs
+remain fixed, timing-adjusted liquidity is not cash in hand, and no forecast
+calculation, scenario editor, restore or product write is added. State lives
+only in the mounted fixture; cold deep links start at baseline. No APIs, storage
+or credentials are involved. Shared controls are reused unchanged. Other
+journeys, full-row links and inline Source treatments remain.

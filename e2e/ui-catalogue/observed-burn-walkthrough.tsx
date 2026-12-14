@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { ObservedCashFlow } from "../../apps/web/src/ObservedCashFlow";
 import { PlanActualMonitoring } from "../../apps/web/src/PlanActualMonitoring";
 import { PlanInputsEditor } from "../../apps/web/src/PlanInputsEditor";
-import type { CashFlowPlanSuggestion } from "../../packages/domain/src/index";
+import { usePlanDraft } from "../../apps/web/src/use-plan-draft";
 import { createObservedBurnExample } from "./observed-burn-fixture";
 
 export function ObservedBurnWalkthrough() {
@@ -16,18 +16,13 @@ export function ObservedBurnWalkthrough() {
   const [screen, setScreen] = useState<"august" | "overview" | "november">(
     "august",
   );
-  const [suggestion, setSuggestion] = useState<CashFlowPlanSuggestion | null>(
-    null,
-  );
-  const [suggestionVersion, setSuggestionVersion] = useState(0);
-  const [saves, setSaves] = useState(0);
+  const planDraft = usePlanDraft();
   const screenRegion = useRef<HTMLElement>(null);
   useEffect(() => {
     if (screen !== "august") screenRegion.current?.focus();
   }, [screen]);
   const laterOverview = () => {
     example.openLaterObservation();
-    setSuggestion(null);
     setScreen("overview");
   };
   const overview = screen === "overview";
@@ -95,25 +90,15 @@ export function ObservedBurnWalkthrough() {
               {example.hasProposal() && (
                 /* @journey-screen observed-burn | Review spending */
                 <ObservedCashFlow
-                  lastLoadedProposalId={suggestion?.proposalId}
+                  planDraft={planDraft}
                   requests={example.cashFlowRequests}
-                  reloadKey={saves}
-                  onPreparePlanDraft={(next) => {
-                    setSuggestion(next);
-                    setSuggestionVersion((version) => version + 1);
-                  }}
                 />
               )}
               {/* @journey observed-burn | Edit or save the draft */}
               <PlanInputsEditor
                 requests={example.planRequests}
-                suggestion={suggestion}
-                suggestionVersion={suggestionVersion}
-                onSaved={() => {
-                  setSuggestion(null);
-                  setSaves((count) => count + 1);
-                  return Promise.resolve();
-                }}
+                planDraft={planDraft}
+                onSaved={() => Promise.resolve()}
               />
             </>
           )}

@@ -60,7 +60,6 @@ import {
   type CashAccountIdentityCandidate,
   type CashAccountIdentityDecision,
   type CashBalanceProposal,
-  type CashFlowPlanSuggestion,
   type EvidenceInboxItem,
   type Goal,
   type GoalDraftInput,
@@ -227,6 +226,7 @@ import { ScenariosHeader } from "./ScenariosHeader";
 import { ObservedCashFlow } from "./ObservedCashFlow";
 import { PlanActualMonitoring } from "./PlanActualMonitoring";
 import { PlanInputsEditor } from "./PlanInputsEditor";
+import { usePlanDraft } from "./use-plan-draft";
 import type { PortfolioSnapshotDrilldown } from "./PortfolioSnapshot";
 import { ErrorBoundary, PortfolioRecovery } from "./AppRecovery";
 import {
@@ -1355,8 +1355,9 @@ function Goals({
     setSaveMessage(null);
   };
 
+  const saving = saveState === "saving";
   const canSave =
-    saveState !== "saving" &&
+    !saving &&
     saveState !== "saved" &&
     previewInput !== null &&
     preview !== null &&
@@ -1414,7 +1415,10 @@ function Goals({
         <Panel
           action={
             selectedGoal === null ? undefined : (
-              <TextLink onClick={() => chooseTemplate("custom")}>
+              <TextLink
+                disabled={saving}
+                onClick={() => chooseTemplate("custom")}
+              >
                 New goal +
               </TextLink>
             )
@@ -1424,6 +1428,7 @@ function Goals({
           eyebrow="Goals"
         >
           <Select
+            disabled={saving}
             items={goalOptions}
             onValueChange={(value) => {
               if (typeof value !== "string") return;
@@ -1479,6 +1484,7 @@ function Goals({
                   Object.keys(templateLabels) as GoalDraftInput["templateKey"][]
                 ).map((templateKey) => (
                   <Button
+                    disabled={saving}
                     aria-pressed={form.templateKey === templateKey}
                     key={templateKey}
                     onClick={() => chooseTemplate(templateKey)}
@@ -1499,6 +1505,7 @@ function Goals({
                     <Badge tone="positive">Primary</Badge>
                   ) : (
                     <Button
+                      disabled={saving}
                       aria-pressed={form.makePrimary}
                       onClick={() =>
                         updateForm("makePrimary", !form.makePrimary)
@@ -1530,6 +1537,7 @@ function Goals({
                   >
                     {(props) => (
                       <Input
+                        disabled={saving}
                         {...props}
                         maxLength={120}
                         onChange={(event) =>
@@ -1550,6 +1558,7 @@ function Goals({
                   >
                     {(props) => (
                       <Input
+                        disabled={saving}
                         {...props}
                         maxLength={120}
                         onChange={(event) =>
@@ -1573,6 +1582,7 @@ function Goals({
                   >
                     {(props) => (
                       <Select
+                        disabled={saving}
                         items={GOAL_UNIT_OPTIONS}
                         onValueChange={(value) => {
                           if (
@@ -1611,6 +1621,7 @@ function Goals({
                         }
                       >
                         <Input
+                          disabled={saving}
                           {...props}
                           inputMode={
                             form.targetUnit === "minor_units"
@@ -1638,6 +1649,7 @@ function Goals({
                         }
                       >
                         <Input
+                          disabled={saving}
                           {...props}
                           inputMode={
                             form.targetUnit === "minor_units"
@@ -1654,6 +1666,7 @@ function Goals({
                   </Field>
                   <Field label="Target date · optional" variant="filled">
                     <DatePicker
+                      disabled={saving}
                       aria-label="Target date"
                       onValueChange={(value) => updateForm("targetDate", value)}
                       value={form.targetDate}
@@ -1671,6 +1684,7 @@ function Goals({
                   >
                     {(props) => (
                       <Input
+                        disabled={saving}
                         {...props}
                         maxLength={500}
                         onChange={(event) =>
@@ -8010,10 +8024,7 @@ function Scenarios({
     "idle" | "saving" | "saved" | "error"
   >("idle");
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
-  const [planSuggestion, setPlanSuggestion] =
-    useState<CashFlowPlanSuggestion | null>(null);
-  const [planSuggestionVersion, setPlanSuggestionVersion] = useState(0);
-  const [cashFlowReloadKey, setCashFlowReloadKey] = useState(0);
+  const planDraft = usePlanDraft();
   const selected =
     data.scenarios.find((scenario) => scenario.id === selectedId) ??
     data.scenarios.find((scenario) => scenario.name === "FI Underwriting") ??
@@ -8177,24 +8188,8 @@ function Scenarios({
         }
       />
 
-      <ObservedCashFlow
-        lastLoadedProposalId={planSuggestion?.proposalId}
-        onPreparePlanDraft={(suggestion) => {
-          setPlanSuggestion(suggestion);
-          setPlanSuggestionVersion((current) => current + 1);
-        }}
-        reloadKey={cashFlowReloadKey}
-      />
-
-      <PlanInputsEditor
-        onSaved={async () => {
-          await onPlanSaved();
-          setPlanSuggestion(null);
-          setCashFlowReloadKey((current) => current + 1);
-        }}
-        suggestion={planSuggestion}
-        suggestionVersion={planSuggestionVersion}
-      />
+      <ObservedCashFlow planDraft={planDraft} />
+      <PlanInputsEditor planDraft={planDraft} onSaved={onPlanSaved} />
 
       <Tabs
         className="scenario-workspace"

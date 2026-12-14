@@ -1901,6 +1901,26 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
   await expect(page.getByText("Unsaved draft", { exact: true })).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(/planning-scenario$/);
+  await navigation.getByRole("link", { name: "Goals", exact: true }).click();
+  await target.fill("8");
+  await page
+    .getByLabel("What changed", { exact: true })
+    .fill("Shorter reserve");
+  await save.click();
+  await expect(page.getByText("Version 3", { exact: true })).toBeVisible();
+  await navigation
+    .getByRole("link", { name: "Forecast History", exact: true })
+    .click();
+  await expect(
+    page.getByRole("article").getByRole("heading", { level: 2 }),
+  ).toHaveText([
+    /Demo updated goal.*Version 3/,
+    /Demo updated goal.*Version 2/,
+    /Demo reserve goal.*Version 1/,
+  ]);
+  await expect(
+    page.getByText("Synthetic rename", { exact: true }),
+  ).toBeVisible();
   expect(writes).toEqual([]);
   expect(
     await page.evaluate(
@@ -2085,6 +2105,12 @@ test("Planning target meter preserves measured runway, saved readback and scenar
   await nav
     .getByRole("link", { name: "Forecast History", exact: true })
     .click();
+  const savedEntry = page.getByRole("article").filter({
+    has: page.getByRole("heading", {
+      name: "Demo reserve goal · Version 2",
+      exact: true,
+    }),
+  });
   for (const value of [
     "Demo runway",
     "9 months",
@@ -2092,7 +2118,7 @@ test("Planning target meter preserves measured runway, saved readback and scenar
     "$50,000",
     "Unchanged",
   ]) {
-    await expect(page.getByText(value, { exact: true })).toBeVisible();
+    await expect(savedEntry.getByText(value, { exact: true })).toBeVisible();
   }
   await nav.getByRole("link", { name: "Scenarios", exact: true }).click();
   await expect(

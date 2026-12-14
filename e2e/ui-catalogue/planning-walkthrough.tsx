@@ -47,12 +47,16 @@ export function PlanningWalkthrough({
         : undefined;
   const [note, Q] = useState("");
   const [saved, S] = useState(false);
-  const [receipt, R] = useState<{
-    name: string;
-    note: string;
-    metric: string;
-    target: number | null;
-  } | null>(null);
+  const [versions, setVersions] = useState<
+    Array<{
+      name: string;
+      note: string;
+      metric: string;
+      target: number | null;
+    }>
+  >([]);
+  const receipt = versions[0];
+  const version = versions.length + 1;
   const [error, E] = useState("");
   const [fail, F] = useState(false);
   const [busy, B] = useState(false);
@@ -83,7 +87,10 @@ export function PlanningWalkthrough({
         E("Couldn’t save this goal. Try again.");
       } else {
         S(true);
-        R({ name, note, metric: metric.trim(), target: parsedTarget });
+        setVersions((previous) => [
+          { name, note, metric: metric.trim(), target: parsedTarget },
+          ...previous,
+        ]);
       }
     }, 350);
   };
@@ -111,7 +118,7 @@ export function PlanningWalkthrough({
                 T("12");
                 Q("");
                 S(false);
-                R(null);
+                setVersions([]);
                 E("");
                 F(false);
                 go("planning-overview");
@@ -132,7 +139,7 @@ export function PlanningWalkthrough({
             <>
               <section className="hero">
                 <GoalHeroContent
-                  eyebrow={"Primary goal · saved plan v" + (receipt ? 2 : 1)}
+                  eyebrow={"Primary goal · saved plan v" + version}
                   name={receipt?.name || "Demo reserve goal"}
                   description={receipt?.metric || "Protected runway"}
                   onEdit={() => go("planning-goal")}
@@ -159,11 +166,7 @@ export function PlanningWalkthrough({
                   <Panel
                     className="goal-form__panel"
                     eyebrow={
-                      saved
-                        ? "Version 2"
-                        : receipt
-                          ? "Editing v2"
-                          : "Editing v1"
+                      saved ? `Version ${version}` : `Editing v${version}`
                     }
                     title={saved ? "Goal details" : "Create a new version"}
                     action={<Badge tone="positive">Primary</Badge>}
@@ -337,29 +340,37 @@ export function PlanningWalkthrough({
               <PageHeader eyebrow="Saved decisions" title="Forecast History" />
               <Panel>
                 <div className="history-list">
-                  <ForecastHistoryEntry
-                    version={receipt ? 2 : 1}
-                    name={receipt?.name || "Demo reserve goal"}
-                    change={receipt?.note || "Starting plan"}
-                    p50Minor={medianMinor}
-                    priorP50Minor={receipt ? medianMinor : null}
-                  >
-                    {receipt && (
+                  {versions.map((entry, index) => (
+                    <ForecastHistoryEntry
+                      key={version - index}
+                      version={version - index}
+                      name={entry.name}
+                      change={entry.note}
+                      p50Minor={medianMinor}
+                      priorP50Minor={medianMinor}
+                    >
                       <Stat
                         as="div"
                         variant="financial"
-                        label={receipt.metric}
+                        label={entry.metric}
                         value={`${measured} months`}
                         detail={
-                          receipt.target === null
+                          entry.target === null
                             ? "No target set"
-                            : receipt.target < measured
-                              ? `Above ${receipt.target}-month target`
-                              : `${runwayProgressPercent(measured, receipt.target)}% of ${receipt.target}-month target`
+                            : entry.target < measured
+                              ? `Above ${entry.target}-month target`
+                              : `${runwayProgressPercent(measured, entry.target)}% of ${entry.target}-month target`
                         }
                       />
-                    )}
-                  </ForecastHistoryEntry>
+                    </ForecastHistoryEntry>
+                  ))}
+                  <ForecastHistoryEntry
+                    version={1}
+                    name="Demo reserve goal"
+                    change="Starting plan"
+                    p50Minor={medianMinor}
+                    priorP50Minor={null}
+                  />
                 </div>
               </Panel>
             </Screen>

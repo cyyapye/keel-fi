@@ -2,7 +2,6 @@ import {
   addMinorUnits,
   subtractMinorUnits,
   createCashFlowComparison,
-  type CashFlowPlanSuggestion,
   type CashFlowProposal,
   type CashFlowState,
   type CashFlowTreatment,
@@ -33,6 +32,7 @@ import {
   reviewCashFlow,
   syncCashFlow,
 } from "./api";
+import type { usePlanDraft } from "./use-plan-draft";
 import { formatCompactCurrency, formatDate } from "./format";
 
 const treatmentLabels: Record<CashFlowTreatment, string> = {
@@ -177,16 +177,23 @@ const defaultRequests = {
 };
 
 export function ObservedCashFlow({
-  lastLoadedProposalId,
+  planDraft,
   requests = defaultRequests,
-  onPreparePlanDraft,
-  reloadKey,
 }: {
-  lastLoadedProposalId: string | undefined;
+  planDraft: ReturnType<typeof usePlanDraft>;
   requests?: typeof defaultRequests;
-  onPreparePlanDraft: (suggestion: CashFlowPlanSuggestion) => void;
-  reloadKey: number;
 }) {
+  const {
+    plan,
+    reviewing,
+    setReviewing,
+    locked,
+    loadSuggestion,
+    lastLoadedProposalId,
+    reloadKey,
+    cashFlowRevision,
+    saveState,
+  } = planDraft;
   const [state, setState] = useState<CashFlowState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [workingConnection, setWorkingConnection] = useState<string | null>(
@@ -200,7 +207,6 @@ export function ObservedCashFlow({
     Record<string, CashFlowTreatment>
   >({});
   const [changeNote, setChangeNote] = useState("Reviewed observed burn.");
-  const [reviewing, setReviewing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -226,10 +232,19 @@ export function ObservedCashFlow({
       }
     });
     return () => controller.abort();
-  }, [reloadKey, refresh]);
+  }, [reloadKey, cashFlowRevision, refresh]);
 
   const proposal = state?.pendingProposals[0] ?? null;
 
+  const outdated =
+    proposal !== null &&
+    plan !== null &&
+    (proposal.planning.baseCashFlowPlanId !== plan.baseCashFlowPlanId ||
+      proposal.planning.baseForecastSnapshotId !==
+        plan.baseForecastSnapshotId ||
+      proposal.planning.baseForecastSnapshotVersion !==
+        plan.baseForecastSnapshotVersion);
+  const blocked = locked || outdated || reviewing;
   const comparison = useMemo(
     () => (proposal === null ? null : draftComparison(proposal, treatments)),
     [proposal, treatments],
@@ -262,7 +277,7 @@ export function ObservedCashFlow({
   };
 
   const review = async () => {
-    if (proposal === null) {
+    if (proposal === null || blocked) {
       return;
     }
     setReviewing(true);
@@ -282,7 +297,7 @@ export function ObservedCashFlow({
           "Review complete. The current burn plan remains reasonable.",
         );
       } else {
-        onPreparePlanDraft(result.planSuggestion);
+        loadSuggestion(result.planSuggestion);
         setState(await requests.loadCashFlow());
       }
     } catch (error: unknown) {
@@ -367,6 +382,8 @@ export function ObservedCashFlow({
       comparison.proposedBusinessBurnMonthlyMinor,
     );
     const readyForPlan = proposal.status === "ready_for_plan";
+    const conflict = saveState === "conflict";
+    const source = outdated || conflict ? "Prior" : "Current";
     const stage = readyForPlan ? "Reviewed" : "Proposed";
     const wasLoaded = proposal.id === lastLoadedProposalId;
     const exclusions = excludedTransactions(proposal);
@@ -377,8 +394,16 @@ export function ObservedCashFlow({
     return (
       <Panel
         action={
-          <Badge tone={readyForPlan ? "positive" : "warning"}>
-            {readyForPlan ? "Plan draft ready" : "Review needed"}
+          <Badge
+            tone={
+              readyForPlan && !outdated && !conflict ? "positive" : "warning"
+            }
+          >
+            {outdated || conflict
+              ? "Plan changed"
+              : readyForPlan
+                ? "Plan draft ready"
+                : "Review needed"}
           </Badge>
         }
         className="cash-flow cash-flow-review"
@@ -392,7 +417,7 @@ export function ObservedCashFlow({
           <div>
             <Text variant="supporting">Monthly burn</Text>
             <ValueChange
-              beforeLabel="Current monthly burn"
+              beforeLabel={source + " monthly burn"}
               before={spendingAmount(currentTotal)}
               afterLabel={stage + " monthly burn"}
               after={spendingAmount(proposedTotal)}
@@ -401,7 +426,7 @@ export function ObservedCashFlow({
           <div>
             <Text variant="supporting">Protected runway</Text>
             <ValueChange
-              beforeLabel="Current protected runway"
+              beforeLabel={source + " protected runway"}
               before={runway(currentTotal, comparison.currentRunwayMonths)}
               afterLabel={stage + " protected runway"}
               after={runway(proposedTotal, comparison.proposedRunwayMonths)}
@@ -521,11 +546,15 @@ export function ObservedCashFlow({
           </Field>
         )}
         <p className="cash-flow__trust">
-          {readyForPlan
-            ? wasLoaded
-              ? "Reloading the draft replaces any edits in Plan inputs below."
-              : "Loading the draft replaces edits in Plan inputs."
-            : "Preparing a draft records your choices. Your plan changes only when you select Save plan."}
+          {conflict
+            ? "Reset to the latest plan below before loading another draft."
+            : outdated
+              ? `This comparison uses forecast version ${proposal.planning.baseForecastSnapshotVersion}. It can’t replace the latest plan.`
+              : readyForPlan
+                ? wasLoaded
+                  ? "Reloading the draft replaces any edits in Plan inputs below."
+                  : "Loading the draft replaces edits in Plan inputs."
+                : "Preparing a draft records your choices. Your plan changes only when you select Save plan."}
         </p>
         {actionError !== null && (
           <FormMessage tone="error">{actionError}</FormMessage>
@@ -538,10 +567,10 @@ export function ObservedCashFlow({
         >
           {readyForPlan ? (
             <Button
-              disabled={proposal.planSuggestion === null}
+              disabled={blocked || proposal.planSuggestion === null}
               onClick={() => {
                 if (proposal.planSuggestion !== null) {
-                  onPreparePlanDraft(proposal.planSuggestion);
+                  loadSuggestion(proposal.planSuggestion);
                   setMessage(null);
                 }
               }}
@@ -551,7 +580,7 @@ export function ObservedCashFlow({
             </Button>
           ) : (
             <Button
-              disabled={reviewing || changeNote.trim().length === 0}
+              disabled={blocked || changeNote.trim().length === 0}
               onClick={() => void review()}
               tone="primary"
             >

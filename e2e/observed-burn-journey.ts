@@ -147,20 +147,15 @@ export async function expectEditedBurnDraftKeepsItsOwnVersion(page: Page) {
   await expect(page.getByText(/Compare burn uses version 3/)).toContainText(
     "current saved version 4",
   );
-  await flow.getByRole("button", { name: "Load plan draft" }).click();
-  await expect(household).toHaveValue("5,000");
-  await save.click();
   await expect(
-    editor.getByText(
-      "This spending draft uses an older plan. Your draft is still here. Reset to discard it and load the latest plan.",
-    ),
+    flow.getByRole("button", { name: "Load plan draft" }),
+  ).toBeDisabled();
+  await expect(
+    flow.getByText("Prior monthly burn", { exact: true }),
   ).toBeVisible();
+  await expect(flow).toContainText("This comparison uses forecast version 3");
   await expect(editor.getByText("Version 4", { exact: true })).toBeVisible();
   await expect(save).toBeDisabled();
-  await expect(household).toHaveValue("5,000");
-  await editor
-    .getByRole("button", { name: "Reset to latest plan", exact: true })
-    .click();
   await expect(household).toHaveValue("5,100");
 
   await page.reload();
