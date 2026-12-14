@@ -340,8 +340,10 @@ export async function extractLegalNameFromPdf(
   try {
     const { pageCount, text, problem } = await readPdfInSandbox(bytes);
     if (problem !== null && pageCount === 0) return failed(problem);
-    const pages = text.split("\f");
-    if (pages.at(-1)?.trim() === "") pages.pop();
+    // The generic sandbox also transports probe messages. For a real PDF
+    // every page, including the last one, requires Poppler's page terminator.
+    if (!text.endsWith("\f")) return failed("unreadable");
+    const pages = text.slice(0, -1).split("\f");
     if (pages.length !== pageCount) return failed("unreadable");
     return extractLegalNameFromPages(pages, problem === "limit_reached");
   } catch (error) {

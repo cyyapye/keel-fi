@@ -294,10 +294,16 @@ describe("PDF sandbox policy", () => {
   });
   it("validates text output, errors, page counts and decoded byte budgets", () => {
     expect(SandboxTextSchema.parse(success)).toEqual(success);
+    expect(
+      SandboxTextSchema.safeParse({ ...success, problem: "limit_reached" })
+        .success,
+    ).toBe(true);
     for (const change of [
       { pageCount: 151 },
       { pageCount: 0 },
       { problem: "unreadable" },
+      { problem: "limit_reached", text: "truncated name" },
+      { problem: "limit_reached", pageCount: 2 },
       { text: "a".repeat(1024 * 1024 + 1) },
       { execute: "unexpected" },
     ])

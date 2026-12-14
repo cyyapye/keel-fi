@@ -48,25 +48,28 @@ def main():
             boundary.respond("limit_reached")
             return
         info = raw_info.decode("utf-8", errors="strict")
-        match = re.search(r"^Pages:\s+(\d+)\s*$", info, re.MULTILINE)
-        pages = int(match[1]) if match else 0
+        counts = re.findall(r"^Pages:([^\r\n]*)", info, re.MULTILINE)
+        pages = int(counts[0]) if len(counts) == 1 and counts[0].strip().isdecimal() else 0
         if pages < 1 or re.search(r"^Encrypted:\s+yes\b", info, re.MULTILINE):
             boundary.respond("unreadable")
             return
-        count = min(pages, MAX_PAGES)
+        requested = min(pages, MAX_PAGES)
         data = poppler("pdftotext", [
-            "-f", "1", "-l", str(count), "-layout", "-enc", "UTF-8", "-", "-"
+            "-f", "1", "-l", str(requested), "-layout", "-enc", "UTF-8", "-", "-"
         ])
-        if len(data) > MAX_TEXT:
+        overflow = len(data) > MAX_TEXT
+        if overflow:
             # Discard the whole interrupted page, including any cut-off name.
             data = data[:data.rfind(b"\f", 0, MAX_TEXT) + 1]
-            count = data.count(b"\f")
-        if count > MAX_PAGES or data.count(b"\f") != count:
+        retained = data.count(b"\f")
+        if (overflow and retained >= requested) or (
+            not overflow and (retained != requested or not data.endswith(b"\f"))
+        ):
             boundary.respond("unreadable")
             return
         boundary.respond(
-            problem="limit_reached" if count < pages else None,
-            page_count=count, text=data.decode("utf-8", errors="strict"),
+            problem="limit_reached" if retained < pages else None,
+            page_count=retained, text=data.decode("utf-8", errors="strict"),
         )
     except (subprocess.SubprocessError, UnicodeError, ValueError):
         boundary.respond("unreadable")
