@@ -87,9 +87,10 @@ function failed(
 // source. New templates need a synthetic positive AND role-confusion regression.
 export function extractLegalNameFromPages(
   pages: readonly string[],
+  partial = false,
 ): LegalDocumentExtraction {
   if (pages.length === 0 || pages.every((page) => compact(page).length === 0))
-    return failed("unreadable");
+    return failed(partial ? "limit_reached" : "unreadable");
   if (
     pages.length > MAX_LEGAL_DOCUMENT_PAGES ||
     Buffer.byteLength(pages.join("")) > MAX_LEGAL_DOCUMENT_TEXT_BYTES
@@ -100,11 +101,13 @@ export function extractLegalNameFromPages(
     LegalDocumentExtraction["companyCitations"]
   > = [];
   const titles: LegalDocumentCitation[] = [];
-  const economicsCitations = pages.flatMap((text, index) =>
-    text
-      .split(/\r?\n/u)
-      .flatMap((line) => agreementEconomicsLine(line, index + 1)),
-  );
+  const economicsCitations = partial
+    ? []
+    : pages.flatMap((text, index) =>
+        text
+          .split(/\r?\n/u)
+          .flatMap((line) => agreementEconomicsLine(line, index + 1)),
+      );
   if (economicsCitations.length > MAX_ECONOMICS_CITATIONS)
     return failed("limit_reached", pages.length);
   const economics = {
@@ -226,13 +229,15 @@ export function extractLegalNameFromPages(
       ]),
     ).values(),
   ];
-  if (companies.length > 8) return failed("limit_reached", pages.length);
+  if (!partial && companies.length > 8)
+    return failed("limit_reached", pages.length);
   // A compartment represented by another company is not evidence that the
   // investor owns that representative's LLC interests. Never substitute it.
   const structurePage = pages.findIndex((page) =>
     /as (?:a )?compartment of and duly represented by/iu.test(compact(page)),
   );
   if (structurePage >= 0) {
+    if (partial) return failed("limit_reached", pages.length);
     const text = pages[structurePage] ?? "";
     // Recognize the explicit party clause only. Never promote an arbitrary
     // LLC elsewhere on the page or the representative to the invested vehicle.
@@ -291,7 +296,16 @@ export function extractLegalNameFromPages(
     definitions,
     titles,
     companies.map((item) => item.companyName),
+    partial,
   );
+  // A bounded prefix cannot establish complete financial terms or resolve an
+  // identity automatically. Keep only a complete set of review-only claims.
+  if (
+    partial &&
+    (citations.length === 0 ||
+      citations.some((item) => item.role !== "subscription_issuer"))
+  )
+    return failed("limit_reached", pages.length);
   if (citations.length === 0)
     return {
       ...failed("name_not_found", pages.length),
@@ -310,8 +324,9 @@ export function extractLegalNameFromPages(
         ? "conflicting"
         : null,
     citations,
-    companyCitations: companies,
-    ...economics,
+    ...(partial
+      ? { partial: true }
+      : { companyCitations: companies, ...economics }),
   });
 }
 
@@ -324,11 +339,13 @@ export async function extractLegalNameFromPdf(
     return failed("unreadable");
   try {
     const { pageCount, text, problem } = await readPdfInSandbox(bytes);
-    if (problem !== null) return failed(problem);
-    const pages = text.split("\f");
-    if (pages.at(-1)?.trim() === "") pages.pop();
+    if (problem !== null && pageCount === 0) return failed(problem);
+    // The generic sandbox also transports probe messages. For a real PDF
+    // every page, including the last one, requires Poppler's page terminator.
+    if (!text.endsWith("\f")) return failed("unreadable");
+    const pages = text.slice(0, -1).split("\f");
     if (pages.length !== pageCount) return failed("unreadable");
-    return extractLegalNameFromPages(pages);
+    return extractLegalNameFromPages(pages, problem === "limit_reached");
   } catch (error) {
     return failed(
       error instanceof PdfSandboxError ? error.problem : "unreadable",

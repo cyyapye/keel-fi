@@ -321,6 +321,12 @@ PDF and record new evidence without replacing a prior review decision. Verify
 the new citation in **Review PDF**, then confirm the name to include the vehicle
 in the current inventory and counsel export.
 
+Version 9 extends the same flow to earlier clean documents that reached the
+reader limit. Deploy the [updated reader](pdf-sandbox.md) with the agents. If
+only a prefix was readable, **Review PDF** reports how many complete pages were
+checked. Compare the cited page with the full agreement. The prefix cannot
+supply fees or a company mapping, and no name is accepted automatically.
+
 The Linux service checks for queued work every minute; D1 still determines when
 daily or weekly portfolio captures are due. A queued update does not need a
 service restart. This adds at most 1,440 bounded lease checks per provider per

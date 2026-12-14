@@ -13,6 +13,7 @@ import {
   LegalDocumentScanSchema,
   LEGAL_DOCUMENT_SCANNER_VERSION,
   MAX_LEGAL_DOCUMENT_BYTES,
+  MAX_LEGAL_DOCUMENT_PAGES,
 } from "../packages/domain/src/provider-legal-documents";
 
 export const PDF_SANDBOX_MEMORY = 256 * 1024 * 1024;
@@ -392,7 +393,7 @@ export function dockerCommand(
 
 export const SandboxTextSchema = z
   .object({
-    pageCount: z.number().int().min(0).max(150),
+    pageCount: z.number().int().min(0).max(MAX_LEGAL_DOCUMENT_PAGES),
     problem: z.enum(["unreadable", "limit_reached"]).nullable(),
     text: z
       .string()
@@ -401,11 +402,15 @@ export const SandboxTextSchema = z
       ),
   })
   .strict()
-  .refine((value) =>
-    value.problem === null
-      ? value.pageCount > 0
-      : value.pageCount === 0 && value.text === "",
-  );
+  .refine(({ problem, pageCount, text }) => {
+    if (problem === null) return pageCount > 0;
+    if (pageCount === 0) return text === "";
+    return (
+      problem === "limit_reached" &&
+      text.endsWith("\f") &&
+      text.split("\f").length === pageCount + 1
+    );
+  });
 
 async function removeSandbox(command: SandboxCommand, name: string) {
   // Killing the docker client alone leaves the PDF process alive. Remove the

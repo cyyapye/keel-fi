@@ -337,7 +337,8 @@ for (const provider of ["sydecar", "tokenfolio"] as const) {
           extraction: {
             ...document.extraction,
             version: 7,
-            problem: "name_not_found",
+            problem:
+              provider === "tokenfolio" ? "limit_reached" : "name_not_found",
             citations: [],
           },
         })),
@@ -348,7 +349,7 @@ for (const provider of ["sydecar", "tokenfolio"] as const) {
     expect(downloads).toBe(2);
     expect(scans).toBe(1); // A current clean scan can feed a newer extractor.
     expect(saved.at(-1)?.documents[0]?.extraction).toMatchObject({
-      version: 8,
+      version: 9,
       problem: null,
       citations: [
         {

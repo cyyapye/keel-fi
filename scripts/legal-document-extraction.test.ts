@@ -13,6 +13,7 @@ describe("local legal document extraction", () => {
       "SUBSCRIPTION AGREEMENT\nClass B Interests of\n" + name,
       "Subscription Agreement\nFOR\n" + name + "\nClass B",
       name + ", Class B\nSUBSCRIPTION AGREEMENT",
+      name + ", Class B Subscription Agreement",
       "ACCEPTED AND AGREED TO:\n" + name + ", Class B",
       "Execution Page\nCompany: " + name + " (Class B)",
       "Subscription Agreement\n" +
@@ -357,7 +358,7 @@ describe("local legal document extraction", () => {
       const prefix = ending === "Parent" ? "under the Parent" : "under the";
       const definition = `“Fund”: ${name}, established as a Series ${prefix}\n${nextLine}`;
       expect(extractLegalNameFromPages([definition])).toMatchObject({
-        version: 8,
+        version: 9,
         problem: null,
         citations: [
           {
@@ -406,6 +407,26 @@ describe("local legal document extraction", () => {
     },
   );
   it("keeps scans and safety limits explicit", async () => {
+    for (const page of [
+      "Issuer: Synthetic Atlas, a Series of Synthetic Parent LLC",
+      "Management fee: 2%",
+      "Administrator: Synthetic Other LLC",
+      "Synthetic Manager LLC Subscription Agreement",
+    ])
+      expect(extractLegalNameFromPages([page], true)).toMatchObject({
+        problem: "limit_reached",
+        citations: [],
+      });
+    for (const page of [
+      "Issuer: Synthetic Atlas SPV LLC",
+      "Operating Agreement\nOF\nSynthetic Atlas SPV LLC",
+    ])
+      expect(extractLegalNameFromPages([page], true)).toMatchObject({
+        partial: true,
+        citations: [
+          { role: "subscription_issuer", legalName: "Synthetic Atlas SPV LLC" },
+        ],
+      });
     expect(extractLegalNameFromPages([" "])).toMatchObject({
       problem: "unreadable",
     });

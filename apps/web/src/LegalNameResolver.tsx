@@ -258,6 +258,14 @@ export function LegalNameResolver({
                 {citation.page}
               </span>
               <q>{citation.quote}</q>
+              {document.partialPageCount !== undefined && (
+                <span>
+                  {document.partialPageCount === 1
+                    ? "Keel read only the first page."
+                    : `Keel read only the first ${document.partialPageCount.toString()} pages.`}{" "}
+                  Check the full PDF before confirming.
+                </span>
+              )}
             </span>
           </label>
         ))}

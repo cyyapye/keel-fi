@@ -58,6 +58,9 @@ export function legalNameEvidenceFromDocuments(
     page: document.extraction.citations[0]?.page ?? null,
     quote: document.extraction.citations[0]?.quote ?? null,
     citations: document.extraction.citations,
+    ...(document.extraction.partial
+      ? { partialPageCount: document.extraction.pageCount }
+      : {}),
     ...(document.extraction.companyCitations === undefined
       ? {}
       : { companyCitations: document.extraction.companyCitations }),

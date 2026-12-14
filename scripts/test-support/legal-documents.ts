@@ -28,15 +28,28 @@ export function syntheticAgreementPdf(
     "Subscription Agreement",
     "Issuer: Synthetic Atlas SPV LLC",
   ],
+  following: readonly (readonly string[])[] = [],
 ): Uint8Array<ArrayBuffer> {
-  const stream = `BT /F1 12 Tf 50 750 Td ${lines.map((line, index) => `${index === 0 ? "" : "0 -20 Td "}(${line.replace(/[()\\]/gu, "\\$&")}) Tj`).join(" ")} ET`;
+  const pages = [lines, ...following];
+  const kids = pages.map(
+    (_, i) => `${(i === 0 ? 3 : 4 + 2 * i).toString()} 0 R`,
+  );
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    `<< /Length ${Buffer.byteLength(stream).toString()} >>\nstream\n${stream}\nendstream`,
+    `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${pages.length.toString()} >>`,
   ];
+  for (const [page, content] of pages.entries()) {
+    const dense = content.length > 36;
+    const stream = `BT /F1 ${dense ? "3" : "12"} Tf 50 750 Td ${content.map((line, index) => `${index === 0 ? "" : dense ? "0 -7 Td " : "0 -20 Td "}(${line.replace(/[()\\]/gu, "\\$&")}) Tj`).join(" ")} ET`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents ${(5 + 2 * page).toString()} 0 R >>`,
+    );
+    if (page === 0)
+      objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    objects.push(
+      `<< /Length ${Buffer.byteLength(stream).toString()} >>\nstream\n${stream}\nendstream`,
+    );
+  }
   let pdf = "%PDF-1.4\n";
   const offsets = [0];
   objects.forEach((object, index) => {
@@ -44,12 +57,13 @@ export function syntheticAgreementPdf(
     pdf += `${(index + 1).toString()} 0 obj\n${object}\nendobj\n`;
   });
   const xref = Buffer.byteLength(pdf);
-  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets
+  const size = offsets.length.toString();
+  pdf += `xref\n0 ${size}\n0000000000 65535 f \n${offsets
     .slice(1)
     .map((offset) => `${offset.toString().padStart(10, "0")} 00000 n \n`)
     .join(
       "",
-    )}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref.toString()}\n%%EOF\n`;
+    )}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xref.toString()}\n%%EOF\n`;
   return new TextEncoder().encode(pdf);
 }
 
