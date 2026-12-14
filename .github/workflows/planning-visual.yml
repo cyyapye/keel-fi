@@ -1,0 +1,113 @@
+name: Verify the Planning visual impact on canonical Chromium
+
+on:
+  push:
+    branches: [codex/planning-visual-7a8b2937]
+    paths: [.github/workflows/planning-visual.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      KEEL_SCREENSHOT_MODE: canonical
+      KEEL_E2E_ISOLATED: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the immutable source and runner
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/planning-visual-7a8b2937
+          test "$(git rev-parse HEAD^)" = 7a8b29371dae19aacbb5b7eb0eaf7c4805171dce
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/planning-visual.yml
+          test "$(uname -m)" = x86_64
+          . /etc/os-release
+          test "$ID-$VERSION_ID" = ubuntu-24.04
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+          run_install: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.13.0
+      - name: Prepare the locked browser and production app
+        run: |
+          set -euo pipefail
+          make bootstrap-ci
+          pnpm exec playwright install-deps chromium
+          node --version
+          pnpm --version
+          pnpm exec playwright --version
+          node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch(); console.log(browser.version()); await browser.close()'
+          pnpm --filter @keel/web build
+          make db-verify-e2e
+      - name: Render changed references and verify a clean replay
+        run: |
+          set -euo pipefail
+          mkdir -p .keel-local/e2e-lanes
+          run_lane() {
+            local lane="$1"
+            shift
+            local copy="$GITHUB_WORKSPACE/.keel-local/e2e-lanes/$lane"
+            if [[ "$lane" == mocked* ]]; then
+              unset KEEL_LOCAL_PERSIST_TO
+              mkdir "$copy"
+            else
+              cp -R .keel-local/e2e "$copy"
+              export KEEL_LOCAL_PERSIST_TO="$copy"
+            fi
+            KEEL_BROWSER_LANE="$lane" pnpm exec playwright test "$@" --workers=1 --retries=0 --reporter=list --update-snapshots="$mode" || return 1
+            mv "$copy" "$RUNNER_TEMP/$lane-$mode"
+          }
+          for mode in changed none; do
+            (run_lane mocked e2e/automatic-investment-review.visual.spec.ts e2e/company-names.visual.spec.ts e2e/holdings-detail.visual.spec.ts e2e/holdings-import.visual.spec.ts e2e/investment-history.visual.spec.ts e2e/investment-review.visual.spec.ts && run_lane stateful-source e2e/agreement-security.visual.spec.ts e2e/manual-holdings.visual.spec.ts e2e/public-source-updates.spec.ts) &
+            p1=$!
+            (run_lane stateful-development e2e/app-recovery.visual.spec.ts e2e/navigation.visual.spec.ts e2e/portfolio-watch.visual.spec.ts && run_lane mocked-development e2e/investment-holdings.visual.spec.ts) &
+            p2=$!
+            (run_lane stateful-a e2e/cash-accounts.visual.spec.ts e2e/goals.visual.spec.ts e2e/observed-cash-flow.visual.spec.ts e2e/plan-actual-monitoring.visual.spec.ts e2e/ui-catalogue.visual.spec.ts) &
+            p3=$!
+            (run_lane stateful-b e2e/app-access.spec.ts e2e/cash-holdings.visual.spec.ts e2e/legal-name-resolution.visual.spec.ts e2e/purchase-details.visual.spec.ts e2e/legal-entities.visual.spec.ts e2e/obligations.visual.spec.ts e2e/overview-links.visual.spec.ts e2e/portfolio-baseline.visual.spec.ts e2e/portfolio-dashboard.visual.spec.ts e2e/position-links.visual.spec.ts) &
+            p4=$!
+            status=0
+            for p in "$p1" "$p2" "$p3" "$p4"; do
+              wait "$p" || status=1
+            done
+            test "$status" = 0
+            python3 - <<'PY'
+          import hashlib, pathlib, subprocess
+          allowed = set(subprocess.check_output(['git','ls-files','e2e/*-snapshots/*-linux.png'],text=True).splitlines())
+          assert len(allowed)==173
+          paths = subprocess.check_output(['git','diff','--name-only','HEAD'],text=True).splitlines()
+          assert 0 < len(paths) <= 20 and set(paths) <= allowed, paths
+          total = 0
+          for name in paths:
+              p = pathlib.Path(name)
+              assert p.is_file() and not p.is_symlink()
+              data = p.read_bytes()
+              assert data.startswith(b'\x89PNG\r\n\x1a\n') and len(data) < 1024*1024
+              total += len(data)
+              print(name, hashlib.sha256(data).hexdigest(), len(data))
+          assert total < 5*1024*1024
+          PY
+            git diff --binary HEAD > "$RUNNER_TEMP/$mode.patch"
+          done
+          cmp "$RUNNER_TEMP/changed.patch" "$RUNNER_TEMP/none.patch"
+      - name: Save only reviewed-scope PNGs to this verification branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/planning-visual-7a8b2937
+          if git diff --quiet; then exit 0; fi
+          git diff --binary HEAD | cmp "$RUNNER_TEMP/none.patch" -
+          git add -u -- 'e2e/*-snapshots/*-linux.png'
+          git diff --cached --binary HEAD | cmp "$RUNNER_TEMP/none.patch" -
+          git -c user.name='Keel visual verification' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Capture and replay the changed Planning visual impact on Linux'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/codex/planning-visual-7a8b2937
