@@ -475,6 +475,35 @@ export type LegalNameDocumentReference = z.infer<
   typeof LegalNameDocumentReferenceSchema
 >;
 
+// A title and a class-bearing subscription can identify the same vehicle.
+// Keep every distinct class for review without inventing separate legal names.
+export function distinctVehicleEvidence<
+  T extends {
+    citation: {
+      legalName: string;
+      role: string;
+      interestClass?: string | undefined;
+    };
+  },
+>(items: readonly T[]): T[] {
+  const byName = new Map<string, Map<string, T>>();
+  for (const item of items) {
+    const { legalName, role, interestClass } = item.citation;
+    const choices = byName.get(legalName) ?? new Map<string, T>();
+    if (interestClass) {
+      choices.delete("");
+      if (!choices.has(interestClass)) choices.set(interestClass, item);
+    } else if (
+      choices.size === 0 ||
+      (choices.has("") && role === "subscription_issuer")
+    ) {
+      choices.set("", item);
+    }
+    byName.set(legalName, choices);
+  }
+  return [...byName.values()].flatMap((choices) => [...choices.values()]);
+}
+
 // These clauses identify a possible issuer, but its relationship to this
 // subscription still needs a recorded document choice.
 export function requiresIssuerReview(

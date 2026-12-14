@@ -1,3 +1,4 @@
+import { agreementScansSql, currentIssuerEvidence } from "./legal-issuer-scans";
 import {
   PriceProxyStatusSchema,
   PurchaseReceiptSchema,
@@ -113,6 +114,7 @@ type InvestmentPositionRow = {
   retrieved_at: string;
   import_provider: string;
   legal_name_evidence_json: string | null;
+  agreement_scans_json: string;
   investment_review_json?: string | null;
   company_review_json?: string | null;
   automatic_review_json?: string | null;
@@ -279,26 +281,29 @@ function positionFromRow(
             JSON.parse(row.company_review_json),
           ),
         }),
-    legalEntityNameEvidence: reviewedInvestmentNameEvidence(
-      row.import_provider !== "angellist" &&
-        row.legal_name_evidence_json != null
-        ? LegalEntityNameEvidenceSchema.parse(
-            JSON.parse(row.legal_name_evidence_json),
-          )
-        : importedLegalEntityNameEvidence(
-            row.import_provider,
-            row.import_provider === "wefunder"
-              ? row.imported_legal_vehicle_name
-              : row.legal_vehicle_name,
-          ),
-      row.investment_review_json == null
-        ? null
-        : InvestmentReviewStateSchema.parse(
-            JSON.parse(row.investment_review_json),
-          ),
-      IncomingDocumentsSchema.parse(
-        JSON.parse(row.incoming_document_json ?? "[]"),
+    legalEntityNameEvidence: currentIssuerEvidence(
+      reviewedInvestmentNameEvidence(
+        row.import_provider !== "angellist" &&
+          row.legal_name_evidence_json != null
+          ? LegalEntityNameEvidenceSchema.parse(
+              JSON.parse(row.legal_name_evidence_json),
+            )
+          : importedLegalEntityNameEvidence(
+              row.import_provider,
+              row.import_provider === "wefunder"
+                ? row.imported_legal_vehicle_name
+                : row.legal_vehicle_name,
+            ),
+        row.investment_review_json == null
+          ? null
+          : InvestmentReviewStateSchema.parse(
+              JSON.parse(row.investment_review_json),
+            ),
+        IncomingDocumentsSchema.parse(
+          JSON.parse(row.incoming_document_json ?? "[]"),
+        ),
       ),
+      row.agreement_scans_json,
     ),
     ownerLabel: row.owner_label,
     reportedExposureName: row.reported_exposure_name,
@@ -634,6 +639,7 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
              accepted_import.provider AS import_provider,
              accepted_row.legal_vehicle_name AS imported_legal_vehicle_name,
              legal_observation.evidence_json AS legal_name_evidence_json,
+             ${agreementScansSql("position")} AS agreement_scans_json,
              investment_review.state_json AS investment_review_json,
              COALESCE(alias_receipt.receipt_json, company_review.receipt_json, json_extract(automatic.details_json, '$.company.receipt')) AS company_review_json,
              CASE WHEN automatic.snapshot_id = snapshot.id

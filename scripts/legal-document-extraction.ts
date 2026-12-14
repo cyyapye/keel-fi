@@ -10,7 +10,7 @@ import {
   type LegalDocumentProblem,
 } from "../packages/domain/src/provider-legal-documents";
 import { PdfSandboxError, readPdfInSandbox } from "./pdf-sandbox";
-import { subscriptionIssuers } from "./subscription-issuer";
+import { vehicleCitations } from "./subscription-issuer";
 import {
   agreementEconomicsLine,
   MAX_ECONOMICS_CITATIONS,
@@ -95,7 +95,7 @@ export function extractLegalNameFromPages(
     Buffer.byteLength(pages.join("")) > MAX_LEGAL_DOCUMENT_TEXT_BYTES
   )
     return failed("limit_reached");
-  const citations: LegalDocumentCitation[] = [];
+  const definitions: LegalDocumentCitation[] = [];
   const companyCitations: NonNullable<
     LegalDocumentExtraction["companyCitations"]
   > = [];
@@ -178,7 +178,7 @@ export function extractLegalNameFromPages(
           entitySuffix.test(name) &&
           !/^class \S+ .*?\b(?:units?|interests?)\b/iu.test(name)
         )
-          citations.push({
+          definitions.push({
             legalName: name,
             page: index + 1,
             quote,
@@ -286,26 +286,12 @@ export function extractLegalNameFromPages(
       },
     });
   }
-  // Explicit definitions control over capitalized cover headings. A title of
-  // an attached parent agreement must not replace the defined invested fund.
-  const definesParent = pages.some((page) =>
-    /["“]?(?:Parent|Master)\s+(?:LLC|LP|Agreement)["”]?\s*:/iu.test(page),
+  const citations = vehicleCitations(
+    pages,
+    definitions,
+    titles,
+    companies.map((item) => item.companyName),
   );
-  if (!definesParent) {
-    const issuers = subscriptionIssuers(pages, titles);
-    if (citations.length === 0) citations.push(...issuers);
-    else {
-      // Preserve an explicit definition, preferring the exact same name
-      // with an interest class over a second mention without it.
-      const byName = new Map(
-        issuers
-          .filter((item) => item.interestClass)
-          .map((item) => [item.legalName, item]),
-      );
-      for (const [i, citation] of citations.entries())
-        citations[i] = byName.get(citation.legalName) ?? citation;
-    }
-  }
   if (citations.length === 0)
     return {
       ...failed("name_not_found", pages.length),
@@ -314,18 +300,16 @@ export function extractLegalNameFromPages(
     };
   // Preserve spelling, punctuation and case exactly. Even seemingly equivalent
   // variants must be resolved, not silently merged by a name heuristic.
-  const alternatives = [
-    ...new Map(
-      citations.map((citation) => [citation.legalName, citation]),
-    ).values(),
-  ];
-  if (alternatives.length > MAX_LEGAL_NAME_CITATIONS_PER_DOCUMENT)
+  if (citations.length > MAX_LEGAL_NAME_CITATIONS_PER_DOCUMENT)
     return failed("limit_reached", pages.length);
   return LegalDocumentExtractionSchema.parse({
     version: LEGAL_DOCUMENT_EXTRACTOR_VERSION,
     pageCount: pages.length,
-    problem: alternatives.length > 1 ? "conflicting" : null,
-    citations: alternatives.length > 1 ? alternatives : citations.slice(0, 1),
+    problem:
+      new Set(citations.map((item) => item.legalName)).size > 1
+        ? "conflicting"
+        : null,
+    citations,
     companyCitations: companies,
     ...economics,
   });

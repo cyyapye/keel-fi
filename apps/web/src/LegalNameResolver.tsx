@@ -8,7 +8,10 @@ import {
   type LegalEntitySourceSummary,
   type LegalNameResolutionInput,
 } from "@keel/domain/legal-entities";
-import { MAX_LEGAL_DOCUMENT_PAGES } from "@keel/domain/provider-legal-documents";
+import {
+  distinctVehicleEvidence,
+  MAX_LEGAL_DOCUMENT_PAGES,
+} from "@keel/domain/provider-legal-documents";
 import {
   ActionGroup,
   Button,
@@ -53,28 +56,25 @@ export function LegalNameResolver({
           (party) => party.role !== "representative",
         )
       : (document.citations ?? [])
-    ).map((citation) => [citation.legalName, { document, citation }] as const),
+    ).map((citation) => ({
+      document,
+      citation,
+      key: JSON.stringify([
+        citation.legalName,
+        "interestClass" in citation ? citation.interestClass : null,
+      ]),
+    })),
   );
-  // One choice per exact name. A second agreement with the same title
-  // must not displace the subscription page that identifies the class.
-  const byName = new Map(alternatives);
-  for (const [name, item] of alternatives) {
-    if (item.citation.role !== "subscription_issuer") continue;
-    if (
-      item.citation.interestClass ||
-      byName.get(name)?.citation.role !== "subscription_issuer"
-    )
-      byName.set(name, item);
-  }
-  const choices = [...byName.values()];
+  const choices = distinctVehicleEvidence(alternatives);
   const proposedIssuer =
     reviewKind === "document" &&
-    choices.length === 1 &&
-    choices[0]?.citation.role === "subscription_issuer"
-      ? choices[0].citation.legalName
-      : null;
+    choices.some((choice) => choice.citation.role === "subscription_issuer");
   const [choice, setChoice] = useState(
-    proposedIssuer ?? (reviewKind === "document" ? "correction" : ""),
+    proposedIssuer && choices.length === 1
+      ? choices[0]!.key
+      : reviewKind === "document" && !proposedIssuer
+        ? "correction"
+        : "",
   );
   const [documentId, setDocumentId] = useState(
     documents.length === 1 ? documents[0]!.id : "",
@@ -86,7 +86,7 @@ export function LegalNameResolver({
   const [destination, setDestination] = useState("new");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const selected = choices.find((item) => item.citation.legalName === choice);
+  const selected = choices.find((item) => item.key === choice);
   const correcting = choice === "correction";
   const requiresReason = reviewKind === "conflict";
   const selectedName = correcting
@@ -232,17 +232,14 @@ export function LegalNameResolver({
         )}
       <fieldset disabled={working}>
         <legend>Names reported in the agreements</legend>
-        {choices.map(({ document, citation }) => (
-          <label
-            className="legal-name-resolver__choice"
-            key={citation.legalName}
-          >
+        {choices.map(({ document, citation, key }) => (
+          <label className="legal-name-resolver__choice" key={key}>
             <Input
               type="radio"
               name={`legal-name-${source.source.id}`}
-              checked={choice === citation.legalName}
+              checked={choice === key}
               onChange={() => {
-                setChoice(citation.legalName);
+                setChoice(key);
                 setDestination("new");
               }}
             />

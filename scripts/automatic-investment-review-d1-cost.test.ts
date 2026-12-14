@@ -256,7 +256,9 @@ it("bounds automatic review, unchanged page visits, history and an outage throug
     ).toBe(true);
     expect(
       mappingPlan.results.some((row) =>
-        /SCAN (head|exposure|mapping)\b/u.test(row.detail),
+        /SCAN (head|exposure|mapping|scan|investment_document_assignments)\b/u.test(
+          row.detail,
+        ),
       ),
     ).toBe(false);
     expect(

@@ -1,3 +1,4 @@
+import { agreementScansSql, currentIssuerEvidence } from "./legal-issuer-scans";
 import { reviewedInvestmentFromReceipt } from "@keel/domain/position-purchases";
 import { investmentAmount } from "@keel/domain/investment-review";
 import {
@@ -717,8 +718,9 @@ type DocumentSourceRow = {
   state_json: string | null;
   receipt_json: string | null;
   incoming_json: string;
+  agreement_scans_json: string;
 };
-const documentSourcesSql = `SELECT origin.source_json, review.state_json, COALESCE(alias_receipt.receipt_json, company_review.receipt_json) receipt_json,
+const documentSourcesSql = `SELECT ${agreementScansSql("origin")} agreement_scans_json, origin.source_json, review.state_json, COALESCE(alias_receipt.receipt_json, company_review.receipt_json) receipt_json,
   (SELECT json_group_array(json(assignment.document_json)) FROM investment_document_assignments assignment WHERE assignment.household_id = origin.household_id AND assignment.target_position_id = origin.position_id) incoming_json
   FROM document_investment_origins origin
   LEFT JOIN holding_investment_reviews review ON review.id = (SELECT id FROM holding_investment_reviews WHERE household_id = origin.household_id AND position_id = origin.position_id ORDER BY version DESC LIMIT 1)
@@ -734,12 +736,15 @@ function documentSourceFromRow(
     row.state_json === null
       ? null
       : InvestmentReviewStateSchema.parse(JSON.parse(row.state_json));
-  const evidence = reviewedInvestmentNameEvidence(
-    source.legalEntityNameEvidence,
-    review,
-    LegalNameDocumentReferenceSchema.array()
-      .max(100)
-      .parse(JSON.parse(row.incoming_json)),
+  const evidence = currentIssuerEvidence(
+    reviewedInvestmentNameEvidence(
+      source.legalEntityNameEvidence,
+      review,
+      LegalNameDocumentReferenceSchema.array()
+        .max(100)
+        .parse(JSON.parse(row.incoming_json)),
+    ),
+    row.agreement_scans_json,
   );
   return {
     ...source,
@@ -1252,6 +1257,9 @@ export class D1LegalEntityRepository implements LegalEntityRepository {
         error instanceof Error &&
         (error.message.includes("legal name resolution entity changed") ||
           error.message.includes(
+            "NOT NULL constraint failed: legal_entity_source_decisions.id",
+          ) ||
+          error.message.includes(
             "UNIQUE constraint failed: legal_entity_source_decisions.",
           ))
       )
@@ -1485,6 +1493,20 @@ export class D1LegalEntityRepository implements LegalEntityRepository {
     decidedAt: string,
     expectedEntityVersionId: string | null = null,
   ): D1PreparedStatement {
+    const resolution =
+      decision === "linked" ? source.nameResolution : undefined;
+    const documents = resolution?.evidence.documents;
+    // Recheck the entire reviewed issuer evidence in the insert. Losing the
+    // required ID aborts the batch, including a newly created entity/profile.
+    const scanGuard = requiresIssuerReview(documents)
+      ? JSON.stringify(
+          documents?.map(({ id, sha256, scan }) => ({
+            id,
+            sha256,
+            scannedAt: scan?.scannedAt,
+          })),
+        )
+      : null;
     return this.db
       .prepare(
         `INSERT INTO legal_entity_source_decisions (
@@ -1493,9 +1515,20 @@ export class D1LegalEntityRepository implements LegalEntityRepository {
            interest_status, opened_on, decision, legal_entity_id, version,
            supersedes_decision_id, decided_by_user_id, decided_at, immutable,
            name_resolution_json, expected_entity_version_id
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+         ) VALUES (CASE WHEN NOT EXISTS (
+           SELECT 1 FROM json_each(?) expected
+           LEFT JOIN private_document_scans scan
+             ON scan.document_id = json_extract(expected.value, '$.id')
+            AND scan.household_id = ?
+            AND scan.sha256 = json_extract(expected.value, '$.sha256')
+            AND scan.scanned_at = json_extract(expected.value, '$.scannedAt')
+            AND scan.outcome = 'clean'
+           WHERE scan.document_id IS NULL
+         ) THEN ? END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       )
       .bind(
+        scanGuard,
+        identity.household_id,
         decisionId,
         identity.household_id,
         source.source.kind,
@@ -1513,9 +1546,7 @@ export class D1LegalEntityRepository implements LegalEntityRepository {
         supersedesDecisionId,
         identity.user_id,
         decidedAt,
-        decision === "linked" && source.nameResolution !== undefined
-          ? JSON.stringify(source.nameResolution)
-          : null,
+        resolution === undefined ? null : JSON.stringify(resolution),
         expectedEntityVersionId,
       );
   }

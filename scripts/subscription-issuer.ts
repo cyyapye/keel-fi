@@ -1,4 +1,7 @@
-import type { LegalDocumentCitation } from "../packages/domain/src/provider-legal-documents";
+import {
+  distinctVehicleEvidence,
+  type LegalDocumentCitation,
+} from "../packages/domain/src/provider-legal-documents";
 
 // Use a complete name in a subscription role on a single page. Neither a
 // nearby LLC nor an isolated class label identifies the issuing vehicle.
@@ -17,6 +20,11 @@ const classPrefix =
   /^(Class [A-Z0-9-]{1,24}) (?:membership |limited liability company )?(?:interests?|units?) (?:in|of) /iu;
 const definition =
   /^(.+?\bL\.?L\.?C\.?(?:, Class [A-Z0-9-]{1,24})?)(?:, a [A-Za-z ]{2,40} limited liability company)? \((?:the )?["“](?:company|fund|issuer)["”]\)[.,]?$/iu;
+
+const capacity = (following: string) =>
+  /^,? *(?:(?:solely )?as|in (?:its|the) capacity as|its)\b/iu.test(
+    following,
+  ) && otherRole.test(following);
 
 function issuer(
   value: string,
@@ -50,12 +58,19 @@ function issuer(
   };
 }
 
-export function subscriptionIssuers(
+export function vehicleCitations(
   pages: readonly string[],
+  definitions: readonly LegalDocumentCitation[],
   titles: readonly LegalDocumentCitation[],
+  companyNames: readonly string[],
 ) {
   const candidates: LegalDocumentCitation[] = [];
-  const excluded = new Set<string>();
+  const excluded = new Set(companyNames.map((name) => name.toLowerCase()));
+  // An attached parent agreement is not the invested series. Explicit
+  // subscription/acceptance claims still need to agree with the definition.
+  const definesParent = pages.some((page) =>
+    /["“]?(?:Parent|Master)\s+(?:LLC|LP|Agreement)["”]?\s*:/iu.test(page),
+  );
   const subscription = pages.some((page) =>
     /\bsubscription\s+agreement\b/iu.test(page),
   );
@@ -71,6 +86,11 @@ export function subscriptionIssuers(
       // Do not offer an attached operating agreement for a separately
       // identified portfolio company or an agent signing for the issuer.
       const label = /^["“]?([^:]{1,60}?)["”]?: *(.*)$/u.exec(line);
+      if (capacity(next)) {
+        excluded.add(
+          (label?.[2] || line).replace(classSuffix, "").toLowerCase(),
+        );
+      }
       if (
         (label && otherRole.test(label[1]!)) ||
         otherRole.exec(line)?.[0] === line
@@ -90,7 +110,10 @@ export function subscriptionIssuers(
           lines.slice(start, end + 1).join(" "),
           index + 1,
         );
-        if (result) candidates.push(result);
+        if (!result) return;
+        if (capacity(lines[end + 1] ?? ""))
+          excluded.add(result.legalName.toLowerCase());
+        else candidates.push(result);
       };
       if (
         label &&
@@ -109,7 +132,11 @@ export function subscriptionIssuers(
       }
 
       const heading = title.exec(line);
-      if (heading) {
+      if (
+        heading &&
+        !definesParent &&
+        (definitions.length === 0 || /subscription/iu.test(heading[0]))
+      ) {
         const rest = line.slice(heading[0].length).replace(/^ *[:–—-]? */u, "");
         let end = rest ? i : i + 1;
         let value = rest || next;
@@ -171,13 +198,14 @@ export function subscriptionIssuers(
       }
     }
   }
-  // Keep a class-bearing excerpt when several pages give the same exact name.
-  const byName = new Map<string, LegalDocumentCitation>();
-  for (const candidate of [...titles, ...candidates]) {
-    if (excluded.has(candidate.legalName.toLowerCase())) continue;
-    const prior = byName.get(candidate.legalName);
-    if (!prior || (!prior.interestClass && candidate.interestClass))
-      byName.set(candidate.legalName, candidate);
-  }
-  return [...byName.values()];
+  const primary =
+    definitions.length > 0 || definesParent ? definitions : titles;
+  // A governing-agreement title already recognized above retains its role.
+  // A separate clause or a longer class-bearing excerpt is distinct.
+  const recognized = new Set(primary.map((item) => item.quote));
+  return distinctVehicleEvidence(
+    [...primary, ...candidates.filter((item) => !recognized.has(item.quote))]
+      .filter((item) => !excluded.has(item.legalName.toLowerCase()))
+      .map((citation) => ({ citation })),
+  ).map(({ citation }) => citation);
 }

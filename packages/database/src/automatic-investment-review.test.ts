@@ -169,10 +169,49 @@ describe("exception-based investment review", () => {
         view,
       ),
     ).rejects.toMatchObject({ code: "invalid_source" });
+    // Another capture can supersede the scan after the reviewer opened the
+    // agreement, including between application validation and the D1 batch.
+    const replaceScan = (outcome: "blocked" | "clean", scannedAt: string) => {
+      const scan = { ...document.scan!, outcome, scannedAt };
+      d1.sqlite
+        .prepare(
+          "UPDATE private_document_scans SET outcome = ?, scanned_at = ?, scan_json = ? WHERE document_id = ?",
+        )
+        .run(outcome, scannedAt, JSON.stringify(scan), document.id);
+    };
+    d1.beforeBatch = () => replaceScan("blocked", "2026-09-02T12:00:00.000Z");
+    await expect(
+      entities.create(
+        subject,
+        { profile, source: { ...source, nameResolution } },
+        view,
+      ),
+    ).rejects.toMatchObject({ code: "stale" });
+    const blocked = await entities.getState(subject, positions.list(subject));
+    expect(blocked.entities.some((item) => item.legalName === legalName)).toBe(
+      false,
+    );
+    expect(
+      blocked.candidates.find((item) => item.source.id === id)
+        ?.legalEntityNameEvidence,
+    ).toMatchObject({
+      state: "unavailable",
+      problem: "security_blocked",
+      legalName: null,
+      documents: [{ scan: { outcome: "blocked" } }],
+    });
+    replaceScan("clean", "2026-09-03T12:00:00.000Z");
+    const rechecked = await positions.list(subject);
+    const refreshed = await entities.getState(subject, rechecked);
+    const currentEvidence = refreshed.candidates.find(
+      (item) => item.source.id === id,
+    )!.legalEntityNameEvidence;
+    nameResolution.expectedEvidenceRevision =
+      await legalNameEvidenceRevision(currentEvidence);
     await entities.create(
       subject,
       { profile, source: { ...source, nameResolution } },
-      view,
+      rechecked,
     );
     const saved = await entities.getState(subject, positions.list(subject));
     const confirmed = saved.entities.find(

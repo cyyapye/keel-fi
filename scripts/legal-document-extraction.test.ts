@@ -55,6 +55,40 @@ describe("local legal document extraction", () => {
     });
     expect(
       extractLegalNameFromPages([
+        "Issuer: " + name,
+        "Accepted by: " + name + ", Class A",
+        "Accepted by: " + name + ", Class B",
+      ]),
+    ).toMatchObject({
+      problem: null,
+      citations: [
+        { legalName: name, page: 2, interestClass: "Class A" },
+        { legalName: name, page: 3, interestClass: "Class B" },
+      ],
+    });
+    for (const second of [
+      "Issuer: Synthetic Second LLC, Class B",
+      "Accepted by: Synthetic Second LLC, Class B",
+      "Subscription Agreement for Class B units of Synthetic Second LLC",
+    ]) {
+      expect(
+        extractLegalNameFromPages(["Issuer: Synthetic First LLC", second]),
+        second,
+      ).toMatchObject({
+        problem: "conflicting",
+        citations: [
+          { legalName: "Synthetic First LLC", page: 1 },
+          {
+            legalName: "Synthetic Second LLC",
+            page: 2,
+            interestClass: "Class B",
+            quote: second,
+          },
+        ],
+      });
+    }
+    expect(
+      extractLegalNameFromPages([
         "Subscription Agreement\nSynthetic First LLC",
         "Accepted by: Synthetic Second LLC",
       ]),
@@ -69,6 +103,9 @@ describe("local legal document extraction", () => {
   it("rejects unrelated parties and incomplete subscription names", () => {
     for (const text of [
       "Accepted by: Synthetic Advisors LLC, as Manager",
+      "Accepted by: Synthetic Advisors LLC\nas Manager",
+      "Issuer: Synthetic Advisors LLC\nas the Administrator",
+      "Operating Agreement of Synthetic Storage LLC\nPortfolio Investment: The entity referred to as Synthetic Storage LLC.",
       "ACCEPTED BY:\nAdministrator: Synthetic Services LLC",
       "Wire instructions\nPayment Beneficiary: Synthetic Account LLC",
       "Wire instructions\nCompany: Synthetic Payee LLC",
