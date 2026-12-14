@@ -761,23 +761,61 @@ details, and Alternating record rows. Do not extend this treatment to
 context-only records, inline expansion, multiple independent actions, or
 distinct Review sources and Activity/Tax lots controls.
 
+### Scenarios and Overview in Journeys
+
+The Planning, observed spending and Evidence walkthroughs use the app’s
+`ScenariosHeader` and `Screen`. Each opens at the relevant part of Scenarios.
+The base case illustrates fixed results. Compare burn leads to Plan inputs. A
+report supplies context that can be dismissed without changing a forecast. Show
+a draft or saved scenario badge only when the screen has that state.
+
+In Compare burn, use two `ValueChange` comparisons for monthly burn and
+protected runway. Show equal monthly outflows once with their date range. When
+the amounts differ, show each month with enough precision to distinguish its
+total. Keep posted outflows, reviewed institutions and applicable exclusions
+together. Explain loan payments included from Obligations. Space category rows
+apart and pair each monthly average with a full-size select. Use filled fields
+for those selects and the review note. Preparing a draft records the choices and
+shows them as text. Plan inputs shows unsaved edits and their effect on runway.
+Only Save plan changes the saved amounts and creates a forecast version. Keep a
+conflicting draft visible, disable saving and explain that Reset to latest plan
+discards the draft before reloading the saved values.
+
+Use one ordered navigation row in Planning. Keep the save failure control with
+the goal editor. Show the observation date and period outside the captured
+screen. The later Overview opens at the same Plan vs actual monitoring section
+used in the app. It keeps the review and return actions separate from the
+walkthrough’s change of date.
+
 ### Approved Planning screen walkthrough
 
 The owner approved polished Planning, SHA-256
-`0669c4ab3aa530ae5d898d973de19a2c842703bdc09240b00c89757fe6284f67`, plus
-token-based spacing above the Scenario excerpt's closing note.
+`0669c4ab3aa530ae5d898d973de19a2c842703bdc09240b00c89757fe6284f67`. The revised
+Scenarios excerpt ends at its two metrics. Forecast History uses the shared
+`ForecastHistoryEntry`. Its marker identifies the saved version within a
+scenario. The heading names the scenario or goal, followed by the saved change.
+Show the median once, with the previous amount and difference when it changed.
+Keep the saved runway and target together in the walkthrough.
 `planning-walkthrough.tsx` uses Keel's goal hero, goal-edit grid, preview,
 scenario metrics and history rail within the journey-first catalogue shell. The
 local synthetic editor supports name, measure label, optional nonnegative
 safe-integer target in months, and required change note. It deliberately saves
-an immutable demonstration receipt; failure retains the draft for retry. Current
-runway is a separate fixed synthetic fact (9 months), not the target. Paired
-Current/Target metrics and an accessible noninteractive meter show the draft in
-Goals and saved goal in Overview. The meter caps at target and is omitted for
-blank, invalid or zero targets; actual values remain visible. Saving stays in
-Goals. Scenarios and History require explicit navigation. Scenario outputs
-remain fixed, timing-adjusted liquidity is not cash in hand, and no forecast
-calculation, scenario editor, restore or product write is added. State lives
-only in the mounted fixture; cold deep links start at baseline. No APIs, storage
-or credentials are involved. Shared controls are reused unchanged. Other
-journeys, full-row links and inline Source treatments remain.
+an immutable demonstration receipt; failure retains the draft for retry. The
+example keeps measured runway at 9 months. In the app and the walkthrough, use
+`GoalHeroContent` and `RunwayComparison` for the saved goal in Overview. Keep
+the metric and any target date visible. Goals uses the same comparison for the
+live draft, including on mobile. Pair Current and Target with an accessible,
+noninteractive meter. Below target, leave the remaining track muted. At the
+target, fill the whole track. Above target, size the track to the current
+months, mark the target with a vertical tick and stripe the extra months. Keep
+completion capped at 100% and show the exact number of months above or below
+target, or “Target met” at equality. Omit the meter and gap when current is
+unavailable or the target is blank, invalid or zero. Keep available values
+visible. Show corrections beside the affected inputs. Enable saving only for
+complete, valid drafts with a change note. Saving stays in Goals. Scenarios and
+History require explicit navigation. Scenario outputs remain fixed,
+timing-adjusted liquidity is not cash in hand, and no forecast calculation,
+scenario editor, restore or product write is added. State lives only in the
+mounted fixture; cold deep links start at baseline. No APIs, storage or
+credentials are involved. Shared controls are reused unchanged. Other journeys,
+full-row links and inline Source treatments remain.

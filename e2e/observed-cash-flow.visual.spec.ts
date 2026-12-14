@@ -135,6 +135,13 @@ test(
       await route.fulfill({ json: alphaFixture });
     });
     await page.route("**/api/plan-inputs", async (route) => {
+      if (route.request().method() === "POST") {
+        await route.fulfill({
+          status: 409,
+          json: { error: "The plan or forecast changed." },
+        });
+        return;
+      }
       await route.fulfill({ json: planState });
     });
     await page.route("**/api/cash-flow", async (route) => {
@@ -217,6 +224,15 @@ test(
       review.getByRole("heading", { name: "Compare burn" }),
     ).toBeVisible();
     await expect(review.getByText("Review needed")).toBeVisible();
+    await expect(review).toContainText(
+      "Excludes 2 pending transactions and 1 transaction from unreviewed accounts.",
+    );
+    await expect(review).toContainText(
+      "Household burn includes $2k per month in loan payments from Obligations.",
+    );
+    await expect(review).toContainText(
+      "2026 · May $46.5k · Jun $47.2k · Jul $47.3k",
+    );
     await expect(review.getByText("36 mo", { exact: true })).toBeVisible();
     await review
       .getByRole("combobox", { name: "General services treatment" })
@@ -253,6 +269,19 @@ test(
       editor.getByRole("button", { name: "Save plan" }),
     ).toBeEnabled();
     await expect(editor.getByText("35 months", { exact: true })).toBeVisible();
+    const save = editor.getByRole("button", { name: "Save plan" });
+    await save.click();
+    await expect(
+      editor.getByText(/The plan or forecast changed/),
+    ).toBeVisible();
+    await expect(save).toBeDisabled();
+    await expect(
+      editor.getByRole("textbox", { name: /Protected cash floor/ }),
+    ).toHaveValue("150000");
+    await editor.getByRole("button", { name: "Reset to latest plan" }).click();
+    await expect(
+      editor.getByText("Current plan", { exact: true }),
+    ).toBeVisible();
   },
 );
 

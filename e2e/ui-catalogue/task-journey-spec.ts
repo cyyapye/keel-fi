@@ -125,7 +125,7 @@ export const taskJourneys: TaskJourney[] = [
       },
       {
         id: "planning-goal",
-        title: "Goal draft & preview",
+        title: "Goals",
         route: "/goals",
         source: "apps/web/src/App.tsx",
         owner: "Goals chooseGoal, chooseTemplate, previewInput and submit.",
@@ -140,7 +140,7 @@ export const taskJourneys: TaskJourney[] = [
       },
       {
         id: "planning-scenario",
-        title: "Scenario comparison",
+        title: "Scenarios",
         route: "/scenarios",
         source: "apps/web/src/App.tsx",
         owner: "Scenarios draft, hasDraftChanges and save state.",
@@ -155,7 +155,7 @@ export const taskJourneys: TaskJourney[] = [
       },
       {
         id: "planning-history",
-        title: "Forecast history",
+        title: "Forecast History",
         route: "/history",
         source: "apps/web/src/App.tsx",
         owner: "ForecastHistory saved version/trigger forecast list.",

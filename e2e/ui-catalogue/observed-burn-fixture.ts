@@ -15,6 +15,8 @@ import {
   type PlanActualSnoozeInput,
 } from "../../packages/domain/src/plan-actual-monitoring";
 
+import { PlanInputConflictError } from "../../apps/web/src/api";
+
 const august = {
   id: "demo-burn-aug",
   observedAt: "2026-08-15T12:00:00Z",
@@ -279,7 +281,7 @@ export function createObservedBurnExample() {
       savePlanInputs: (input: PlanInputSave) =>
         Promise.resolve().then(() => {
           if (!samePlanBase(input, plan))
-            throw new Error("Plan inputs are stale.");
+            throw new PlanInputConflictError("The plan or forecast changed.");
           if (
             input.cashFlowProposalId !== undefined &&
             (proposal?.planSuggestion?.proposalId !==
@@ -292,7 +294,9 @@ export function createObservedBurnExample() {
               input.protectedCashFloorMinor !==
                 proposal.planning.protectedCashFloorMinor)
           )
-            throw new Error("Observed cash-flow proposal is stale.");
+            throw new PlanInputConflictError(
+              "This spending draft uses an older plan.",
+            );
           const version = plan.baseForecastSnapshotVersion + 1;
           const values = {
             householdBurnMonthlyMinor: input.householdBurnMonthlyMinor,

@@ -1053,6 +1053,8 @@ export async function loadPlanInputs(
   return PlanInputStateSchema.parse(await response.json());
 }
 
+export class PlanInputConflictError extends Error {}
+
 export async function savePlanInputs(
   input: PlanInputSave,
 ): Promise<PlanInputSaveResult> {
@@ -1066,6 +1068,9 @@ export async function savePlanInputs(
     },
     body: JSON.stringify(body),
   });
+  if (response.status === 409) {
+    throw new PlanInputConflictError("The plan or forecast changed.");
+  }
   if (!response.ok) {
     throw await responseError(
       response,

@@ -264,6 +264,11 @@ test(
     const targetValue = page.getByRole("textbox", {
       name: "Target value · optional",
     });
+    await expect(livePreview.getByText("6 months above target")).toBeVisible();
+    await expect(livePreview.getByRole("meter")).toHaveAttribute(
+      "aria-valuenow",
+      "100",
+    );
     const targetValueInset = await targetValue.evaluate((input) => {
       const group = input.parentElement;
       if (group === null) return null;
@@ -281,6 +286,7 @@ test(
     await unit.click();
     await page.getByRole("option", { exact: true, name: "Count" }).click();
     await expect(unit).toHaveText("Count");
+    await expect(livePreview).toBeHidden();
     await unit.click();
     await page.getByRole("option", { exact: true, name: "Months" }).click();
     await expect(unit).toHaveText("Months");
@@ -293,6 +299,31 @@ test(
       threshold: 0.25,
     });
 
+    await targetValue.fill("43");
+    await expect(livePreview.getByText("1 month below target")).toBeVisible();
+    await targetValue.fill("36");
+    const current = page.getByRole("textbox", {
+      name: "Current value",
+      exact: true,
+    });
+    const saveVersion = page.getByRole("button", { name: "Save new version" });
+    await current.fill("");
+    await expect(saveVersion).toBeDisabled();
+    await expect(current).toHaveAccessibleDescription(
+      "Enter 0 or more whole months.",
+    );
+    await expect(livePreview.getByText("36", { exact: true })).toBeVisible();
+    await expect(livePreview.getByRole("meter")).toHaveCount(0);
+    await current.fill("42");
+    await targetValue.fill("1.5");
+    await expect(saveVersion).toBeDisabled();
+    await expect(targetValue).toHaveAccessibleDescription(
+      "Enter 0 or more whole months.",
+    );
+    await expect(livePreview.getByText("42", { exact: true })).toBeVisible();
+    await expect(livePreview.getByRole("meter")).toHaveCount(0);
+    await targetValue.fill("36");
+    await expect(saveVersion).toBeEnabled();
     await selector.click();
     await page
       .getByRole("option", {

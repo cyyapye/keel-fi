@@ -66,7 +66,6 @@ test("financial summaries keep their primary amount and supporting facts distinc
     "Latest GP mark",
     /May 29, 2026 · Grove SPV/,
   );
-  const burn = await hierarchy("observed-burn", "Accepted burn", /Per month/);
   const draft = await hierarchy(
     "observed-burn",
     "Total monthly burn",
@@ -81,7 +80,6 @@ test("financial summaries keep their primary amount and supporting facts distinc
   expect(impact).toEqual(payment);
   expect(draft).toEqual(payment);
   expect(mark).toEqual(payment);
-  expect(burn).toEqual(payment);
   expect(payment.sizes[0]).toBe(12);
   expect(payment.sizes[1]).toBeGreaterThanOrEqual(20);
   expect(payment.sizes[2]).toBe(13);
@@ -1819,31 +1817,42 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
   });
   await page.goto("/ui/#journeys/planning-history");
   await expect(
-    page.getByText("Version 1 · baseline", { exact: true }),
+    page.getByRole("heading", {
+      name: "Demo reserve goal · Version 1",
+      exact: true,
+    }),
   ).toBeVisible();
   await page
-    .getByRole("navigation", { name: "Application navigation", exact: true })
+    .getByRole("navigation", { name: "Journey steps", exact: true })
     .getByRole("link", { name: "Overview", exact: true })
     .click();
-  await page.getByRole("button", { name: "Edit goal", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Edit this goal", exact: true })
+    .click();
   const save = page.getByRole("button", {
     name: "Save new version",
     exact: true,
   });
-  await save.click();
+  await expect(save).toBeDisabled();
   await expect(
-    page.getByText("Enter a goal name and describe what changed.", {
-      exact: true,
-    }),
-  ).toBeVisible();
+    page.getByLabel("What changed", { exact: true }),
+  ).toHaveAccessibleDescription("Required to save this version.");
   await page.getByLabel("Goal name", { exact: true }).fill("Demo updated goal");
   await page
     .getByLabel("What changed", { exact: true })
     .fill("Synthetic rename");
+  const target = page.getByLabel("Target · optional", { exact: true });
+  await target.fill("1.5");
+  await expect(save).toBeDisabled();
+  await expect(target).toHaveAccessibleDescription(
+    "Enter 0 or more whole months.",
+  );
+  await target.fill("12");
+  await expect(save).toBeEnabled();
   await page.getByRole("button", { name: "Fail next goal save: off" }).click();
   await save.click();
   await expect(
-    page.getByText("The goal could not be saved. Your draft is kept.", {
+    page.getByText("Couldn’t save this goal. Try again.", {
       exact: true,
     }),
   ).toBeVisible();
@@ -1853,23 +1862,39 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
   await save.focus();
   await page.keyboard.press("Enter");
   await expect(
-    page.getByText("Saved as version 2 with a matching forecast snapshot.", {
+    page.getByText("Saved in this walkthrough. Forecast unchanged.", {
       exact: true,
     }),
   ).toBeVisible();
   await expect(page).toHaveURL(/planning-goal$/);
+  await expect(page.getByText("Version 2", { exact: true })).toBeVisible();
+  await expect(save).toBeDisabled();
   await page.getByLabel("What changed", { exact: true }).fill("Unsaved draft");
   const navigation = page.getByRole("navigation", {
-    name: "Application navigation",
+    name: "Journey steps",
     exact: true,
   });
   await navigation
     .getByRole("link", { name: "Scenarios", exact: true })
     .click();
-  await expect(page.getByText("Demo base case", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Scenarios", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Base case", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Forecast History", exact: true }),
+  ).toHaveCount(1);
   await navigation
     .getByRole("link", { name: "Forecast History", exact: true })
     .click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Demo updated goal · Version 2",
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(
     page.getByText("Synthetic rename", { exact: true }),
   ).toBeVisible();
@@ -1930,11 +1955,7 @@ test("journey search finds former area entries and keeps consistent return links
     const arrival =
       route === "company"
         ? page.getByRole("listitem", { name: "NSTR", exact: true })
-        : page.getByRole("heading", {
-            name: "Overview",
-            level: 2,
-            exact: true,
-          });
+        : page.getByRole("region", { name: "Overview", exact: true });
     await expect(arrival).toBeFocused();
     const back = page
       .getByRole("navigation", { name: "Breadcrumb" })
@@ -2015,51 +2036,80 @@ test("Planning target meter preserves measured runway, saved readback and scenar
     await target.fill(value);
     await expect(meter).toHaveCount(0);
   }
+  await target.fill("9");
+  await expect(page.getByText("Target met", { exact: true })).toBeVisible();
+  const surplus = meter.locator(".runway-meter__surplus");
+  await expect(surplus).toHaveCount(0);
   await target.fill("3");
+  await expect(
+    page.getByText("6 months above target", { exact: true }),
+  ).toBeVisible();
   await expect(meter).toHaveAttribute("aria-valuenow", "100");
-  await expect(meter).toHaveAttribute(
-    "aria-valuetext",
-    "9 of 3 months; target exceeded",
+  await expect(meter).toHaveAttribute("aria-valuetext", "9 of 3 months");
+  await expect(surplus).toHaveCSS(
+    "background-image",
+    /repeating-linear-gradient/,
   );
+  await expect
+    .poll(() =>
+      surplus.evaluate((segment) => {
+        const track = segment.parentElement!.getBoundingClientRect();
+        return (
+          (segment.getBoundingClientRect().left - track.left) / track.width
+        );
+      }),
+    )
+    .toBeCloseTo(3 / 9, 2);
   await target.fill("15");
+  await expect(surplus).toHaveCount(0);
   await page
     .getByLabel("How success is measured", { exact: true })
     .fill("Demo runway");
   await page.getByLabel("What changed", { exact: true }).fill("Raise target");
   await page.getByRole("button", { name: "Save new version" }).click();
   await expect(
-    page.getByText("Saved as version 2 with a matching forecast snapshot.", {
+    page.getByText("Saved in this walkthrough. Forecast unchanged.", {
       exact: true,
     }),
   ).toBeVisible();
   await target.fill("20");
   const nav = page.getByRole("navigation", {
-    name: "Application navigation",
+    name: "Journey steps",
     exact: true,
   });
   await nav.getByRole("link", { name: "Overview", exact: true }).click();
   await expect(meter).toHaveAttribute("aria-valuenow", "60");
+  await expect(
+    page.getByText("6 months below target", { exact: true }),
+  ).toBeVisible();
   await nav
     .getByRole("link", { name: "Forecast History", exact: true })
     .click();
-  await expect(
-    page.getByText(
-      /Demo runway · Target: 15 months · Measured runway: 9 months/,
-    ),
-  ).toBeVisible();
+  for (const value of [
+    "Demo runway",
+    "9 months",
+    "60% of 15-month target",
+    "$50,000",
+    "Unchanged",
+  ]) {
+    await expect(page.getByText(value, { exact: true })).toBeVisible();
+  }
   await nav.getByRole("link", { name: "Scenarios", exact: true }).click();
-  await expect(page.getByText("Liquidity", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Timing-adjusted liquidity", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByText("Current saved forecast output", { exact: true }),
   ).toHaveCount(0);
-  const note = page.getByText(
-    "No scenario changes or saves in this walkthrough.",
-    { exact: true },
+  const heading = await page
+    .getByRole("heading", { name: "Base case", exact: true })
+    .boundingBox();
+  const metrics = await page
+    .locator(".planning-scenario-metrics")
+    .boundingBox();
+  expect(metrics!.y - (heading!.y + heading!.height)).toBeGreaterThanOrEqual(
+    24,
   );
-  const metrics = page.locator(".planning-scenario-metrics");
-  const bounds = await metrics.boundingBox(),
-    next = await note.boundingBox();
-  expect(next!.y - (bounds!.y + bounds!.height)).toBeGreaterThanOrEqual(24);
 });
 
 test("accepted source journey explains value reuse and preserves a selected alternative", async ({
@@ -2278,6 +2328,18 @@ test("Watch opens the selected report and offers decisions for its claim", async
   await clinic.getByRole("button", { name: "View evidence" }).click();
   const clinicCard = page.locator('[id="evidence-' + clinicReport.id + '"]');
   await expect(clinicCard).toBeFocused();
+  const scenario = page.getByRole("region", {
+    name: "Scenario workspace excerpt",
+  });
+  await clinicCard.getByRole("button", { name: "Scenario only" }).click();
+  await expect(scenario.getByRole("status")).toContainText(
+    "no valuation or forecast estimate",
+  );
+  await expect(scenario.getByRole("status")).not.toContainText("$0");
+  await scenario.getByRole("button", { name: "Dismiss" }).click();
+  await expect(scenario.getByRole("status")).toHaveCount(0);
+  await page.goBack();
+  await expect(clinicCard).toBeVisible();
   await page.goBack();
   // Existing tab-local read receipts can predate a still-pending decision.
   await page.evaluate(() =>
@@ -2409,9 +2471,9 @@ test("Watch opens the selected report and offers decisions for its claim", async
     selected.getByText("pending review", { exact: true }),
   ).toBeVisible();
   await selected.getByRole("button", { name: "Scenario only" }).click();
-  const scenario = page.getByRole("region", {
-    name: "Scenario workspace excerpt",
-  });
+  await expect(
+    scenario.getByRole("heading", { name: "Scenarios", exact: true }),
+  ).toBeVisible();
   await expect(scenario.getByRole("status")).toContainText(
     financingReport.headline,
   );
@@ -3053,6 +3115,9 @@ test("Observed burn capture keeps draft, save and later reviewed drift distinct"
   });
   await page.goto("/ui/#journeys/observed-burn");
   await expect(page.getByText("Shipped", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Scenarios", exact: true, level: 1 }),
+  ).toBeVisible();
   await expectBurnPlanFollowUp(page, async () => {
     await page
       .getByRole("button", { name: "Compare spending in Overview" })

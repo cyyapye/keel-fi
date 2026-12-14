@@ -390,4 +390,30 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
   );
   await expect(page.locator(".overview-goals")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
+
+  const runway = alphaFixture.goals.find(
+    (goal) => goal.templateKey === "cash_runway",
+  );
+  const saved = runway?.versions[0];
+  if (!runway || !saved) throw new Error("Expected a saved runway goal");
+  visibleGoals = [
+    {
+      ...runway,
+      isPrimary: true,
+      versions: [
+        {
+          ...saved,
+          currentValueInteger: 42,
+          targetValueInteger: 36,
+          targetDate: "2030-06-30",
+        },
+      ],
+    },
+  ];
+  await page.goto("/");
+  const hero = page.locator(".hero");
+  await expect(hero.getByText("6 months above target")).toBeVisible();
+  await expect(hero).toContainText("Jun 30, 2030");
+  await expect(hero.getByRole("meter")).toHaveAttribute("aria-valuenow", "100");
+  await expectNoHorizontalOverflow(page);
 });

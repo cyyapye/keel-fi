@@ -1,7 +1,8 @@
+import { ScenariosHeader } from "../../apps/web/src/ScenariosHeader";
 import { JourneyHeader } from "./journey-header";
 import { monitoringScope } from "./journey-scope";
 import { CaptureControls } from "./capture-controls";
-import { ActionGroup, Button, Screen, SectionHeader, TextLink } from "@keel/ui";
+import { ActionGroup, Button, Screen, TextLink } from "@keel/ui";
 import { useEffect, useRef, useState } from "react";
 
 import { ObservedCashFlow } from "../../apps/web/src/ObservedCashFlow";
@@ -32,15 +33,33 @@ export function ObservedBurnWalkthrough() {
   const overview = screen === "overview";
   const area = overview ? "Overview" : "Scenarios";
   const comparisonBase = example.comparisonBase();
+  const period =
+    screen === "august"
+      ? "Aug 15, 2026 · May–July spending"
+      : "Nov 15, 2026 · August–October spending";
+  const context = (
+    <p className="catalogue-note">
+      {overview && <strong>Overview · </strong>}
+      {period}
+      {!overview && comparisonBase && (
+        <>
+          {" "}
+          · Compare burn uses version {comparisonBase.source}. Plan inputs show
+          the current saved version {comparisonBase.saved}.
+        </>
+      )}
+    </p>
+  );
   return (
     <>
       <JourneyHeader
         route="observed-burn"
         scope={overview ? monitoringScope : undefined}
       />
-      {(overview || example.canOpenLaterObservation()) && (
+      {overview || example.canOpenLaterObservation() ? (
         <CaptureControls key={screen}>
-          {!overview && example.canOpenLaterObservation() && (
+          {context}
+          {!overview && (
             <ActionGroup>
               <Button onClick={laterOverview}>
                 {screen === "august"
@@ -55,23 +74,13 @@ export function ObservedBurnWalkthrough() {
             </TextLink>
           )}
         </CaptureControls>
+      ) : (
+        context
       )}
       <section aria-label={area + " capture"} ref={screenRegion} tabIndex={-1}>
         <Screen>
-          <SectionHeader
-            title={area}
-            description={
-              screen === "august"
-                ? "Aug 15, 2026 · May–July spending"
-                : "Nov 15, 2026 · August–October spending"
-            }
-            descriptionPlacement="title-group"
-          />
-          {!overview && comparisonBase && (
-            <p className="catalogue-note">
-              Compare burn uses version {comparisonBase.source}. Plan inputs
-              show the current saved version {comparisonBase.saved}.
-            </p>
+          {!overview && (
+            /* @journey-screen observed-burn | Scenario workspace */ <ScenariosHeader />
           )}
           {overview ? (
             /* @journey-screen observed-burn@overview | Monitor actuals */
@@ -86,6 +95,7 @@ export function ObservedBurnWalkthrough() {
               {example.hasProposal() && (
                 /* @journey-screen observed-burn | Review spending */
                 <ObservedCashFlow
+                  lastLoadedProposalId={suggestion?.proposalId}
                   requests={example.cashFlowRequests}
                   reloadKey={saves}
                   onPreparePlanDraft={(next) => {

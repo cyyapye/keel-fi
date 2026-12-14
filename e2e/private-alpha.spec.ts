@@ -350,9 +350,16 @@ test("loads the database-backed dashboard and primary views", async ({
   await expect(
     page.getByRole("heading", { name: "Forecast History" }),
   ).toBeVisible();
+  const mark = page
+    .getByRole("article")
+    .filter({ hasText: "Northstar financing mark incorporated" });
   await expect(
-    page.getByText("Northstar financing mark incorporated"),
+    mark.getByRole("heading", {
+      name: "FI Underwriting · Version 3",
+      exact: true,
+    }),
   ).toBeVisible();
+  await expect(mark).toContainText("+$240,000 from $1,860,000");
   if (!mobile) {
     await expect(page.locator(".history-list")).toContainText("Plan inputs");
     await expect(page.locator(".history-list")).toContainText(
