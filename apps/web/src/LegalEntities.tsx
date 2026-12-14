@@ -1564,7 +1564,7 @@ function EntityReviewWorkspace({
                 canRecheckMissedName,
               )
                 ? source.legalEntityNameEvidence.problem === "limit_reached"
-                  ? "The earlier check reached its reading limit. Recheck the agreement for a cited name or enter the name and page in Identity."
+                  ? "The earlier check reached its reading limit. You can also enter the name and page from the PDF in Identity."
                   : "The earlier check found no exact vehicle name. You can also enter the name and page from the PDF in Identity."
                 : LEGAL_DOCUMENT_PROBLEM_COPY[
                     source.legalEntityNameEvidence.problem
