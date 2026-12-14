@@ -1,4 +1,4 @@
-import { agreementScansSql, currentIssuerEvidence } from "./legal-issuer-scans";
+import { currentIssuerEvidence } from "./legal-issuer-scans";
 import { reviewedInvestmentFromReceipt } from "@keel/domain/position-purchases";
 import { investmentAmount } from "@keel/domain/investment-review";
 import {
@@ -720,7 +720,16 @@ type DocumentSourceRow = {
   incoming_json: string;
   agreement_scans_json: string;
 };
-const documentSourcesSql = `SELECT ${agreementScansSql("origin")} agreement_scans_json, origin.source_json, review.state_json, COALESCE(alias_receipt.receipt_json, company_review.receipt_json) receipt_json,
+const documentSourcesSql = `SELECT
+  (SELECT json_group_object(scan.document_id, json(scan.scan_json))
+      FROM (
+        SELECT json_extract(value, '$.id') AS id FROM json_each(origin.source_json, '$.legalEntityNameEvidence.documents')
+        UNION ALL
+        SELECT document_id FROM investment_document_assignments
+        WHERE household_id = origin.household_id AND target_position_id = origin.position_id
+      ) ref
+      CROSS JOIN private_document_scans scan
+        ON scan.document_id = ref.id AND scan.household_id = origin.household_id) agreement_scans_json, origin.source_json, review.state_json, COALESCE(alias_receipt.receipt_json, company_review.receipt_json) receipt_json,
   (SELECT json_group_array(json(assignment.document_json)) FROM investment_document_assignments assignment WHERE assignment.household_id = origin.household_id AND assignment.target_position_id = origin.position_id) incoming_json
   FROM document_investment_origins origin
   LEFT JOIN holding_investment_reviews review ON review.id = (SELECT id FROM holding_investment_reviews WHERE household_id = origin.household_id AND position_id = origin.position_id ORDER BY version DESC LIMIT 1)
