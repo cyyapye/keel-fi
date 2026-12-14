@@ -1,0 +1,99 @@
+name: Verify the keyboard focus references on canonical Chromium
+
+on:
+  push:
+    branches: [codex/planning-focus-2053e60f]
+    paths: [.github/workflows/planning-focus.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      KEEL_SCREENSHOT_MODE: canonical
+      KEEL_E2E_ISOLATED: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the immutable source and runner
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/planning-focus-2053e60f
+          test "$(git rev-parse HEAD^)" = 2053e60f799e433db3f358a2bb2323f70ed64741
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/planning-focus.yml
+          test "$(uname -m)" = x86_64
+          . /etc/os-release
+          test "$ID-$VERSION_ID" = ubuntu-24.04
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+          run_install: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.13.0
+      - name: Prepare the locked browser and production app
+        run: |
+          set -euo pipefail
+          make bootstrap-ci
+          pnpm exec playwright install-deps chromium
+          node --version
+          pnpm --version
+          pnpm exec playwright --version
+          node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch(); console.log(browser.version()); await browser.close()'
+          pnpm --filter @keel/web build
+          make db-verify-e2e
+      - name: Render changed references and verify a clean replay
+        run: |
+          set -euo pipefail
+          mkdir -p .keel-local/e2e-lanes
+          run_lane() {
+            local lane="$1"
+            shift
+            local copy="$GITHUB_WORKSPACE/.keel-local/e2e-lanes/$lane"
+            cp -R .keel-local/e2e "$copy"
+            KEEL_BROWSER_LANE="$lane" KEEL_LOCAL_PERSIST_TO="$copy" pnpm exec playwright test "$@" --workers=1 --retries=0 --reporter=list --update-snapshots="$mode"
+            mv "$copy" "$RUNNER_TEMP/$lane-$mode"
+          }
+          for mode in changed none; do
+            run_lane mocked e2e/holdings-import.visual.spec.ts --grep 'adds a new security without preselecting|recovers a failed Sydecar browser start'
+            python3 - <<'PY'
+          import hashlib, pathlib, subprocess
+          allowed = set('''
+          e2e/holdings-import.visual.spec.ts-snapshots/brokerage-new-holding-chromium-linux.png
+          e2e/holdings-import.visual.spec.ts-snapshots/brokerage-new-holding-mobile-chromium-linux.png
+          e2e/holdings-import.visual.spec.ts-snapshots/private-investment-updates-chromium-linux.png
+          e2e/holdings-import.visual.spec.ts-snapshots/private-investment-updates-mobile-chromium-linux.png
+          '''.split())
+          paths = subprocess.check_output(['git','diff','--name-only','HEAD'],text=True).splitlines()
+          assert set(paths) == allowed, paths
+          total = 0
+          for name in paths:
+              p = pathlib.Path(name)
+              assert p.is_file() and not p.is_symlink()
+              data = p.read_bytes()
+              assert data.startswith(b'\x89PNG\r\n\x1a\n') and len(data) < 1024*1024
+              total += len(data)
+              print(name, hashlib.sha256(data).hexdigest(), len(data))
+          assert total < 5*1024*1024
+          PY
+            git diff --binary HEAD > "$RUNNER_TEMP/$mode.patch"
+          done
+          cmp "$RUNNER_TEMP/changed.patch" "$RUNNER_TEMP/none.patch"
+      - name: Save only reviewed-scope PNGs to this verification branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/codex/planning-focus-2053e60f
+          if git diff --quiet; then exit 0; fi
+          git diff --binary HEAD | cmp "$RUNNER_TEMP/none.patch" -
+          git add -u -- 'e2e/*-snapshots/*-linux.png'
+          git diff --cached --binary HEAD | cmp "$RUNNER_TEMP/none.patch" -
+          git -c user.name='Keel visual verification' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Capture and replay the changed keyboard focus references on Linux'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/codex/planning-focus-2053e60f
