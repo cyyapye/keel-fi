@@ -33,36 +33,38 @@ describe("agreement download boundary", () => {
       problem: "name_not_found",
       citations: [],
     };
+    for (const version of [1, 2, 3, 4, 5, 6, 7, 8])
+      expect(
+        LegalDocumentExtractionSchema.safeParse({ ...extraction, version })
+          .success,
+      ).toBe(true);
+    const citation = {
+      legalName: "Synthetic Cedar LLC",
+      role: "subscription_issuer",
+      interestClass: "Class B",
+      quote: "Accepted by: Synthetic Cedar LLC, Class B",
+      page: 1,
+    };
+    const current = {
+      version: 8,
+      pageCount: 1,
+      problem: null,
+      citations: [citation],
+    };
+    expect(LegalDocumentExtractionSchema.safeParse(current).success).toBe(true);
+    for (const invalid of [
+      { ...current, version: 7 },
+      { ...current, citations: [{ ...citation, interestClass: "Class C" }] },
+      {
+        ...current,
+        citations: [{ ...citation, legalName: "Synthetic Cedar LLC, Class B" }],
+      },
+    ])
+      expect(LegalDocumentExtractionSchema.safeParse(invalid).success).toBe(
+        false,
+      );
     expect(
-      LegalDocumentExtractionSchema.safeParse({ ...extraction, version: 1 })
-        .success,
-    ).toBe(true);
-    expect(
-      LegalDocumentExtractionSchema.safeParse({ ...extraction, version: 2 })
-        .success,
-    ).toBe(true);
-    expect(
-      LegalDocumentExtractionSchema.safeParse({ ...extraction, version: 3 })
-        .success,
-    ).toBe(true);
-    expect(
-      LegalDocumentExtractionSchema.safeParse({ ...extraction, version: 4 })
-        .success,
-    ).toBe(true);
-    expect(
-      LegalDocumentExtractionSchema.safeParse({ ...extraction, version: 5 })
-        .success,
-    ).toBe(true);
-    expect(
-      LegalDocumentExtractionSchema.safeParse({ ...extraction, version: 6 })
-        .success,
-    ).toBe(true);
-    expect(
-      LegalDocumentExtractionSchema.safeParse({ ...extraction, version: 7 })
-        .success,
-    ).toBe(true);
-    expect(
-      LegalDocumentExtractionSchema.safeParse({ ...extraction, version: 8 })
+      LegalDocumentExtractionSchema.safeParse({ ...extraction, version: 9 })
         .success,
     ).toBe(false);
   });

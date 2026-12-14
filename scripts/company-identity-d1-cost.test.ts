@@ -3,6 +3,8 @@ import { measureD1 } from "./test-support/d1-cost";
 import { createAutomaticInvestmentCostDatabase } from "./test-support/automatic-investment-cost-database";
 import { D1CompanyIdentityRepository } from "../packages/database/src/company-identity";
 import { D1InvestmentReviewRepository } from "../packages/database/src/investment-review";
+import { D1InvestmentPositionViewRepository } from "../packages/database/src/position-read-model";
+import { D1LegalEntityRepository } from "../packages/database/src/legal-entities";
 
 it("bounds company catalog and 120-position alias review including actual D1 history and unrelated-household costs", async () => {
   const fixture = await createAutomaticInvestmentCostDatabase();
@@ -101,6 +103,50 @@ it("bounds company catalog and 120-position alias review including actual D1 his
     });
     expect(measured.cost.rowsWritten).toBe(0);
     expect(measured.cost.rowsRead).toBeLessThanOrEqual(4000);
+
+    // The same approved alias belongs to all 120 vehicles. Fetch it only
+    // once, independently of the number of unrelated households' aliases.
+    const entities = new D1LegalEntityRepository(measured.database);
+    const positionsView = new D1InvestmentPositionViewRepository(
+      measured.database,
+    );
+    const inventory = async () => {
+      measured.reset();
+      const result = await entities.getState(
+        subject,
+        positionsView.list(subject),
+      );
+      expect(result.companyAliases).toEqual([
+        { companyId: proposal.companyId, name: proposal.aliasName },
+      ]);
+      expect(
+        [
+          ...result.candidates,
+          ...result.entities.flatMap((entity) => entity.sources),
+        ].filter(
+          (item) => item.mappedCompany?.companyId === proposal.companyId,
+        ),
+      ).toHaveLength(120);
+      expect(measured.cost).toMatchObject({ roundTrips: 8, rowsWritten: 0 });
+      return measured.cost.rowsRead;
+    };
+    const baseline = await inventory();
+    await fixture.execute(
+      `INSERT INTO company_alias_reviews
+       SELECT c.id, c.household_id, c.id, printf('%064d',0),
+              revision + row_number() OVER (ORDER BY c.id) - 1, c.id, NULL,
+              'Alias ' || c.id, 'alias ' || c.id, '{}', '{"mappingIds":[]}', '[]',
+              'cost-other-user', '2026-09-01'
+       FROM companies c JOIN company_identity_revisions r ON r.household_id = c.household_id
+       WHERE c.household_id = 'cost-other' ORDER BY c.id`,
+    );
+    const count = await fixture.database
+      .prepare(
+        "SELECT count(*) FROM company_aliases WHERE household_id = 'cost-other'",
+      )
+      .first<number>("count(*)");
+    expect(count).toBe(1200);
+    expect(await inventory()).toBeLessThanOrEqual(baseline + 10);
   } finally {
     await fixture.close();
   }

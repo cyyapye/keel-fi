@@ -225,6 +225,43 @@ it("bounds automatic review, unchanged page visits, history and an outage throug
     measured.reset();
     const before = await loadLegalEntities();
     expect(
+      before.entities
+        .flatMap((entity) => entity.sources)
+        .filter((source) => source.mappedCompany),
+    ).toHaveLength(120);
+    expect(measured.cost.roundTrips).toBe(8);
+    const aliases = [...measured.byQuery.keys()].find((sql) =>
+      sql.includes("LEFT JOIN company_aliases a"),
+    )!;
+    const aliasPlan = await fixture.database
+      .prepare(`EXPLAIN QUERY PLAN ${aliases}`)
+      .bind("synthetic-access-subject")
+      .all<{ detail: string }>();
+    expect(aliasPlan.results.map((row) => row.detail).join(" ")).toMatch(
+      /SEARCH a USING .*?\(household_id=\?\)/u,
+    );
+    const projection = [...measured.byQuery.keys()].find((sql) =>
+      sql.includes("AS mapped_company_json"),
+    )!;
+    const mappingPlan = await fixture.database
+      .prepare(`EXPLAIN QUERY PLAN ${projection}`)
+      .bind("hh_demo")
+      .all<{ detail: string }>();
+    expect(
+      mappingPlan.results.some((row) =>
+        /SEARCH head USING .*holding_exposure_heads_current_position_idx/u.test(
+          row.detail,
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      mappingPlan.results.some((row) =>
+        /SCAN (head|exposure|mapping|scan|investment_document_assignments)\b/u.test(
+          row.detail,
+        ),
+      ),
+    ).toBe(false);
+    expect(
       before.entities.filter((entity) =>
         entity.legalName.startsWith("Synthetic Orchard"),
       ),
@@ -273,6 +310,19 @@ it("bounds automatic review, unchanged page visits, history and an outage throug
     expect(measured.cost.rowsRead).toBeLessThanOrEqual(25_000);
     expect(measured.cost.rowsWritten).toBeLessThanOrEqual(1_000);
 
+    measured.reset();
+    const grown = await loadLegalEntities();
+    expect(
+      grown.entities
+        .flatMap((entity) => entity.sources)
+        .filter((source) => source.mappedCompany),
+    ).toHaveLength(120);
+    expect(measured.cost.roundTrips).toBe(8);
+    expect(measured.cost.rowsRead).toBeLessThanOrEqual(inventoryReads + 1_000);
+    expect(measured.cost.rowsWritten).toBe(0);
+    console.info(
+      JSON.stringify({ inventoryReads, grownMappings: measured.cost }),
+    );
     // An unrelated household cannot contribute rows to automatic recovery.
     await fixture.database.batch([
       fixture.database

@@ -11,9 +11,13 @@ import {
 
 import {
   LegalEntityNameEvidenceSchema,
+  MappedCompanySchema,
   type LegalEntityNameEvidence,
 } from "./position-read-model";
-import { MAX_LEGAL_DOCUMENT_PAGES } from "./provider-legal-documents";
+import {
+  MAX_LEGAL_DOCUMENT_PAGES,
+  requiresIssuerReview,
+} from "./provider-legal-documents";
 
 const IsoDateSchema = z.iso.date();
 const IsoTimestampSchema = z.iso.datetime({ offset: true });
@@ -190,6 +194,8 @@ export const LegalEntitySourceSummarySchema = z
   .object({
     source: LegalEntitySourceReferenceSchema,
     sourceDisplayName: z.string().trim().min(1).max(1_000),
+    sourceNames: z.array(z.string().trim().min(1).max(1_000)).max(8).optional(),
+    mappedCompany: MappedCompanySchema.nullable().optional(),
     legalEntityNameEvidence: LegalEntityNameEvidenceSchema,
     suggestedEntityType: ExactLegalEntityTypeSchema.nullable(),
     sourceLabel: z.string().trim().min(1).max(1_000),
@@ -332,6 +338,17 @@ export const LegalEntityInventorySchema = z
     version: z.literal(3),
     asOf: IsoTimestampSchema,
     entities: z.array(LegalEntityRecordSchema),
+    companyAliases: z
+      .array(
+        z
+          .object({
+            companyId: z.string().min(1).max(500),
+            name: z.string().trim().min(1).max(1_000),
+          })
+          .strict(),
+      )
+      .max(10_000)
+      .optional(),
     candidates: z.array(LegalEntitySourceSummarySchema),
     excludedCandidates: z.array(LegalEntitySourceSummarySchema),
     exactBatch: LegalEntityExactBatchPreviewSchema,
@@ -660,6 +677,14 @@ export type LegalEntityExportInput = z.infer<
   typeof LegalEntityExportInputSchema
 >;
 
+export function legalEntityCompany(source: LegalEntitySourceSummary) {
+  // Document-only sources and older projections may only have a receipt.
+  // An explicit null means the current heads no longer establish one company.
+  return source.mappedCompany === undefined
+    ? source.companyReview
+    : source.mappedCompany;
+}
+
 /** Queue eligibility is not a decision to accept or exclude a source. */
 export function needsLegalEntityReview(source: LegalEntitySourceSummary) {
   const evidence = source.legalEntityNameEvidence;
@@ -688,6 +713,13 @@ export function needsLegalEntityReview(source: LegalEntitySourceSummary) {
 
 export function legalEntityReviewKind(source: LegalEntitySourceSummary) {
   const evidence = source.legalEntityNameEvidence;
+  if (
+    evidence.state === "document_reported" &&
+    requiresIssuerReview(evidence.documents)
+  )
+    return evidence.documents?.every((doc) => doc.scan?.outcome === "clean")
+      ? ("document" as const)
+      : ("waiting" as const);
   if (evidence.state !== "unavailable") return "found" as const;
   // Historical conflicts remain reviewable; new document-backed paths require
   // an explicit clean verdict. A blocked agreement is never a review choice.

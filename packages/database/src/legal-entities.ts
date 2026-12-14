@@ -1,3 +1,4 @@
+import { currentIssuerEvidence } from "./legal-issuer-scans";
 import { reviewedInvestmentFromReceipt } from "@keel/domain/position-purchases";
 import { investmentAmount } from "@keel/domain/investment-review";
 import {
@@ -39,7 +40,10 @@ import {
   InvestmentCompanyReceiptSchema,
   InvestmentReviewStateSchema,
 } from "@keel/domain/investment-review";
-import { LegalNameDocumentReferenceSchema } from "@keel/domain/provider-legal-documents";
+import {
+  LegalNameDocumentReferenceSchema,
+  requiresIssuerReview,
+} from "@keel/domain/provider-legal-documents";
 import { reviewedInvestmentNameEvidence } from "@keel/domain/position-read-model";
 import type {
   InvestmentPositionRecord,
@@ -107,19 +111,19 @@ async function all<T>(statement: D1PreparedStatement): Promise<readonly T[]> {
   return result.results;
 }
 
+const identitySql = `SELECT household.id AS household_id, user.id AS user_id
+       FROM users user
+       JOIN households household ON household.owner_user_id = user.id
+       WHERE user.access_subject = ?
+       ORDER BY household.created_at
+       LIMIT 1`;
+
 async function findIdentity(
   db: D1Database,
   accessSubject: string,
 ): Promise<HouseholdIdentity> {
   const identity = await db
-    .prepare(
-      `SELECT household.id AS household_id, user.id AS user_id
-       FROM users user
-       JOIN households household ON household.owner_user_id = user.id
-       WHERE user.access_subject = ?
-       ORDER BY household.created_at
-       LIMIT 1`,
-    )
+    .prepare(identitySql)
     .bind(accessSubject)
     .first<HouseholdIdentity>();
   if (identity === null) {
@@ -145,6 +149,7 @@ function currentPositionValue(position: InvestmentPositionRecord) {
 
 function positionSourceSummary(
   position: InvestmentPositionRecord,
+  institutionLabel: string,
 ): LegalEntitySourceSummary {
   const legalName = position.legalEntityNameEvidence.legalName;
   const terms =
@@ -158,6 +163,18 @@ function positionSourceSummary(
   const hasUnifiedTerms = reviewed !== undefined;
   return {
     source: { kind: "holding_position", id: position.id },
+    mappedCompany: position.mappedCompany,
+    sourceNames: [
+      ...new Set(
+        [
+          position.legalVehicleName,
+          position.reportedExposureName,
+          institutionLabel,
+          position.renamedCompany?.name,
+          position.renamedCompany?.formerName,
+        ].filter((name): name is string => Boolean(name)),
+      ),
+    ],
     sourceDisplayName: position.renamedCompany
       ? `${position.renamedCompany.name} (formerly ${position.renamedCompany.formerName})`
       : (position.reportedExposureName ?? position.legalVehicleName),
@@ -206,7 +223,9 @@ function positionSourceSummary(
     ...(position.investmentReview == null
       ? {}
       : { investmentReview: position.investmentReview }),
-    ...(position.companyReview == null
+    ...(position.companyReview == null ||
+    (position.mappedCompany !== undefined &&
+      position.mappedCompany?.mappingId !== position.companyReview.mappingId)
       ? {}
       : { companyReview: position.companyReview }),
   };
@@ -259,7 +278,9 @@ export function legalEntitySourceCandidates(
                 (item) => item.section === "identity",
               )))
         ) {
-          candidates.push(positionSourceSummary(position));
+          candidates.push(
+            positionSourceSummary(position, connection.institutionLabel),
+          );
         }
       }
     }
@@ -314,7 +335,10 @@ async function resolveSourceName(
     evidence.state === "unavailable" && evidence.problem === "conflicting";
   const reviewKind = legalEntityReviewKind(source);
   if (input === undefined) {
-    if (evidence.state === "unavailable" && evidence.problem !== undefined)
+    if (
+      (evidence.state === "unavailable" && evidence.problem !== undefined) ||
+      requiresIssuerReview(evidence.documents)
+    )
       throw new LegalEntityRepositoryError(
         "invalid_source",
         "Review the document evidence before adding or linking this source.",
@@ -476,7 +500,11 @@ async function buildLegalEntityExactBatchPlan(
   const groupsByKey = new Map<string, LegalEntityExactBatchGroup>();
   for (const candidate of candidates) {
     const legalName = candidate.legalEntityNameEvidence.legalName;
-    if (legalName === null || candidate.suggestedEntityType === null) {
+    if (
+      legalName === null ||
+      candidate.suggestedEntityType === null ||
+      requiresIssuerReview(candidate.legalEntityNameEvidence.documents)
+    ) {
       continue;
     }
     const entityName = exactEntityName(legalName);
@@ -569,6 +597,7 @@ async function stateFromRows(
   decisionRows: readonly SourceDecisionRow[],
   positionView: InvestmentPositionView,
   documentSources: readonly LegalEntitySourceSummary[] = [],
+  companyAliases: LegalEntityInventory["companyAliases"] = [],
 ): Promise<LegalEntityState> {
   const entities = entityRows.map(recordFromRow);
   const entitiesById = new Map(entities.map((entity) => [entity.id, entity]));
@@ -594,6 +623,17 @@ async function stateFromRows(
     const liveSource = candidateByKey.get(key);
     const summary = {
       ...(liveSource ?? sourceFromDecision(decision)),
+      ...(liveSource === undefined
+        ? {}
+        : {
+            sourceNames: [
+              ...new Set([
+                ...(liveSource.sourceNames ?? []),
+                decision.source_name,
+                decision.source_label,
+              ]),
+            ],
+          }),
       currentDecisionId: decision.decision_id,
       ...resolutionFromDecision(decision),
     };
@@ -630,6 +670,7 @@ async function stateFromRows(
     version: 3,
     asOf: positionView.asOf,
     entities,
+    ...(companyAliases.length === 0 ? {} : { companyAliases }),
     candidates,
     excludedCandidates: excludedCandidates.sort(
       (left, right) =>
@@ -677,8 +718,18 @@ type DocumentSourceRow = {
   state_json: string | null;
   receipt_json: string | null;
   incoming_json: string;
+  agreement_scans_json: string;
 };
-const documentSourcesSql = `SELECT origin.source_json, review.state_json, COALESCE(alias_receipt.receipt_json, company_review.receipt_json) receipt_json,
+const documentSourcesSql = `SELECT
+  (SELECT json_group_object(scan.document_id, json(scan.scan_json))
+      FROM (
+        SELECT json_extract(value, '$.id') AS id FROM json_each(origin.source_json, '$.legalEntityNameEvidence.documents')
+        UNION ALL
+        SELECT document_id FROM investment_document_assignments
+        WHERE household_id = origin.household_id AND target_position_id = origin.position_id
+      ) ref
+      CROSS JOIN private_document_scans scan
+        ON scan.document_id = ref.id AND scan.household_id = origin.household_id) agreement_scans_json, origin.source_json, review.state_json, COALESCE(alias_receipt.receipt_json, company_review.receipt_json) receipt_json,
   (SELECT json_group_array(json(assignment.document_json)) FROM investment_document_assignments assignment WHERE assignment.household_id = origin.household_id AND assignment.target_position_id = origin.position_id) incoming_json
   FROM document_investment_origins origin
   LEFT JOIN holding_investment_reviews review ON review.id = (SELECT id FROM holding_investment_reviews WHERE household_id = origin.household_id AND position_id = origin.position_id ORDER BY version DESC LIMIT 1)
@@ -694,12 +745,15 @@ function documentSourceFromRow(
     row.state_json === null
       ? null
       : InvestmentReviewStateSchema.parse(JSON.parse(row.state_json));
-  const evidence = reviewedInvestmentNameEvidence(
-    source.legalEntityNameEvidence,
-    review,
-    LegalNameDocumentReferenceSchema.array()
-      .max(100)
-      .parse(JSON.parse(row.incoming_json)),
+  const evidence = currentIssuerEvidence(
+    reviewedInvestmentNameEvidence(
+      source.legalEntityNameEvidence,
+      review,
+      LegalNameDocumentReferenceSchema.array()
+        .max(100)
+        .parse(JSON.parse(row.incoming_json)),
+    ),
+    row.agreement_scans_json,
   );
   return {
     ...source,
@@ -1212,6 +1266,9 @@ export class D1LegalEntityRepository implements LegalEntityRepository {
         error instanceof Error &&
         (error.message.includes("legal name resolution entity changed") ||
           error.message.includes(
+            "NOT NULL constraint failed: legal_entity_source_decisions.id",
+          ) ||
+          error.message.includes(
             "UNIQUE constraint failed: legal_entity_source_decisions.",
           ))
       )
@@ -1238,12 +1295,37 @@ export class D1LegalEntityRepository implements LegalEntityRepository {
         rows.decisionRows,
         view,
         rows.documentRows.map(documentSourceFromRow),
+        rows.companyAliases,
       ),
     };
   }
 
   private async loadRows(accessSubject: string) {
-    const identity = await findIdentity(this.db, accessSubject);
+    // Read each approved alias once even when many positions hold the same
+    // company. Keep the household selection and four read trips unchanged.
+    const aliasRows = await all<
+      HouseholdIdentity & {
+        company_id: string | null;
+        alias_name: string | null;
+      }
+    >(
+      this.db
+        .prepare(
+          `WITH owner AS (${identitySql})
+        SELECT owner.*, a.company_id, a.alias_name FROM owner
+        LEFT JOIN company_aliases a ON a.household_id = owner.household_id
+        ORDER BY a.alias_key LIMIT 10001`,
+        )
+        .bind(accessSubject),
+    );
+    const identity = aliasRows[0];
+    if (!identity)
+      throw new Error("Household not found for the authenticated user.");
+    const companyAliases = aliasRows.flatMap((row) =>
+      row.company_id === null || row.alias_name === null
+        ? []
+        : [{ companyId: row.company_id, name: row.alias_name }],
+    );
     const [entityRows, decisionRows, documentRows] = await Promise.all([
       all<LegalEntityVersionRow>(
         this.db
@@ -1314,7 +1396,7 @@ export class D1LegalEntityRepository implements LegalEntityRepository {
           .bind(identity.household_id),
       ),
     ]);
-    return { identity, entityRows, decisionRows, documentRows };
+    return { identity, entityRows, decisionRows, documentRows, companyAliases };
   }
 
   private async currentDecision(
@@ -1420,6 +1502,20 @@ export class D1LegalEntityRepository implements LegalEntityRepository {
     decidedAt: string,
     expectedEntityVersionId: string | null = null,
   ): D1PreparedStatement {
+    const resolution =
+      decision === "linked" ? source.nameResolution : undefined;
+    const documents = resolution?.evidence.documents;
+    // Recheck the entire reviewed issuer evidence in the insert. Losing the
+    // required ID aborts the batch, including a newly created entity/profile.
+    const scanGuard = requiresIssuerReview(documents)
+      ? JSON.stringify(
+          documents?.map(({ id, sha256, scan }) => ({
+            id,
+            sha256,
+            scannedAt: scan?.scannedAt,
+          })),
+        )
+      : null;
     return this.db
       .prepare(
         `INSERT INTO legal_entity_source_decisions (
@@ -1428,9 +1524,20 @@ export class D1LegalEntityRepository implements LegalEntityRepository {
            interest_status, opened_on, decision, legal_entity_id, version,
            supersedes_decision_id, decided_by_user_id, decided_at, immutable,
            name_resolution_json, expected_entity_version_id
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+         ) VALUES (CASE WHEN NOT EXISTS (
+           SELECT 1 FROM json_each(?) expected
+           LEFT JOIN private_document_scans scan
+             ON scan.document_id = json_extract(expected.value, '$.id')
+            AND scan.household_id = ?
+            AND scan.sha256 = json_extract(expected.value, '$.sha256')
+            AND scan.scanned_at = json_extract(expected.value, '$.scannedAt')
+            AND scan.outcome = 'clean'
+           WHERE scan.document_id IS NULL
+         ) THEN ? END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       )
       .bind(
+        scanGuard,
+        identity.household_id,
         decisionId,
         identity.household_id,
         source.source.kind,
@@ -1448,9 +1555,7 @@ export class D1LegalEntityRepository implements LegalEntityRepository {
         supersedesDecisionId,
         identity.user_id,
         decidedAt,
-        decision === "linked" && source.nameResolution !== undefined
-          ? JSON.stringify(source.nameResolution)
-          : null,
+        resolution === undefined ? null : JSON.stringify(resolution),
         expectedEntityVersionId,
       );
   }

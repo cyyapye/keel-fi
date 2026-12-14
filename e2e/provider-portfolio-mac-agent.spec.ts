@@ -922,9 +922,12 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
           expect(mfaSubmitted).toBe(0);
           // Only this explicit test-user action submits MFA.
           await auth.getByRole("textbox").fill("123456");
-          await auth
-            .getByRole("button", { name: "Verify", exact: true })
-            .click();
+          // Sydecar's simulated MFA callback navigates the opener and closes
+          // its popup. Finish that user action before probing the account.
+          await Promise.all([
+            auth === page ? undefined : auth.waitForEvent("close"),
+            auth.getByRole("button", { name: "Verify", exact: true }).click(),
+          ]);
           await expect.poll(() => recovery.check(page)).toBe("ready");
         }
         expect(recovery.accountHash).toBe(expectedHash);

@@ -1,5 +1,6 @@
 import {
   isHistoricalLegalEntity,
+  legalEntityCompany,
   sourceParticipationStatus,
   formatOwnershipInterestPpm,
   LEGAL_ENTITY_EXPORT_FIELD_LABELS,
@@ -324,7 +325,7 @@ function investmentExportFields(
 > {
   const company = sources.map(
     (source) =>
-      `${source.sourceDisplayName}: ${source.companyReview?.companyName ?? "Not confirmed"}`,
+      `${source.sourceDisplayName}: ${legalEntityCompany(source)?.companyName ?? "Not confirmed"}`,
   );
   const companyEvidence = sources.flatMap((source) => {
     const receipt = source.companyReview;

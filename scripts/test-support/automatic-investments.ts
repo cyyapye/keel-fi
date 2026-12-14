@@ -26,6 +26,7 @@ export async function seedAutomaticInvestments(
     companyName?: string | null;
     includeEconomics?: boolean;
     captureProblem?: ProviderLegalDocumentCapture["problem"];
+    issuerLine?: string;
   } = {},
 ) {
   const input: HoldingImportStageInput = {
@@ -115,7 +116,8 @@ export async function seedAutomaticInvestments(
   );
   for (let i = 0; i < Math.min(count, capturedCount); i++) {
     const lines = [
-      `Issuer: Synthetic Orchard ${sharedName ? 0 : i} SPV LLC`,
+      options.issuerLine ??
+        `Issuer: Synthetic Orchard ${sharedName ? 0 : i} SPV LLC`,
       ...(options.companyName === null
         ? []
         : [

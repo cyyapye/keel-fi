@@ -241,6 +241,17 @@ companies remain exceptions. Provider participation status needs no extra
 confirmation. Ownership percentages and trust or tax conclusions are never
 inferred.
 
+Legal entities and the counsel export use the current single, full-position
+private company mapping for the underlying company. The legal vehicle keeps its
+own exact name. Approved company aliases and original source labels are search
+terms only. A missing or split mapping cannot revive a superseded company.
+
+An LLC identified by the subscription issuer extractor requires individual
+review. The cited name, PDF page and excerpt support a decision to add or link
+the vehicle. A class of interests is separate from the name. Neither automatic
+review nor bulk confirmation accepts this proposal. The proposal supplies no
+authority to change financial terms, ownership or investment history.
+
 Fee acceptance requires explicit management rate and prepaid term (zero annual
 management needs no term), setup rate, carry, currency, and gross capital
 evidence. All fees must reconcile to the source amount using integer money and

@@ -10,6 +10,7 @@ import {
   type LegalDocumentProblem,
 } from "../packages/domain/src/provider-legal-documents";
 import { PdfSandboxError, readPdfInSandbox } from "./pdf-sandbox";
+import { vehicleCitations } from "./subscription-issuer";
 import {
   agreementEconomicsLine,
   MAX_ECONOMICS_CITATIONS,
@@ -94,7 +95,7 @@ export function extractLegalNameFromPages(
     Buffer.byteLength(pages.join("")) > MAX_LEGAL_DOCUMENT_TEXT_BYTES
   )
     return failed("limit_reached");
-  const citations: LegalDocumentCitation[] = [];
+  const definitions: LegalDocumentCitation[] = [];
   const companyCitations: NonNullable<
     LegalDocumentExtraction["companyCitations"]
   > = [];
@@ -173,8 +174,11 @@ export function extractLegalNameFromPages(
           }
         }
         const name = value.replace(seriesQualification, "");
-        if (entitySuffix.test(name))
-          citations.push({
+        if (
+          entitySuffix.test(name) &&
+          !/^class \S+ .*?\b(?:units?|interests?)\b/iu.test(name)
+        )
+          definitions.push({
             legalName: name,
             page: index + 1,
             quote,
@@ -189,14 +193,19 @@ export function extractLegalNameFromPages(
       ) {
         // A standalone title + OF + complete vehicle line. Do not reconstruct
         // a split or truncated legal name, or take the first LLC in prose.
-        const following = lines
-          .slice(lineIndex + 1)
-          .filter((part) => compact(part) !== "")
-          .slice(0, 2);
+        const following: string[] = [];
+        for (
+          let i = lineIndex + 1;
+          i < lines.length && following.length < 2;
+          i++
+        )
+          if (compact(lines[i]!) !== "") following.push(lines[i]!);
         const name = compact(following[1] ?? "");
         if (
           /^of$/iu.test(compact(following[0] ?? "")) &&
-          entitySuffix.test(name)
+          entitySuffix.test(name) &&
+          !name.includes(":") &&
+          !/^class \S+ .*?\b(?:units?|interests?)\b/iu.test(name)
         ) {
           titles.push({
             legalName: name,
@@ -277,12 +286,12 @@ export function extractLegalNameFromPages(
       },
     });
   }
-  // Explicit definitions control over capitalized cover headings. A title of
-  // an attached parent agreement must not replace the defined invested fund.
-  const definesParent = pages.some((page) =>
-    /["“]?(?:Parent|Master)\s+(?:LLC|LP|Agreement)["”]?\s*:/iu.test(page),
+  const citations = vehicleCitations(
+    pages,
+    definitions,
+    titles,
+    companies.map((item) => item.companyName),
   );
-  if (citations.length === 0 && !definesParent) citations.push(...titles);
   if (citations.length === 0)
     return {
       ...failed("name_not_found", pages.length),
@@ -291,18 +300,16 @@ export function extractLegalNameFromPages(
     };
   // Preserve spelling, punctuation and case exactly. Even seemingly equivalent
   // variants must be resolved, not silently merged by a name heuristic.
-  const alternatives = [
-    ...new Map(
-      citations.map((citation) => [citation.legalName, citation]),
-    ).values(),
-  ];
-  if (alternatives.length > MAX_LEGAL_NAME_CITATIONS_PER_DOCUMENT)
+  if (citations.length > MAX_LEGAL_NAME_CITATIONS_PER_DOCUMENT)
     return failed("limit_reached", pages.length);
   return LegalDocumentExtractionSchema.parse({
     version: LEGAL_DOCUMENT_EXTRACTOR_VERSION,
     pageCount: pages.length,
-    problem: alternatives.length > 1 ? "conflicting" : null,
-    citations: alternatives.length > 1 ? alternatives : citations.slice(0, 1),
+    problem:
+      new Set(citations.map((item) => item.legalName)).size > 1
+        ? "conflicting"
+        : null,
+    citations,
     companyCitations: companies,
     ...economics,
   });

@@ -1,3 +1,4 @@
+import { currentIssuerEvidence } from "./legal-issuer-scans";
 import {
   PriceProxyStatusSchema,
   PurchaseReceiptSchema,
@@ -7,6 +8,7 @@ import {
   investmentSourceFreshness,
   InvestmentPositionViewSchema,
   InvestmentPositionRecordSchema,
+  MappedCompanySchema,
   LegalEntityNameEvidenceSchema,
   importedLegalEntityNameEvidence,
   reviewedInvestmentNameEvidence,
@@ -80,6 +82,7 @@ type InvestmentPositionRow = {
   imported_legal_vehicle_name: string;
   owner_label: string;
   reported_exposure_name: string | null;
+  mapped_company_json: string | null;
   position_kind: "direct" | "spv_interest" | "fund_interest";
   opened_on: string | null;
   ownership_version: number;
@@ -111,6 +114,7 @@ type InvestmentPositionRow = {
   retrieved_at: string;
   import_provider: string;
   legal_name_evidence_json: string | null;
+  agreement_scans_json: string;
   investment_review_json?: string | null;
   company_review_json?: string | null;
   automatic_review_json?: string | null;
@@ -277,29 +281,36 @@ function positionFromRow(
             JSON.parse(row.company_review_json),
           ),
         }),
-    legalEntityNameEvidence: reviewedInvestmentNameEvidence(
-      row.import_provider !== "angellist" &&
-        row.legal_name_evidence_json != null
-        ? LegalEntityNameEvidenceSchema.parse(
-            JSON.parse(row.legal_name_evidence_json),
-          )
-        : importedLegalEntityNameEvidence(
-            row.import_provider,
-            row.import_provider === "wefunder"
-              ? row.imported_legal_vehicle_name
-              : row.legal_vehicle_name,
-          ),
-      row.investment_review_json == null
-        ? null
-        : InvestmentReviewStateSchema.parse(
-            JSON.parse(row.investment_review_json),
-          ),
-      IncomingDocumentsSchema.parse(
-        JSON.parse(row.incoming_document_json ?? "[]"),
+    legalEntityNameEvidence: currentIssuerEvidence(
+      reviewedInvestmentNameEvidence(
+        row.import_provider !== "angellist" &&
+          row.legal_name_evidence_json != null
+          ? LegalEntityNameEvidenceSchema.parse(
+              JSON.parse(row.legal_name_evidence_json),
+            )
+          : importedLegalEntityNameEvidence(
+              row.import_provider,
+              row.import_provider === "wefunder"
+                ? row.imported_legal_vehicle_name
+                : row.legal_vehicle_name,
+            ),
+        row.investment_review_json == null
+          ? null
+          : InvestmentReviewStateSchema.parse(
+              JSON.parse(row.investment_review_json),
+            ),
+        IncomingDocumentsSchema.parse(
+          JSON.parse(row.incoming_document_json ?? "[]"),
+        ),
       ),
+      row.agreement_scans_json,
     ),
     ownerLabel: row.owner_label,
     reportedExposureName: row.reported_exposure_name,
+    mappedCompany:
+      row.mapped_company_json == null
+        ? null
+        : MappedCompanySchema.parse(JSON.parse(row.mapped_company_json)),
     renamedCompany:
       row.renamed_company_json == null
         ? null
@@ -555,6 +566,19 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
              entity_name.legal_name AS accepted_legal_name,
              COALESCE(manual_identity.owner_label,position.owner_label) AS owner_label,
              accepted_row.exposure_label AS reported_exposure_name,
+             -- Use the same active canonical exposure as Holdings. Count all
+             -- active heads before identifying a single whole-position link.
+             CASE WHEN position.provider IN ('angellist','sydecar','tokenfolio','wefunder','manual') THEN (
+               SELECT CASE WHEN count(*) = 1 AND mapping.allocation_ppm = 1000000
+                   AND exposure.exposure_kind = 'private_company' AND exposure.company_id IS NOT NULL
+                 THEN json_object('mappingId', head.mapping_id, 'companyId', exposure.company_id,
+                                  'companyName', exposure.canonical_name) END
+               FROM holding_position_exposure_heads head
+               CROSS JOIN holding_position_exposure_mappings mapping ON mapping.id = head.mapping_id
+               CROSS JOIN canonical_exposures exposure ON exposure.id = head.exposure_id
+               WHERE head.household_id = position.household_id AND head.position_id = position.id
+                 AND head.status = 'active' AND exposure.household_id = position.household_id
+             ) END AS mapped_company_json,
              EXISTS (
                SELECT 1 FROM holding_position_link_heads link_presence
                WHERE link_presence.household_id=position.household_id
@@ -615,9 +639,20 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
              accepted_import.provider AS import_provider,
              accepted_row.legal_vehicle_name AS imported_legal_vehicle_name,
              legal_observation.evidence_json AS legal_name_evidence_json,
+             (SELECT json_group_object(scan.document_id, json(scan.scan_json))
+                FROM (
+                  SELECT json_extract(value, '$.id') AS id FROM json_each(legal_observation.evidence_json, '$.documents')
+                  UNION ALL
+                  SELECT document_id FROM investment_document_assignments
+                  WHERE household_id = position.household_id AND target_position_id = position.id
+                ) ref
+                CROSS JOIN private_document_scans scan
+                  ON scan.document_id = ref.id AND scan.household_id = position.household_id) AS agreement_scans_json,
              investment_review.state_json AS investment_review_json,
              COALESCE(alias_receipt.receipt_json, company_review.receipt_json, json_extract(automatic.details_json, '$.company.receipt')) AS company_review_json,
              CASE WHEN automatic.snapshot_id = snapshot.id
+               AND (position.position_kind <> 'spv_interest'
+                 OR json_extract(automatic.result_guard_json, '$.entityDecisionId') IS entity_decision.id)
                AND json_extract(automatic.result_guard_json, '$.observationId') IS legal_observation.id
                AND json_extract(automatic.result_guard_json, '$.reviewId') IS investment_review.id
                AND json_extract(automatic.result_guard_json, '$.companyReviewId') IS company_review.id

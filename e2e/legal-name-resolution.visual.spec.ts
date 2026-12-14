@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import {
   CreateLegalEntityInputSchema,
   ReviewLegalEntitySourceInputSchema,
@@ -88,7 +88,11 @@ const existing: LegalEntityRecord = {
 async function setup(
   page: Page,
   evidence:
-    "conflicting" | "name_not_found" | "legacy_name_not_found" = "conflicting",
+    | "conflicting"
+    | "name_not_found"
+    | "legacy_name_not_found"
+    | "classes"
+    | "issuer" = "conflicting",
 ) {
   const candidate = structuredClone(source);
   if (evidence !== "conflicting") {
@@ -115,6 +119,77 @@ async function setup(
             databaseUpdatedAt: "2026-09-01T10:00:00.000Z",
             scannedAt: "2026-09-01T11:00:00.000Z",
           },
+        },
+      ],
+    };
+  }
+  if (
+    evidence === "name_not_found" ||
+    evidence === "issuer" ||
+    evidence === "classes"
+  ) {
+    candidate.sourceLabel = "Tokenfolio agreement";
+    const document = candidate.legalEntityNameEvidence.documents![0]!;
+    document.provider = "tokenfolio";
+    if (evidence === "name_not_found") {
+      document.extractorVersion = 7;
+      document.extractionProblem = "name_not_found";
+    }
+  }
+  if (evidence === "issuer" || evidence === "classes") {
+    const legalName = "Demo Climate Investments VIII LLC";
+    const quote = "Subscription accepted by: " + legalName + ", Class B";
+    const subscription = candidate.legalEntityNameEvidence.documents![0]!;
+    const title =
+      "Operating Agreement of " +
+      legalName +
+      (evidence === "classes" ? ", Class A" : "");
+    candidate.suggestedEntityType = "llc";
+    candidate.mappedCompany = {
+      companyId: "company-demo",
+      mappingId: "mapping-demo",
+      companyName: "Demo Climate Systems",
+    };
+    candidate.legalEntityNameEvidence = {
+      state: "document_reported",
+      legalName,
+      sourceField: "Agreement, page 4",
+      documents: [
+        {
+          ...subscription,
+          page: 4,
+          quote,
+          extractorVersion: 8,
+          citations: [
+            {
+              role: "subscription_issuer",
+              legalName,
+              page: 4,
+              quote,
+              interestClass: "Class B",
+            },
+          ],
+        },
+        {
+          ...subscription,
+          id: "22222222-2222-4222-8222-222222222222",
+          sha256: "b".repeat(64),
+          scan: { ...subscription.scan!, sha256: "b".repeat(64) },
+          fileName: "demo-operating-agreement.pdf",
+          extractorVersion: 8,
+          page: 1,
+          quote: title,
+          citations: [
+            evidence === "classes"
+              ? {
+                  role: "subscription_issuer",
+                  interestClass: "Class A",
+                  page: 1,
+                  quote: title,
+                  legalName,
+                }
+              : { role: "company_agreement", page: 1, quote: title, legalName },
+          ],
         },
       ],
     };
@@ -183,7 +258,24 @@ async function setup(
     acceptedCashAccounts: [],
     pendingImports: [],
   });
-  await routeInvestmentReview(page, candidate);
+  const company = candidate.mappedCompany;
+  await routeInvestmentReview(
+    page,
+    candidate,
+    company
+      ? {
+          mappings: [
+            {
+              id: company.mappingId,
+              companyId: company.companyId,
+              companyName: company.companyName,
+              status: "active",
+              decisionSource: "review",
+            },
+          ],
+        }
+      : {},
+  );
   await page.route("**/api/legal-entities", async (route) => {
     if (route.request().method() === "GET")
       return route.fulfill({ json: inventory });
@@ -243,9 +335,14 @@ async function setup(
   await page.getByRole("button", { name: /^Needs your review/u }).click();
   // Match the existing legal-entity screenshots: sticky navigation is not
   // part of a tall form's element capture. Functional tests keep its layout.
-  await page.addStyleTag({
-    content: ".topbar, .mobile-nav { visibility: hidden !important; }",
-  });
+  if (
+    evidence !== "issuer" &&
+    evidence !== "classes" &&
+    evidence !== "name_not_found"
+  )
+    await page.addStyleTag({
+      content: ".topbar, .mobile-nav { visibility: hidden !important; }",
+    });
   const row = page
     .locator(".legal-entity-candidate:visible, .entity-review")
     .filter({ hasText: "Demo Climate" });
@@ -277,6 +374,148 @@ async function noOverflow(page: Page) {
     await page.evaluate(() => document.documentElement.clientWidth),
   );
 }
+
+async function capture(page: Page, testInfo: TestInfo, state: string) {
+  if (process.env.KEEL_CAPTURE_DESIGN_VARIANTS === "1") {
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      window.scrollTo(0, 0);
+    });
+    await page.screenshot({
+      path: testInfo.outputPath(state + ".png"),
+      animations: "disabled",
+      scale: "css",
+      fullPage: true,
+    });
+  }
+}
+
+test("queues a targeted recheck for an older clean agreement with no legal name", async ({
+  page,
+}, testInfo) => {
+  const { row, writes } = await setup(page, "name_not_found");
+  await row.getByRole("button", { name: "Review PDF", exact: true }).click();
+  await selectReviewSection(page, "Documents");
+  const requests: unknown[] = [];
+  await page.route(
+    "**/api/legal-entity-documents/11111111-1111-4111-8111-111111111111/recheck",
+    (route) => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({
+        status: 202,
+        json: {
+          version: 1,
+          provider: "tokenfolio",
+          runId: crypto.randomUUID(),
+          status: "queued",
+        },
+      });
+    },
+  );
+  await expect(row).toContainText(
+    "The earlier check found no exact vehicle name.",
+  );
+  await capture(page, testInfo, "missed");
+  await row.getByRole("button", { name: "Recheck agreement" }).click();
+  await expect(
+    row.getByRole("button", { name: "Check queued" }),
+  ).toBeDisabled();
+  await expect(row.getByText("View source progress")).toBeVisible();
+  expect(requests).toEqual([{ provider: "tokenfolio" }]);
+  expect(writes).toEqual([]);
+  await noOverflow(page);
+  await capture(page, testInfo, "recheck");
+});
+
+test("requires a choice between different interest classes of the same LLC", async ({
+  page,
+}) => {
+  const { row, writes } = await setup(page, "classes");
+  await row.getByRole("button", { name: "Review PDF", exact: true }).click();
+  const resolver = page.locator(".legal-name-resolver");
+  await expect(resolver.getByRole("radio", { checked: true })).toHaveCount(0);
+  await resolver
+    .getByRole("radio", { name: /Interest class: Class A/u })
+    .check();
+  await resolver
+    .getByRole("button", { name: "Continue with this name" })
+    .click();
+  await page
+    .locator(".legal-entity-editor")
+    .getByRole("button", { name: "Add entity", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Edit legal entity", exact: true }),
+  ).toBeVisible();
+  expect(writes).toMatchObject([
+    {
+      source: {
+        nameResolution: {
+          legalName: "Demo Climate Investments VIII LLC",
+          page: 1,
+          documentId: "22222222-2222-4222-8222-222222222222",
+          quote:
+            "Operating Agreement of Demo Climate Investments VIII LLC, Class A",
+        },
+      },
+    },
+  ]);
+});
+
+test("confirms the cited LLC without retyping its name or including the interest class", async ({
+  page,
+}, testInfo) => {
+  const { row, writes } = await setup(page, "issuer");
+  const legalName = "Demo Climate Investments VIII LLC";
+  await row.getByRole("button", { name: "Review PDF", exact: true }).click();
+  const resolver = page.locator(".legal-name-resolver");
+  await expect(
+    resolver.getByRole("radio", { name: /Demo Climate Investments/u }),
+  ).toBeChecked();
+  await expect(resolver).toContainText("Interest class: Class B");
+  await expect(resolver).toContainText("demo-subscription.pdf · page 4");
+  await expect(resolver).toContainText(
+    "Subscription accepted by: " + legalName + ", Class B",
+  );
+  await noOverflow(page);
+  await capture(page, testInfo, "issuer");
+  await resolver
+    .getByRole("button", { name: "Continue with this name" })
+    .click();
+  const editor = page.locator(".legal-entity-editor");
+  await expect(editor.getByLabel("Legal name", { exact: true })).toHaveValue(
+    legalName,
+  );
+  await editor.getByRole("button", { name: "Add entity", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Edit legal entity", exact: true }),
+  ).toBeVisible();
+  expect(writes).toMatchObject([
+    {
+      profile: { legalName, entityType: "llc" },
+      source: {
+        nameResolution: {
+          kind: "document_choice",
+          legalName,
+          page: 4,
+          documentId: "11111111-1111-4111-8111-111111111111",
+        },
+      },
+    },
+  ]);
+  await page.getByRole("button", { name: "Back to legal entities" }).click();
+  await page.reload();
+  await page
+    .getByRole("searchbox", { name: "Search legal entities" })
+    .fill("Systems");
+  const result = page.locator(".legal-entity-row");
+  await expect(result).toHaveCount(1);
+  await expect(result).toContainText(legalName);
+  await expect(result).toContainText("Demo Climate Systems");
+  await expect(page.locator(".legal-entity-candidate:visible")).toHaveCount(0);
+  await noOverflow(page);
+  await capture(page, testInfo, "company");
+});
 
 test(
   "compares exact alternatives without preselecting and saves a reviewed entity",

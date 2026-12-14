@@ -148,6 +148,16 @@ export const LinkedReportedValueSchema = NullableReportedValueSchema.safeExtend(
   },
 );
 
+// A reviewed exposure can predate, or exist without, an investment-review
+// receipt. Keep the current mapping distinct from the decision's evidence.
+export const MappedCompanySchema = z
+  .object({
+    mappingId: z.string().min(1).max(500),
+    companyId: z.string().min(1).max(500),
+    companyName: z.string().trim().min(1).max(1_000),
+  })
+  .strict();
+
 export const InvestmentPositionRecordSchema = z.object({
   manualContext: ManualHoldingContextSchema.nullable().optional(),
   id: z.string().min(1),
@@ -156,6 +166,7 @@ export const InvestmentPositionRecordSchema = z.object({
   legalEntityNameEvidence: LegalEntityNameEvidenceSchema,
   ownerLabel: z.string().trim().min(1).max(1_000).optional(),
   reportedExposureName: z.string().trim().min(1).max(1_000).nullable(),
+  mappedCompany: MappedCompanySchema.nullable().optional(),
   kind: z.enum(["direct", "spv_interest", "fund_interest"]),
   openedOn: IsoDateSchema.nullable(),
   reviewStatus: z.literal("accepted"),

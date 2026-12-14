@@ -13,7 +13,7 @@ export const MAX_LEGAL_DOCUMENTS_PER_POSITION = 6;
 export const MAX_LEGAL_DOCUMENTS_PER_RUN = 24;
 export const MAX_LEGAL_DOCUMENT_RUN_BYTES = 64 * 1024 * 1024;
 export const MAX_LEGAL_DOCUMENT_POSITION_BYTES = 16 * 1024 * 1024;
-export const LEGAL_DOCUMENT_EXTRACTOR_VERSION = 7;
+export const LEGAL_DOCUMENT_EXTRACTOR_VERSION = 8;
 export const MAX_LEGAL_NAME_CITATIONS_PER_DOCUMENT = 8;
 export const LEGAL_DOCUMENT_RECHECK_MS = 7 * 24 * 60 * 60 * 1_000;
 export const LEGAL_DOCUMENT_SCANNER_VERSION = 2;
@@ -134,8 +134,29 @@ const LegalDocumentNamedExcerptSchema = z
 
 export const LegalDocumentCitationSchema =
   LegalDocumentNamedExcerptSchema.safeExtend({
-    role: z.enum(["issuer", "fund", "company_agreement", "series"]),
-  });
+    role: z.enum([
+      "issuer",
+      "fund",
+      "company_agreement",
+      "series",
+      "subscription_issuer",
+    ]),
+    interestClass: z
+      .string()
+      .regex(/^Class [A-Z0-9-]{1,24}$/iu)
+      .optional(),
+  }).refine(
+    (citation) =>
+      citation.role === "subscription_issuer"
+        ? /\bL\.?L\.?C\.?$/iu.test(citation.legalName) &&
+          !/\bclass\b/iu.test(citation.legalName) &&
+          (citation.interestClass === undefined ||
+            citation.quote
+              .replace(/\s+/gu, " ")
+              .includes(citation.interestClass))
+        : citation.interestClass === undefined,
+    "The agreement must state the class of interest separately.",
+  );
 
 // A target-company claim is distinct from the fund/issuer legal name. Merely
 // mentioning a company in a risk factor or comparable-company table is not one.
@@ -195,6 +216,7 @@ export const LegalDocumentExtractionSchema = z
       z.literal(4),
       z.literal(5),
       z.literal(6),
+      z.literal(7),
       z.literal(LEGAL_DOCUMENT_EXTRACTOR_VERSION),
     ]),
     pageCount: z.number().int().min(0).max(MAX_LEGAL_DOCUMENT_PAGES),
@@ -244,7 +266,11 @@ export const LegalDocumentExtractionSchema = z
               citation.page > value.pageCount ||
               (citation.role === "portfolio_investment" && value.version < 7),
           ))) ||
-      value.citations.some((citation) => citation.page > value.pageCount) ||
+      value.citations.some(
+        (citation) =>
+          citation.page > value.pageCount ||
+          (citation.role === "subscription_issuer" && value.version < 8),
+      ) ||
       (value.structure !== undefined &&
         (value.version < 4 ||
           value.problem !== "other_structure" ||
@@ -448,6 +474,47 @@ export const LegalNameDocumentReferenceSchema = z
 export type LegalNameDocumentReference = z.infer<
   typeof LegalNameDocumentReferenceSchema
 >;
+
+// A title and a class-bearing subscription can identify the same vehicle.
+// Keep every distinct class for review without inventing separate legal names.
+export function distinctVehicleEvidence<
+  T extends {
+    citation: {
+      legalName: string;
+      role: string;
+      interestClass?: string | undefined;
+    };
+  },
+>(items: readonly T[]): T[] {
+  const byName = new Map<string, Map<string, T>>();
+  for (const item of items) {
+    const { legalName, role, interestClass } = item.citation;
+    const choices = byName.get(legalName) ?? new Map<string, T>();
+    if (interestClass) {
+      choices.delete("");
+      if (!choices.has(interestClass)) choices.set(interestClass, item);
+    } else if (
+      choices.size === 0 ||
+      (choices.has("") && role === "subscription_issuer")
+    ) {
+      choices.set("", item);
+    }
+    byName.set(legalName, choices);
+  }
+  return [...byName.values()].flatMap((choices) => [...choices.values()]);
+}
+
+// These clauses identify a possible issuer, but its relationship to this
+// subscription still needs a recorded document choice.
+export function requiresIssuerReview(
+  documents: readonly LegalNameDocumentReference[] = [],
+) {
+  return documents.some((document) =>
+    document.citations?.some(
+      (citation) => citation.role === "subscription_issuer",
+    ),
+  );
+}
 
 export const LEGAL_DOCUMENT_SCAN_REASON_COPY: Record<
   LegalDocumentScanReason,

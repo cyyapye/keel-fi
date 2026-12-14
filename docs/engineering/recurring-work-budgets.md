@@ -827,15 +827,20 @@ keeps the existing 24-document per-run limit and sandbox limits.
 `scripts/automatic-investment-review-d1-cost.test.ts` measures the actual
 client, web/API path and D1 metadata for a 120-position household. One
 foreground session making 20 deliberate visits in a virtual day sends 40 HTTP
-requests (80 conservative web/API invocations), reads 190,060 D1 rows and writes
+requests (80 conservative web/API invocations), reads 214,460 D1 rows and writes
 zero rows. An idle open tab adds zero requests. A complete request outage makes
 one failed request per visit with no automatic retry or application write.
 Independent ceilings are 350,000 reads and zero writes for unchanged visits.
 
-A synthetic 120-row source import with 24 captured agreements costs 6,358
-index-inclusive writes before automatic review. Automatic review adds 1,506, for
-7,864 total, inside the unchanged 8,000-write accepted-capture allowance. A
-separate one-time 120-agreement backlog costs 5,538 automatic-review writes; its
+One inventory read takes eight trips and reads 5,428 rows, including current
+company mappings and agreement scans. Adding 120 tied-date revisions per
+position leaves those figures unchanged. Approved aliases are fetched once per
+household.
+
+A synthetic 120-row source import with 24 captured agreements costs 6,359
+index-inclusive writes before automatic review. Automatic review adds 1,530, for
+7,889 total, inside the unchanged 8,000-write accepted-capture allowance. A
+separate one-time 120-agreement backlog costs 5,658 automatic-review writes; its
 documents already exist and are not fetched again. Reserve up to 8,000 of the
 existing 20,000 useful-work writes for one such backlog session, leaving at
 least 12,000 for other useful work. Its 350,000-read visit ceiling also comes
