@@ -21,6 +21,7 @@ describe("local legal document extraction", () => {
       "Operating Agreement\nOF\n" + name + " – Class B",
       "Issuer: " + name + ", Class B",
       "Issuer: " + name + "\nClass B",
+      "Issuer: " + name + "\nClass B Membership Interests",
       "Issuer: Class B Units of " + name,
       "Acceptance of Subscription\nCompany:\n" + name + "\nClass B",
       "The undersigned hereby subscribes for Class B interests in " +
@@ -52,6 +53,25 @@ describe("local legal document extraction", () => {
       extractLegalNameFromPages(["Accepted by Fund Ridge LLC, Class B"]),
     ).toMatchObject({
       citations: [{ legalName: "Fund Ridge LLC", interestClass: "Class B" }],
+    });
+    const operating = "Operating Agreement of " + name + ", Class B";
+    expect(
+      extractLegalNameFromPages([
+        "Issuer: " + name,
+        "Operating Agreement of Synthetic Other LLC, Class A",
+        operating,
+      ]),
+    ).toMatchObject({
+      problem: null,
+      citations: [
+        {
+          legalName: name,
+          role: "subscription_issuer",
+          page: 3,
+          quote: operating,
+          interestClass: "Class B",
+        },
+      ],
     });
     expect(
       extractLegalNameFromPages([

@@ -13,7 +13,8 @@ const execution =
   /^(?:(?:company|issuer|fund) )?(?:execution|signature|acceptance) page\b/iu;
 const otherRole =
   /\b(?:manager|managing member|administrator|beneficiary|payee|subscriber|investor|portfolio (?:company|investment)|underlying (?:company|investment)|target company|general partner|payment instructions|wire instructions|parent|custodian|agent|bank)\b/iu;
-const classLine = /^Class [A-Z0-9-]{1,24}$/iu;
+const classLine =
+  /^Class [A-Z0-9-]{1,24}(?: (?:membership |limited liability company )?(?:units?|interests?))?\.?$/iu;
 const classSuffix =
   /(?:, | [-–—] | \(| )(Class [A-Z0-9-]{1,24})(?: (?:membership |limited liability company )?(?:units?|interests?))?\)?\.?$/iu;
 const classPrefix =
@@ -66,6 +67,7 @@ export function vehicleCitations(
 ) {
   const candidates: LegalDocumentCitation[] = [];
   const excluded = new Set(companyNames.map((name) => name.toLowerCase()));
+  const definedNames = new Set(definitions.map((item) => item.legalName));
   // An attached parent agreement is not the invested series. Explicit
   // subscription/acceptance claims still need to agree with the definition.
   const definesParent = pages.some((page) =>
@@ -99,6 +101,8 @@ export function vehicleCitations(
         excluded.add(party.replace(classSuffix, "").toLowerCase());
         continue;
       }
+      const heading = title.exec(line);
+      const governingTitle = heading && !/subscription/iu.test(heading[0]);
       const propose = (value: string, start = i, end = i) => {
         const following = lines[end + 1] ?? "";
         if (classLine.test(following)) {
@@ -111,6 +115,14 @@ export function vehicleCitations(
           index + 1,
         );
         if (!result) return;
+        // An attached operating agreement can supply a class for the
+        // defined issuer. It cannot substitute a different vehicle.
+        if (
+          governingTitle &&
+          definedNames.size > 0 &&
+          (!result.interestClass || !definedNames.has(result.legalName))
+        )
+          return;
         if (capacity(lines[end + 1] ?? ""))
           excluded.add(result.legalName.toLowerCase());
         else candidates.push(result);
@@ -131,12 +143,7 @@ export function vehicleCitations(
           propose(value || next, i, value ? i : i + 1);
       }
 
-      const heading = title.exec(line);
-      if (
-        heading &&
-        !definesParent &&
-        (definitions.length === 0 || /subscription/iu.test(heading[0]))
-      ) {
+      if (heading && !definesParent) {
         const rest = line.slice(heading[0].length).replace(/^ *[:–—-]? */u, "");
         let end = rest ? i : i + 1;
         let value = rest || next;

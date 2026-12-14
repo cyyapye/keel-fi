@@ -84,18 +84,18 @@ describe("exception-based investment review", () => {
   it("requires a cited subscription issuer decision and exports the confirmed vehicle without changing the investment", async () => {
     setUpRepository();
     const legalName = "Synthetic Coastal Investments VIII LLC";
-    const quote = "Accepted by: " + legalName + ", Class B";
+    const quote = "Operating Agreement of " + legalName + ", Class B";
     const db = d1.asD1();
     const [id] = await seedAutomaticInvestments(
       db,
       1,
-      [],
+      [quote],
       false,
       subject,
       undefined,
       1,
       {
-        issuerLine: quote,
+        issuerLine: "Issuer: " + legalName,
         companyName: "Synthetic Coastal Storage LLC",
       },
     );
