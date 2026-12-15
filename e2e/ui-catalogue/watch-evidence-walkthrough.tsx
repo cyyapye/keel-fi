@@ -1,3 +1,4 @@
+import { ScenariosHeader } from "../../apps/web/src/ScenariosHeader";
 import { EvidenceInboxHeader } from "../../apps/web/src/EvidenceReportLayout";
 import { CaptureControls } from "./capture-controls";
 import { useEffect, useRef, useState } from "react";
@@ -7,7 +8,7 @@ import {
   Button,
   EmptyState,
   Notice,
-  PageHeader,
+  Screen,
   TextLink,
 } from "@keel/ui";
 import type { EvidenceInboxItem } from "../../packages/domain/src/index";
@@ -310,16 +311,20 @@ export function WatchEvidenceWalkthrough({ stepId }: { stepId: string }) {
       </nav>
       <CaptureControls key={stepId}>
         <ActionGroup wrap>
-          <Button
-            disabled={busy.length > 0}
-            aria-pressed={failNext}
-            onClick={() => setFailNext(!failNext)}
-          >
-            Fail next review
-          </Button>
-          <Button onClick={() => openReport("unavailable-report")}>
-            Open unavailable report
-          </Button>
+          {(watch || inbox) && (
+            <>
+              <Button
+                disabled={busy.length > 0}
+                aria-pressed={failNext}
+                onClick={() => setFailNext(!failNext)}
+              >
+                Fail next review
+              </Button>
+              <Button onClick={() => openReport("unavailable-report")}>
+                Open unavailable report
+              </Button>
+            </>
+          )}
           <Button
             tone="quiet"
             disabled={busy.length > 0}
@@ -334,9 +339,11 @@ export function WatchEvidenceWalkthrough({ stepId }: { stepId: string }) {
             Reset reports
           </Button>
         </ActionGroup>
-        <TextLink href={"#journeys/" + evidenceProposalRoute}>
-          Explore the Apply / Ignore proposal
-        </TextLink>
+        {(watch || inbox) && (
+          <TextLink href={"#journeys/" + evidenceProposalRoute}>
+            Explore the Apply / Ignore proposal
+          </TextLink>
+        )}
       </CaptureControls>
       {watch ? (
         /* @journey-screen evidence-watch | Watch reports and filters */
@@ -396,49 +403,55 @@ export function WatchEvidenceWalkthrough({ stepId }: { stepId: string }) {
       ) : (
         /* @journey-screen evidence-scenario | Reviewed report context */
         <section aria-label="Scenario workspace excerpt">
-          <PageHeader title="Scenarios" />
-          {scenario ? (
-            <div className="scenario-context" role="status">
-              <div>
-                <p className="eyebrow">
-                  {scenario.financingFacts
-                    ? "Reported financing context"
-                    : "Scenario-only evidence"}
+          <Screen>
+            <ScenariosHeader />
+            <div>
+              {scenario ? (
+                <div className="scenario-context" role="status">
+                  <div>
+                    <p className="eyebrow">
+                      {scenario.financingFacts
+                        ? "Reported financing context"
+                        : "Scenario-only evidence"}
+                    </p>
+                    <strong>{scenario.headline}</strong>
+                    {scenario.financingFacts ? (
+                      <>
+                        <small>
+                          Reported terms:{" "}
+                          {financingScenarioTermsLabel(scenario.financingFacts)}
+                          .
+                        </small>
+                        <small>
+                          Holding impact not calculated. No holding mark or
+                          forecast changes.
+                        </small>
+                      </>
+                    ) : scenario.application === null ? (
+                      <small>
+                        This update has no valuation or forecast estimate.
+                      </small>
+                    ) : (
+                      <small>
+                        {scenario.priorValue} → {scenario.replacementValue} ·
+                        estimated forecast impact{" "}
+                        {scenario.forecastImpactMinor >= 0 ? "+" : ""}
+                        {formatCompactMoney(scenario.forecastImpactMinor)}
+                      </small>
+                    )}
+                  </div>
+                  <Button tone="quiet" onClick={() => setScenario(null)}>
+                    Dismiss
+                  </Button>
+                </div>
+              ) : (
+                <p className="catalogue-note">
+                  Open a report and choose Scenario only to see its context
+                  here.
                 </p>
-                <strong>{scenario.headline}</strong>
-                {scenario.financingFacts ? (
-                  <>
-                    <small>
-                      Reported terms:{" "}
-                      {financingScenarioTermsLabel(scenario.financingFacts)}.
-                    </small>
-                    <small>
-                      Holding impact not calculated. No holding mark or forecast
-                      changes.
-                    </small>
-                  </>
-                ) : (
-                  <small>
-                    {scenario.priorValue} → {scenario.replacementValue} ·
-                    estimated impact{" "}
-                    {scenario.forecastImpactMinor >= 0 ? "+" : ""}
-                    {formatCompactMoney(scenario.forecastImpactMinor)}
-                  </small>
-                )}
-              </div>
-              <Button tone="quiet" onClick={() => setScenario(null)}>
-                Dismiss
-              </Button>
+              )}
             </div>
-          ) : (
-            <p className="catalogue-note">
-              Open a report and choose Scenario only to see its context here.
-            </p>
-          )}
-          <p className="catalogue-note">
-            This excerpt shows the report context. Editing assumptions and
-            saving a scenario are separate actions in Scenarios.
-          </p>
+          </Screen>
         </section>
       )}
     </div>

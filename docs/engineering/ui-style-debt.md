@@ -10,26 +10,25 @@ screen name or selector fragment. After a repair, run `pnpm lint:css --prune`
 and commit the reduced inventory with the stylesheet. See the
 [type and spacing contract](../product/ui-library.md#type-and-spacing-hierarchy).
 
-Tracked declarations: 1111.
+Tracked declarations: 1065.
 
 - [App access (2)](#app-access)
 - [Cash accounts and baseline (106)](#cash-accounts-and-baseline)
 - [Evidence and decisions (67)](#evidence-and-decisions)
-- [Forecast history (8)](#forecast-history)
 - [Holdings and position details (276)](#holdings-and-position-details)
 - [Holdings sources and imports (91)](#holdings-sources-and-imports)
 - [Legal entities and ownership (54)](#legal-entities-and-ownership)
 - [Obligations (53)](#obligations)
 - [Other and shared app layouts (70)](#other-and-shared-app-layouts)
-- [Overview and portfolio summaries (39)](#overview-and-portfolio-summaries)
-- [Planning and goals (125)](#planning-and-goals)
+- [Overview and portfolio summaries (38)](#overview-and-portfolio-summaries)
+- [Planning and goals (94)](#planning-and-goals)
 - [Portfolio Watch (56)](#portfolio-watch)
 - [Scenarios (27)](#scenarios)
 - [Shared UI components and shell (102)](#shared-ui-components-and-shell)
 - [Startup (4)](#startup)
 - [UI catalogue compositions and journey candidates (4)](#ui-catalogue-compositions-and-journey-candidates)
 - [UI catalogue foundations and walkthroughs (12)](#ui-catalogue-foundations-and-walkthroughs)
-- [UI catalogue planning journey (15)](#ui-catalogue-planning-journey)
+- [UI catalogue planning journey (9)](#ui-catalogue-planning-journey)
 
 ## App access
 
@@ -225,21 +224,6 @@ apps/web/src/styles.css | @media (max-width: 620px) › .signal-proposal > small
 apps/web/src/styles.css | @media (max-width: 620px) › .signal-proposal | gap: 18px
 apps/web/src/styles.css | @media (max-width: 620px) › .signal-reconciliation-group > header h2 | font-size: 21px
 apps/web/src/styles.css | @media (max-width: 620px) › .signal-reconciliation-group > header | gap: 14px
-```
-
-## Forecast history
-
-5 spacing, 3 typography.
-
-```text
-apps/web/src/styles.css | .history-comparison > span:not(.arrow) | font-size: 8px
-apps/web/src/styles.css | .history-comparison | margin-bottom: 10px
-apps/web/src/styles.css | .history-comparison | padding: 13px 0
-apps/web/src/styles.css | .history-content h2 | margin: 7px 0 0
-apps/web/src/styles.css | .history-content time, .history-content > small | font-size: 8px
-apps/web/src/styles.css | .history-content | padding: 2px 0 28px 8px
-apps/web/src/styles.css | .history-rail span | font-size: 9px
-apps/web/src/styles.css | @media (max-width: 620px) › .history-comparison | gap: 10px
 ```
 
 ## Holdings and position details
@@ -823,12 +807,11 @@ apps/web/src/styles.css | @media (max-width: 980px) › .hero | padding: 34px 30
 
 ## Overview and portfolio summaries
 
-24 spacing, 15 typography.
+24 spacing, 14 typography.
 
 ```text
 apps/web/src/styles.css | .hero .keel-link.hero__action | margin-top: 22px
 apps/web/src/styles.css | .hero-carousel__footer | padding: 0 44px 24px
-apps/web/src/styles.css | .hero__measure-unit | font-size: 0.5em
 apps/web/src/styles.css | .hero__runway > span | font-size: 8px
 apps/web/src/styles.css | .hero__runway > span | font-weight: 750
 apps/web/src/styles.css | .hero__runway small | font-size: 9px
@@ -869,33 +852,16 @@ apps/web/src/styles.css | @media (max-width: 980px) › .hero__slide | padding: 
 
 ## Planning and goals
 
-80 spacing, 45 typography.
+56 spacing, 38 typography.
 
 ```text
-apps/web/src/styles.css | .cash-flow--error > .button | margin-top: 14px
-apps/web/src/styles.css | .cash-flow__categories > header small | font-size: 8px
-apps/web/src/styles.css | .cash-flow__categories > header | padding: 22px 0 12px
-apps/web/src/styles.css | .cash-flow__category .select-trigger | font-size: 9px
-apps/web/src/styles.css | .cash-flow__category .select-trigger | padding: 0 30px 0 10px
-apps/web/src/styles.css | .cash-flow__category > span small | font-size: 8px
-apps/web/src/styles.css | .cash-flow__category b | font-size: 11px
-apps/web/src/styles.css | .cash-flow__category b | font-weight: 650
-apps/web/src/styles.css | .cash-flow__comparison article | padding: 22px 18px
-apps/web/src/styles.css | .cash-flow__comparison | gap: 1px
-apps/web/src/styles.css | .cash-flow__comparison | margin: 8px 0 28px
 apps/web/src/styles.css | .cash-flow__consent input | margin: 2px 0 0
 apps/web/src/styles.css | .cash-flow__consent | font-size: 9px
 apps/web/src/styles.css | .cash-flow__consent | gap: 10px
-apps/web/src/styles.css | .cash-flow__copy | margin: -5px 0 20px
-apps/web/src/styles.css | .cash-flow__heading > small | font-size: 8px
-apps/web/src/styles.css | .cash-flow__months | gap: 30px
-apps/web/src/styles.css | .cash-flow__months | margin-bottom: 30px
-apps/web/src/styles.css | .cash-flow__note | margin-top: 22px
 apps/web/src/styles.css | .cash-flow__source > span small | font-size: 8px
 apps/web/src/styles.css | .cash-flow__source > span small | margin-top: 5px
 apps/web/src/styles.css | .cash-flow__source > span strong | font-size: 11px
 apps/web/src/styles.css | .cash-flow__source-actions > small | font-size: 8px
-apps/web/src/styles.css | .cash-flow__trust, .cash-flow__exclusions | font-size: 8px
 apps/web/src/styles.css | .goal-edit-grid | gap: 64px
 apps/web/src/styles.css | .goal-form__actions | margin-top: 26px
 apps/web/src/styles.css | .goal-form__fields | gap: 21px 24px
@@ -937,18 +903,8 @@ apps/web/src/styles.css | .goal-version-history article | padding: 13px 0
 apps/web/src/styles.css | .goal-version-history | margin-top: 38px
 apps/web/src/styles.css | .goal-version-history__version | font-size: 9px
 apps/web/src/styles.css | .goal-workspace | gap: 48px
-apps/web/src/styles.css | .plan-inputs--error > .button | margin-top: 14px
-apps/web/src/styles.css | .plan-inputs__context | gap: 28px
-apps/web/src/styles.css | .plan-inputs__context | padding: 0 0 27px
-apps/web/src/styles.css | .plan-inputs__copy | margin: -5px 0 24px
 apps/web/src/styles.css | .plan-inputs__fields .field__value input | font-size: 15px
 apps/web/src/styles.css | .plan-inputs__fields .field__value input | font-weight: 650
-apps/web/src/styles.css | .plan-inputs__fields | gap: 30px
-apps/web/src/styles.css | .plan-inputs__form | padding-top: 28px
-apps/web/src/styles.css | .plan-inputs__preview article | padding: 0 18px
-apps/web/src/styles.css | .plan-inputs__preview | gap: 30px
-apps/web/src/styles.css | .plan-inputs__preview | margin-top: 30px
-apps/web/src/styles.css | .plan-inputs__preview | padding: 25px 0
 apps/web/src/styles.css | .plan-monitoring--error .button | margin-top: 14px
 apps/web/src/styles.css | .plan-monitoring__copy | font-size: 11px
 apps/web/src/styles.css | .plan-monitoring__coverage dd | font-size: 11px
@@ -983,12 +939,8 @@ apps/web/src/styles.css | .plan-monitoring__values dd | font-weight: 650
 apps/web/src/styles.css | .plan-monitoring__values dd | margin-top: 6px
 apps/web/src/styles.css | .plan-monitoring__values | gap: 18px 22px
 apps/web/src/styles.css | @media (max-width: 1180px) › .goal-edit-grid | gap: 44px
-apps/web/src/styles.css | @media (max-width: 620px) › .cash-flow__comparison article | padding: 18px 16px
-apps/web/src/styles.css | @media (max-width: 620px) › .cash-flow__heading > small | margin: -9px 0 20px
-apps/web/src/styles.css | @media (max-width: 620px) › .cash-flow__months | gap: 14px
 apps/web/src/styles.css | @media (max-width: 620px) › .cash-flow__source | gap: 14px
 apps/web/src/styles.css | @media (max-width: 620px) › .goal-version-history .badge | margin-top: 3px
-apps/web/src/styles.css | @media (max-width: 620px) › .plan-inputs__context, .plan-inputs__preview | gap: 24px 18px
 apps/web/src/styles.css | @media (max-width: 620px) › .plan-monitoring__coverage | gap: 18px 22px
 apps/web/src/styles.css | @media (max-width: 620px) › .plan-monitoring__item | gap: 22px
 apps/web/src/styles.css | @media (max-width: 620px) › .plan-monitoring__item | padding: 26px 0
@@ -1248,7 +1200,7 @@ e2e/ui-catalogue/keel-ui-catalogue.css | .source-update-outcome .stat__value | f
 
 ## UI catalogue planning journey
 
-9 spacing, 6 typography.
+6 spacing, 3 typography.
 
 ```text
 e2e/ui-catalogue/keel-ui-candidates.css | .catalogue-planning .body | padding: 28px
@@ -1258,12 +1210,6 @@ e2e/ui-catalogue/keel-ui-candidates.css | .catalogue-planning .hint | margin: 28
 e2e/ui-catalogue/keel-ui-candidates.css | .catalogue-planning nav .keel-link | padding: 10px
 e2e/ui-catalogue/keel-ui-candidates.css | .planning-fixed-facts strong | font-size: 16px
 e2e/ui-catalogue/keel-ui-candidates.css | .planning-fixed-facts strong | font-weight: 500
-e2e/ui-catalogue/keel-ui-candidates.css | .planning-main-navigation | margin-top: 36px
 e2e/ui-catalogue/keel-ui-candidates.css | .planning-polished .goal-edit-grid | margin-top: 28px
-e2e/ui-catalogue/keel-ui-candidates.css | .planning-polished .goal-preview__measure strong small | font-size: 20px
-e2e/ui-catalogue/keel-ui-candidates.css | .planning-polished .hero h1 | font-size: 40px
-e2e/ui-catalogue/keel-ui-candidates.css | @media (max-width: 650px) › .planning-polished .hero h1 | font-size: 30px
-e2e/ui-catalogue/keel-ui-candidates.css | @media (max-width: 650px) › .planning-polished .hero | gap: 28px
-e2e/ui-catalogue/keel-ui-candidates.css | @media (max-width: 650px) › .planning-polished .scenario-summary | gap: 28px
 e2e/ui-catalogue/keel-ui-candidates.css | @media (max-width: 650px) › .planning-scenario-metrics | gap: 28px
 ```

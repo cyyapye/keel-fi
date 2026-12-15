@@ -1,11 +1,21 @@
+import {
+  GoalHeroContent,
+  RunwayComparison,
+} from "../../apps/web/src/GoalProgress";
+import { runwayProgressPercent } from "../../apps/web/src/format";
+import { ForecastHistoryEntry } from "../../apps/web/src/ForecastHistoryEntry";
+import { ScenariosHeader } from "../../apps/web/src/ScenariosHeader";
+import { JourneySteps } from "./journey-steps";
+import type { TaskStep } from "./task-journey-spec";
 import { CaptureControls } from "./capture-controls";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Panel,
   PageHeader,
+  Screen,
+  SectionHeader,
   Badge,
   Button,
-  TextLink,
   Field,
   Input,
   InputGroup,
@@ -13,426 +23,360 @@ import {
   StatGroup,
   ActionGroup,
   FormMessage,
+  Spinner,
 } from "@keel/ui";
-const pages: Record<string, string> = {
-  "planning-overview": "overview",
-  "planning-goal": "goals",
-  "planning-scenario": "scenarios",
-  "planning-history": "history",
-};
-const stepIds: Record<string, string> = {
-  overview: "planning-overview",
-  goals: "planning-goal",
-  scenarios: "planning-scenario",
-  history: "planning-history",
-};
-const href = (page: string) => `#journeys/${stepIds[page]}`;
-function RunwayComparison({
-  target,
-  label,
-  inverse = false,
+
+const measured = 9;
+const medianMinor = 5_000_000;
+
+export function PlanningWalkthrough({
+  stepId,
+  steps,
 }: {
-  target: number | null | undefined;
-  label: string;
-  inverse?: boolean;
+  stepId: string;
+  steps: TaskStep[];
 }) {
-  const current = 9;
-  const pct =
-    target != null && target > 0
-      ? Math.min(100, Number(900n / BigInt(target)))
-      : null;
-  return (
-    <div
-      className={
-        inverse
-          ? "runway-comparison runway-comparison--inverse"
-          : "runway-comparison"
-      }
-    >
-      <StatGroup>
-        <Stat variant="financial" label="Current" value="9" detail="months" />
-        <Stat
-          variant="financial"
-          label="Target"
-          value={
-            target === undefined
-              ? "Invalid"
-              : target === null
-                ? "Not set"
-                : String(target)
-          }
-          detail={target == null ? undefined : "months"}
-        />
-      </StatGroup>
-      {pct !== null && (
-        <div
-          role="meter"
-          aria-label={`${label}: current runway toward target`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={pct}
-          aria-valuetext={`9 of ${target} months${current > target! ? "; target exceeded" : ""}`}
-          className="runway-meter"
-        >
-          <span style={{ width: `${pct}%` }} />
-        </div>
-      )}
-    </div>
-  );
-}
-export function PlanningWalkthrough({ stepId }: { stepId: string }) {
-  const page = pages[stepId] || "overview";
   const [name, N] = useState("Demo reserve goal");
   const [metric, M] = useState("Protected runway");
   const [target, T] = useState("12");
-  const measured = 9;
   const parsedTarget =
     target.trim() === ""
       ? null
       : /^\d+$/.test(target.trim()) && Number.isSafeInteger(Number(target))
         ? Number(target)
         : undefined;
-  const progress = (value: number | null | undefined) =>
-    value == null
-      ? null
-      : value === 0
-        ? 100
-        : Math.min(100, Number((BigInt(measured) * 100n) / BigInt(value)));
   const [note, Q] = useState("");
   const [saved, S] = useState(false);
-  const [receipt, R] = useState<{
-    name: string;
-    note: string;
-    metric: string;
-    target: number | null;
-  } | null>(null);
+  const [versions, setVersions] = useState<
+    Array<{
+      name: string;
+      note: string;
+      metric: string;
+      target: number | null;
+    }>
+  >([]);
+  const receipt = versions[0];
+  const version = versions.length + 1;
   const [error, E] = useState("");
   const [fail, F] = useState(false);
   const [busy, B] = useState(false);
-  const head = useRef<HTMLHeadingElement>(null);
+  const screen = useRef<HTMLElement>(null);
   useEffect(() => {
-    head.current?.focus();
+    screen.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
-  }, [page]);
-  const go = (s: string) => {
-    if (!busy) location.hash = href(s);
+  }, [stepId]);
+  const go = (id: string) => {
+    if (!busy) location.hash = `#journeys/${id}`;
   };
-  const steps = ["overview", "goals", "scenarios", "history"];
-  const titles = ["Overview", "Goals", "Scenarios", "Forecast History"];
-  const idx = steps.indexOf(page);
+  const canSave =
+    !busy &&
+    !saved &&
+    name.trim() !== "" &&
+    metric.trim() !== "" &&
+    note.trim() !== "" &&
+    parsedTarget !== undefined;
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !note.trim()) {
-      E("Enter a goal name and describe what changed.");
-      return;
-    }
-    if (
-      !metric.trim() ||
-      metric.trim().length > 120 ||
-      parsedTarget === undefined
-    ) {
-      E(
-        "Enter a measure and a whole-number target of 0 or more, or leave target blank.",
-      );
-      return;
-    }
+    if (!canSave) return;
     B(true);
     E("");
     setTimeout(() => {
       B(false);
       if (fail) {
         F(false);
-        E("The goal could not be saved. Your draft is kept.");
+        E("Couldn’t save this goal. Try again.");
       } else {
         S(true);
-        R({ name, note, metric: metric.trim(), target: parsedTarget });
+        setVersions((previous) => [
+          { name, note, metric: metric.trim(), target: parsedTarget },
+          ...previous,
+        ]);
       }
     }, 350);
   };
   return (
-    <div className="planning-polished">
-      <CaptureControls key={stepId}>
-        <ActionGroup wrap>
-          <Button disabled={busy} onClick={() => F(!fail)} aria-pressed={fail}>
-            Fail next goal save: {fail ? "on" : "off"}
-          </Button>
-          <Button
-            disabled={busy}
-            tone="quiet"
-            onClick={() => {
-              N("Demo reserve goal");
-              M("Protected runway");
-              T("12");
-              Q("");
-              S(false);
-              R(null);
-              E("");
-              F(false);
-              go("overview");
-            }}
-          >
-            Restart walkthrough
-          </Button>
-        </ActionGroup>
-      </CaptureControls>
-      <section aria-label="Synthetic application" className="planning-screen">
-        <h2 ref={head} tabIndex={-1} className="visually-hidden">
-          {titles[idx]}
-        </h2>
-        {page === "overview" ? (
-          /* @journey-screen planning-overview |  */
-          <>
-            <section className="hero">
-              <div>
-                <p className="eyebrow">
-                  Primary goal · saved plan v{receipt ? 2 : 1}
-                </p>
-                <h1>{receipt?.name || "Demo reserve goal"}</h1>
-                <p className="hero__copy">
-                  {receipt?.metric || "Protected runway"}
-                </p>
-                <TextLink
-                  className="hero__action"
-                  tone="inverse"
-                  onClick={() => go("goals")}
+    <>
+      <JourneySteps steps={steps} activeId={stepId} busy={busy} />
+      <div className="planning-polished">
+        <CaptureControls key={stepId}>
+          <ActionGroup wrap>
+            {stepId === "planning-goal" && (
+              <Button
+                disabled={busy}
+                onClick={() => F(!fail)}
+                aria-pressed={fail}
+              >
+                Fail next goal save: {fail ? "on" : "off"}
+              </Button>
+            )}
+            <Button
+              disabled={busy}
+              tone="quiet"
+              onClick={() => {
+                N("Demo reserve goal");
+                M("Protected runway");
+                T("12");
+                Q("");
+                S(false);
+                setVersions([]);
+                E("");
+                F(false);
+                go("planning-overview");
+              }}
+            >
+              Restart walkthrough
+            </Button>
+          </ActionGroup>
+        </CaptureControls>
+        <section
+          aria-label={steps.find((item) => item.id === stepId)?.title}
+          className="planning-screen"
+          ref={screen}
+          tabIndex={-1}
+        >
+          {stepId === "planning-overview" ? (
+            /* @journey-screen planning-overview |  */
+            <>
+              <section className="hero">
+                <GoalHeroContent
+                  eyebrow={"Primary goal · saved plan v" + version}
+                  name={receipt?.name || "Demo reserve goal"}
+                  description={receipt?.metric || "Protected runway"}
+                  onEdit={() => go("planning-goal")}
                 >
-                  Edit goal
-                </TextLink>
-              </div>
-              <RunwayComparison
-                inverse
-                label={receipt?.metric || "Protected runway"}
-                target={receipt ? receipt.target : 12}
+                  <RunwayComparison
+                    inverse
+                    current={measured}
+                    label={receipt?.metric || "Protected runway"}
+                    target={receipt ? receipt.target : 12}
+                  />
+                </GoalHeroContent>
+              </section>
+            </>
+          ) : stepId === "planning-goal" ? (
+            /* @journey-screen planning-goal |  */
+            <>
+              <PageHeader
+                eyebrow="Planning priorities"
+                title="Goals"
+                actions={<Badge tone="neutral">1 active goal</Badge>}
               />
-            </section>
-          </>
-        ) : page === "goals" ? (
-          /* @journey-screen planning-goal |  */
-          <>
-            <PageHeader
-              eyebrow="Planning priorities"
-              title="Goals"
-              actions={<Badge tone="neutral">1 active goal</Badge>}
-            />
-            <div className="goal-edit-grid">
-              <form className="goal-form" onSubmit={save} noValidate>
-                <Panel
-                  className="goal-form__panel"
-                  eyebrow={saved ? "Saved v2" : "Editing v1"}
-                  title={saved ? "Saved goal" : "Create a new version"}
-                  action={<Badge tone="positive">Primary</Badge>}
-                >
-                  <div className="goal-form__fields">
-                    <Field label="Goal name" variant="filled" wide>
-                      {(props) => (
-                        <Input
-                          {...props}
-                          value={name}
-                          disabled={busy}
-                          onChange={(e) => {
-                            N(e.target.value);
-                            S(false);
-                          }}
-                        />
-                      )}
-                    </Field>
-                    <Field
-                      label="How success is measured"
-                      variant="filled"
-                      wide
-                    >
-                      {(props) => (
-                        <Input
-                          {...props}
-                          maxLength={120}
-                          value={metric}
-                          disabled={busy}
-                          onChange={(e) => {
-                            M(e.target.value);
-                            S(false);
-                            E("");
-                          }}
-                        />
-                      )}
-                    </Field>
-                    <Field label="Target · optional" variant="filled" wide>
-                      {(props) => (
-                        <InputGroup suffix="months">
+              <div className="goal-edit-grid">
+                <form className="goal-form" onSubmit={save} noValidate>
+                  <Panel
+                    className="goal-form__panel"
+                    eyebrow={
+                      saved ? `Version ${version}` : `Editing v${version}`
+                    }
+                    title={saved ? "Goal details" : "Create a new version"}
+                    action={<Badge tone="positive">Primary</Badge>}
+                  >
+                    <div className="goal-form__fields">
+                      <Field
+                        label="Goal name"
+                        variant="filled"
+                        wide
+                        error={!name.trim() ? "Enter a goal name." : undefined}
+                      >
+                        {(props) => (
                           <Input
                             {...props}
-                            inputMode="numeric"
-                            value={target}
+                            value={name}
+                            required
+                            maxLength={120}
                             disabled={busy}
                             onChange={(e) => {
-                              T(e.target.value);
+                              N(e.target.value);
                               S(false);
                               E("");
                             }}
                           />
-                        </InputGroup>
-                      )}
-                    </Field>
-                    <Field
-                      label="What changed"
-                      description="Required for this version."
-                      error={error || undefined}
-                      variant="filled"
-                      wide
-                    >
-                      {(props) => (
-                        <Input
-                          {...props}
-                          value={note}
-                          disabled={busy}
-                          onChange={(e) => {
-                            Q(e.target.value);
-                            S(false);
-                            E("");
-                          }}
-                        />
-                      )}
-                    </Field>
-                  </div>
-                  <ActionGroup>
-                    <Button
-                      type="submit"
-                      tone="primary"
-                      disabled={busy || saved}
-                    >
-                      {busy ? "Saving…" : "Save new version"}
-                    </Button>
-                  </ActionGroup>
-                  {saved && (
-                    <div role="status">
-                      <FormMessage tone="success">
-                        Saved as version 2 with a matching forecast snapshot.
-                      </FormMessage>
+                        )}
+                      </Field>
+                      <Field
+                        label="How success is measured"
+                        error={!metric.trim() ? "Name the measure." : undefined}
+                        variant="filled"
+                        wide
+                      >
+                        {(props) => (
+                          <Input
+                            {...props}
+                            maxLength={120}
+                            value={metric}
+                            required
+                            disabled={busy}
+                            onChange={(e) => {
+                              M(e.target.value);
+                              S(false);
+                              E("");
+                            }}
+                          />
+                        )}
+                      </Field>
+                      <Field
+                        label="Target · optional"
+                        variant="filled"
+                        wide
+                        error={
+                          parsedTarget === undefined
+                            ? "Enter 0 or more whole months."
+                            : undefined
+                        }
+                      >
+                        {(props) => (
+                          <InputGroup suffix="months">
+                            <Input
+                              {...props}
+                              inputMode="numeric"
+                              value={target}
+                              disabled={busy}
+                              onChange={(e) => {
+                                T(e.target.value);
+                                S(false);
+                                E("");
+                              }}
+                            />
+                          </InputGroup>
+                        )}
+                      </Field>
+                      <Field
+                        label="What changed"
+                        error={
+                          !note.trim()
+                            ? "Required to save this version."
+                            : undefined
+                        }
+                        variant="filled"
+                        wide
+                      >
+                        {(props) => (
+                          <Input
+                            {...props}
+                            value={note}
+                            maxLength={500}
+                            required
+                            disabled={busy}
+                            onChange={(e) => {
+                              Q(e.target.value);
+                              S(false);
+                              E("");
+                            }}
+                          />
+                        )}
+                      </Field>
                     </div>
-                  )}
+                    {saved && (
+                      <FormMessage role="status" tone="success">
+                        Saved in this walkthrough. Forecast unchanged.
+                      </FormMessage>
+                    )}
+                    {error && (
+                      <FormMessage role="alert" tone="error">
+                        {error}
+                      </FormMessage>
+                    )}
+                    <ActionGroup
+                      className="goal-form__actions"
+                      mobileLayout="stack"
+                    >
+                      <Button type="submit" tone="primary" disabled={!canSave}>
+                        {busy ? (
+                          <>
+                            <Spinner />
+                            Saving…
+                          </>
+                        ) : (
+                          "Save new version"
+                        )}
+                      </Button>
+                    </ActionGroup>
+                  </Panel>
+                </form>
+                <Panel
+                  className="goal-preview goal-preview--runway"
+                  aria-live="polite"
+                  eyebrow="Live preview"
+                  title={name || "Untitled goal"}
+                >
+                  <RunwayComparison
+                    current={measured}
+                    label={metric || "Runway"}
+                    target={parsedTarget}
+                    note={
+                      saved
+                        ? ""
+                        : "Runway and forecasts stay fixed as you edit the target."
+                    }
+                  />
                 </Panel>
-              </form>
-              <Panel
-                className="goal-preview"
-                eyebrow="Live preview"
-                title={name || "Untitled goal"}
-              >
-                <p className="eyebrow">{metric || "Unnamed measure"}</p>
-                <RunwayComparison
-                  label={metric || "Runway"}
-                  target={parsedTarget}
-                />
-                <p className="catalogue-note">
-                  Current runway stays fixed. Target edits do not recalculate
-                  scenario forecasts.
-                </p>
-              </Panel>
-            </div>
-          </>
-        ) : page === "scenarios" ? (
-          /* @journey-screen planning-scenario |  */
-          <>
-            <PageHeader
-              eyebrow="Scenario comparison"
-              title="Demo base case"
-              actions={<Badge tone="neutral">Read-only excerpt</Badge>}
-            />
-            <StatGroup className="planning-scenario-metrics">
-              <Stat
-                variant="financial"
-                label="Conditional value"
-                value="$80,000"
-                detail="If modeled liquidity events occur"
-              />
-              <Stat
-                variant="financial"
-                label="Liquidity"
-                value="$50,000"
-                detail="Timing-adjusted · not cash in hand"
-              />
-            </StatGroup>
-            <p className="catalogue-note">
-              No scenario changes or saves in this walkthrough.
-            </p>
-          </>
-        ) : (
-          /* @journey-screen planning-history | Saved version */
-          <>
-            <PageHeader
-              eyebrow="Saved decisions"
-              title="Forecast History"
-              actions={<Badge tone="neutral">Read-only record</Badge>}
-            />
-            <Panel className="history-panel">
-              <div className="history-list">
-                <article>
-                  <div className="history-rail">
-                    <span>{receipt ? 2 : 1}</span>
-                    <i />
-                  </div>
-                  <div className="history-content">
-                    <header>
-                      <div>
-                        <Badge tone="neutral">Demo reserve plan</Badge>
-                        <h2>
-                          {receipt
-                            ? "Version 2 · goal revision"
-                            : "Version 1 · baseline"}
-                        </h2>
-                      </div>
-                    </header>
-                    <p>{receipt?.note || "Starting plan"}</p>
-                    {receipt && (
-                      <div className="history-comparison">
-                        <span>
-                          Prior middle<b>$50,000</b>
-                        </span>
-                        <span>
-                          New middle<b>$50,000</b>
-                        </span>
-                      </div>
-                    )}
-                    {receipt && (
-                      <p>
-                        {receipt.metric} · Target:{" "}
-                        {receipt.target === null
-                          ? "None"
-                          : `${receipt.target} months`}{" "}
-                        · Measured runway: 9 months
-                        {receipt.target !== null && receipt.target > 0
-                          ? ` · ${progress(receipt.target)}% of target`
-                          : ""}
-                      </p>
-                    )}
-                    <small>
-                      {receipt
-                        ? "Goal revision · scenario forecast unchanged"
-                        : "Save the goal to add its matching snapshot."}
-                    </small>
-                  </div>
-                </article>
               </div>
-            </Panel>
-          </>
-        )}
-        <nav
-          className="planning-main-navigation"
-          aria-label="Application navigation"
-        >
-          <span>Main navigation</span>
-          {titles.map((title, i) => (
-            <TextLink
-              key={title}
-              href={href(steps[i]!)}
-              aria-current={page === steps[i] ? "page" : undefined}
-              onClick={(e: React.MouseEvent) => {
-                if (busy) e.preventDefault();
-              }}
-            >
-              {title}
-            </TextLink>
-          ))}
-        </nav>
-      </section>
-    </div>
+            </>
+          ) : stepId === "planning-scenario" ? (
+            /* @journey-screen planning-scenario |  */
+            <Screen>
+              <ScenariosHeader />
+              <section aria-label="Scenario comparison">
+                <SectionHeader title="Base case" />
+                <StatGroup className="planning-scenario-metrics">
+                  <Stat
+                    variant="financial"
+                    label="Conditional value"
+                    value="$80,000"
+                    detail="If the modeled liquidity events occur"
+                  />
+                  <Stat
+                    variant="financial"
+                    label="Timing-adjusted liquidity"
+                    value="$50,000"
+                    detail="Projected future proceeds"
+                  />
+                </StatGroup>
+              </section>
+            </Screen>
+          ) : (
+            /* @journey-screen planning-history | Saved version */
+            <Screen>
+              <PageHeader eyebrow="Saved decisions" title="Forecast History" />
+              <Panel>
+                <div className="history-list">
+                  {versions.map((entry, index) => (
+                    <ForecastHistoryEntry
+                      key={version - index}
+                      version={version - index}
+                      name={entry.name}
+                      change={entry.note}
+                      p50Minor={medianMinor}
+                      priorP50Minor={medianMinor}
+                    >
+                      <Stat
+                        as="div"
+                        variant="financial"
+                        label={entry.metric}
+                        value={`${measured} months`}
+                        detail={
+                          entry.target === null
+                            ? "No target set"
+                            : entry.target < measured
+                              ? `Above ${entry.target}-month target`
+                              : `${runwayProgressPercent(measured, entry.target)}% of ${entry.target}-month target`
+                        }
+                      />
+                    </ForecastHistoryEntry>
+                  ))}
+                  <ForecastHistoryEntry
+                    version={1}
+                    name="Demo reserve goal"
+                    change="Starting plan"
+                    p50Minor={medianMinor}
+                    priorP50Minor={null}
+                  />
+                </div>
+              </Panel>
+            </Screen>
+          )}
+        </section>
+      </div>
+    </>
   );
 }

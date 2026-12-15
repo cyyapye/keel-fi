@@ -1,6 +1,5 @@
 import {
   createPlanInputImpact,
-  type CashFlowPlanSuggestion,
   type PlanInputSave,
   type PlanInputState,
 } from "@keel/domain";
@@ -16,26 +15,17 @@ import {
   Panel,
   Stat,
   StatGroup,
+  Textarea,
 } from "@keel/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { loadPlanInputs, savePlanInputs } from "./api";
+import { loadPlanInputs, PlanInputConflictError, savePlanInputs } from "./api";
 import { formatCompactMoney, formatDate } from "./format";
-
-type PlanInputDraft = {
-  householdBurnMonthly: string;
-  businessBurnMonthly: string;
-  protectedCashFloor: string;
-};
-
-function moneyInputValue(minorUnits: number): string {
-  const amount = BigInt(minorUnits);
-  const dollars = amount / 100n;
-  const cents = amount % 100n;
-  return cents === 0n
-    ? dollars.toLocaleString("en-US")
-    : `${dollars.toLocaleString("en-US")}.${cents.toString().padStart(2, "0")}`;
-}
+import {
+  moneyInputValue,
+  type PlanInputDraft,
+  type usePlanDraft,
+} from "./use-plan-draft";
 
 function parseMoneyInput(value: string): number | null {
   const normalized = value.trim().replaceAll(",", "");
@@ -66,27 +56,34 @@ const defaultRequests = { loadPlanInputs, savePlanInputs };
 export function PlanInputsEditor({
   requests = defaultRequests,
   onSaved,
-  suggestion,
-  suggestionVersion,
+  planDraft,
 }: {
   requests?: typeof defaultRequests;
   onSaved: () => Promise<void>;
-  suggestion: CashFlowPlanSuggestion | null;
-  suggestionVersion: number;
+  planDraft: ReturnType<typeof usePlanDraft>;
 }) {
-  const [plan, setPlan] = useState<PlanInputState | null>(null);
-  const [draft, setDraft] = useState<PlanInputDraft | null>(null);
+  const {
+    plan,
+    setPlan,
+    draft,
+    setDraft,
+    changeNote,
+    setChangeNote,
+    saveState,
+    setSaveState,
+    saveMessage,
+    setSaveMessage,
+    cashFlowProposalId,
+    setCashFlowProposalId,
+    reviewing,
+    setLastLoadedProposalId,
+    reloadKey,
+    setReloadKey,
+    setCashFlowRevision,
+  } = planDraft;
+  const conflict = saveState === "conflict";
+  const busy = saveState === "saving" || reviewing;
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [changeNote, setChangeNote] = useState<string | null>(null);
-  const [saveState, setSaveState] = useState<
-    "idle" | "saving" | "saved" | "error"
-  >("idle");
-  const [saveMessage, setSaveMessage] = useState<string | null>(null);
-  const [cashFlowProposalId, setCashFlowProposalId] = useState<string | null>(
-    null,
-  );
-  const appliedSuggestionVersion = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -110,32 +107,16 @@ export function PlanInputsEditor({
         }
       });
     return () => controller.abort();
-  }, [reloadKey, requests]);
-
-  useEffect(() => {
-    if (
-      plan === null ||
-      draft === null ||
-      suggestion === null ||
-      suggestionVersion <= appliedSuggestionVersion.current
-    ) {
-      return;
-    }
-    appliedSuggestionVersion.current = suggestionVersion;
-    setDraft({
-      householdBurnMonthly: moneyInputValue(
-        suggestion.householdBurnMonthlyMinor,
-      ),
-      businessBurnMonthly: moneyInputValue(suggestion.businessBurnMonthlyMinor),
-      protectedCashFloor: moneyInputValue(plan.values.protectedCashFloorMinor),
-    });
-    setChangeNote(suggestion.changeNote);
-    setCashFlowProposalId(suggestion.proposalId);
-    setSaveState("idle");
-    setSaveMessage(
-      "Observed burn is loaded as a draft. Review it before saving.",
-    );
-  }, [draft, plan, suggestion, suggestionVersion]);
+  }, [
+    reloadKey,
+    requests,
+    setPlan,
+    setDraft,
+    setChangeNote,
+    setCashFlowProposalId,
+    setSaveState,
+    setSaveMessage,
+  ]);
 
   const parsedValues = useMemo(() => {
     if (draft === null) {
@@ -168,9 +149,10 @@ export function PlanInputsEditor({
   }, [parsedValues, plan]);
   const hasDraftChanges =
     plan !== null &&
-    parsedValues !== null &&
-    (parsedValues.householdBurnMonthlyMinor !==
-      plan.values.householdBurnMonthlyMinor ||
+    draft !== null &&
+    (parsedValues === null ||
+      parsedValues.householdBurnMonthlyMinor !==
+        plan.values.householdBurnMonthlyMinor ||
       parsedValues.businessBurnMonthlyMinor !==
         plan.values.businessBurnMonthlyMinor ||
       parsedValues.protectedCashFloorMinor !==
@@ -211,13 +193,16 @@ export function PlanInputsEditor({
     setDraft((current) =>
       current === null ? current : { ...current, [key]: value },
     );
-    setSaveState("idle");
-    setSaveMessage(null);
+    if (!conflict) {
+      setSaveState("idle");
+      setSaveMessage(null);
+    }
     setCashFlowProposalId(null);
   };
 
   const reloadLatest = () => {
     setLoadError(null);
+    setLastLoadedProposalId(undefined);
     setPlan(null);
     setDraft(null);
     setReloadKey((current) => current + 1);
@@ -235,6 +220,7 @@ export function PlanInputsEditor({
   };
 
   const submit = () => {
+    if (conflict || busy) return;
     if (
       plan === null ||
       parsedValues === null ||
@@ -260,22 +246,31 @@ export function PlanInputsEditor({
       .savePlanInputs(input)
       .then(async (result) => {
         setCashFlowProposalId(null);
+        setLastLoadedProposalId(undefined);
+        setCashFlowRevision((value) => value + 1);
         setPlan(result.plan);
         setDraft(draftFromPlan(result.plan));
         setChangeNote(null);
-        setSaveState("saved");
-        setSaveMessage(
-          `Plan saved with forecast version ${result.plan.baseForecastSnapshotVersion}.`,
-        );
         try {
           await onSaved();
+          setSaveMessage(
+            `Plan saved with forecast version ${result.plan.baseForecastSnapshotVersion}.`,
+          );
         } catch {
           setSaveMessage(
             "Plan saved. Refresh the page to update the rest of the forecast.",
           );
         }
+        setSaveState("saved");
       })
       .catch((error: unknown) => {
+        if (error instanceof PlanInputConflictError) {
+          setSaveState("conflict");
+          setSaveMessage(
+            `${error.message} Your draft is still here. Reset to discard it and load the latest plan.`,
+          );
+          return;
+        }
         setSaveState("error");
         setSaveMessage(
           error instanceof Error
@@ -293,7 +288,9 @@ export function PlanInputsEditor({
         title="Plan inputs are unavailable"
       >
         <Notice tone="error">{loadError}</Notice>
-        <Button onClick={reloadLatest}>Try again</Button>
+        <Button disabled={busy} onClick={reloadLatest}>
+          Try again
+        </Button>
       </Panel>
     );
   }
@@ -316,7 +313,7 @@ export function PlanInputsEditor({
       action={
         <Badge
           tone={
-            saveState === "error"
+            conflict || saveState === "error"
               ? "negative"
               : hasDraftChanges
                 ? "warning"
@@ -325,11 +322,13 @@ export function PlanInputsEditor({
                   : "neutral"
           }
         >
-          {hasDraftChanges
-            ? "Unsaved draft"
-            : saveState === "saved"
-              ? "Plan saved"
-              : "Current plan"}
+          {saveState === "saving"
+            ? "Saving"
+            : hasDraftChanges || conflict
+              ? "Unsaved draft"
+              : saveState === "saved"
+                ? "Plan saved"
+                : "Current plan"}
         </Badge>
       }
       className="plan-inputs plan-inputs-editor"
@@ -337,8 +336,9 @@ export function PlanInputsEditor({
       title="Plan inputs"
     >
       <p className="plan-inputs__copy">
-        Change monthly burn or the cash floor, review the runway, then save.
-        Nothing changes until you save.
+        {cashFlowProposalId !== null
+          ? "Review the spending draft and its effect on your runway."
+          : "Adjust monthly burn or the cash floor to preview your runway."}
       </p>
 
       <StatGroup
@@ -376,9 +376,11 @@ export function PlanInputsEditor({
           <Field
             description="Personal operating costs"
             label="Household burn / month"
+            variant="filled"
           >
             <InputGroup prefix="$">
               <Input
+                disabled={busy}
                 aria-invalid={
                   parseMoneyInput(draft.householdBurnMonthly) === null
                     ? true
@@ -395,9 +397,11 @@ export function PlanInputsEditor({
           <Field
             description="Business costs covered by the plan"
             label="Business burn / month"
+            variant="filled"
           >
             <InputGroup prefix="$">
               <Input
+                disabled={busy}
                 aria-invalid={
                   parseMoneyInput(draft.businessBurnMonthly) === null
                     ? true
@@ -414,9 +418,11 @@ export function PlanInputsEditor({
           <Field
             description="Excluded before runway is calculated"
             label="Protected cash floor"
+            variant="filled"
           >
             <InputGroup prefix="$">
               <Input
+                disabled={busy}
                 aria-invalid={
                   parseMoneyInput(draft.protectedCashFloor) === null
                     ? true
@@ -436,9 +442,11 @@ export function PlanInputsEditor({
           <Stat
             variant="financial"
             detail={
-              impact === null || !hasDraftChanges
-                ? "Current saved result"
-                : `${runwayChange >= 0 ? "+" : ""}${runwayChange} months`
+              impact === null
+                ? "Enter valid amounts"
+                : !hasDraftChanges
+                  ? "Current saved result"
+                  : `${runwayChange >= 0 ? "+" : ""}${runwayChange} months`
             }
             label="Protected runway"
             value={
@@ -473,19 +481,29 @@ export function PlanInputsEditor({
         </StatGroup>
 
         <Field className="plan-inputs__change-note" label="What changed" wide>
-          <Input
+          <Textarea
+            disabled={busy}
             maxLength={500}
             onChange={(event) => {
               setChangeNote(event.target.value);
-              setSaveState("idle");
-              setSaveMessage(null);
+              if (!conflict) {
+                setSaveState("idle");
+                setSaveMessage(null);
+              }
             }}
             value={changeNote ?? automaticChangeNote}
           />
         </Field>
 
+        {hasDraftChanges && saveState === "idle" && impact !== null && (
+          <p className="plan-inputs__save-note">
+            Saving creates a new forecast version.
+          </p>
+        )}
         {saveMessage !== null && (
-          <FormMessage tone={saveState === "error" ? "error" : "neutral"}>
+          <FormMessage
+            tone={conflict || saveState === "error" ? "error" : "neutral"}
+          >
             {saveMessage}
           </FormMessage>
         )}
@@ -493,26 +511,27 @@ export function PlanInputsEditor({
         <ActionGroup
           align="end"
           className="plan-inputs__actions"
-          mobileLayout="grid"
+          mobileLayout={conflict ? "stack" : "grid"}
         >
           {saveState === "error" && (
-            <Button onClick={reloadLatest} tone="quiet">
+            <Button disabled={busy} onClick={reloadLatest} tone="quiet">
               Reload latest
             </Button>
           )}
           <Button
-            disabled={!hasDraftChanges || saveState === "saving"}
-            onClick={resetDraft}
-            tone="quiet"
+            disabled={(!hasDraftChanges && !conflict) || busy}
+            onClick={conflict ? reloadLatest : resetDraft}
+            tone={conflict ? "secondary" : "quiet"}
           >
-            Reset
+            {conflict ? "Reset to latest plan" : "Reset"}
           </Button>
           <Button
             disabled={
+              conflict ||
               !hasDraftChanges ||
               impact === null ||
               effectiveChangeNote.length === 0 ||
-              saveState === "saving"
+              busy
             }
             tone="primary"
             type="submit"

@@ -514,18 +514,8 @@
 .planning-screen {
   padding-top: var(--space-5);
 }
-.planning-polished .hero {
-  margin: 0;
-  padding: 40px;
-}
-.planning-polished .hero h1 {
-  font-size: 40px;
-}
 .planning-polished .goal-edit-grid {
   margin-top: 28px;
-}
-.planning-polished .goal-form__fields {
-  margin-bottom: 24px;
 }
 .planning-fixed-facts {
   grid-column: 1/-1;
@@ -541,102 +531,16 @@
   font-weight: 500;
   margin-top: 8px;
 }
-.planning-polished .goal-preview__measure strong small {
-  font-size: 20px;
-}
-.planning-main-navigation {
-  display: flex;
-  gap: 20px;
-  align-items: center;
-  flex-wrap: wrap;
-  border-top: 1px solid var(--line-soft);
-  margin-top: 36px;
-  padding-top: 16px;
-}
-.planning-main-navigation > span {
-  font-size: 12px;
-  color: var(--muted);
-}
-.planning-main-navigation a {
-  padding: 12px 0;
-  min-height: 44px;
-  font-weight: 400;
-}
-.planning-main-navigation a[aria-current] {
-  font-weight: 600;
-  text-decoration: underline;
-}
 .planning-context {
   margin-top: 24px;
   color: var(--muted);
   font-size: 13px;
   line-height: 1.6;
 }
-.planning-polished .history-comparison {
-  gap: 32px;
-}
 @media (max-width: 650px) {
-  .planning-polished .hero {
-    padding: 24px;
-    gap: 28px;
-  }
-  .planning-polished .hero h1 {
-    font-size: 30px;
-  }
   .planning-polished .goal-edit-grid {
     grid-template-columns: 1fr;
   }
-  .planning-polished .scenario-summary {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 28px;
-  }
-  .planning-main-navigation {
-    gap: 8px 20px;
-  }
-  .planning-main-navigation > span {
-    width: 100%;
-  }
-}
-.planning-polished .goal-preview {
-  display: block;
-}
-.runway-comparison {
-  min-width: 0;
-  width: 100%;
-}
-.runway-comparison .stat-group {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
-}
-.runway-comparison--inverse {
-  --stat-detail-ink: var(--canvas);
-  max-width: 320px;
-}
-.runway-comparison--inverse .stat-group {
-  color: var(--canvas);
-}
-.runway-comparison--inverse .stat-group * {
-  color: inherit;
-}
-.runway-meter {
-  height: 6px;
-  background: var(--line-soft);
-  width: 100%;
-  margin-top: 20px;
-  overflow: hidden;
-}
-.runway-meter > span {
-  display: block;
-  height: 100%;
-  background: var(--ink);
-}
-.runway-comparison--inverse .runway-meter {
-  background: rgb(255 255 255 / 20%);
-}
-.runway-comparison--inverse .runway-meter > span {
-  background: var(--canvas);
 }
 .planning-scenario-metrics {
   display: grid;
@@ -649,8 +553,4 @@
     grid-template-columns: 1fr;
     gap: 28px;
   }
-}
-
-.planning-scenario-metrics + .catalogue-note {
-  margin-top: var(--space-6);
 }

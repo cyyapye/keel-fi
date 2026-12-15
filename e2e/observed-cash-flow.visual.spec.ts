@@ -130,12 +130,35 @@ test(
     expect(alphaResponse.ok()).toBe(true);
     const alphaFixture = await alphaResponse.json();
     let reviewed = false;
+    let posts = 0;
+    let releaseSave!: () => void;
+    const inFlight = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
 
     await page.route("**/api/alpha", async (route) => {
       await route.fulfill({ json: alphaFixture });
     });
     await page.route("**/api/plan-inputs", async (route) => {
-      await route.fulfill({ json: planState });
+      if (route.request().method() === "POST") {
+        posts += 1;
+        await inFlight;
+        await route.fulfill({
+          status: 409,
+          json: { error: "The plan or forecast changed." },
+        });
+        return;
+      }
+      await route.fulfill({
+        json:
+          posts === 0
+            ? planState
+            : {
+                ...planState,
+                baseForecastSnapshotId: "snap_fi_v4",
+                baseForecastSnapshotVersion: 4,
+              },
+      });
     });
     await page.route("**/api/cash-flow", async (route) => {
       const reviewedProposal = {
@@ -217,6 +240,15 @@ test(
       review.getByRole("heading", { name: "Compare burn" }),
     ).toBeVisible();
     await expect(review.getByText("Review needed")).toBeVisible();
+    await expect(review).toContainText(
+      "Excludes 2 pending transactions and 1 transaction from unreviewed accounts.",
+    );
+    await expect(review).toContainText(
+      "Household burn includes $2k per month in loan payments from Obligations.",
+    );
+    await expect(review).toContainText(
+      "2026 · May $46.5k · Jun $47.2k · Jul $47.3k",
+    );
     await expect(review.getByText("36 mo", { exact: true })).toBeVisible();
     await review
       .getByRole("combobox", { name: "General services treatment" })
@@ -253,6 +285,46 @@ test(
       editor.getByRole("button", { name: "Save plan" }),
     ).toBeEnabled();
     await expect(editor.getByText("35 months", { exact: true })).toBeVisible();
+    const save = editor.getByRole("button", { name: "Save plan" });
+    const reload = review.getByRole("button", { name: "Reload plan draft" });
+    const floor = editor.getByRole("textbox", { name: /Protected cash floor/ });
+    const note = editor.getByRole("textbox", { name: /What changed/ });
+    await note.fill("Preserve the higher reserve");
+    await save.click();
+    try {
+      await expect(floor).toBeDisabled();
+      await expect(note).toBeDisabled();
+      await expect(reload).toBeDisabled();
+    } finally {
+      releaseSave();
+    }
+    await expect(
+      editor.getByText(/The plan or forecast changed/),
+    ).toBeVisible();
+    await expect(save).toBeDisabled();
+    await expect(
+      editor.getByRole("textbox", { name: /Protected cash floor/ }),
+    ).toHaveValue("150000");
+    await expect(reload).toBeDisabled();
+    await expect(note).toHaveValue("Preserve the higher reserve");
+    await floor.fill("151000");
+    await floor.press("Enter");
+    await expect(save).toBeDisabled();
+    await expect(reload).toBeDisabled();
+    await expect(floor).toHaveValue("151000");
+    await editor.getByRole("button", { name: "Reset to latest plan" }).click();
+    await expect(editor.getByText("Version 4", { exact: true })).toBeVisible();
+    await expect(floor).toHaveValue("103,000");
+    await expect(
+      review.getByRole("button", { name: "Load plan draft" }),
+    ).toBeDisabled();
+    await expect(
+      review.getByText("Prior protected runway", { exact: true }),
+    ).toBeVisible();
+    expect(posts).toBe(1);
+    await expect(
+      editor.getByText("Current plan", { exact: true }),
+    ).toBeVisible();
   },
 );
 

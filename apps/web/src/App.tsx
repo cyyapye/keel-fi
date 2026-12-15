@@ -1,3 +1,4 @@
+import { GoalHeroContent, RunwayComparison } from "./GoalProgress";
 import { PositionCompanyGrouping } from "./PositionCompanyGrouping";
 import { HoldingPositionBack } from "./HoldingPositionFrame";
 import { readPlanningBaseline } from "./portfolio-baseline-refresh";
@@ -59,7 +60,6 @@ import {
   type CashAccountIdentityCandidate,
   type CashAccountIdentityDecision,
   type CashBalanceProposal,
-  type CashFlowPlanSuggestion,
   type EvidenceInboxItem,
   type Goal,
   type GoalDraftInput,
@@ -112,6 +112,7 @@ import {
   Input,
   InputGroup,
   LoadingStatus,
+  Spinner,
   MetricCard,
   Notice,
   PageHeader,
@@ -220,9 +221,12 @@ import {
   refreshPortfolioBaseline,
 } from "./api";
 import { Obligations } from "./Obligations";
+import { ForecastHistoryEntry } from "./ForecastHistoryEntry";
+import { ScenariosHeader } from "./ScenariosHeader";
 import { ObservedCashFlow } from "./ObservedCashFlow";
 import { PlanActualMonitoring } from "./PlanActualMonitoring";
 import { PlanInputsEditor } from "./PlanInputsEditor";
+import { usePlanDraft } from "./use-plan-draft";
 import type { PortfolioSnapshotDrilldown } from "./PortfolioSnapshot";
 import { ErrorBoundary, PortfolioRecovery } from "./AppRecovery";
 import {
@@ -1074,7 +1078,7 @@ function GoalSelectorHeader({ goal }: { goal: Goal }) {
   );
 }
 
-function GoalHeroContent({
+function SavedGoalHero({
   goal,
   isActive = true,
   onEditGoal,
@@ -1087,64 +1091,54 @@ function GoalHeroContent({
   const target = version.targetValueInteger;
   const progressPpm = goalProgressPpm(version);
 
-  return (
+  const runway = version.targetUnit === "months";
+  const description = runway ? (
     <>
-      <div>
-        <p className="eyebrow">
-          {goal.isPrimary ? "Primary goal" : templateLabels[goal.templateKey]} ·
-          saved plan v{version.version}
-        </p>
-        <h1>{version.name}</h1>
-        <p className="hero__copy">
-          {version.metricLabel}:{" "}
-          {formatGoalValue(version.currentValueInteger, version.targetUnit)}
-          {target === null
-            ? version.metricKey === "liquidity_through_date" &&
-              version.targetDate
-              ? ` through ${formatDate(version.targetDate)}.`
-              : ". Add a target when it becomes useful."
-            : ` of ${formatGoalValue(target, version.targetUnit)}${
-                version.targetDate === null
-                  ? "."
-                  : ` by ${formatDate(version.targetDate)}.`
-              }`}
-        </p>
-        <TextLink
-          className="hero__action"
-          onClick={() => onEditGoal(goal.id)}
-          tabIndex={isActive ? 0 : -1}
-          tone="inverse"
-        >
-          Edit this goal
-        </TextLink>
-      </div>
-      <div className="hero__runway">
-        <span>Current measure</span>
-        <strong>
-          {version.targetUnit === "months" &&
-          version.currentValueInteger !== null ? (
-            <>
-              {new Intl.NumberFormat("en-US").format(
-                version.currentValueInteger,
-              )}{" "}
-              <span aria-hidden="true" className="hero__measure-unit">
-                mo
-              </span>
-              <span className="visually-hidden">months</span>
-            </>
-          ) : (
-            formatGoalValue(version.currentValueInteger, version.targetUnit)
-          )}
-        </strong>
-        <small>
-          {progressPpm === null
-            ? "See owner outlook"
-            : target === null
-              ? "No target set"
-              : `${formatProbability(progressPpm)} of target`}
-        </small>
-      </div>
+      {version.metricLabel}
+      {version.targetDate && " · By " + formatDate(version.targetDate)}
     </>
+  ) : (
+    <>
+      {version.metricLabel}:{" "}
+      {formatGoalValue(version.currentValueInteger, version.targetUnit)}
+      {target === null
+        ? version.metricKey === "liquidity_through_date" && version.targetDate
+          ? ` through ${formatDate(version.targetDate)}.`
+          : ". Add a target when it becomes useful."
+        : ` of ${formatGoalValue(target, version.targetUnit)}${version.targetDate === null ? "." : ` by ${formatDate(version.targetDate)}.`}`}
+    </>
+  );
+  return (
+    <GoalHeroContent
+      eyebrow={`${goal.isPrimary ? "Primary goal" : templateLabels[goal.templateKey]} · saved plan v${version.version}`}
+      name={version.name}
+      description={description}
+      isActive={isActive}
+      onEdit={() => onEditGoal(goal.id)}
+    >
+      {runway ? (
+        <RunwayComparison
+          inverse
+          label={version.metricLabel}
+          current={version.currentValueInteger}
+          target={target}
+        />
+      ) : (
+        <div className="hero__runway">
+          <span>Current measure</span>
+          <strong>
+            {formatGoalValue(version.currentValueInteger, version.targetUnit)}
+          </strong>
+          <small>
+            {progressPpm === null
+              ? "See owner outlook"
+              : target === null
+                ? "No target set"
+                : `${formatProbability(progressPpm)} of target`}
+          </small>
+        </div>
+      )}
+    </GoalHeroContent>
   );
 }
 
@@ -1186,7 +1180,7 @@ function OverviewGoalHero({
   if (goals.length === 1 && onlyGoal !== undefined) {
     return (
       <section className="hero">
-        <GoalHeroContent goal={onlyGoal} onEditGoal={onEditGoal} />
+        <SavedGoalHero goal={onlyGoal} onEditGoal={onEditGoal} />
       </section>
     );
   }
@@ -1211,7 +1205,7 @@ function OverviewGoalHero({
                 key={goal.id}
               >
                 <article className="hero__slide">
-                  <GoalHeroContent
+                  <SavedGoalHero
                     goal={goal}
                     isActive={isActive}
                     onEditGoal={onEditGoal}
@@ -1283,10 +1277,10 @@ function Goals({
     form.targetValue.trim() === ""
       ? null
       : parseGoalInteger(form.targetValue, form.targetUnit);
+  const invalidTarget = form.targetValue.trim() !== "" && parsedTarget === null;
   const previewInput = useMemo<GoalDraftInput | null>(
     () =>
-      parsedCurrent === null ||
-      (form.targetValue.trim() !== "" && parsedTarget === null)
+      parsedCurrent === null || invalidTarget
         ? null
         : {
             goalId: selectedGoalId ?? undefined,
@@ -1309,8 +1303,8 @@ function Goals({
       form.name,
       form.targetDate,
       form.targetUnit,
-      form.targetValue,
       form.templateKey,
+      invalidTarget,
       parsedCurrent,
       parsedTarget,
       selectedGoalId,
@@ -1361,18 +1355,27 @@ function Goals({
     setSaveMessage(null);
   };
 
+  const saving = saveState === "saving";
+  const canSave =
+    !saving &&
+    saveState !== "saved" &&
+    previewInput !== null &&
+    preview !== null &&
+    form.changeNote.trim() !== "";
+  const valueError =
+    form.targetUnit === "months"
+      ? "Enter 0 or more whole months."
+      : form.targetUnit === "minor_units"
+        ? "Enter a nonnegative amount with up to two decimal places."
+        : "Enter a whole number of 0 or more.";
+  const templateUnit =
+    preview !== null || form.templateKey === "custom"
+      ? undefined
+      : goalFormFromTemplate(data, form.templateKey).targetUnit;
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (previewInput === null || preview === null) {
-      setSaveState("error");
-      setSaveMessage("Check the goal values and required fields.");
-      return;
-    }
-    if (form.changeNote.trim() === "") {
-      setSaveState("error");
-      setSaveMessage("Describe what changed before saving.");
-      return;
-    }
+    if (!canSave) return;
     const versionBeforeSave =
       selectedGoal === null ? 0 : latestGoalVersion(selectedGoal).version;
     setSaveState("saving");
@@ -1412,7 +1415,10 @@ function Goals({
         <Panel
           action={
             selectedGoal === null ? undefined : (
-              <TextLink onClick={() => chooseTemplate("custom")}>
+              <TextLink
+                disabled={saving}
+                onClick={() => chooseTemplate("custom")}
+              >
                 New goal +
               </TextLink>
             )
@@ -1422,6 +1428,7 @@ function Goals({
           eyebrow="Goals"
         >
           <Select
+            disabled={saving}
             items={goalOptions}
             onValueChange={(value) => {
               if (typeof value !== "string") return;
@@ -1477,6 +1484,7 @@ function Goals({
                   Object.keys(templateLabels) as GoalDraftInput["templateKey"][]
                 ).map((templateKey) => (
                   <Button
+                    disabled={saving}
                     aria-pressed={form.templateKey === templateKey}
                     key={templateKey}
                     onClick={() => chooseTemplate(templateKey)}
@@ -1490,13 +1498,14 @@ function Goals({
           )}
 
           <div className="goal-edit-grid">
-            <form className="goal-form" onSubmit={submit}>
+            <form className="goal-form" onSubmit={submit} noValidate>
               <Panel
                 action={
                   selectedGoal?.isPrimary === true ? (
                     <Badge tone="positive">Primary</Badge>
                   ) : (
                     <Button
+                      disabled={saving}
                       aria-pressed={form.makePrimary}
                       onClick={() =>
                         updateForm("makePrimary", !form.makePrimary)
@@ -1520,100 +1529,171 @@ function Goals({
                 }
               >
                 <div className="goal-form__fields">
-                  <Field label="Goal name" variant="filled" wide>
-                    <Input
-                      maxLength={120}
-                      onChange={(event) =>
-                        updateForm("name", event.target.value)
-                      }
-                      required
-                      value={form.name}
-                    />
-                  </Field>
-                  <Field label="How success is measured" variant="filled" wide>
-                    <Input
-                      maxLength={120}
-                      onChange={(event) =>
-                        updateForm("metricLabel", event.target.value)
-                      }
-                      required
-                      value={form.metricLabel}
-                    />
-                  </Field>
-                  <Field label="Unit" variant="filled">
-                    <Select
-                      items={GOAL_UNIT_OPTIONS}
-                      onValueChange={(value) => {
-                        if (
-                          value === "minor_units" ||
-                          value === "months" ||
-                          value === "count" ||
-                          value === "ppm"
-                        ) {
-                          updateForm("targetUnit", value);
-                        }
-                      }}
-                      value={form.targetUnit}
-                    >
-                      <SelectTrigger aria-label="Unit">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {GOAL_UNIT_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field label="Current value" variant="filled">
-                    <InputGroup
-                      prefix={
-                        form.targetUnit === "minor_units" ? "$" : undefined
-                      }
-                    >
+                  <Field
+                    label="Goal name"
+                    variant="filled"
+                    wide
+                    error={!form.name.trim() ? "Enter a goal name." : undefined}
+                  >
+                    {(props) => (
                       <Input
-                        inputMode="decimal"
+                        disabled={saving}
+                        {...props}
+                        maxLength={120}
                         onChange={(event) =>
-                          updateForm("currentValue", event.target.value)
+                          updateForm("name", event.target.value)
                         }
                         required
-                        value={form.currentValue}
+                        value={form.name}
                       />
-                    </InputGroup>
+                    )}
                   </Field>
-                  <Field label="Target value · optional" variant="filled">
-                    <InputGroup
-                      prefix={
-                        form.targetUnit === "minor_units" ? "$" : undefined
-                      }
-                    >
+                  <Field
+                    label="How success is measured"
+                    variant="filled"
+                    wide
+                    error={
+                      !form.metricLabel.trim() ? "Name the measure." : undefined
+                    }
+                  >
+                    {(props) => (
                       <Input
-                        inputMode="decimal"
+                        disabled={saving}
+                        {...props}
+                        maxLength={120}
                         onChange={(event) =>
-                          updateForm("targetValue", event.target.value)
+                          updateForm("metricLabel", event.target.value)
                         }
-                        value={form.targetValue}
+                        required
+                        value={form.metricLabel}
                       />
-                    </InputGroup>
+                    )}
+                  </Field>
+                  <Field
+                    label="Unit"
+                    variant="filled"
+                    error={
+                      templateUnit && templateUnit !== form.targetUnit
+                        ? templateUnit === "months"
+                          ? "Choose Months for this goal."
+                          : "Choose USD for this goal."
+                        : undefined
+                    }
+                  >
+                    {(props) => (
+                      <Select
+                        disabled={saving}
+                        items={GOAL_UNIT_OPTIONS}
+                        onValueChange={(value) => {
+                          if (
+                            value === "minor_units" ||
+                            value === "months" ||
+                            value === "count" ||
+                            value === "ppm"
+                          ) {
+                            updateForm("targetUnit", value);
+                          }
+                        }}
+                        value={form.targetUnit}
+                      >
+                        <SelectTrigger {...props} aria-label="Unit">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {GOAL_UNIT_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </Field>
+                  <Field
+                    label="Current value"
+                    variant="filled"
+                    error={parsedCurrent === null ? valueError : undefined}
+                  >
+                    {(props) => (
+                      <InputGroup
+                        prefix={
+                          form.targetUnit === "minor_units" ? "$" : undefined
+                        }
+                      >
+                        <Input
+                          disabled={saving}
+                          {...props}
+                          inputMode={
+                            form.targetUnit === "minor_units"
+                              ? "decimal"
+                              : "numeric"
+                          }
+                          onChange={(event) =>
+                            updateForm("currentValue", event.target.value)
+                          }
+                          required
+                          value={form.currentValue}
+                        />
+                      </InputGroup>
+                    )}
+                  </Field>
+                  <Field
+                    label="Target value · optional"
+                    variant="filled"
+                    error={invalidTarget ? valueError : undefined}
+                  >
+                    {(props) => (
+                      <InputGroup
+                        prefix={
+                          form.targetUnit === "minor_units" ? "$" : undefined
+                        }
+                      >
+                        <Input
+                          disabled={saving}
+                          {...props}
+                          inputMode={
+                            form.targetUnit === "minor_units"
+                              ? "decimal"
+                              : "numeric"
+                          }
+                          onChange={(event) =>
+                            updateForm("targetValue", event.target.value)
+                          }
+                          value={form.targetValue}
+                        />
+                      </InputGroup>
+                    )}
                   </Field>
                   <Field label="Target date · optional" variant="filled">
                     <DatePicker
+                      disabled={saving}
                       aria-label="Target date"
                       onValueChange={(value) => updateForm("targetDate", value)}
                       value={form.targetDate}
                     />
                   </Field>
-                  <Field label="What changed" variant="filled" wide>
-                    <Input
-                      maxLength={500}
-                      onChange={(event) =>
-                        updateForm("changeNote", event.target.value)
-                      }
-                      required
-                      value={form.changeNote}
-                    />
+                  <Field
+                    label="What changed"
+                    variant="filled"
+                    wide
+                    error={
+                      !form.changeNote.trim()
+                        ? "Describe what changed."
+                        : undefined
+                    }
+                  >
+                    {(props) => (
+                      <Input
+                        disabled={saving}
+                        {...props}
+                        maxLength={500}
+                        onChange={(event) =>
+                          updateForm("changeNote", event.target.value)
+                        }
+                        required
+                        value={form.changeNote}
+                      />
+                    )}
                   </Field>
                 </div>
 
@@ -1634,16 +1714,17 @@ function Goals({
                   className="goal-form__actions"
                   mobileLayout="stack"
                 >
-                  <Button
-                    disabled={saveState === "saving"}
-                    tone="primary"
-                    type="submit"
-                  >
-                    {saveState === "saving"
-                      ? "Saving…"
-                      : selectedGoal === null
-                        ? "Save new goal"
-                        : "Save new version"}
+                  <Button disabled={!canSave} tone="primary" type="submit">
+                    {saveState === "saving" ? (
+                      <>
+                        <Spinner />
+                        Saving…
+                      </>
+                    ) : selectedGoal === null ? (
+                      "Save new goal"
+                    ) : (
+                      "Save new version"
+                    )}
                   </Button>
                 </ActionGroup>
               </Panel>
@@ -1651,11 +1732,25 @@ function Goals({
 
             <Panel
               aria-live="polite"
-              className="goal-preview"
+              className={
+                form.targetUnit === "months"
+                  ? "goal-preview goal-preview--runway"
+                  : "goal-preview"
+              }
               eyebrow="Live preview"
               title={form.name || "Untitled goal"}
             >
-              {preview === null ? (
+              {form.targetUnit === "months" &&
+              (preview?.modelStatus === "not_configured" ||
+                parsedCurrent === null ||
+                invalidTarget) ? (
+                <RunwayComparison
+                  current={parsedCurrent}
+                  target={invalidTarget ? undefined : parsedTarget}
+                  label={form.metricLabel || "Progress measure"}
+                  note="No forecast is configured for this goal."
+                />
+              ) : preview === null ? (
                 <EmptyState title="Preview unavailable">
                   Enter a valid current value and complete the required fields.
                 </EmptyState>
@@ -7929,10 +8024,7 @@ function Scenarios({
     "idle" | "saving" | "saved" | "error"
   >("idle");
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
-  const [planSuggestion, setPlanSuggestion] =
-    useState<CashFlowPlanSuggestion | null>(null);
-  const [planSuggestionVersion, setPlanSuggestionVersion] = useState(0);
-  const [cashFlowReloadKey, setCashFlowReloadKey] = useState(0);
+  const planDraft = usePlanDraft();
   const selected =
     data.scenarios.find((scenario) => scenario.id === selectedId) ??
     data.scenarios.find((scenario) => scenario.name === "FI Underwriting") ??
@@ -8080,7 +8172,7 @@ function Scenarios({
 
   return (
     <ScreenLayout>
-      <PageHeader
+      <ScenariosHeader
         actions={
           <Badge
             tone={
@@ -8094,28 +8186,10 @@ function Scenarios({
             {hasDraftChanges ? "Unsaved draft" : "Saved scenario"}
           </Badge>
         }
-        description="Scenarios change projected outcomes. Goals define what success means. Edit the goal itself in Goals."
-        eyebrow="Forecast assumptions"
-        title="Scenarios"
       />
 
-      <ObservedCashFlow
-        onPreparePlanDraft={(suggestion) => {
-          setPlanSuggestion(suggestion);
-          setPlanSuggestionVersion((current) => current + 1);
-        }}
-        reloadKey={cashFlowReloadKey}
-      />
-
-      <PlanInputsEditor
-        onSaved={async () => {
-          await onPlanSaved();
-          setPlanSuggestion(null);
-          setCashFlowReloadKey((current) => current + 1);
-        }}
-        suggestion={planSuggestion}
-        suggestionVersion={planSuggestionVersion}
-      />
+      <ObservedCashFlow planDraft={planDraft} />
+      <PlanInputsEditor planDraft={planDraft} onSaved={onPlanSaved} />
 
       <Tabs
         className="scenario-workspace"
@@ -8300,62 +8374,31 @@ function ForecastHistory({ data }: { data: AlphaData }) {
   return (
     <ScreenLayout>
       <PageHeader
-        actions={<Badge tone="positive">Read-only record</Badge>}
         description="Review what changed, who saved it, and how the forecast moved."
         eyebrow="Saved decisions"
         title="Forecast History"
       />
 
-      <Panel className="history-panel">
+      <Panel>
         <div className="history-list">
-          {data.forecastHistory.map((item, index) => {
-            const delta =
-              item.priorP50Minor === null
-                ? null
-                : item.p50Minor - item.priorP50Minor;
-            return (
-              <article key={item.id}>
-                <div className="history-rail">
-                  <span>{data.forecastHistory.length - index}</span>
-                  <i />
-                </div>
-                <div className="history-content">
-                  <header>
-                    <div>
-                      <Badge tone="neutral">{item.scenarioName}</Badge>
-                      <h2>
-                        Version {item.version} · {item.trigger}
-                      </h2>
-                    </div>
-                    <time>{formatDate(item.createdAt)}</time>
-                  </header>
-                  <p>{item.attributedChange}</p>
-                  <div className="history-comparison">
-                    <span title="50th-percentile outcome">
-                      Prior middle
-                      <b>
-                        {item.priorP50Minor === null
-                          ? "Baseline"
-                          : formatCompactMoney(item.priorP50Minor)}
-                      </b>
-                    </span>
-                    <span className="arrow">→</span>
-                    <span title="50th-percentile outcome">
-                      New middle
-                      <b>{formatCompactMoney(item.p50Minor)}</b>
-                    </span>
-                    {delta !== null && (
-                      <Badge tone={delta >= 0 ? "positive" : "warning"}>
-                        {delta >= 0 ? "+" : ""}
-                        {formatCompactMoney(delta)}
-                      </Badge>
-                    )}
-                  </div>
-                  <small>Created by {item.createdBy}</small>
-                </div>
-              </article>
-            );
-          })}
+          {data.forecastHistory.map((item) => (
+            <ForecastHistoryEntry
+              p50Minor={item.p50Minor}
+              priorP50Minor={item.priorP50Minor}
+              key={item.id}
+              name={item.scenarioName}
+              version={item.version}
+              change={item.attributedChange}
+              metadata={
+                <>
+                  {item.trigger} · {item.createdBy} ·{" "}
+                  <time dateTime={item.createdAt}>
+                    {formatDate(item.createdAt)}
+                  </time>
+                </>
+              }
+            />
+          ))}
         </div>
       </Panel>
     </ScreenLayout>

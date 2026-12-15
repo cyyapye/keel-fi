@@ -166,6 +166,12 @@ export function formatMagnitudeRoundedCurrency(
       );
 }
 
+export function runwayProgressPercent(current: number, target: number) {
+  return current >= target
+    ? 100
+    : Number((BigInt(current) * 100n) / BigInt(target));
+}
+
 export function formatProbability(probabilityPpm: number): string {
   const tenthsPercent = Math.floor((probabilityPpm + 500) / 1_000);
   return `${Math.floor(tenthsPercent / 10)}.${tenthsPercent % 10}%`;

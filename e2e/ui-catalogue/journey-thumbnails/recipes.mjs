@@ -43,6 +43,16 @@ export const reconciliation = {
   ),
 };
 
+export const runway = {
+  "planning-overview": crop(".hero .runway-comparison"),
+  "planning-goal": crop(
+    ".goal-preview .runway-comparison__label",
+    ".goal-preview .runway-comparison__progress",
+  ),
+};
+
+export const spending = crop(".cash-flow__comparison > div:first-child");
+
 export const canonical = {
   portfolio: crop(".catalogue-drill-in-row"),
   company: crop(row("Brokerage A")),

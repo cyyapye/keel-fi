@@ -419,6 +419,10 @@ h3 {
   background: var(--ink);
 }
 
+.button--primary:focus-visible {
+  outline-color: var(--ink);
+}
+
 .button--primary:hover:not(:disabled) {
   color: var(--ink);
   background: var(--canvas);

@@ -98,7 +98,8 @@ describe("catalogue journey reference contract", () => {
     });
     expect(journeyScope(evidenceProposalRoute)?.kind).toBe("Proposal");
     expect(journeyScope("unknown")).toBeUndefined();
-    expect(journeyStepStatus("planning-goal")?.stage).toBe("Proposal");
+    expect(journeyStepStatus("planning-overview")?.stage).toBe("Shipped");
+    expect(journeyStepStatus("planning-goal")?.stage).toBe("Shipped");
     expect(journeyStepStatus("planning-history")?.stage).toBe("Shipped");
     expect(journeyStepStatus("source-updates-outcome")?.stage).toBe("Proposal");
     expect(journeyStepStatus("estimate-proxy-review")).toEqual(

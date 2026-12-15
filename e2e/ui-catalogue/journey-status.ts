@@ -96,12 +96,12 @@ const byId: Readonly<Record<string, StepStatus | undefined>> = {
     "Add or change the position’s valuation. Saves apply only to this walkthrough.",
     gp,
   ),
-  "planning-overview": proposal(
-    "Current and target runway shown on a meter. Keel already lets you open a saved goal from Overview.",
+  "planning-overview": shipped(
+    "Compare current runway with the saved target and open the goal in Goals.",
     app,
   ),
-  "planning-goal": proposal(
-    "A runway meter beside the draft goal. Saving a goal already records its version and forecast in Keel.",
+  "planning-goal": shipped(
+    "Preview the runway gap as you edit the target. Saves apply only to this walkthrough.",
     app,
   ),
   "planning-scenario": shipped(

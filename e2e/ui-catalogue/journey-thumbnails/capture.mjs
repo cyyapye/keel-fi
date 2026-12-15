@@ -5,11 +5,21 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import { approvedCash, approvedDiscoveryWatch, canonical } from "./recipes.mjs";
-import { ownership, history, reconciliation, baseline } from "./recipes.mjs";
+import {
+  ownership,
+  history,
+  reconciliation,
+  baseline,
+  runway,
+  spending,
+} from "./recipes.mjs";
 import { queued } from "./queued-recipes.mjs";
 
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const documents = {
+  scenarios: [
+    "16f609854a3ea3907320a8848682b6002af41a6a56445762026b6e069fe52ab3",
+  ],
   baseline: [
     "0bb1d3cb3774ddc1168205312b797d0e2b3f689b0bd92a6c3cb17e3af750ba57",
   ],
@@ -212,6 +222,13 @@ try {
       exposures,
       reconciliation,
       baseline,
+      scenarios: {
+        ...runway,
+        "planning-scenario": canonical["planning-scenario"],
+        "planning-history": canonical["planning-history"],
+        "observed-burn": spending,
+        "evidence-scenario": canonical["evidence-scenario"],
+      },
     }[lane],
   )) {
     try {

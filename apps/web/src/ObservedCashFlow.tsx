@@ -1,7 +1,7 @@
 import {
   addMinorUnits,
+  subtractMinorUnits,
   createCashFlowComparison,
-  type CashFlowPlanSuggestion,
   type CashFlowProposal,
   type CashFlowState,
   type CashFlowTreatment,
@@ -20,8 +20,9 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Stat,
   StatGroup,
+  Text,
+  ValueChange,
 } from "@keel/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -31,7 +32,8 @@ import {
   reviewCashFlow,
   syncCashFlow,
 } from "./api";
-import { formatCompactMoney, formatDate } from "./format";
+import type { usePlanDraft } from "./use-plan-draft";
+import { formatCompactCurrency, formatDate } from "./format";
 
 const treatmentLabels: Record<CashFlowTreatment, string> = {
   household: "Household burn",
@@ -44,13 +46,68 @@ const treatmentOptions = (
   Object.entries(treatmentLabels) as Array<[CashFlowTreatment, string]>
 ).map(([value, label]) => ({ label, value }));
 
-function monthLabel(month: string): string {
+function monthLabel(month: string, includeYear = true): string {
   const [year, monthNumber] = month.split("-").map(Number);
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
-    year: "numeric",
+    year: includeYear ? "numeric" : undefined,
     timeZone: "UTC",
   }).format(new Date(Date.UTC(year ?? 0, (monthNumber ?? 1) - 1, 1)));
+}
+
+function spendingAmount(minor: number) {
+  return formatCompactCurrency(minor, "USD").replace("USD ", "$");
+}
+
+function observedSpending({
+  months,
+  periodStartMonth,
+  periodEndMonth,
+}: CashFlowProposal) {
+  const year = periodEndMonth.slice(0, 4);
+  const sameYear = periodStartMonth.startsWith(year);
+  const first = months[0];
+  if (
+    first &&
+    months.every((month) => month.outflowMinor === first.outflowMinor)
+  ) {
+    const range =
+      monthLabel(periodStartMonth, !sameYear) +
+      "–" +
+      monthLabel(periodEndMonth);
+    return range + " · " + spendingAmount(first.outflowMinor) + " each month";
+  }
+  const amounts = months
+    .map(
+      ({ month, outflowMinor }) =>
+        monthLabel(month, !sameYear) + " " + spendingAmount(outflowMinor),
+    )
+    .join(" · ");
+  return sameYear ? year + " · " + amounts : amounts;
+}
+
+function runway(burn: number, months: number) {
+  return burn === 0 ? "No monthly burn" : months + " mo";
+}
+
+function excludedTransactions(proposal: CashFlowProposal) {
+  const {
+    pendingExcludedCount: pending,
+    unsupportedExcludedCount: unsupported,
+    unreviewedAccountExcludedCount: unreviewed,
+  } = proposal;
+  const reasons = [];
+  if (pending)
+    reasons.push(`${pending} pending transaction${pending === 1 ? "" : "s"}`);
+  if (unsupported)
+    reasons.push(
+      `${unsupported} transaction${unsupported === 1 ? "" : "s"} with an unsupported currency or amount`,
+    );
+  if (unreviewed)
+    reasons.push(
+      `${unreviewed} transaction${unreviewed === 1 ? "" : "s"} from unreviewed accounts`,
+    );
+  return new Intl.ListFormat("en-US").format(reasons);
 }
 
 function roundedAverage(totalMinor: number): number {
@@ -120,14 +177,23 @@ const defaultRequests = {
 };
 
 export function ObservedCashFlow({
+  planDraft,
   requests = defaultRequests,
-  onPreparePlanDraft,
-  reloadKey,
 }: {
+  planDraft: ReturnType<typeof usePlanDraft>;
   requests?: typeof defaultRequests;
-  onPreparePlanDraft: (suggestion: CashFlowPlanSuggestion) => void;
-  reloadKey: number;
 }) {
+  const {
+    plan,
+    reviewing,
+    setReviewing,
+    locked,
+    loadSuggestion,
+    lastLoadedProposalId,
+    reloadKey,
+    cashFlowRevision,
+    saveState,
+  } = planDraft;
   const [state, setState] = useState<CashFlowState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [workingConnection, setWorkingConnection] = useState<string | null>(
@@ -141,7 +207,6 @@ export function ObservedCashFlow({
     Record<string, CashFlowTreatment>
   >({});
   const [changeNote, setChangeNote] = useState("Reviewed observed burn.");
-  const [reviewing, setReviewing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -167,10 +232,19 @@ export function ObservedCashFlow({
       }
     });
     return () => controller.abort();
-  }, [reloadKey, refresh]);
+  }, [reloadKey, cashFlowRevision, refresh]);
 
   const proposal = state?.pendingProposals[0] ?? null;
 
+  const outdated =
+    proposal !== null &&
+    plan !== null &&
+    (proposal.planning.baseCashFlowPlanId !== plan.baseCashFlowPlanId ||
+      proposal.planning.baseForecastSnapshotId !==
+        plan.baseForecastSnapshotId ||
+      proposal.planning.baseForecastSnapshotVersion !==
+        plan.baseForecastSnapshotVersion);
+  const blocked = locked || outdated || reviewing;
   const comparison = useMemo(
     () => (proposal === null ? null : draftComparison(proposal, treatments)),
     [proposal, treatments],
@@ -203,7 +277,7 @@ export function ObservedCashFlow({
   };
 
   const review = async () => {
-    if (proposal === null) {
+    if (proposal === null || blocked) {
       return;
     }
     setReviewing(true);
@@ -223,9 +297,8 @@ export function ObservedCashFlow({
           "Review complete. The current burn plan remains reasonable.",
         );
       } else {
-        onPreparePlanDraft(result.planSuggestion);
+        loadSuggestion(result.planSuggestion);
         setState(await requests.loadCashFlow());
-        setMessage("Plan draft prepared below. Review the runway, then save.");
       }
     } catch (error: unknown) {
       setActionError(
@@ -309,143 +382,163 @@ export function ObservedCashFlow({
       comparison.proposedBusinessBurnMonthlyMinor,
     );
     const readyForPlan = proposal.status === "ready_for_plan";
+    const conflict = saveState === "conflict";
+    const source = outdated || conflict ? "Prior" : "Current";
+    const stage = readyForPlan ? "Reviewed" : "Proposed";
+    const wasLoaded = proposal.id === lastLoadedProposalId;
+    const exclusions = excludedTransactions(proposal);
+    const debtPayment = subtractMinorUnits(
+      comparison.proposedHouseholdBurnMonthlyMinor,
+      comparison.observedHouseholdMonthlyMinor,
+    );
     return (
       <Panel
         action={
-          <Badge tone={readyForPlan ? "positive" : "warning"}>
-            {readyForPlan ? "Plan draft ready" : "Review needed"}
+          <Badge
+            tone={
+              readyForPlan && !outdated && !conflict ? "positive" : "warning"
+            }
+          >
+            {outdated || conflict
+              ? "Plan changed"
+              : readyForPlan
+                ? "Plan draft ready"
+                : "Review needed"}
           </Badge>
         }
         className="cash-flow cash-flow-review"
         eyebrow="Observed cash flow"
         title="Compare burn"
       >
+        <StatGroup
+          aria-label="Burn comparison"
+          className="cash-flow__comparison"
+        >
+          <div>
+            <Text variant="supporting">Monthly burn</Text>
+            <ValueChange
+              beforeLabel={source + " monthly burn"}
+              before={spendingAmount(currentTotal)}
+              afterLabel={stage + " monthly burn"}
+              after={spendingAmount(proposedTotal)}
+            />
+          </div>
+          <div>
+            <Text variant="supporting">Protected runway</Text>
+            <ValueChange
+              beforeLabel={source + " protected runway"}
+              before={runway(currentTotal, comparison.currentRunwayMonths)}
+              afterLabel={stage + " protected runway"}
+              after={runway(proposedTotal, comparison.proposedRunwayMonths)}
+            />
+          </div>
+        </StatGroup>
         <div className="cash-flow__heading">
-          <p className="cash-flow__copy">
-            Three complete months through {monthLabel(proposal.periodEndMonth)}.
-            Choose how each category belongs in the runway plan.
-          </p>
+          <p>{observedSpending(proposal)}</p>
           <small>
-            {proposal.transactionCount} posted outflows ·{" "}
+            {proposal.transactionCount} posted{" "}
+            {proposal.transactionCount === 1 ? "outflow" : "outflows"} ·{" "}
             {proposal.coveredConnectionCount} reviewed{" "}
             {proposal.coveredConnectionCount === 1
               ? "institution"
               : "institutions"}
           </small>
         </div>
-
-        <StatGroup
-          aria-label="Burn comparison"
-          className="cash-flow__comparison"
-        >
-          <Stat
-            variant="financial"
-            detail="Per month"
-            label="Accepted burn"
-            value={formatCompactMoney(currentTotal)}
-          />
-          <Stat
-            variant="financial"
-            detail={`${comparison.totalChangeMinor >= 0 ? "+" : ""}${formatCompactMoney(comparison.totalChangeMinor)} monthly`}
-            label="Reviewed proposal"
-            value={formatCompactMoney(proposedTotal)}
-          />
-          <Stat
-            variant="financial"
-            detail={`Currently ${comparison.currentRunwayMonths} mo`}
-            label="Protected runway"
-            value={`${comparison.proposedRunwayMonths} mo`}
-          />
-        </StatGroup>
-
-        <StatGroup
-          aria-label="Complete month totals"
-          className="cash-flow__months"
-        >
-          {proposal.months.map((month) => (
-            <Stat
-              variant="financial"
-              as="span"
-              detail={`${month.transactionCount} posted`}
-              detailAs="i"
-              key={month.month}
-              label={monthLabel(month.month)}
-              labelAs="small"
-              value={formatCompactMoney(month.outflowMinor)}
-            />
-          ))}
-        </StatGroup>
+        {exclusions && (
+          <p className="cash-flow__exclusions">Excludes {exclusions}.</p>
+        )}
 
         <div className="cash-flow__categories">
           <header>
-            <h3>Spending treatment</h3>
-            <small>Monthly average</small>
+            <h3>Categories</h3>
+            <span>Monthly average</span>
+            <span>Count as</span>
           </header>
-          {proposal.categories.map((category) => (
-            <label className="cash-flow__category" key={category.id}>
-              <span>
-                <strong>{category.label}</strong>
-                <small>
-                  {category.transactionCount}{" "}
-                  {category.transactionCount === 1
-                    ? "transaction"
-                    : "transactions"}
-                </small>
-              </span>
-              <b>{formatCompactMoney(category.averageMonthlyMinor)}</b>
-              <Select
-                disabled={readyForPlan}
-                items={treatmentOptions}
-                onValueChange={(value) => {
-                  if (
-                    value !== "household" &&
-                    value !== "business" &&
-                    value !== "excluded" &&
-                    value !== "debt_payment"
-                  ) {
-                    return;
-                  }
-                  setTreatments((current) => ({
-                    ...current,
-                    [category.id]: value,
-                  }));
-                  setMessage(null);
-                  setActionError(null);
-                }}
-                value={
-                  treatments[category.id] ??
-                  category.reviewedTreatment ??
-                  category.defaultTreatment
-                }
-              >
-                <SelectTrigger aria-label={`${category.label} treatment`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {treatmentOptions.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
-          ))}
+          {proposal.categories.map((category) => {
+            const treatment =
+              treatments[category.id] ??
+              category.reviewedTreatment ??
+              category.defaultTreatment;
+            return (
+              <div className="cash-flow__category" key={category.id}>
+                <span>
+                  <strong>{category.label}</strong>
+                  <small>
+                    {category.transactionCount}{" "}
+                    {category.transactionCount === 1
+                      ? "transaction"
+                      : "transactions"}
+                  </small>
+                </span>
+                <b>{spendingAmount(category.averageMonthlyMinor)}</b>
+                {readyForPlan ? (
+                  <span className="cash-flow__treatment">
+                    {treatmentLabels[treatment]}
+                  </span>
+                ) : (
+                  <Field
+                    className="cash-flow__choice"
+                    variant="filled"
+                    label={
+                      <span className="visually-hidden">
+                        {category.label} treatment
+                      </span>
+                    }
+                  >
+                    <Select
+                      disabled={reviewing}
+                      items={treatmentOptions}
+                      onValueChange={(value) => {
+                        if (
+                          value !== "household" &&
+                          value !== "business" &&
+                          value !== "excluded" &&
+                          value !== "debt_payment"
+                        ) {
+                          return;
+                        }
+                        setTreatments((current) => ({
+                          ...current,
+                          [category.id]: value,
+                        }));
+                        setMessage(null);
+                        setActionError(null);
+                      }}
+                      value={treatment}
+                    >
+                      <SelectTrigger aria-label={`${category.label} treatment`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {treatmentOptions.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              </div>
+            );
+          })}
         </div>
-
-        {(proposal.pendingExcludedCount > 0 ||
-          proposal.unsupportedExcludedCount > 0 ||
-          proposal.unreviewedAccountExcludedCount > 0) && (
-          <p className="cash-flow__exclusions">
-            Not in this proposal: {proposal.pendingExcludedCount} pending,{" "}
-            {proposal.unsupportedExcludedCount} unsupported currency, and{" "}
-            {proposal.unreviewedAccountExcludedCount} from unreviewed accounts.
+        {debtPayment > 0 && (
+          <p className="cash-flow__trust">
+            Household burn includes {spendingAmount(debtPayment)} per month in
+            loan payments from Obligations.
           </p>
         )}
 
         {!readyForPlan && (
-          <Field className="cash-flow__note" label="Review note" wide>
+          <Field
+            className="cash-flow__note"
+            label="Review note"
+            variant="filled"
+            wide
+          >
             <Input
+              disabled={reviewing}
               maxLength={500}
               onChange={(event) => setChangeNote(event.target.value)}
               value={changeNote}
@@ -453,8 +546,15 @@ export function ObservedCashFlow({
           </Field>
         )}
         <p className="cash-flow__trust">
-          Loan payments stay with Obligations by default. Nothing changes until
-          the prepared plan is saved.
+          {conflict
+            ? "Reset to the latest plan below before loading another draft."
+            : outdated
+              ? `This comparison uses forecast version ${proposal.planning.baseForecastSnapshotVersion}. It can’t replace the latest plan.`
+              : readyForPlan
+                ? wasLoaded
+                  ? "Reloading the draft replaces any edits in Plan inputs below."
+                  : "Loading the draft replaces edits in Plan inputs."
+                : "Preparing a draft records your choices. Your plan changes only when you select Save plan."}
         </p>
         {actionError !== null && (
           <FormMessage tone="error">{actionError}</FormMessage>
@@ -467,22 +567,20 @@ export function ObservedCashFlow({
         >
           {readyForPlan ? (
             <Button
-              disabled={proposal.planSuggestion === null}
+              disabled={blocked || proposal.planSuggestion === null}
               onClick={() => {
                 if (proposal.planSuggestion !== null) {
-                  onPreparePlanDraft(proposal.planSuggestion);
-                  setMessage(
-                    "Plan draft prepared below. Review the runway, then save.",
-                  );
+                  loadSuggestion(proposal.planSuggestion);
+                  setMessage(null);
                 }
               }}
-              tone="primary"
+              tone={wasLoaded ? "secondary" : "primary"}
             >
-              Load plan draft
+              {wasLoaded ? "Reload plan draft" : "Load plan draft"}
             </Button>
           ) : (
             <Button
-              disabled={reviewing || changeNote.trim().length === 0}
+              disabled={blocked || changeNote.trim().length === 0}
               onClick={() => void review()}
               tone="primary"
             >

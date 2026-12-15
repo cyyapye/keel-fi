@@ -125,13 +125,13 @@ const fixed: Record<string, JourneyScope | undefined> = {
   ),
   "observed-burn": observedBurn,
   "planning-overview": capture(
-    "Proposal",
+    "Component excerpt",
     "Goal and runway meter",
     "Overview",
     "dashboard",
   ),
   "planning-goal": capture(
-    "Proposal",
+    "Component excerpt",
     "Goal draft and runway preview",
     "Goals",
     "goals",

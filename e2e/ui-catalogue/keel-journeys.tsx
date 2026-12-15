@@ -19,9 +19,9 @@ import { taskJourneys } from "./task-journey-spec";
 import { OwnershipChart, OwnershipExposures } from "./ownership-entry";
 import { useState } from "react";
 import { EmptyState, DropdownNavigation, Screen, TextLink } from "@keel/ui";
-import { steps, type StepId } from "./journey-spec";
+import { steps } from "./journey-spec";
+import { JourneySteps } from "./journey-steps";
 
-const href = (id: StepId) => `#journeys/${id}`;
 const alderUrl = (suffix: string) => "#journeys/" + statementPath + suffix;
 export function Journeys({ stepId }: { stepId?: string | undefined }) {
   const [scenario, setScenario] = useState("ordinary");
@@ -88,26 +88,7 @@ export function Journeys({ stepId }: { stepId?: string | undefined }) {
     );
   return (
     <Screen>
-      <nav aria-label="Journey steps" className="catalogue-journey-navigation">
-        <ol>
-          {steps.map((item, i) => (
-            <li key={item.id}>
-              <TextLink
-                href={href(item.id)}
-                aria-current={item.id === step.id ? "step" : undefined}
-              >
-                <span
-                  className="catalogue-journey-step-number"
-                  aria-hidden="true"
-                >
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                <span>{item.title}</span>
-              </TextLink>
-            </li>
-          ))}
-        </ol>
-      </nav>
+      <JourneySteps steps={steps} activeId={step.id} />
 
       {step.id === "lots" && (
         <CaptureControls key={step.id}>

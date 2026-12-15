@@ -264,6 +264,11 @@ test(
     const targetValue = page.getByRole("textbox", {
       name: "Target value · optional",
     });
+    await expect(livePreview.getByText("6 months above target")).toBeVisible();
+    await expect(livePreview.getByRole("meter")).toHaveAttribute(
+      "aria-valuenow",
+      "100",
+    );
     const targetValueInset = await targetValue.evaluate((input) => {
       const group = input.parentElement;
       if (group === null) return null;
@@ -281,6 +286,7 @@ test(
     await unit.click();
     await page.getByRole("option", { exact: true, name: "Count" }).click();
     await expect(unit).toHaveText("Count");
+    await expect(livePreview).toBeHidden();
     await unit.click();
     await page.getByRole("option", { exact: true, name: "Months" }).click();
     await expect(unit).toHaveText("Months");
@@ -293,6 +299,57 @@ test(
       threshold: 0.25,
     });
 
+    await targetValue.fill("43");
+    await expect(livePreview.getByText("1 month below target")).toBeVisible();
+    await targetValue.fill("36");
+    const current = page.getByRole("textbox", {
+      name: "Current value",
+      exact: true,
+    });
+    const saveVersion = page.getByRole("button", { name: "Save new version" });
+    await current.fill("");
+    await expect(saveVersion).toBeDisabled();
+    await expect(current).toHaveAccessibleDescription(
+      "Enter 0 or more whole months.",
+    );
+    await expect(livePreview.getByText("36", { exact: true })).toBeVisible();
+    await expect(livePreview.getByRole("meter")).toHaveCount(0);
+    await current.fill("42");
+    await targetValue.fill("1.5");
+    await expect(saveVersion).toBeDisabled();
+    await expect(targetValue).toHaveAccessibleDescription(
+      "Enter 0 or more whole months.",
+    );
+    await expect(livePreview.getByText("42", { exact: true })).toBeVisible();
+    await expect(livePreview.getByRole("meter")).toHaveCount(0);
+    await targetValue.fill("36");
+    await expect(saveVersion).toBeEnabled();
+    let releaseSave!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    const targets: number[] = [];
+    await page.route("**/api/goals", async (route) => {
+      targets.push(route.request().postDataJSON().targetValueInteger);
+      await pending;
+      await route.fulfill({ status: 204 });
+    });
+    await saveVersion.click();
+    try {
+      await expect(targetValue).toBeDisabled();
+      await expect(selector).toBeDisabled();
+      await expect(newGoalAction).toBeDisabled();
+      await expect(page.getByRole("button", { name: /Saving/ })).toBeDisabled();
+    } finally {
+      releaseSave();
+    }
+    await expect(page.getByText(/Saved as version 2/)).toBeVisible();
+    await expect(saveVersion).toBeDisabled();
+    await targetValue.fill("37");
+    await expect(page.getByText(/Saved as version/)).toHaveCount(0);
+    await saveVersion.click();
+    await expect(page.getByText(/Saved as version/)).toBeVisible();
+    expect(targets).toEqual([36, 37]);
     await selector.click();
     await page
       .getByRole("option", {

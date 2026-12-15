@@ -16,7 +16,24 @@ export async function expectBurnPlanFollowUp(
   const household = editor.getByRole("textbox", { name: /Household burn/ });
   const business = editor.getByRole("textbox", { name: /Business burn/ });
   const save = editor.getByRole("button", { name: "Save plan", exact: true });
-  await expect(flow).toContainText("Three complete months through Jul 2026");
+  await expect(flow).toContainText("May–Jul 2026 · $8k each month");
+  await expect(flow).toContainText(
+    "24 posted outflows · 1 reviewed institution",
+  );
+  await expect(flow).toContainText("Excludes 1 pending transaction.");
+  for (const [label, value] of [
+    ["Current monthly burn", "$6k"],
+    ["Proposed monthly burn", "$8k"],
+    ["Current protected runway", "20 mo"],
+    ["Proposed protected runway", "15 mo"],
+  ] as const) {
+    await expect(
+      flow
+        .getByText(label, { exact: true })
+        .locator("..")
+        .getByRole("definition"),
+    ).toHaveText(value);
+  }
   const description = await flow.locator(".cash-flow__heading p").boundingBox();
   const count = await flow.locator(".cash-flow__heading small").boundingBox();
   expect(
@@ -28,14 +45,28 @@ export async function expectBurnPlanFollowUp(
   ).toBe(true);
   await expect(household).toHaveValue("4,000");
   await expect(save).toBeDisabled();
-  await flow
-    .getByRole("combobox", { name: "General services treatment" })
-    .click();
+  const treatment = flow.getByRole("combobox", {
+    name: "General services treatment",
+  });
+  await expect(treatment).toBeVisible();
+  expect(
+    (await treatment.boundingBox())?.height,
+    "Category selection needs a full touch target",
+  ).toBeGreaterThanOrEqual(44);
+  await treatment.click();
   await page.getByRole("option", { name: "Business burn" }).click();
   await flow.getByRole("button", { name: "Prepare plan draft" }).click();
   await expect(
     editor.getByText("Unsaved draft", { exact: true }),
   ).toBeVisible();
+  await expect(
+    flow
+      .getByText("Reviewed monthly burn", { exact: true })
+      .locator("..")
+      .getByRole("definition"),
+  ).toHaveText("$8k");
+  await expect(flow.getByText("Business burn", { exact: true })).toBeVisible();
+  await expect(flow.getByRole("combobox")).toHaveCount(0);
   await expect(editor.getByText("Version 3", { exact: true })).toBeVisible();
   await expect(household).toHaveValue("5,000");
   await expect(business).toHaveValue("3,000");
@@ -68,7 +99,7 @@ export async function expectBurnPlanFollowUp(
     ).toContainText(value);
   }
   await burn.getByRole("button", { name: "Review plan inputs" }).click();
-  await expect(flow).toContainText("Three complete months through Oct 2026");
+  await expect(flow).toContainText("Aug–Oct 2026 · $10k each month");
   await expect(
     flow.getByRole("button", { name: "Load plan draft" }),
   ).toBeVisible();
@@ -94,6 +125,12 @@ export async function expectEditedBurnDraftKeepsItsOwnVersion(page: Page) {
   await page.getByRole("option", { name: "Business burn" }).click();
   await flow.getByRole("button", { name: "Prepare plan draft" }).click();
   await expect(household).toHaveValue("5,000");
+  await household.fill("");
+  await expect(
+    editor.getByText("Unsaved draft", { exact: true }),
+  ).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(editor.getByRole("button", { name: "Reset" })).toBeEnabled();
   await household.fill("5100");
   await save.click();
   await expect(editor.getByRole("status")).toHaveText(
@@ -110,16 +147,15 @@ export async function expectEditedBurnDraftKeepsItsOwnVersion(page: Page) {
   await expect(page.getByText(/Compare burn uses version 3/)).toContainText(
     "current saved version 4",
   );
-  await flow.getByRole("button", { name: "Load plan draft" }).click();
-  await expect(household).toHaveValue("5,000");
-  await save.click();
   await expect(
-    editor.getByText(
-      "Observed cash-flow proposal is stale. Your draft is still here.",
-    ),
+    flow.getByRole("button", { name: "Load plan draft" }),
+  ).toBeDisabled();
+  await expect(
+    flow.getByText("Prior monthly burn", { exact: true }),
   ).toBeVisible();
+  await expect(flow).toContainText("This comparison uses forecast version 3");
   await expect(editor.getByText("Version 4", { exact: true })).toBeVisible();
-  await editor.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(save).toBeDisabled();
   await expect(household).toHaveValue("5,100");
 
   await page.reload();

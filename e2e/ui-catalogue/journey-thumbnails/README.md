@@ -65,6 +65,11 @@ the position’s Add valuation action and the editor’s Source field.
 The `baseline` capture refreshes the routine financial independence update and
 the savings account review row from the current planning walkthrough.
 
+The `scenarios` capture uses `buildUiCatalogue("/")` for the saved and draft
+runway comparisons, base case, Forecast History, observed spending and direct
+Evidence entry. The latter has no selected report. Check the receipt and install
+only changed WebPs under their existing names.
+
 ## Check coverage
 
 Export an independent JSON array of IDs from the consuming catalogue's index,

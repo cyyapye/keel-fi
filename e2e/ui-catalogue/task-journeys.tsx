@@ -1,3 +1,4 @@
+import { JourneySteps } from "./journey-steps";
 import { BaselineWalkthrough } from "./baseline-walkthrough";
 import { ObservedBurnWalkthrough } from "./observed-burn-walkthrough";
 import { CashHistoryWalkthrough } from "./cash-history-walkthrough";
@@ -60,39 +61,15 @@ export function TaskJourney({ stepId }: { stepId: string }) {
     journey.id === "source-updates" && stepId !== "source-updates-entities";
   return (
     <Screen>
-      {!sourceValueStep &&
-        journey.id !== "obligations" &&
-        journey.id !== "app-access" && (
-          <nav
-            aria-label="Journey steps"
-            className="catalogue-journey-navigation"
-          >
-            <ol>
-              {journey.steps.map((item, i) => (
-                <li key={item.id}>
-                  <TextLink
-                    href={`#journeys/${item.id}`}
-                    aria-current={item.id === step.id ? "step" : undefined}
-                  >
-                    <span
-                      className="catalogue-journey-step-number"
-                      aria-hidden="true"
-                    >
-                      {String(i + 1).padStart(2, "0")}
-                    </span>
-                    <span>{item.title}</span>
-                  </TextLink>
-                </li>
-              ))}
-            </ol>
-          </nav>
-        )}
+      {step.id === "source-updates-entities" && (
+        <JourneySteps steps={journey.steps} activeId={step.id} />
+      )}
       {sourceValueStep ? (
         <SourceUpdatesWalkthrough stepId={stepId} />
       ) : journey.id === "app-access" ? (
         <AppAccessWalkthrough stepId={stepId} />
       ) : journey.id === "planning" ? (
-        <PlanningWalkthrough stepId={stepId} />
+        <PlanningWalkthrough stepId={stepId} steps={journey.steps} />
       ) : journey.id === "obligations" ? (
         <ObligationsWalkthrough stepId={stepId} />
       ) : (
