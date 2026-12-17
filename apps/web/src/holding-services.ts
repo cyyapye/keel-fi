@@ -1,0 +1,29 @@
+import { createContext, useContext } from "react";
+import {
+  acceptPositionLink,
+  loadPositionLinks,
+  refreshPortfolioBaseline,
+  downloadLegalEntityDocument,
+} from "./api";
+
+type HoldingServices = {
+  positionHref?: string;
+  request: (path: string, init: RequestInit) => Promise<Response>;
+  loadPositionLinks: typeof loadPositionLinks;
+  acceptPositionLink: typeof acceptPositionLink;
+  refreshPortfolioBaseline: typeof refreshPortfolioBaseline;
+  downloadLegalEntityDocument: typeof downloadLegalEntityDocument;
+};
+
+// Keep requests and copy-link destinations scoped to one holding workspace.
+export const HoldingServicesContext = createContext<HoldingServices>({
+  request: (path, init) => fetch(path, init),
+  loadPositionLinks,
+  acceptPositionLink,
+  refreshPortfolioBaseline,
+  downloadLegalEntityDocument,
+});
+
+export function useHoldingServices() {
+  return useContext(HoldingServicesContext);
+}

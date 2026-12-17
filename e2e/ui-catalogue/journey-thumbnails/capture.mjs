@@ -10,6 +10,7 @@ import {
   history,
   reconciliation,
   baseline,
+  holdingDetail,
   runway,
   spending,
 } from "./recipes.mjs";
@@ -17,6 +18,9 @@ import { queued } from "./queued-recipes.mjs";
 
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const documents = {
+  holdingDetail: [
+    "1bcdb7afa549407117b8d5b38d9a646e6ad894fda9d3e367e6abb1a99b64404f",
+  ],
   scenarios: [
     "16f609854a3ea3907320a8848682b6002af41a6a56445762026b6e069fe52ab3",
   ],
@@ -220,6 +224,7 @@ try {
       ownership,
       history,
       exposures,
+      holdingDetail,
       reconciliation,
       baseline,
       scenarios: {

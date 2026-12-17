@@ -608,6 +608,7 @@ test("new undated GP prices propagate to followed positions with immutable metad
     exact: true,
   });
   await expect(value).toContainText("≈$12,660.00");
+  await expect(value).toContainText("Return before carry+50.00%");
   await expect(value).not.toContainText(
     /Tokenfolio|Estimated value|Estimated shares|Total return/u,
   );

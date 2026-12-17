@@ -1,11 +1,26 @@
+import { useHoldingServices } from "./holding-services";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Holding } from "@keel/domain";
 import { PurchaseReceiptSchema } from "@keel/domain/position-purchases";
 import { z } from "zod";
-import { ActionGroup, Button, FormMessage, Spinner } from "@keel/ui";
+import {
+  ActionGroup,
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  DisclosureIndicator,
+  FormMessage,
+  RecordItem,
+  Spinner,
+  Stat,
+  StatGroup,
+  Text,
+} from "@keel/ui";
 import { HoldingDate, HoldingInput, HoldingSelect } from "./HoldingFields";
 import { decimal, scaled } from "./decimal-input";
 import { formatDate, formatMoney } from "./format";
+import { needsRemainingValue } from "@keel/domain/valuation-record";
 import { carryUnavailableReason, holdingValueSummary } from "./holding-value";
 import {
   distributionCoverageOptions,
@@ -37,10 +52,12 @@ export function HoldingDistributions({
   onEditingChange: (editing: boolean) => void;
   onReadbackPendingChange: (pending: boolean) => void;
 }) {
+  const { request } = useHoldingServices();
   const context = holding.purchaseContext!;
   const review = context.receipt?.details.distributionReview;
   const closeQuote = context.receipt?.publicClose;
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [expanded, setExpanded] = useState(true);
   const form = useRef<HTMLFormElement>(null);
   const edit = useRef<HTMLButtonElement>(null);
   const restore = useRef(false);
@@ -58,6 +75,7 @@ export function HoldingDistributions({
   }, [editing]);
   const start = () => {
     if (holding.realizedValueMinor == null) return;
+    setExpanded(true);
     setEditor({
       phase: "editing",
       error: null,
@@ -120,7 +138,7 @@ export function HoldingDistributions({
     setEditor({ ...pending, phase: "saving", error: null });
     let accepted = false;
     try {
-      const response = await fetch(
+      const response = await request(
         `/api/investment-positions/${encodeURIComponent(holding.id)}/distributions`,
         {
           method: "POST",
@@ -180,18 +198,45 @@ export function HoldingDistributions({
       ? carryUnavailableReason(preview.carry.reason)
       : null;
   return (
-    <div className="holding-distributions">
+    <Collapsible
+      className="holding-distributions"
+      open={expanded}
+      onOpenChange={setExpanded}
+    >
       <div className="holding-section-heading distribution-heading">
-        <h4>Received distributions</h4>
+        <div className="holding-terms-line">
+          <h3>
+            {!editor && review?.events.length ? (
+              <CollapsibleTrigger layout="inline">
+                Received distributions <DisclosureIndicator />
+              </CollapsibleTrigger>
+            ) : (
+              "Received distributions"
+            )}
+          </h3>
+          {!editor && review && (
+            <Text
+              as="span"
+              variant={
+                review.coverage.status === "complete" ? "supporting" : "primary"
+              }
+            >
+              {review.coverage.status === "complete"
+                ? "Complete"
+                : "Partial history"}{" "}
+              through {formatDate(review.coverage.throughDate)}
+            </Text>
+          )}
+        </div>
         {!editor && (
           <Button
             ref={edit}
             tone="quiet"
-            aria-label={review ? undefined : "Add distributions"}
+            aria-label={review ? "Edit distributions" : "Add distributions"}
             disabled={disabled || holding.realizedValueMinor == null}
             onClick={start}
           >
-            {review ? "Edit distributions" : "Add"}
+            {review ? "Edit" : "Add"}
           </Button>
         )}
       </div>
@@ -353,7 +398,7 @@ export function HoldingDistributions({
               </section>
             ))}
             {editor.draft.events.length === 0 && (
-              <p>No received distributions recorded.</p>
+              <p>No distributions recorded.</p>
             )}
             <ActionGroup>
               <Button
@@ -434,29 +479,30 @@ export function HoldingDistributions({
                     ? "Correct the highlighted amount to preview and save."
                     : parsed.message}
                 </FormMessage>
+              ) : needsRemainingValue(preview?.distributionScope) ? (
+                <p className="distribution-result-limit">
+                  After saving, edit the valuation to confirm whether the total
+                  excludes earlier distributions.
+                </p>
               ) : preview?.after ? (
-                <div className="distribution-preview-values">
-                  <div>
-                    <p className="holding-metadata">
-                      {preview.after.alreadyAfterCarry
+                <StatGroup className="distribution-preview-values">
+                  <Stat
+                    variant="financial"
+                    label={
+                      preview.after.alreadyAfterCarry
                         ? "Reported remaining value · After carry"
-                        : "Estimated remaining value · After carry"}
-                    </p>
-                    <strong className="distribution-preview-amount">
-                      {formatMoney(preview.after.proceedsMinor)}
-                    </strong>
-                  </div>
+                        : "Estimated remaining value · After carry"
+                    }
+                    value={formatMoney(preview.after.proceedsMinor)}
+                  />
                   {preview.after.carryMinor !== null && (
-                    <div>
-                      <p className="holding-metadata">
-                        Estimated remaining carry
-                      </p>
-                      <strong className="distribution-preview-carry">
-                        {formatMoney(preview.after.carryMinor)}
-                      </strong>
-                    </div>
+                    <Stat
+                      variant="financial"
+                      label="Estimated remaining carry"
+                      value={formatMoney(preview.after.carryMinor)}
+                    />
                   )}
-                </div>
+                </StatGroup>
               ) : reason ? (
                 <p className="distribution-result-limit">
                   No after-carry estimate. {reason}
@@ -501,49 +547,37 @@ export function HoldingDistributions({
         <>
           {review ? (
             <>
-              {review.events.map((event) => (
-                <article className="distribution-summary" key={event.id}>
-                  <div className="distribution-summary-line">
-                    <div className="distribution-identity">
-                      <h4>
-                        {event.kind === "cash"
-                          ? "Cash distribution"
-                          : `${event.quantityMicros !== null ? `${decimal(event.quantityMicros, 6)} ` : ""}${event.securityLabel ?? "Stock distribution"}`}
-                      </h4>
-                      <p className="holding-metadata">
-                        Received {formatDate(event.receivedOn)}
-                      </p>
-                    </div>
+              <CollapsibleContent>
+                {review.events.map((event) => (
+                  <RecordItem
+                    className="distribution-summary"
+                    key={event.id}
+                    headingAs="h4"
+                    title={
+                      event.kind === "cash"
+                        ? "Net cash"
+                        : `${event.quantityMicros !== null ? `${decimal(event.quantityMicros, 6)} ` : ""}${event.securityLabel ?? "Stock distribution"}`
+                    }
+                    metadata={
+                      <time dateTime={event.receivedOn}>
+                        {formatDate(event.receivedOn)}
+                      </time>
+                    }
+                  >
                     <div className="distribution-amount">
                       <strong>
                         {event.investorValueMinor === null
                           ? "Unknown"
                           : formatMoney(event.investorValueMinor)}
                       </strong>
-                      <p className="holding-metadata">
-                        {event.kind === "cash"
-                          ? "Cash received"
-                          : "Historical value"}
-                      </p>
+                      {event.kind === "in_kind" && (
+                        <p className="holding-metadata">Net value at receipt</p>
+                      )}
                     </div>
-                  </div>
-                  <p className="holding-metadata">{event.sourceLabel}</p>
-                </article>
-              ))}
-              {review.events.length ? (
-                <p className="holding-metadata distribution-basis">
-                  Values are historical amounts on the received date, credited
-                  to the investor after advisor carry.
-                </p>
-              ) : (
-                <p>No received distributions recorded.</p>
-              )}
-              <p className="holding-metadata">
-                {review.coverage.status === "complete"
-                  ? "All received distributions recorded"
-                  : "Partial distribution history"}{" "}
-                through {formatDate(review.coverage.throughDate)}.
-              </p>
+                  </RecordItem>
+                ))}
+              </CollapsibleContent>
+              {!review.events.length && <p>No distributions recorded.</p>}
             </>
           ) : (holding.realizedValueMinor ?? 0) > 0 ? (
             <p className="holding-metadata">
@@ -553,6 +587,6 @@ export function HoldingDistributions({
           ) : null}
         </>
       )}
-    </div>
+    </Collapsible>
   );
 }

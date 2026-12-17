@@ -63,7 +63,7 @@ export function JourneyDiscovery() {
       // Generic scope text can match sibling screens. Prefer the exact step label.
       const allSteps = [...group.steps, ...(group.alternatives ?? [])];
       const exact = allSteps.some((step) => matches(step.label));
-      const proposal = allSteps.every((step) => step.status !== "Shipped");
+      const proposal = allSteps.every((step) => step.status === "Proposal");
       const filter = (step: DiscoveryRoute) =>
         !terms.length ||
         (exact

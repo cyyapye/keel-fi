@@ -2036,7 +2036,9 @@ test("journey thumbnails label proposals using the full journey before search", 
   await report.press("Enter");
   await expect(page).toHaveURL(/\/proposals\/apply-ignore$/);
   await expect(
-    page.getByText("Approved for implementation", { exact: true }),
+    page
+      .locator(".catalogue-journey-heading")
+      .getByText("Approved for implementation", { exact: true }),
   ).toBeVisible();
   await page.goBack();
   await expect(search).toHaveValue("Approved for implementation");
@@ -2566,7 +2568,9 @@ test("Watch opens the selected report and offers decisions for its claim", async
     .getByRole("link", { name: "Explore the Apply / Ignore proposal" })
     .click();
   await expect(
-    page.getByText("Approved for implementation", { exact: true }),
+    page
+      .locator(".catalogue-journey-heading")
+      .getByText("Approved for implementation", { exact: true }),
   ).toBeVisible();
   const proposal = page.getByRole("region", { name: "Proposed report review" });
   const report = proposal.getByRole("article");
@@ -2709,6 +2713,94 @@ test("specialized task routes preserve their native context and separate legal-e
   await expect(
     page.getByRole("region", { name: "Accepted source value outcome" }),
   ).toBeVisible();
+});
+
+test("SPV journey reconciles carry, keeps edits local and resets the reviewed position", async ({
+  page,
+}) => {
+  const api: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/"))
+      api.push(request.url());
+  });
+  await page.goto("/ui/#journeys");
+  await page.getByRole("searchbox", { name: "Search journeys" }).fill("carry");
+  const entry = page.getByRole("link", { name: /^SPV holding detail/ });
+  await expect(entry).toContainText("Approved for implementation");
+  await entry.press("Enter");
+  await expect(page).toHaveURL(/#journeys\/holding-detail$/u);
+  const detail = page.getByRole("region", { name: "SPV holding detail" });
+  const button = (name: string) =>
+    detail.getByRole("button", { name, exact: true });
+  const summary = detail.getByRole("region", { name: "Position summary" });
+  const after = summary.getByRole("group", {
+    name: /Estimated remaining value/,
+  });
+  const story = summary.getByRole("region", { name: "Return Story" });
+  await expect(after).toContainText("$32,000.00");
+  await expect(after).toContainText("+131.48%");
+  await expect(summary).toContainText(
+    "20% above $30,000.00 (cash after refunds)",
+  );
+  await expect(summary).toContainText("Remaining carry estimate$8,000.00");
+  await expect(story).toContainText("$27,000.00");
+  await expect(story).toContainText("$30,502.00");
+  await expect(story).toContainText("$62,502.00");
+  await expect(story).toContainText("+$35,502.00 gain");
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+  await button("Calculation").press("Enter");
+  await expect(summary).toContainText("Remaining investment only");
+  await expect(summary).toContainText("Provider distributions reconciled");
+  await button("Calculation").press("Space");
+  const received = button("Received distributions");
+  await expect(detail.getByText("Jun 1, 2026", { exact: true })).toBeVisible();
+  await received.click();
+  await expect(detail.getByText("Jun 1, 2026", { exact: true })).toBeHidden();
+  await expect(detail.getByText(/Complete through/)).toContainText(
+    "Oct 1, 2026",
+  );
+  await received.click();
+  await button("Edit investment").click();
+  await expect(
+    detail.getByRole("combobox", { name: "Carry gains above" }),
+  ).toHaveText("Cash after refunds");
+  await button("Cancel").click();
+  await button("Add linked investment record").click();
+  await expect(detail).toContainText(
+    "No other private investment records are available.",
+  );
+  await button("Cancel").click();
+  await button("Edit valuation").click();
+  await detail
+    .getByRole("combobox", { name: "Valuation before or after carry" })
+    .click();
+  await page.getByRole("option", { name: "Unknown", exact: true }).click();
+  await button("Save").click();
+  await expect(summary).toContainText("Awaiting valuation classification");
+  await expect(after).toHaveCount(0);
+  await expect(summary).toContainText("Carry already charged$125.50");
+  await expect(summary).toContainText("Capital still to return$0.00");
+  await button("Edit distributions").click();
+  await detail.getByLabel("Cash received · $", { exact: true }).fill("31000");
+  await button("Save distributions").click();
+  await expect(summary).toContainText(
+    "confirm whether the total excludes earlier distributions",
+  );
+  await expect(
+    detail.getByText("$31,000.00", { exact: true }).last(),
+  ).toBeVisible();
+  await button("Sources & history").click();
+  await expect(
+    detail.getByRole("list", { name: "Holding history" }).getByRole("listitem"),
+  ).toHaveCount(3);
+  await page.reload();
+  await expect(after).toContainText("$32,000.00");
+  await expect(story).toContainText("$30,502.00");
+  expect(api).toEqual([]);
 });
 
 test("reconciles fund attribution and a missing position value independently", async ({

@@ -604,6 +604,17 @@ Unknown source carry classification still prevents a net estimate; reported
 after-carry values and a known zero rate do not acquire unnecessary history
 requirements.
 
+For a position total with payouts, record whether it covers only the remaining
+investment, includes earlier distributions or is unknown. This answer belongs to
+the selected valuation and its source snapshot. It is independent of both carry
+classification and provider inclusion of realized proceeds. A replacement total,
+changed source snapshot, GP refresh or material change to distribution history
+requires a fresh answer. Editing evidence notes or reconciling provider
+inclusion alone preserves the answer. Until the total is confirmed to exclude
+payouts, keep the reported figure visible and withhold incremental carry,
+combined returns and TVPI. Never infer a remaining value by subtracting payouts.
+A share calculation uses its own remaining-share evidence.
+
 Historical-return reconciliation binds the canonical position snapshot and its
 reported realized amount, independently of a linked NAV source. The first
 version supports all recorded distributions included, all excluded, unknown or

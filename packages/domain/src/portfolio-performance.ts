@@ -8,6 +8,7 @@ import {
   reconcileHistoricalProceeds,
 } from "./investment-details";
 import { calculatePositionPerformance } from "./position-economics";
+import { needsRemainingValue } from "./valuation-record";
 import { effectivePositionValuation } from "./position-purchases";
 
 export type PortfolioReturn = {
@@ -169,6 +170,7 @@ export function calculatePortfolioPerformance(
             ? review.effectiveDate
             : valuationDate;
       const afterCarry = assessInvestmentCarry({
+        distributionScope: position.distributionScope,
         valueMinor,
         carryStatus,
         investment: reviewed,
@@ -246,6 +248,7 @@ export function calculatePortfolioPerformance(
           investment.includedReturnedCapitalMinor ||
           investment.additionalReturnedCapitalMinor);
       if (
+        !needsRemainingValue(position.distributionScope) &&
         !staleProceeds &&
         historical.status === "available" &&
         valueHistorical.status === "available" &&
@@ -269,6 +272,7 @@ export function calculatePortfolioPerformance(
     }
 
     const performance = calculatePositionPerformance({
+      distributionScope: position.distributionScope,
       currentValueMinor: valueMinor,
       currentValueReported: valueMinor !== null,
       realizedValueMinor: position.realizedValueMinor,

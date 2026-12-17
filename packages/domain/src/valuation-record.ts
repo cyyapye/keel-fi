@@ -108,8 +108,28 @@ export const ValuationSelectionSchema = z
     sharesKey: z.string().max(12_000).nullable(),
   })
   .strict();
+export const DistributionScopeSchema = z.enum([
+  "remaining_only",
+  "includes_distributions",
+  "unknown",
+]);
+export type DistributionScope = z.infer<typeof DistributionScopeSchema>;
+export function needsRemainingValue(scope: DistributionScope | undefined) {
+  return scope === "unknown" || scope === "includes_distributions";
+}
+
+// The containing selection owns the amount, date and canonical snapshot.
+// A linked GP statement can have an independent snapshot.
+const TotalScopeReviewSchema = z
+  .object({
+    treatment: DistributionScopeSchema,
+    sourceSnapshotId: text,
+  })
+  .strict();
+
 export const ValuationStateSchema = z
   .object({
+    distributionScope: TotalScopeReviewSchema.optional(),
     reportedTotalRefresh: z
       .object({
         policy: z.literal("accepted-gp-total-v1"),
@@ -157,10 +177,21 @@ export const AcceptValuationSchema = z
     expectedSnapshotId: z.string().min(1),
     expectedReceiptId: z.string().min(1).nullable(),
     expectedTermsId: z.string().min(1).nullable().optional(),
+    distributionScope: TotalScopeReviewSchema.optional(),
     record: ValuationRecordSchema,
     method: z.enum(["total", "shares"]),
   })
-  .strict();
+  .strict()
+  .refine(
+    (input) =>
+      !input.distributionScope ||
+      (input.method === "total" &&
+        (input.record.origin === "gp" || input.record.origin === "judgment")),
+    {
+      message: "Only a position total can include earlier distributions.",
+      path: ["distributionScope"],
+    },
+  );
 export type ValuationRecord = z.infer<typeof ValuationRecordSchema>;
 /** Preserve reviewed metadata as assumptions, separately from the raw quote. */
 export function continuedPriceMetadata(

@@ -88,6 +88,14 @@ const byId: Readonly<Record<string, StepStatus | undefined>> = {
     "Reconcile the total across legal positions and underlying exposures.",
     holdings,
   ),
+  "holding-detail": {
+    stage: "Approved for implementation",
+    detail:
+      "Review remaining value, carry and net distributions on a single SPV.",
+    evidence: "apps/web/src/SpvHoldingDetail.tsx",
+    approvalSha256:
+      "44578a343127874d386aa7c3ae6803f45335a050ea0f49688c545a8fd5839eb7",
+  },
   "holdings-total-position": shipped(
     "Review net invested and the selected valuation on the legal position.",
     "apps/web/src/SpvHoldingDetail.tsx",

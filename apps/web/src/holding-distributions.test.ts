@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HoldingSchema } from "@keel/domain";
 import {
+  proposedCloseProxyBasis,
   PurchaseLotSchema,
   PurchaseReceiptSchema,
 } from "@keel/domain/position-purchases";
@@ -89,6 +90,10 @@ const receipt = () =>
       ],
       valuation: {
         snapshotId: "canonical",
+        distributionScope: {
+          treatment: "remaining_only",
+          sourceSnapshotId: "canonical",
+        },
         selected: { recordId: "gp", method: "total", sharesKey: null },
         records: [
           {
@@ -281,12 +286,49 @@ describe("holding distribution-aware value", () => {
       expect(result.afterReturn?.totalReturnPpm).toBeNull();
     }
   });
+  it("requires fresh coverage for a refreshed GP total before using it as a closing price proxy", () => {
+    const item = holding();
+    const saved = item.purchaseContext!.receipt!;
+    const proxy = () =>
+      proposedCloseProxyBasis(
+        saved,
+        saved.snapshotId,
+        {
+          id: "synthetic-close",
+          ticker: "SYN",
+          venue: "Synthetic exchange",
+          shareClass: "Common",
+          shareBasis: { key: "common", unitsPerOriginal: 1 },
+          priceMicros: 20_000_000,
+          date: "2026-10-01",
+          sourceUrl: "https://example.com/quote",
+        },
+        4_000_000,
+        saved.snapshotId,
+      );
+    expect(proxy()?.method).toBe("price_change");
+    const valuation = saved.details.valuation!;
+    valuation.distributionScope!.treatment = "includes_distributions";
+    expect(proxy()).toBeNull();
+    valuation.distributionScope!.treatment = "remaining_only";
+    valuation.reportedTotalRefresh = {
+      policy: "accepted-gp-total-v1",
+      priorReceiptId: "synthetic-prior",
+      sourcePositionId: "synthetic-source",
+      sourceSnapshotId: saved.snapshotId,
+      sourceApplicationId: "synthetic-application",
+      linkReviewId: "synthetic-review",
+    };
+    expect(holdingValueSummary(item).distributionScope).toBe("unknown");
+    expect(proxy()).toBeNull();
+  });
   it("keeps historical investor capital separate from an older remaining-value date", () => {
     const item = holding();
     item.purchaseContext!.receipt!.details.valuation!.records[0]!.effectiveDate =
       "2026-05-01";
     const result = holdingValueSummary(item);
     expect(result.capital.capitalRemainingMinor).toBe(2_100_000);
+    expect(result.providerReconciled).toBe(true);
     expect(result.carry).toEqual({
       status: "unavailable",
       reason: "valuation_predates_distribution",
@@ -336,12 +378,15 @@ describe("holding distribution-aware value", () => {
     expect(holdingValueSummary(item).record?.effectiveDate).toBe("");
     expect(holdingValueSummary(item).carry).toEqual({
       status: "unavailable",
-      reason: "missing_valuation_date",
+      reason: "unverified_remaining_value",
     });
   });
   it("binds distribution reconciliation to the original position rather than its linked NAV source", () => {
     const item = holding();
     item.purchaseContext!.reportedValueSnapshotId = "linked-nav";
+    expect(holdingValueSummary(item).distributionScope).toBe("unknown");
+    item.purchaseContext!.receipt!.details.valuation!.distributionScope!.sourceSnapshotId =
+      "linked-nav";
     const result = holdingValueSummary(item);
     expect(result.historical).toMatchObject({
       status: "available",

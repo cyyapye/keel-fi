@@ -11,6 +11,7 @@ import {
 import { JourneyDiscovery } from "./journey-discovery";
 import { OwnershipPosition } from "./ownership-position";
 import { CaptureControls } from "./capture-controls";
+import { HoldingDetailJourney } from "./holding-detail-journey";
 import { HoldingsTotalJourney } from "./holdings-total-journey";
 import { ValuationJourney } from "./closing-price-journey";
 import { valuationRoute, ipoExampleParams } from "./valuation-scenarios";
@@ -48,6 +49,7 @@ export function Journeys({ stepId }: { stepId?: string | undefined }) {
       if (notice) return <DiscoveryWatchNotice notice={notice} />;
     }
   }
+  if (stepId === "holding-detail") return <HoldingDetailJourney />;
   if (stepId === "holdings-total")
     return <HoldingsTotalJourney view="holdings" />;
   if (stepId === "holdings-total-position")

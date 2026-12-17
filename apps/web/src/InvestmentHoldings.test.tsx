@@ -251,17 +251,20 @@ test("withholds returns from holding and exposure summaries when refund inclusio
     const exposure = renderExposures(investmentHoldings, holdings);
     expect(exposure).toContain("Demo Cedar AI");
     return {
+      returns: positionSummary!.match(/aria-label="Return [^"]+"/gu) ?? [],
       detail: positionSummary!.replace(/<[^>]+>/gu, ""),
       exposure: exposure.replace(/<[^>]+>/gu, ""),
     };
   }
 
   const known = summaries("excluded");
+  expect(known.returns).toHaveLength(2);
   expect(known.detail).toContain("+100.00%");
   expect(known.detail).toContain("+85.99%");
   expect(known.exposure).toContain("+100%");
 
   const unknown = summaries("unknown");
-  expect(unknown.detail).not.toContain("%");
+  expect(unknown.returns).toHaveLength(0);
+  expect(unknown.detail).toContain("Carry15% above");
   expect(unknown.exposure).not.toContain("%");
 });

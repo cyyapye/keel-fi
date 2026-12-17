@@ -16,6 +16,8 @@ const words = (value: string) =>
     retained: "Cash after refund",
     percentage: "Percentage",
     paid: "Paid amount",
+    remaining_only: "Remaining investment only",
+    includes_distributions: "Includes earlier distributions",
     before_carry: "Before carry",
     after_carry: "After carry",
     unknown: "Unknown",
@@ -445,6 +447,14 @@ function facts(
       (r) => r.id === valuation.selected!.recordId,
     );
     put("selected:source", "Selected valuation", record?.sourceLabel);
+    if (valuation.distributionScope)
+      put(
+        "selected:scope",
+        "Valuation coverage",
+        valuation.reportedTotalRefresh
+          ? "unknown"
+          : valuation.distributionScope.treatment,
+      );
     put("selected:method", "Valuation calculation", valuation.selected.method);
   }
   return result;

@@ -277,7 +277,7 @@ export function HoldingsTotalJourney({
         ? "Before carry"
         : record?.carryStatus === "after_carry"
           ? "After carry"
-          : "Carry unspecified";
+          : "Valuation before/after carry unknown";
     const performance = beforeReturn ?? afterReturn;
     const sourceDate =
       performance?.totalReturnPpm == null ? record?.effectiveDate : null;

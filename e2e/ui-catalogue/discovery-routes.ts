@@ -34,6 +34,13 @@ const searchAliases: Record<string, string[]> = {
   portfolio: ["Company ownership journey", "Holdings"],
   "closing-price": ["Valuation sources"],
   "holdings-total": ["Reconcile holdings"],
+  "holding-detail": [
+    "Holdings",
+    "SPV",
+    "Return Story",
+    "Received distributions",
+    "Valuation",
+  ],
   "closing-price-watch": ["IPO filing to first close"],
   "source-updates-sources": ["Sources"],
   "source-updates-entities": ["Legal entities"],
@@ -136,6 +143,10 @@ export const discoveryGroups: DiscoveryGroup[] = [
       "holdings-total-position",
       "holdings-total-valuation",
     ].map((id) => route(id)),
+  },
+  {
+    title: "What is my return after carry?",
+    steps: [route("holding-detail")],
   },
   {
     title: "Watch → Evidence",

@@ -1,3 +1,4 @@
+import { useHoldingServices } from "./holding-services";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { Holding } from "@keel/domain";
 import {
@@ -21,6 +22,7 @@ import {
   DataList,
   DisclosureIndicator,
   Notice,
+  SectionHeader,
   Spinner,
 } from "@keel/ui";
 import {
@@ -280,6 +282,7 @@ export function HoldingInvestment({
   editorRef?: Ref<HoldingInvestmentHandle>;
   omitCashPaid?: boolean;
 }) {
+  const { request } = useHoldingServices();
   const context = holding.purchaseContext!;
   const receipt = context.receipt;
   const staleInvestment =
@@ -409,7 +412,7 @@ export function HoldingInvestment({
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch(
+      const response = await request(
         `/api/investment-positions/${encodeURIComponent(holding.id)}/purchases`,
         {
           method: "POST",
@@ -442,21 +445,25 @@ export function HoldingInvestment({
     !holdingInvestmentHasReadbackFacts(holding, omitCashPaid)
   )
     return null;
-  return (
+  const investment = (
     <section className="holding-investment" aria-label="Investment">
-      <div className="holding-section-heading">
-        <h3>Investment</h3>
-        {!draft && (
-          <Button
-            tone="quiet"
-            aria-label="Edit investment"
-            disabled={disabled || distributionsEditing}
-            onClick={start}
-          >
-            Edit
-          </Button>
-        )}
-      </div>
+      <SectionHeader
+        className="holding-section-heading"
+        headingAs="h3"
+        title="Investment"
+        action={
+          !draft && (
+            <Button
+              tone="quiet"
+              aria-label="Edit investment"
+              disabled={disabled || distributionsEditing}
+              onClick={start}
+            >
+              Edit
+            </Button>
+          )
+        }
+      />
       {staleInvestment && (
         <p>
           Source updated. Review Investment to use these inputs in calculations.
@@ -650,7 +657,7 @@ export function HoldingInvestment({
                     { value: "incomplete", label: "Some fees are unknown" },
                   ]}
                 />
-                <Collapsible>
+                <Collapsible className="holding-acquisition-source">
                   <CollapsibleTrigger layout="inline">
                     Source details
                     <DisclosureIndicator />
@@ -674,7 +681,10 @@ export function HoldingInvestment({
                         options={[
                           { value: "", label: "Not documented" },
                           { value: "estimated", label: "Estimated shares" },
-                          { value: "confirmed", label: "Confirmed allocation" },
+                          {
+                            value: "confirmed",
+                            label: "Confirmed allocation",
+                          },
                         ]}
                       />
                       <HoldingShareBasis
@@ -715,7 +725,10 @@ export function HoldingInvestment({
                 onClick={() =>
                   setDraft((old) => [
                     ...old!,
-                    draftLot({ ...initialLot(holding), grossCashMinor: null }),
+                    draftLot({
+                      ...initialLot(holding),
+                      grossCashMinor: null,
+                    }),
                   ])
                 }
               >
@@ -839,6 +852,10 @@ export function HoldingInvestment({
           )}
         </>
       )}
+    </section>
+  );
+  return (
+    <>
       <HoldingDistributions
         holding={holding}
         disabled={disabled || draft !== null}
@@ -849,7 +866,8 @@ export function HoldingInvestment({
           onEditingChange(editing);
         }}
       />
-    </section>
+      {investment}
+    </>
   );
 }
 function InvestmentFacts({

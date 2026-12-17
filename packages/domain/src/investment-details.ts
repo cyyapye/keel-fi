@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { ShareBasisSchema } from "./valuation-record";
+import {
+  needsRemainingValue,
+  type DistributionScope,
+  ShareBasisSchema,
+} from "./valuation-record";
 
 const money = z.number().int().safe().nonnegative();
 const rate = z.number().int().min(0).max(1_000_000);
@@ -229,6 +233,7 @@ export type CarryAssessment =
       reason:
         | "missing_value"
         | "unknown_source_carry"
+        | "unverified_remaining_value"
         | "unknown_carry_rate"
         | "unknown_capital"
         | "incomplete_history"
@@ -303,6 +308,7 @@ export function summarizeInvestmentCarryCapital(input: {
 }
 
 export function assessInvestmentCarry(input: {
+  distributionScope?: DistributionScope | undefined;
   valueMinor: number | null;
   carryStatus: "before_carry" | "after_carry" | "unknown";
   valuationDate: string | null;
@@ -322,6 +328,8 @@ export function assessInvestmentCarry(input: {
       proceedsMinor: input.valueMinor,
       alreadyAfterCarry: true,
     };
+  if (needsRemainingValue(input.distributionScope))
+    return unavailable("unverified_remaining_value");
   const investment = input.investment;
   const rate = investment?.terms.carryPpm;
   if (rate == null) return unavailable("unknown_carry_rate");

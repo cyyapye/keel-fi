@@ -36,6 +36,10 @@ export const baseline = {
   ),
 };
 
+export const holdingDetail = {
+  "holding-detail": crop(".holding-primary .holding-value-metric"),
+};
+
 export const reconciliation = {
   "holdings-total-position": crop(".holding-section-heading"),
   "holdings-total-valuation": crop(

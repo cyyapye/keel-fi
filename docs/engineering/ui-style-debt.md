@@ -10,12 +10,12 @@ screen name or selector fragment. After a repair, run `pnpm lint:css --prune`
 and commit the reduced inventory with the stylesheet. See the
 [type and spacing contract](../product/ui-library.md#type-and-spacing-hierarchy).
 
-Tracked declarations: 1065.
+Tracked declarations: 1052.
 
 - [App access (2)](#app-access)
 - [Cash accounts and baseline (106)](#cash-accounts-and-baseline)
 - [Evidence and decisions (67)](#evidence-and-decisions)
-- [Holdings and position details (276)](#holdings-and-position-details)
+- [Holdings and position details (263)](#holdings-and-position-details)
 - [Holdings sources and imports (91)](#holdings-sources-and-imports)
 - [Legal entities and ownership (54)](#legal-entities-and-ownership)
 - [Obligations (53)](#obligations)
@@ -228,21 +228,10 @@ apps/web/src/styles.css | @media (max-width: 620px) › .signal-reconciliation-g
 
 ## Holdings and position details
 
-141 spacing, 135 typography.
+135 spacing, 128 typography.
 
 ```text
-apps/web/src/styles.css | .distribution-amount .holding-metadata, .distribution-identity .holding-metadata | margin-top: 6px
-apps/web/src/styles.css | .distribution-amount strong | font-size: 24px
-apps/web/src/styles.css | .distribution-amount strong | font-weight: 650
-apps/web/src/styles.css | .distribution-basis | margin-top: 28px
-apps/web/src/styles.css | .distribution-identity h4 | font-size: 16px
-apps/web/src/styles.css | .distribution-preview-amount | font-size: 28px
-apps/web/src/styles.css | .distribution-preview-carry | font-size: 20px
-apps/web/src/styles.css | .distribution-preview-values strong | font-weight: 650
-apps/web/src/styles.css | .distribution-preview-values | gap: 20px 28px
 apps/web/src/styles.css | .distribution-result-limit | font-weight: 500
-apps/web/src/styles.css | .distribution-summary > .holding-metadata | margin-top: 10px
-apps/web/src/styles.css | .distribution-summary-line | gap: 12px 28px
 apps/web/src/styles.css | .exposure-group__identity strong | font-size: 16px
 apps/web/src/styles.css | .exposure-group__indicator | margin-top: -6px
 apps/web/src/styles.css | .exposure-group__market-meta | font-weight: 750
@@ -280,7 +269,6 @@ apps/web/src/styles.css | .holding-detail-workspace | padding: 8px 3px 36px
 apps/web/src/styles.css | .holding-detail-workspace--editing .holding-headline__values .stat__value, .holding-detail-workspace--editing .holding-headline__primary .stat__value | font-size: 22px
 apps/web/src/styles.css | .holding-detail-workspace--editing .holding-headline__values | gap: 18px
 apps/web/src/styles.css | .holding-detail-workspace--editing .holding-headline__values | margin-top: 22px
-apps/web/src/styles.css | .holding-distributions .distribution-heading | margin: 28px 0 16px
 apps/web/src/styles.css | .holding-distributions h4 | font-size: 16px
 apps/web/src/styles.css | .holding-edit-purchases | margin-top: 60px
 apps/web/src/styles.css | .holding-fields | gap: 20px 28px
@@ -492,7 +480,6 @@ apps/web/src/styles.css | @media (max-width: 620px) › .position-economics__hea
 apps/web/src/styles.css | @media (max-width: 620px) › .position-economics__values, .holding-performance__values | gap: 12px 22px
 apps/web/src/styles.css | @media (max-width: 620px) › .position-value-adjustment__heading | gap: 18px
 apps/web/src/styles.css | @media (max-width: 700px) › .manual-holding-form .input | font-size: 16px
-apps/web/src/styles.css | @media (max-width: 760px) › .distribution-amount strong | font-size: 22px
 apps/web/src/styles.css | @media (max-width: 760px) › .holding-investment, .holding-history | margin-top: 36px
 apps/web/src/styles.css | @media (max-width: 760px) › .holding-value-summary | gap: 28px 20px
 apps/web/src/styles.css | @media (max-width: 767px) › .holding-detail-workspace--editing .holding-headline__values .stat__value, .holding-detail-workspace--editing .holding-headline__primary .stat__value | font-size: clamp(14px, 4.6vw, 18px)
