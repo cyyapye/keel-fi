@@ -1,0 +1,222 @@
+name: Verify SPV holding screenshots once
+
+on:
+  push:
+    branches: [codex/holding-detail-canonical-f2285ade]
+    paths: [.github/workflows/holding-detail-canonical.yml]
+
+permissions: {}
+
+jobs:
+  screenshots:
+    if: >-
+      github.repository == 'cyyapye/keel-fi' && github.actor == 'cyyapye' &&
+      github.ref == 'refs/heads/codex/holding-detail-canonical-f2285ade' &&
+      github.event.created && !github.event.deleted && !github.event.forced &&
+      github.event.after == github.sha && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      KEEL_SCREENSHOT_MODE: canonical
+      KEEL_BROWSER_LANE: stateful-b
+      KEEL_E2E_ISOLATED: "1"
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Require the exact candidate plus this workflow alone
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=f2285adea4c518aff303dedd45e8c5619374f1a6
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$base"
+          test "$(git diff --no-renames --name-status "$base" HEAD)" = $'A\t.github/workflows/holding-detail-canonical.yml'
+          test "$(uname -sm)" = "Linux x86_64"
+          . /etc/os-release
+          test "$ID-$VERSION_ID" = ubuntu-24.04
+          echo "$GITHUB_SHA $PRETTY_NAME $(uname -m)"
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 11.9.0
+          run_install: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22.13.0
+          package-manager-cache: false
+
+      - name:
+          Prepare pinned Chromium, production web build and isolated synthetic
+          D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = v22.13.0
+          test "$(pnpm --version)" = 11.9.0
+          make bootstrap-ci
+          pnpm exec playwright install-deps chromium
+          node --input-type=module <<'JS'
+          import { chromium } from "@playwright/test";
+          import { strictEqual } from "node:assert";
+          const browser = await chromium.launch();
+          console.log("Chromium", browser.version());
+          strictEqual(browser.version(), "151.0.7922.34");
+          await browser.close();
+          JS
+          node --version
+          pnpm --version
+          pnpm exec playwright --version
+          pnpm --filter @keel/web build
+          make db-verify-e2e
+
+      - name:
+          Compare Cash controls, capture holding changes and replay without
+          updates
+        id: replay
+        timeout-minutes: 5
+        env:
+          KEEL_LOCAL_PERSIST_TO:
+            ${{ github.workspace }}/.keel-local/e2e-lanes/stateful-b
+        shell: bash
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, json, os, shutil, stat, struct, subprocess, zlib
+          from pathlib import Path
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          profile = Path(os.environ["KEEL_LOCAL_PERSIST_TO"])
+          spec = "e2e/purchase-details.visual.spec.ts"
+          summary = "holding summary pairs value and return and keeps fees in Investment"
+          editor = "valuation choices compare both amounts and preserve investment shares after save"
+          allowed = {
+              "holding-summary-chromium-linux.png",
+              "holding-summary-mobile-chromium-linux.png",
+              "holding-calculation-chromium-linux.png",
+              "holding-calculation-mobile-chromium-linux.png",
+              "valuation-choice-chromium-linux.png",
+          }
+
+          def run(label, file, pattern, mode, count):
+              report = temp / f"{label}.json"
+              shutil.copytree(".keel-local/e2e", profile)
+              subprocess.run([
+                  "pnpm", "exec", "playwright", "test", file,
+                  "--project=chromium", "--project=mobile-chromium",
+                  "--grep", pattern, "--workers=1", "--retries=0", "--forbid-only",
+                  "--reporter=list,json", f"--update-snapshots={mode}",
+              ], check=True, env={**os.environ, "PLAYWRIGHT_JSON_OUTPUT_FILE": str(report)})
+              stats = json.loads(report.read_text())["stats"]
+              if [stats[k] for k in ("expected", "unexpected", "skipped", "flaky")] != [count, 0, 0, 0]:
+                  raise SystemExit(f"Unexpected {label} results: {stats}")
+              shutil.move(profile, temp / f"profile-{label}")
+
+          def manifest():
+              if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != os.environ["GITHUB_SHA"]:
+                  raise SystemExit("Checkout changed")
+              status = subprocess.check_output([
+                  "git", "status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "-z"
+              ]).decode()
+              hashes = {}
+              for entry in filter(None, status.split("\0")):
+                  path = Path(entry[3:])
+                  if entry[:3] != " M " or path.name not in allowed or str(path) != f"{spec}-snapshots/{path.name}":
+                      raise SystemExit(f"Unexpected worktree change: {entry!r}")
+                  info = path.lstat()
+                  if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o111 or not 64 < info.st_size <= 1048576:
+                      raise SystemExit(f"Unexpected file type, mode or size: {path}")
+                  data = path.read_bytes()
+                  if not data.startswith(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") or not data.endswith(b"\0\0\0\0IEND\xaeB\x60\x82"):
+                      raise SystemExit(f"Invalid PNG: {path}")
+                  width, height = struct.unpack(">II", data[16:24])
+                  if width != (372 if "-mobile-" in path.name else 964) or not 0 < height <= 8192:
+                      raise SystemExit(f"Unexpected dimensions: {path} {width}x{height}")
+                  # The pinned Chromium renderer emits plain, non-interlaced RGB PNGs.
+                  if data[24:29] != b"\x08\x02\0\0\0":
+                      raise SystemExit(f"Unexpected image encoding: {path}")
+                  offset = 8
+                  while offset < len(data):
+                      length, kind = struct.unpack_from(">I4s", data, offset)
+                      end = offset + 8 + length
+                      if kind not in (b"IHDR", b"IDAT", b"IEND") or (kind == b"IHDR") != (offset == 8):
+                          raise SystemExit(f"Unexpected PNG chunk: {path}")
+                      if (kind == b"IEND") != (end + 4 == len(data)):
+                          raise SystemExit(f"Unexpected PNG ending: {path}")
+                      if zlib.crc32(data[offset+4:end]) != struct.unpack_from(">I", data, end)[0]:
+                          raise SystemExit(f"PNG checksum failed: {path}")
+                      offset = end + 4
+                  hashes[str(path)] = hashlib.sha256(data).hexdigest()
+                  print(path, width, height, len(data), hashes[str(path)])
+              return hashes
+
+          if manifest():
+              raise SystemExit("Dirty setup")
+          run("control", "e2e/cash-holdings.visual.spec.ts",
+              "cash accounts keep totals, bounded history and small-balance visibility understandable", "none", 2)
+          if manifest():
+              raise SystemExit("Control changed the checkout")
+          run("capture", spec, f"{summary}|{editor}", "changed", 3)
+          captured = manifest()
+          run("replay", spec, f"{summary}|{editor}", "none", 3)
+          if manifest() != captured:
+              raise SystemExit("Replay changed the capture")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("hashes=" + json.dumps(captured, sort_keys=True), file=output)
+          PY
+
+      - name:
+          Commit only replayed PNGs if this temporary branch is still at the
+          event SHA
+        if: success() && steps.replay.outputs.hashes != '{}'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HASHES: ${{ steps.replay.outputs.hashes }}
+        shell: bash
+        run: |
+          python3 -I - <<'PY'
+          import base64, hashlib, json, os, re, subprocess
+          from pathlib import Path
+
+          branch = "codex/holding-detail-canonical-f2285ade"
+          repo = "cyyapye/keel-fi"
+          if os.environ["GITHUB_REF"] != "refs/heads/" + branch or os.environ["GITHUB_REPOSITORY"] != repo:
+              raise SystemExit("Wrong write destination")
+          hashes = json.loads(os.environ["HASHES"])
+          if not isinstance(hashes, dict) or not 1 <= len(hashes) <= 5:
+              raise SystemExit("Missing or oversized manifest")
+          additions = []
+          for path, digest in hashes.items():
+              if not re.fullmatch(r"e2e/purchase-details\.visual\.spec\.ts-snapshots/"
+                                  r"(holding-(summary|calculation)(-mobile)?|valuation-choice)-chromium-linux\.png", path):
+                  raise SystemExit("Unexpected path")
+              image = Path(path)
+              if image.resolve() != image.absolute() or not image.is_file():
+                  raise SystemExit("Unsafe image path")
+              data = image.read_bytes()
+              if hashlib.sha256(data).hexdigest() != digest:
+                  raise SystemExit("Replayed bytes changed")
+              additions.append({"path": path, "contents": base64.b64encode(data).decode()})
+
+          # GitHub checks the head atomically. No branch creation, deletion or force update.
+          request = {
+              "query": """mutation($input: CreateCommitOnBranchInput!) {
+                createCommitOnBranch(input: $input) { commit { oid } }
+              }""",
+              "variables": {"input": {
+                  "branch": {"repositoryNameWithOwner": repo, "branchName": branch},
+                  "expectedHeadOid": os.environ["GITHUB_SHA"],
+                  "message": {"headline": "Refresh verified Linux SPV holding screenshots"},
+                  "fileChanges": {"additions": additions},
+              }},
+          }
+          response = subprocess.check_output(
+              ["gh", "api", "graphql", "--hostname", "github.com", "--input", "-"],
+              input=json.dumps(request).encode())
+          print("Verified screenshot commit", json.loads(response)["data"]["createCommitOnBranch"]["commit"]["oid"])
+          PY
