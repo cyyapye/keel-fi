@@ -115,20 +115,35 @@ def run(item, snapshot_dir, out, effort):
         for line in stdout.splitlines():
             try:
                 row = json.loads(line)
-            except ValueError:
-                result["error"] = "Malformed CLI output"
+                last = row["type"]
+                if not isinstance(last, str):
+                    raise ValueError
+                if last == "turn.completed":
+                    usage = row["usage"]
+                    if any(type(usage[k]) is not int or usage[k] < 0
+                           for k in ("input_tokens", "cached_input_tokens", "output_tokens")):
+                        raise ValueError
+                    result["usage"] = usage
+                elif last == "item.completed":
+                    item = row["item"]
+                    if not isinstance(item["type"], str):
+                        raise ValueError
+                    if item["type"] == "command_execution":
+                        if not isinstance(item["command"], str):
+                            raise ValueError
+                        result["commands"].append(item["command"])
+                    elif item["type"] == "agent_message":
+                        if not isinstance(item["text"], str):
+                            raise ValueError
+                        result["answer"] = item["text"]
+                elif last in ("error", "turn.failed"):
+                    result.setdefault("error", str(row.get("error", row.get("message", last)))[:500])
+            except (ValueError, KeyError, TypeError):
+                result.setdefault("error", "Malformed CLI output")
                 continue
-            last = row["type"]
-            if last == "turn.completed":
-                result["usage"] = row["usage"]
-            elif last == "item.completed":
-                item = row["item"]
-                if item["type"] == "command_execution":
-                    result["commands"].append(item["command"])
-                elif item["type"] == "agent_message":
-                    result["answer"] = item["text"]
         if "error" in result or last != "turn.completed" or not result.get("answer", "").strip():
-            result["diagnostic"] = (stderr or stdout)[-500:].decode(errors="replace")
+            result["diagnostic"] = {"stdout": stdout[-500:].decode(errors="replace"),
+                                    "stderr": stderr[-500:].decode(errors="replace")}
             raise RuntimeError(result.get("error", "Incomplete CLI response"))
         tokens = result["usage"]["input_tokens"]
     except Exception as exc:
