@@ -662,7 +662,10 @@
             "minimum": 0,
             "maximum": 10000000000000
           },
-          "assumeNoDebt": { "type": "boolean" }
+          "assumeNoDebt": {
+            "type": "boolean",
+            "description": "Set assumeNoDebt only with explicit owner permission for this scenario. Missing reviewed debt is unknown. Recorded debt still applies."
+          }
         },
         "required": ["through"],
         "additionalProperties": false
@@ -4313,8 +4316,8 @@
     "/outlook/preview": {
       "post": {
         "operationId": "previewOutlook",
-        "summary": "Compare dated net-worth targets and test a reserve through a date without saving",
-        "description": "Uses the last recorded balances as starting values on evaluatedOn. USD integer cents. Constant net wealth change uses actual days / 365. Net change includes all gains, losses, income and spending. Liquidity uses constant household and business burn, reviewed debt payment treatments, no future inflows or private exits. An immediate outflow is a liquidity stress only. A missing measure is null. Supply annualNetWorthChangeMinor to model a dated result. requiredAnnualNetIncreaseMinor is a break-even rate of change, not an expected return. Only set assumeNoDebt if the owner explicitly authorizes that scenario assumption.",
+        "summary": "Preview dated net-worth targets and reserves without saving. Amounts are integer USD cents. requiredAnnualNetIncreaseMinor is the break-even increase. It does not predict returns. Set assumeNoDebt only with explicit owner permission for this scenario. Missing reviewed debt is unknown. Recorded debt still applies.",
+        "description": "Uses the last recorded balances as starting values on evaluatedOn. USD integer cents. Constant net wealth change uses actual days / 365. Net change includes all gains, losses, income and spending. Liquidity uses constant household and business burn, reviewed debt payment treatments, no future inflows or private exits. An immediate outflow is a liquidity stress only. A missing measure is null. Supply annualNetWorthChangeMinor to model a dated result. requiredAnnualNetIncreaseMinor is a break-even rate of change, not an expected return.",
         "parameters": [
           {
             "in": "query",

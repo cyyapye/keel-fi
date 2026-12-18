@@ -10,6 +10,64 @@ scope; its
 owns the steps. The [product contract](../product/ui-and-copy.md) remains
 authoritative.
 
+## Released project-native handoff
+
+Start material work with `make ui-evidence-source`. This validates the clean
+release pinned in [.tugling/project.json](../../.tugling/project.json). If
+`../tugling-candidate` is absent, Keel prepares it from the local `tugling`
+repository beside the main Keel checkout. Set `TUGLING_LOCAL_REPOSITORY` to
+choose another local Git source, or `TUGLING_PILOT_SOURCE` to use an existing
+clean checkout at the exact pin outside Keel. Setup never replaces an existing
+checkout. Dirty, missing or mismatched sources block handoff. Never substitute
+an installed plugin cache or unreleased candidate.
+
+Iterate with focused checks. After edits settle, clear filters including
+`TEST_ARGS`, `E2E_ARGS` and `KEEL_BROWSER_LANE`. Use new immutable directories
+outside the source roots. For the brief, use the exact command and log from
+`receipt.json` as shown below. Between preparation and checking, obtain a real
+independent review and preserve its session record.
+
+```sh
+make ui-evidence-checks CHECKS=/absolute/new-check-run
+make ui-evidence-prepare BRIEF=/absolute/brief.json OUT=/absolute/new-packet
+make ui-evidence-check PACKET=/absolute/new-packet REVIEW=/absolute/review.json
+make ui-handoff PACKET=/absolute/new-packet REVIEW=/absolute/review.json CHECKS=/absolute/new-check-run REVIEW_RECORD=/absolute/reviewer-record.json
+```
+
+The first command runs one unfiltered `make verify`. Its log records lint,
+shared UI usage, all reviewed Vitest and Playwright outcomes and renderer mode.
+The helper binds that log to the source, revision and review. Missing stages,
+unexpected skips, duplicate cases, stale inputs and failed commands block
+completion. Preserve the PDF runtime requirements. Report native, independent
+review and canonical Linux pixel results separately. A functional run cannot
+establish a canonical pass. Recollect evidence when source or review fixes
+invalidate it.
+
+Legacy `ui-review-*` targets serve old packets and compatibility tests only.
+They lack the release and revision bindings for handoff.
+
+Before a user-facing material proposal (even in scratch space) or completion,
+run the final gate on its exact current inputs. Missing/stale evidence, failed
+native checks, or unresolved review findings block a verified handoff. Status
+and blocked-result reports remain allowed. Test gate failures with disposable
+synthetic fixtures; a passing fixture proves plumbing, not a Keel full pass.
+
+Scratch prototypes must not hand off against unrelated catalogue hashes. Before
+capture and native checks, bring their actual authored inputs into an approved
+catalogue fixture under the profile's source roots, or obtain approval for exact
+additional in-repository source coverage. Keep generated packets and captures
+outside those roots. The handoff does not automatically discover arbitrary files
+outside this project; a private scratch draft alone is not eligible.
+
+The reviewer record is a JSON object with `packetFingerprint`, `reviewSha256`,
+`authorSession`, `reviewerSession`, `firstLookNotes`, and `transcript`. Each of
+`firstLookNotes` and `transcript` is
+`{ "path": "relative-file", "sha256": "actual-file-hash" }`, resolved relative
+to the record file. Use actual distinct session identities and preserved
+reviewer artifacts. These bindings do not authenticate independence; the review
+must actually be performed by a fresh reviewer who sees the rendered screens
+before the brief and contracts.
+
 ## Project-specific setup
 
 [.tugling/ui.json](../../.tugling/ui.json) binds the workflow to Keel's real
@@ -19,11 +77,11 @@ plugin or source pin changes. For another project, adapt these paths, visual
 references, domain criteria and native checks; do not copy Keel's aesthetic or
 financial rules into a generic skill.
 
-The helper does not run commands from this JSON. Keep native enforcement in the
-repository's normal tests and CI. Existing shared-component usage checks reject
-bypasses; browser tests cover interaction and geometry; the reviewer challenges
-meaning, repetition, composition and fidelity to approved references. An LLM
-judgment supplements these checks and does not replace them.
+The pinned helper executes the profile command and records its exit status and
+logs. Existing shared-component usage checks reject bypasses; browser tests
+cover interaction and geometry; the reviewer challenges meaning, repetition,
+composition and fidelity to approved references. An LLM judgment supplements
+these checks and does not replace them.
 
 ## Choose evidence for the claim
 
@@ -71,8 +129,8 @@ values with evidence for the actual task:
   "components": ["SectionHeader", "Button", "Collapsible", "SearchField"],
   "checks": [
     {
-      "command": "make e2e E2E_ARGS='e2e/legal-entities.visual.spec.ts --grep keeps'",
-      "evidence": "browser.log"
+      "command": "python3 -I scripts/ui-native.py",
+      "evidence": "/absolute/new-check-run/native-1.log"
     }
   ],
   "images": [
@@ -115,10 +173,6 @@ values with evidence for the actual task:
 }
 ```
 
-```sh
-make ui-review-prepare BRIEF=/absolute/brief.json OUT=/absolute/new-packet
-```
-
 The packet includes copied images/logs, the task brief, source and evidence
 hashes, a reviewer prompt and a response template. Freeze it after native checks
 and source edits settle. A source, image or log change invalidates the packet.
@@ -140,19 +194,17 @@ the author's reasoning or expected findings. The reviewer starts with
 reading the brief, references or subsequent states. Then reconcile those notes
 with the intended meaning. Supporting disclosures must not be used to excuse
 missing context required to understand a closed state's primary action. Save the
-actual response as `review.json`, then run:
+actual response as `review.json`, then check it using the released commands
+above.
 
-```sh
-make ui-review-check PACKET=/absolute/new-packet REVIEW=/absolute/review.json
-```
-
-The command rejects missing/duplicate image inspections, incomplete criterion
-coverage, unknown evidence, inconsistent findings, and stale artifacts.
-`CHANGES_REQUESTED` and `INCOMPLETE` return nonzero. `REVIEW_COMPLETE` records a
-complete response with no reported open issues; it is not a design approval or
-proof of native test success. Preserve reviewer identity and the actual session
-record separately. Resolve valid findings, recapture, and re-review affected
-states before handoff. Never edit a negative review into a passing result.
+The review check rejects missing/duplicate image inspections, incomplete
+criterion coverage, unknown evidence, inconsistent findings, and stale
+artifacts. `CHANGES_REQUESTED` and `INCOMPLETE` return nonzero.
+`REVIEW_COMPLETE` records a complete response with no reported open issues; it
+is not a design approval or proof of native test success. Preserve reviewer
+identity and the actual session record separately. Resolve valid findings,
+recapture, and re-review affected states before handoff. Never edit a negative
+review into a passing result.
 
 For a new concept, only the user's approval of the exact proposal satisfies the
 existing approval boundary. For a material implementation, `make verify` remains
@@ -170,69 +222,3 @@ configuration preservation, completeness and drift rejection. A change claiming
 better reviewer decisions still requires a concrete behavioral advantage and
 clean holdouts. Keep the current project adapter usable independently; a local
 Tugling candidate is not an installed or release-certified change.
-
-## Released project-native handoff
-
-The material-UI handoff uses the accepted release in `.tugling/project.json`.
-Reuse the existing native `TUGLING_PILOT_SOURCE` mechanism for a clean sibling
-checkout of that exact revision. Without that variable, the UI commands use
-`../tugling-candidate`, the same sibling layout used by native CI. Keep this
-third-party dependency outside Keel's source tree so native test discovery does
-not collect its own test suites. Local setup may populate the sibling from an
-existing Tugling repository; verify its exact revision with
-`make ui-evidence-source`. Missing, dirty, or mismatched sources fail visibly.
-Do not substitute a personal plugin-cache path or an unreleased candidate.
-
-Use fresh, immutable directories outside the configured source roots for each
-run. The commands are:
-
-```sh
-make ui-evidence-checks CHECKS=/absolute/new-check-run
-make ui-evidence-prepare BRIEF=/absolute/brief.json OUT=/absolute/new-packet
-make ui-evidence-check PACKET=/absolute/new-packet REVIEW=/absolute/review.json
-make ui-handoff PACKET=/absolute/new-packet REVIEW=/absolute/review.json CHECKS=/absolute/new-check-run REVIEW_RECORD=/absolute/reviewer-record.json
-```
-
-These entrypoints invoke the accepted release's `design_evidence.py` with its
-`run-checks`, `prepare`, `check`, and `handoff` commands respectively. Inspect
-the release's generated reviewer instructions and preserve the actual fresh
-review, first-look notes, and session evidence. The author must not fabricate a
-reviewer record. The brief must reference the exact resulting native logs and
-their exact command strings, not an authored description of a passing check.
-
-The existing `make ui-review-prepare` and `make ui-review-check` remain
-compatible with their legacy packets and tests. Those packets lack the released
-helper's identity and Git bindings and are not sufficient for `make ui-handoff`.
-Prepare a new packet through `ui-evidence-prepare` for a material completion
-handoff. This is one final UI gate, not a second set of UI design criteria.
-
-The profile retains the project-owned criteria, `make lint`, the shared-usage
-check, full `make e2e`, and full `make verify`. It hashes the gate,
-instructions, source pin, workflow, UI inputs, and supporting configuration.
-Never put these wrapper targets into the profile's underlying checks, which
-would recurse. An unavailable PDF scanner or browser runtime remains a failed
-required check; focused rendered checks do not replace it. Native commands,
-review coverage, and platform-specific visual-baseline coverage must be reported
-separately.
-
-Before a user-facing material proposal (even in scratch space) or completion,
-run the final gate on its exact current inputs. Missing/stale evidence, failed
-native checks, or unresolved review findings block a verified handoff. Status
-and blocked-result reports remain allowed. Test gate failures with disposable
-synthetic fixtures; a passing fixture proves plumbing, not a Keel full pass.
-
-Scratch prototypes must not hand off against unrelated catalogue hashes. Before
-capture and native checks, bring their actual authored inputs into an approved
-catalogue fixture under the profile's source roots, or obtain approval for exact
-additional in-repository source coverage. Keep generated packets and captures
-outside those roots. The handoff does not automatically discover arbitrary files
-outside this project; a private scratch draft alone is not eligible.
-
-The reviewer record is a JSON object with `packetFingerprint`, `reviewSha256`,
-`authorSession`, `reviewerSession`, `firstLookNotes`, and `transcript`. Each of
-`firstLookNotes` and `transcript` is
-`{ "path": "relative-file", "sha256": "actual-file-hash" }`, resolved relative
-to the record file. Use actual distinct session identities and preserved
-reviewer artifacts. These bindings do not authenticate independence; the review
-must actually be performed by a fresh reviewer who sees the rendered screens
-before the brief and contracts.

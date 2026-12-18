@@ -18,7 +18,7 @@
     "provider:setup": "tsx scripts/provider-portfolio-mac-agent.ts setup",
     "queue:dlq": "tsx scripts/ingestion-dlq-redrive.ts",
     "build": "pnpm -r build",
-    "check": "pnpm data:scan && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "check": "make source-check PNPM=pnpm",
     "data:scan": "node scripts/check-public-data.mjs",
     "db:check:local": "tsx scripts/local-seed-scenarios.ts check",
     "db:migrate:local": "tsx scripts/local-seed-scenarios.ts migrate",

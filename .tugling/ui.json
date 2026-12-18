@@ -33,10 +33,17 @@
     "docs/engineering/ui-style-debt.md",
     "scripts/eslint-keel-ui.mjs",
     "scripts/eslint-keel-ui.test.ts",
+    "scripts/ui-evidence.py",
+    "scripts/ui-native.py",
+    "scripts/tugling-pilot.py",
+    "scripts/pilot_native.py",
+    "scripts/pilot-vitest-reporter.ts",
+    ".tugling/pilot-cases.json",
     "scripts/ui-design-review.ts",
     "scripts/ui-design-review.test.ts",
     "scripts/shared-ui-usage.test.ts",
     ".codex/skills/keel-ui-quality/SKILL.md",
+    ".codex/skills/keel-ui-quality/references/implementation.md",
     "scripts/ui-guide.ts",
     "scripts/ui-catalogue.ts",
     "scripts/ui-catalogue-plugin.ts",
@@ -66,10 +73,7 @@
     "compositions": "Approved UI catalogue"
   },
   "checks": {
-    "lint": ["make", "lint"],
-    "structure": ["make", "test", "TEST_ARGS=scripts/shared-ui-usage.test.ts"],
-    "browser": ["make", "e2e"],
-    "materialHandoff": ["make", "verify"]
+    "materialHandoff": ["python3", "-I", "scripts/ui-native.py"]
   },
   "criteria": [
     {

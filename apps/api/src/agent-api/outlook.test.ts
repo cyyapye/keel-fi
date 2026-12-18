@@ -94,6 +94,14 @@ describe("owner goal outlook", () => {
       expect(result.netWorthTargets[0]!.projectedShortfallMinor).toBeNull();
       expect(result.wealth.reasons.length).toBeGreaterThan(0);
     }
+    expect(
+      projectOutlook(records, "2026-01-01", { ...input, assumeNoDebt: true })
+        .wealth,
+    ).toMatchObject({
+      trackedNetWorthMinor: 200000,
+      assumedNoDebt: false,
+      reviewedDebtMinor: 10000,
+    });
     const explicit = projectOutlook(
       { ...records, decisions: [] },
       "2026-01-01",

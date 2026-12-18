@@ -9,27 +9,24 @@ ui-review-check:
 	$(PNPM) exec tsx scripts/ui-design-review.ts check "$(PACKET)" "$(REVIEW)"
 
 # Released UI evidence uses the accepted project checkout, never a personal cache.
-TUGLING_UI_SOURCE := $(if $(TUGLING_PILOT_SOURCE),$(TUGLING_PILOT_SOURCE),../tugling-candidate)
-TUGLING_UI_HELPER := $(TUGLING_UI_SOURCE)/plugins/tugling/skills/poteto-mode/scripts/design_evidence.py
+override UI_EVIDENCE := python3 -I scripts/ui-evidence.py
 
 .PHONY: ui-evidence-source ui-evidence-checks ui-evidence-prepare ui-evidence-check ui-handoff
 ui-evidence-source:
-	@test -f "$(TUGLING_UI_HELPER)" || { echo "Missing accepted Tugling checkout at $(TUGLING_UI_SOURCE); see docs/engineering/ui-design-workflow.md."; exit 2; }
-	@test "$$(git -C "$(TUGLING_UI_SOURCE)" rev-parse --show-toplevel)" = "$$(cd "$(TUGLING_UI_SOURCE)" && pwd -P)" || { echo "Tugling source must be its own Git checkout."; exit 2; }
-	@test -z "$$(git -C "$(TUGLING_UI_SOURCE)" status --porcelain --untracked-files=all)" || { echo "Tugling source must be clean."; exit 2; }
-	@python3 -I "$(TUGLING_UI_SOURCE)/plugins/tugling/scripts/project_contract.py" --repo . --source-root "$(TUGLING_UI_SOURCE)" --source-mode pinned
+	@$(UI_EVIDENCE)
 
-ui-evidence-checks: ui-evidence-source
-	python3 -I "$(TUGLING_UI_HELPER)" --repo . run-checks --out "$(CHECKS)"
+ui-evidence-checks: override MAKEOVERRIDES :=
+ui-evidence-checks:
+	env -u MAKEOVERRIDES $(UI_EVIDENCE) run-checks --out "$(CHECKS)"
 
-ui-evidence-prepare: ui-evidence-source
-	python3 -I "$(TUGLING_UI_HELPER)" --repo . prepare --brief "$(BRIEF)" --out "$(OUT)"
+ui-evidence-prepare:
+	$(UI_EVIDENCE) prepare --brief "$(BRIEF)" --out "$(OUT)"
 
-ui-evidence-check: ui-evidence-source
-	python3 -I "$(TUGLING_UI_HELPER)" --repo . check --packet "$(PACKET)" --review "$(REVIEW)"
+ui-evidence-check:
+	$(UI_EVIDENCE) check --packet "$(PACKET)" --review "$(REVIEW)"
 
-ui-handoff: ui-evidence-source
-	python3 -I "$(TUGLING_UI_HELPER)" --repo . handoff --packet "$(PACKET)" --review "$(REVIEW)" --checks "$(CHECKS)" --review-record "$(REVIEW_RECORD)"
+ui-handoff:
+	$(UI_EVIDENCE) handoff --packet "$(PACKET)" --review "$(REVIEW)" --checks "$(CHECKS)" --review-record "$(REVIEW_RECORD)"
 
 npm_config_cache ?= $(CURDIR)/.npm-cache
 npm_config_prefer_offline ?= true
@@ -67,7 +64,7 @@ help:
 	@echo "  make pdf-sandbox-check   Check PDF bindings, daemon policy and image availability"
 	@echo "  make pdf-sandbox-verify  Prove PDF isolation with synthetic adversarial probes"
 	@echo "  make check         Run source checks, unit tests, and builds"
-	@echo "  make ui-evidence-source   Validate the clean accepted Tugling checkout"
+	@echo "  make ui-evidence-source   Prepare and validate the pinned local Tugling checkout"
 	@echo "  make ui-evidence-checks CHECKS=...   Record current native checks"
 	@echo "  make ui-evidence-prepare BRIEF=... OUT=...   Package released UI evidence"
 	@echo "  make ui-evidence-check PACKET=... REVIEW=...   Check released review evidence"
@@ -162,7 +159,21 @@ check:
 	$(MAKE) pdf-sandbox-refresh-test
 	$(MAKE) ci-storage-test
 	$(MAKE) d1-migration-check
-	$(PNPM) check
+	$(MAKE) source-check
+
+# One definition of the package checks. Material handoff retains native
+# reports from this same execution, never a second lint or unit run.
+.PHONY: source-check
+source-check:
+	$(PNPM) data:scan
+	$(PNPM) format:check
+	$(PNPM) lint
+ifdef KEEL_UI_REPORTS
+	@echo passed > "$(KEEL_UI_REPORTS)/lint"
+endif
+	$(PNPM) typecheck
+	$(PNPM) test $(if $(KEEL_UI_REPORTS),--allowOnly=false --passWithNoTests=false --reporter=default --reporter=json --reporter=./scripts/pilot-vitest-reporter.ts --outputFile="$(KEEL_UI_REPORTS)/vitest.json")
+	$(PNPM) build
 
 .PHONY: d1-migration-check
 d1-migration-check:
@@ -237,6 +248,10 @@ provider-agent-run:
 		tokenfolio|sydecar) $(PNPM) provider:run -- --provider "$(PROVIDER)" --keel-url "$(KEEL_URL)" ;; \
 		*) echo "PROVIDER must be angellist, tokenfolio, or sydecar."; exit 2 ;; \
 	esac
+ifdef KEEL_UI_REPORTS
+e2e: export PLAYWRIGHT_JSON_OUTPUT_FILE := $(KEEL_UI_REPORTS)/playwright.json
+e2e: override E2E_ARGS := --reporter=list,json
+endif
 e2e:
 	$(MAKE) db-verify-e2e
 	KEEL_E2E_ISOLATED=1 KEEL_LOCAL_PERSIST_TO="$(E2E_PERSIST_TO)" $(PNPM) test:e2e $(E2E_ARGS)
@@ -274,6 +289,11 @@ provider-document-runtime-verify:
 
 pdf-sandbox-verify:
 	node --import tsx scripts/pdf-sandbox-verify.ts
+
+.PHONY: verify-unfiltered
+verify verify-cloud: verify-unfiltered
+verify-unfiltered:
+	@$(if $(strip $(TEST_ARGS) $(E2E_ARGS) $(KEEL_BROWSER_LANE)),echo "Full verification rejects test filters. Use make test or make e2e for focused runs." >&2; exit 2,true)
 
 verify:
 	$(MAKE) pdf-sandbox-check

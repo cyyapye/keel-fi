@@ -22,7 +22,13 @@ import {
   InvestmentTaxLotsPageSchema,
   InvestmentReconciliationSchema,
 } from "@keel/domain/investment-history";
-import { errorBody, marksPage, outlook, previewInput } from "./contract";
+import {
+  debtAssumptionRule,
+  errorBody,
+  marksPage,
+  outlook,
+  previewInput,
+} from "./contract";
 
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 function response(name: string, description: string) {
@@ -423,11 +429,10 @@ export function openApi() {
       "/outlook/preview": {
         post: {
           operationId: "previewOutlook",
-          summary:
-            "Compare dated net-worth targets and test a reserve through a date without saving",
+          summary: `Preview dated net-worth targets and reserves without saving. Amounts are integer USD cents. requiredAnnualNetIncreaseMinor is the break-even increase. It does not predict returns. ${debtAssumptionRule}`,
           description:
             scenarios +
-            " Supply annualNetWorthChangeMinor to model a dated result. requiredAnnualNetIncreaseMinor is a break-even rate of change, not an expected return. Only set assumeNoDebt if the owner explicitly authorizes that scenario assumption.",
+            " Supply annualNetWorthChangeMinor to model a dated result. requiredAnnualNetIncreaseMinor is a break-even rate of change, not an expected return.",
           parameters: [goalCursor],
           requestBody: {
             required: true,
