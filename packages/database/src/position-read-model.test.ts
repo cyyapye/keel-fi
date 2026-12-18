@@ -51,6 +51,7 @@ type AcceptedPositionInput = {
     | "malformed"
     | "failed"
     | "ambiguous";
+  readonly realizedValueMinor?: number;
   readonly unrealizedValueMinor: number | null;
   readonly unrealizedValueState: "reported" | "locked" | "not_reported";
   readonly netValueMinor: number | null;
@@ -320,7 +321,7 @@ function addPositionObservation(
          cost_basis_minor, created_at
        ) VALUES (
          ?, ?, ?, 1, ?, ?, ?, 'Synthetic Account',
-         'Synthetic Security', 'live', ?, ?, ?, ?, ?, 0, ?, ?,
+         'Synthetic Security', 'live', ?, ?, ?, ?, ?, ?, ?, ?,
          ?, 'USD', 'ready', '[]', ?, 1000000, 'SYN', ?, ?
        )`,
     )
@@ -336,6 +337,7 @@ function addPositionObservation(
       allocationMinor,
       input.unrealizedValueMinor,
       input.unrealizedValueState,
+      input.realizedValueMinor ?? 0,
       input.netValueMinor,
       input.netValueState,
       instrumentType,
@@ -467,7 +469,7 @@ function addPositionObservation(
            net_value_state, instrument_type, currency, observed_at,
            quantity_micros, ticker, cost_basis_minor, created_at
          ) VALUES (
-           ?, ?, ?, ?, ?, ?, 'live', ?, ?, ?, ?, 0, ?, ?, ?,
+           ?, ?, ?, ?, ?, ?, 'live', ?, ?, ?, ?, ?, ?, ?, ?,
            'USD', ?, 1000000, 'SYN', ?, ?
          )`,
       )
@@ -482,6 +484,7 @@ function addPositionObservation(
         allocationMinor,
         input.unrealizedValueMinor,
         input.unrealizedValueState,
+        input.realizedValueMinor ?? 0,
         input.netValueMinor,
         input.netValueState,
         instrumentType,
@@ -780,7 +783,8 @@ describe("canonical investment position view", () => {
         completeness: "complete",
         unrealizedValueMinor: 100_000 + index,
         unrealizedValueState: "reported",
-        netValueMinor: 100_000 + index,
+        realizedValueMinor: 2_500,
+        netValueMinor: 102_500 + index,
         netValueState: "reported",
         positionKind: "spv_interest",
         investedMinor: 2_730_000,
@@ -902,6 +906,13 @@ describe("canonical investment position view", () => {
       database as unknown as D1Database,
     ).getPage("synthetic-access-subject", "configuration_required");
     const pageSql = database.preparedSql.slice(pageSqlStart);
+    expect(
+      page.investmentHoldings.exposureView.positions.filter(
+        (position) =>
+          position.id.startsWith("position_scale_") &&
+          position.distributionScope === "unknown",
+      ),
+    ).toHaveLength(120);
     expect(
       page.investmentHoldings.positionView.connections
         .flatMap((connection) => connection.containers)

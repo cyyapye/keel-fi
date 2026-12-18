@@ -1,3 +1,7 @@
+import {
+  needsRemainingValue,
+  type DistributionScope,
+} from "./valuation-record";
 import { z } from "zod";
 import {
   ReviewedInvestmentSchema,
@@ -277,6 +281,7 @@ export function positionContributionBasis(input: {
 }
 
 export function calculatePositionPerformance(input: {
+  distributionScope?: DistributionScope | undefined;
   currentValueMinor: number | null;
   currentValueReported: boolean;
   realizedValueMinor: number | null;
@@ -338,6 +343,7 @@ export function calculatePositionPerformance(input: {
             : ("reviewed_spv_terms" as const)
         : ("provider" as const);
   if (
+    needsRemainingValue(input.distributionScope) ||
     !input.currentValueReported ||
     input.currentValueMinor === null ||
     input.realizedValueMinor === null

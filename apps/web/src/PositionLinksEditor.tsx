@@ -1,3 +1,4 @@
+import { useHoldingServices } from "./holding-services";
 import { reviewedInvestmentFromReceipt } from "@keel/domain/position-purchases";
 import { HoldingHistory } from "./HoldingHistory";
 import { useState, useEffect, useCallback, useRef, useId } from "react";
@@ -32,12 +33,6 @@ import {
   InfoTip,
   LoadingStatus,
 } from "@keel/ui";
-import {
-  acceptPositionLink,
-  loadPositionLinks,
-  refreshPortfolioBaseline,
-  downloadLegalEntityDocument,
-} from "./api";
 import { entityReviewUrl } from "./legal-entity-navigation";
 import { formatCurrency, formatDate } from "./format";
 import { suggestPositionLink } from "./position-link-suggestion";
@@ -93,6 +88,12 @@ export function PositionLinksEditor({
   hasLinkedRecords?: boolean;
   onAccepted: () => Promise<void>;
 }) {
+  const {
+    acceptPositionLink,
+    loadPositionLinks,
+    refreshPortfolioBaseline,
+    downloadLegalEntityDocument,
+  } = useHoldingServices();
   const headingId = useId();
   const panelId = useId();
   const disclosure = useRef<HTMLButtonElement>(null);
@@ -222,7 +223,7 @@ export function PositionLinksEditor({
     } finally {
       setBusy(false);
     }
-  }, [receiveWorkspace]);
+  }, [receiveWorkspace, loadPositionLinks]);
   useEffect(() => {
     if (!adding || sourceId) return;
     const picker = busy
@@ -269,7 +270,7 @@ export function PositionLinksEditor({
     return () => {
       active = false;
     };
-  }, [initialOpen, receiveWorkspace]);
+  }, [initialOpen, receiveWorkspace, loadPositionLinks]);
   async function save(remove?: PositionLinkReceipt) {
     const member = remove
       ? workspace?.positions.find((p) => p.id === remove.sourcePositionId)

@@ -1100,7 +1100,31 @@ it.each([false, true])(
         valueEffectiveDate: effectiveDate,
         reviewedInvestment: { netCapitalMinor: 10_000 },
       });
+      expect(value.distributionScope).toBe("unknown");
+      for (const distributionScope of [
+        "unknown",
+        "includes_distributions",
+      ] as const) {
+        const pending = calculatePortfolioPerformance(
+          {
+            version: 1,
+            authorizationStatus: "available",
+            positionView: source,
+            exposureView: {
+              ...projected,
+              positions: [{ ...value, distributionScope }],
+            },
+          },
+          "USD",
+        );
+        expect(pending.privateTvpi.multiplePpm).toBeNull();
+        expect(pending.holdingReturn.returnPpm).toBeNull();
+        expect(pending.privateDpi.multiplePpm).toBe(250_000);
+      }
+      // Confirming coverage still requires a date supporting all distributions.
+      value.distributionScope = "remaining_only";
       const performance = calculatePositionPerformance({
+        distributionScope: value.distributionScope,
         currentValueMinor: value.valueMinor,
         currentValueReported: value.valueState === "reported",
         realizedValueMinor: value.realizedValueMinor,

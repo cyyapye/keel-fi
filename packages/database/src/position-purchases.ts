@@ -9,6 +9,7 @@ import {
   PurchaseReceiptSchema,
   type AcceptPurchases,
   type PurchaseReceipt,
+  distributionHistoryChanged,
   calculateValuationFromShares,
   assessValuationFromShares,
   valuationSharesKey,
@@ -225,6 +226,17 @@ export class D1PositionPurchaseRepository implements PositionPurchaseRepository 
         "Distribution history cannot be dated in the future.",
       );
     const details = prior?.details ?? { coversPosition: false, lots: [] };
+    // Expire only the dependent answer. The previous append-only receipt
+    // retains both the original valuation and the payouts it was reviewed with.
+    const valuation = details.valuation && { ...details.valuation };
+    if (
+      valuation?.distributionScope &&
+      distributionHistoryChanged(
+        details.distributionReview,
+        input.distributionReview,
+      )
+    )
+      delete valuation.distributionScope;
     return this.append(
       subject,
       positionId,
@@ -238,6 +250,7 @@ export class D1PositionPurchaseRepository implements PositionPurchaseRepository 
             details.investmentSnapshotId ??
             prior?.snapshotId ??
             input.expectedSnapshotId,
+          ...(valuation ? { valuation } : {}),
           distributionReview: input.distributionReview,
         },
       },
@@ -398,6 +411,9 @@ export class D1PositionPurchaseRepository implements PositionPurchaseRepository 
           lots: details.lots.map((lot) => ({ ...lot, mark: null })),
           valuation: {
             snapshotId: input.expectedSnapshotId,
+            ...(input.distributionScope && {
+              distributionScope: input.distributionScope,
+            }),
             records: [...records, record],
             selected: {
               recordId: record.id,

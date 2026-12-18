@@ -189,6 +189,21 @@ async function history(page: Page, id: string): Promise<PurchaseReceipt[]> {
   );
 }
 
+async function expectGroupBreak(above: Locator, below: Locator) {
+  await expect
+    .poll(
+      async () => {
+        const [first, second] = await Promise.all([
+          above.boundingBox(),
+          below.boundingBox(),
+        ]);
+        return first && second ? second.y - (first.y + first.height) : 0;
+      },
+      { message: "Separate the next disclosure from the preceding group" },
+    )
+    .toBeGreaterThanOrEqual(16);
+}
+
 async function capture(page: Page, name: string) {
   await expect(workspace(page)).toBeVisible();
   await expect
@@ -354,7 +369,9 @@ async function checkStockKeyboard(page: Page) {
 
 function expectPreserved(receipt: PurchaseReceipt, previous: PurchaseReceipt) {
   expect(receipt.details.lots).toEqual(previous.details.lots);
-  expect(receipt.details.valuation).toEqual(previous.details.valuation);
+  const expected = structuredClone(previous.details.valuation);
+  if (expected) delete expected.distributionScope;
+  expect(receipt.details.valuation).toEqual(expected);
   expect(receipt.details.investmentTerms).toEqual(
     previous.details.investmentTerms,
   );
@@ -362,6 +379,36 @@ function expectPreserved(receipt: PurchaseReceipt, previous: PurchaseReceipt) {
   expect(receipt.details.cashCoversPosition).toBe(
     previous.details.cashCoversPosition,
   );
+}
+
+const coverageLabel = "Does the total cover only what remains?";
+const remainingOnly = "Yes · Remaining investment only";
+const scopePrompt =
+  "Edit the valuation to confirm whether the total excludes earlier distributions.";
+
+async function saveValuation(page: Page) {
+  const response = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url().endsWith("/valuation"),
+  );
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const result = await response;
+  expect(result.status(), await result.text()).toBe(201);
+  await expect(
+    page.getByRole("button", { name: "Edit valuation", exact: true }),
+  ).toBeVisible();
+  return PurchaseReceiptSchema.parse(await result.json());
+}
+
+async function confirmRemaining(page: Page) {
+  await expect(workspace(page)).toContainText(scopePrompt);
+  await page
+    .getByRole("button", { name: "Edit valuation", exact: true })
+    .click();
+  await expect(
+    page.getByRole("combobox", { name: coverageLabel }),
+  ).toContainText("Unknown");
+  await select(page, coverageLabel, remainingOnly);
+  return saveValuation(page);
 }
 
 async function afterValue(page: Page, value: string) {
@@ -404,6 +451,9 @@ test("source links tolerate unfinished typing and persist only valid URLs", asyn
   await page
     .getByRole("button", { name: "Source details", exact: true })
     .click();
+  await expect(page.getByRole("combobox", { name: coverageLabel })).toHaveCount(
+    0,
+  );
   const source = page.getByRole("textbox", {
     name: "Source link",
     exact: true,
@@ -647,9 +697,9 @@ test("stock distribution recalculates carry and persists correction, other edits
     exact: true,
   });
   await calculation.click();
-  await expect(workspace(page).locator(".holding-calculation")).toContainText(
-    "remaining value only",
-  );
+  await expect(
+    workspace(page).getByRole("region", { name: "Carry", exact: true }),
+  ).toContainText("Awaiting a value that excludes distributions.");
   await calculation.click();
   await expect(
     page.getByRole("combobox", { name: "Historical value", exact: true }),
@@ -681,6 +731,10 @@ test("stock distribution recalculates carry and persists correction, other edits
     (await current(page, prepared.positionId)).purchaseContext!.receipt,
   ).toEqual(first);
   await page.reload();
+  await expect(workspace(page).locator(".holding-return")).toHaveCount(0);
+  const confirmed = await confirmRemaining(page);
+  expect(confirmed.details.distributionReview).toEqual(review);
+  await page.reload();
   await afterValue(page, "$36,200");
   await expect(
     workspace(page).getByLabel(/^Return before remaining carry /u),
@@ -689,14 +743,45 @@ test("stock distribution recalculates carry and persists correction, other edits
   await expect(
     workspace(page).getByLabel(/^Return after carry /u),
   ).toContainText(/\+67\.4/);
+  const carry = workspace(page)
+    .getByRole("region", { name: "Position summary" })
+    .getByRole("region", {
+      name: "Carry",
+      exact: true,
+    });
+  await expect(carry).toContainText(
+    "20% above $30,000.00 (cash after refunds)",
+  );
+  const carryHistory = workspace(page).getByRole("group", {
+    name: "Carry history",
+  });
+  await expect(carryHistory).toContainText("Capital still to return$21,000");
+  await expect(carryHistory).toContainText("Carry already charged$0.00");
+  const story = workspace(page).getByRole("region", { name: "Return Story" });
+  await expect(story).toContainText(
+    "Received$9,000.00Net stock value at receipt",
+  );
+  await expect(story).not.toContainText("Net cash");
+  // The outstanding hurdle means carry takes 9.5% of this mark, not the full 20%.
+  const split = carry.locator(".holding-split-bar");
+  const bar = await split.boundingBox();
+  const carried = await split.locator("span").last().boundingBox();
+  expect(Math.abs(carried!.width - bar!.width * 0.095)).toBeLessThan(1);
+  await expect(carry).toContainText("Remaining carry estimate$3,800");
+  await expect(carry).not.toContainText("Provider distributions");
+  await expect(workspace(page)).not.toContainText(scopePrompt);
   await capture(page, "distribution-readback");
   await page.getByRole("button", { name: "Calculation", exact: true }).click();
-  await expect(
-    workspace(page).locator(".holding-calculation"),
-  ).not.toContainText("remaining value only");
   await expect(workspace(page).locator(".holding-calculation")).toContainText(
-    "$21,000",
+    "Provider distributions reconciled",
   );
+  await expect(workspace(page).locator(".holding-calculation")).toContainText(
+    "Returns use $27,000.00 net invested and include $9,000.00 in distributions.",
+  );
+  await expect(workspace(page).locator(".distribution-amount")).toContainText(
+    "Net value at receipt",
+  );
+  await capture(page, "distribution-stock-calculation");
   await page
     .getByRole("button", { name: "Edit distributions", exact: true })
     .click();
@@ -710,14 +795,28 @@ test("stock distribution recalculates carry and persists correction, other edits
   expect(corrected.details.distributionReview!.events[0]!.id).toBe(
     review.events[0]!.id,
   );
-  expectPreserved(corrected, first);
+  expectPreserved(corrected, confirmed);
+  await expect(workspace(page).locator(".holding-return")).toHaveCount(0);
+  await confirmRemaining(page);
   await afterValue(page, "$36,000");
   await page
     .getByRole("button", { name: "Edit investment", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "Source details", exact: true })
-    .click();
+  const fees = page.getByRole("combobox", {
+    name: "Upfront fees",
+    exact: true,
+  });
+  const source = page.getByRole("button", {
+    name: "Source details",
+    exact: true,
+  });
+  await fees.press("Tab");
+  await focusedControlUsable(source, "Source details");
+  await expectGroupBreak(fees, source);
+  await capture(page, "investment-source");
+  await source.press("Enter");
+  await expect(source).toHaveAttribute("aria-expanded", "true");
+  await capture(page, "investment-source-open");
   await page
     .getByRole("textbox", { name: "Purchase source", exact: true })
     .fill("Synthetic clarified subscription evidence");
@@ -756,7 +855,7 @@ test("stock distribution recalculates carry and persists correction, other edits
   expectPreserved(removed, preserved);
   expect(removed.details.distributionReview!.events).toEqual([]);
   const receipts = await history(page, prepared.positionId);
-  expect(receipts).toHaveLength(beforeHistory.length + 4);
+  expect(receipts).toHaveLength(beforeHistory.length + 6);
   expect(receipts.find((receipt) => receipt.id === first.id)).toEqual(first);
   expect(receipts.find((receipt) => receipt.id === corrected.id)).toEqual(
     corrected,
@@ -765,9 +864,7 @@ test("stock distribution recalculates carry and persists correction, other edits
     removed,
   );
   await page.reload();
-  await expect(workspace(page)).toContainText(
-    "No received distributions recorded",
-  );
+  await expect(workspace(page)).toContainText("No distributions recorded");
   await checkHistoryControls(page);
   await expect(
     workspace(page).locator(".holding-receipt-history"),
@@ -942,6 +1039,7 @@ test("pending writes lock controls and real receipt conflicts retain drafts with
       },
     ],
   });
+  await confirmRemaining(page);
   await afterValue(page, "$36,100");
 });
 
@@ -1015,6 +1113,7 @@ test("cash receipts preserve unknown amounts and keep mixed-inclusion returns un
   expect(mixed.details.distributionReview!.provider.inclusion).toBe(
     "unsupported_mixed",
   );
+  await confirmRemaining(page);
   await afterValue(page, "$36,200");
   await expect(workspace(page).locator(".holding-return")).toHaveCount(0);
   await workspace(page)
@@ -1109,7 +1208,8 @@ test("an accepted write retries only readback when the holding refresh fails", a
   await expect(
     page.getByRole("button", { name: "Edit distributions", exact: true }),
   ).toBeVisible();
-  await afterValue(page, "$36,200");
+  await expect(workspace(page)).toContainText(scopePrompt);
+  await expect(workspace(page)).toContainText("Capital still to return$21,000");
   expect(posts).toBe(1);
   expect(await history(page, prepared.positionId)).toHaveLength(
     before.length + 1,
@@ -1165,6 +1265,7 @@ for (const carryStatus of ["unknown", "after_carry"] as const)
     const prepared = await prepareCarryPosition(page.request, {
       providerRealizedValueMinor: 0,
       carryStatus,
+      carryBasis: carryStatus === "unknown" ? "unknown" : "gross_cash",
     });
     await openHolding(page, prepared.positionId);
     let unrelatedReads = 0;
@@ -1180,7 +1281,7 @@ for (const carryStatus of ["unknown", "after_carry"] as const)
     await fillReview(page, {
       kind: "Cash",
       amount: "",
-      priorCarry: "",
+      priorCarry: carryStatus === "unknown" ? "125.50" : "",
       inclusion: "Not included",
     });
     const accepted = await saveReview(page, prepared.positionId);
@@ -1193,15 +1294,47 @@ for (const carryStatus of ["unknown", "after_carry"] as const)
       await expect(workspace(page)).toBeVisible();
     }
     await page.reload();
+    const carry = workspace(page)
+      .getByRole("region", { name: "Position summary" })
+      .getByRole("region", {
+        name: "Carry",
+        exact: true,
+      });
+    await expect(
+      workspace(page).getByRole("group", { name: /^Reported value ·/ }),
+    ).toContainText(scopePrompt);
+    const carryHistory = workspace(page).getByRole("group", {
+      name: "Carry history",
+    });
+    await expect(carryHistory).toContainText(
+      carryStatus === "unknown"
+        ? "Carry already charged$125.50"
+        : "Carry already chargedUnknown",
+    );
+    await expect(carry).toContainText(
+      carryStatus === "unknown"
+        ? "Awaiting valuation classification"
+        : "Valuation already reflects carry",
+    );
     if (carryStatus === "unknown") {
+      await expect(carry).toContainText("20% · Carry basis unknown");
+      await expect(carryHistory).toContainText(
+        "Capital still to returnUnknown",
+      );
       await expect(
-        workspace(page).getByRole("group", { name: /carry unspecified/i }),
+        workspace(page).getByRole("group", {
+          name: /Valuation before\/after carry unknown/i,
+        }),
       ).toContainText("$40,000");
       await expect(
-        workspace(page).getByRole("group", { name: /value.*after carry/i }),
+        workspace(page).getByRole("group", { name: /value · After carry/i }),
       ).toHaveCount(0);
     } else {
-      await afterValue(page, "$40,000");
+      await expect(
+        workspace(page).getByRole("group", {
+          name: "Reported value · After carry",
+        }),
+      ).toContainText("$40,000");
       await expect(
         workspace(page).getByRole("group", { name: /before carry/i }),
       ).toHaveCount(0);
@@ -1215,3 +1348,210 @@ for (const carryStatus of ["unknown", "after_carry"] as const)
     );
     await capture(page, `distribution-source-${carryStatus}`);
   });
+
+test("a reviewed remaining total is independent of carry classification and expires on a new amount", async ({
+  page,
+}) => {
+  const prepared = await prepareCarryPosition(page.request, {
+    providerRealizedValueMinor: 0,
+    carryStatus: "unknown",
+  });
+  await openHolding(page, prepared.positionId);
+  await fillReview(page, {
+    kind: "Cash",
+    amount: "30502",
+    priorCarry: "125.50",
+    inclusion: "Not included",
+  });
+  const paid = await saveReview(page, prepared.positionId);
+  const summary = workspace(page).getByRole("region", {
+    name: "Position summary",
+  });
+  const edit = page.getByRole("button", {
+    name: "Edit valuation",
+    exact: true,
+  });
+  const scope = page.getByRole("combobox", { name: coverageLabel });
+  const classification = page.getByRole("combobox", {
+    name: "Valuation before or after carry",
+  });
+  await expect(summary).toContainText(scopePrompt);
+  await capture(page, "coverage-pending");
+  await edit.click();
+  await expect(classification).toContainText("Unknown");
+  await classification.press("Tab");
+  await focusedControlUsable(scope, coverageLabel);
+  await select(page, coverageLabel, remainingOnly);
+  await capture(page, "coverage-editor");
+  const accepted = await saveValuation(page);
+  expect(accepted.details.distributionReview).toEqual(
+    paid.details.distributionReview,
+  );
+  expect(accepted.details.valuation?.distributionScope?.treatment).toBe(
+    "remaining_only",
+  );
+  await page.reload();
+  await expect(summary).toContainText(
+    "20% above $30,000.00 (cash after refunds)",
+  );
+  await expect(summary).toContainText("Capital still to return$0.00");
+  await expect(summary).toContainText("Carry already charged$125.50");
+  await expect(summary).toContainText("Awaiting valuation classification");
+  await expect(summary).not.toContainText(scopePrompt);
+  await expect(summary.locator(".holding-split-bar")).toHaveCount(0);
+  await expect(summary).not.toContainText("Total value after carry");
+  await capture(page, "coverage-confirmed");
+  await page.getByRole("button", { name: "Calculation", exact: true }).click();
+  await expect(workspace(page).locator(".holding-calculation")).toContainText(
+    "Remaining investment only",
+  );
+  await expect(
+    workspace(page).locator(".holding-calculation"),
+  ).not.toContainText(
+    /Capital still to return|Carry already charged|Contributed-capital hurdle/,
+  );
+  await capture(page, "coverage-calculation");
+  await edit.click();
+  await expect(scope).toContainText(remainingOnly);
+  await select(page, "Valuation before or after carry", "Before carry");
+  await saveValuation(page);
+  await page.reload();
+  await expect(summary).toContainText("Remaining carry estimate$8,000.00");
+  await expect(summary).toContainText("Carry already charged$125.50");
+  await expect(summary).not.toContainText("Synthetic carry GP statement");
+  const distributions = workspace(page).locator(".holding-distributions");
+  await expect(distributions).toContainText("Complete through Oct 1, 2026");
+  await expect(distributions).toContainText("Net cash");
+  await expect(distributions).toContainText("$30,502.00");
+  const calculation = page.getByRole("button", {
+    name: "Calculation",
+    exact: true,
+  });
+  const primary = summary.getByRole("group", {
+    name: "Estimated remaining value · After carry",
+  });
+  const reported = summary.getByRole("group", {
+    name: "Reported remaining value · Before carry",
+  });
+  await expect(primary).toContainText("$32,000.00Total return+131.48%");
+  await expect(reported).toContainText("$40,000.00");
+  await expectGroupBreak(primary, reported);
+  await expectGroupBreak(summary.locator(".holding-split-key"), calculation);
+  const story = summary.getByRole("region", { name: "Return Story" });
+  await expect(story).toContainText("Net invested$27,000.00");
+  await expect(story).toContainText("Received$30,502.00Net cash");
+  await expect(story).toContainText("Total value after carry$62,502.00");
+  await expect(story).toContainText("+$35,502.00 gain");
+  await capture(page, "coverage-priced");
+  const toggle = distributions.getByRole("button", {
+    name: "Received distributions",
+  });
+  await toggle.click();
+  await expect(distributions.getByText("Net cash")).toBeHidden();
+  await expect(
+    distributions.getByText("Complete through Oct 1, 2026"),
+  ).toBeVisible();
+  await expect(
+    distributions.getByRole("button", { name: "Edit distributions" }),
+  ).toBeEnabled();
+  await capture(page, "distribution-collapsed");
+  await toggle.click();
+  await expect(distributions.getByText("Jun 1, 2026")).toBeVisible();
+  await expect(distributions.getByText("$30,502.00")).toBeVisible();
+  await calculation.click();
+  const details = workspace(page).locator(".holding-calculation");
+  await expect(details).toContainText("Synthetic carry GP statement");
+  await expect(details).toContainText(
+    "Returns use $27,000.00 net invested and include $30,502.00 in distributions.",
+  );
+  await expect(details).toContainText("Provider distributions reconciled");
+  await expect(details.getByText("$30,502.00", { exact: true })).toHaveCount(1);
+  await capture(page, "coverage-priced-calculation");
+  await distributions
+    .getByRole("button", { name: "Edit distributions" })
+    .click();
+  const preview = distributions.locator(".distribution-preview");
+  const proceeds = preview.getByText("$32,000.00", { exact: true });
+  const charge = preview.getByText("$8,000.00", { exact: true });
+  await expect(proceeds).toBeVisible();
+  await expect(charge).toHaveCSS(
+    "font-size",
+    await proceeds.evaluate((el) => getComputedStyle(el).fontSize),
+  );
+  await expect(preview).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await capture(page, "distribution-priced-preview");
+  await distributions
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  await edit.click();
+  await expect(scope).toContainText(remainingOnly);
+  await page
+    .getByRole("textbox", { name: "Position total · $", exact: true })
+    .fill("41000");
+  await expect(scope).toContainText("Unknown");
+  await select(page, "Valuation before or after carry", "Before carry");
+  await select(page, coverageLabel, "No · Includes distributions");
+  await saveValuation(page);
+  await page.reload();
+  const inclusive = summary.getByRole("group", {
+    name: "Reported value including distributions · Before carry",
+    exact: true,
+  });
+  await expect(inclusive).toContainText("$41,000.00");
+  await expect(inclusive).toContainText(
+    "Edit the valuation to enter only what remains.",
+  );
+  await expect(summary.locator(".holding-return")).toHaveCount(0);
+  await expect(summary).not.toContainText("Estimated remaining value");
+  await expect(summary).not.toContainText("Remaining + received");
+  const projected = await (await page.request.get("/api/holdings-page")).json();
+  expect(
+    HoldingsPageSchema.parse(
+      projected,
+    ).investmentHoldings.exposureView.positions.find(
+      (p) => p.id === prepared.positionId,
+    )?.distributionScope,
+  ).toBe("includes_distributions");
+  await capture(page, "coverage-included");
+  await edit.click();
+  await expect(scope).toContainText("No · Includes distributions");
+  await select(page, coverageLabel, "Unknown");
+  const unconfirmed = await saveValuation(page);
+  await expect(summary).toContainText(scopePrompt);
+  await expect(summary).toContainText("Before carry");
+
+  // A concurrent correction must never accept a confirmation for an older list.
+  await edit.click();
+  await select(page, coverageLabel, remainingOnly);
+  const review = unconfirmed.details.distributionReview!;
+  const correction = await page.request.post(endpoint(prepared.positionId), {
+    headers: { Origin: new URL(test.info().project.use.baseURL!).origin },
+    data: AcceptDistributionsSchema.parse({
+      expectedSnapshotId: prepared.snapshotId,
+      expectedReceiptId: unconfirmed.id,
+      distributionReview: {
+        ...review,
+        events: [{ ...review.events[0]!, investorValueMinor: 3_060_000 }],
+      },
+    }),
+  });
+  expect(correction.status(), await correction.text()).toBe(201);
+  const corrected = PurchaseReceiptSchema.parse(await correction.json());
+  const rejected = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url().endsWith("/valuation"),
+  );
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await rejected).status()).toBe(409);
+  await expect(scope).toContainText(remainingOnly);
+  await expect(workspace(page)).toContainText(/changed|stale|reload|conflict/i);
+  expect(
+    (await current(page, prepared.positionId)).purchaseContext!.receipt,
+  ).toEqual(corrected);
+  await page.reload();
+  await expect(summary).toContainText(scopePrompt);
+  await edit.click();
+  await page
+    .getByRole("textbox", { name: "Position total · $", exact: true })
+    .fill("41500");
+  await expect(classification).toContainText("Unknown");
+});

@@ -402,12 +402,11 @@ test("holding summary pairs value and return and keeps fees in Investment", asyn
   ).toHaveCount(1);
   await screenshot(page, "holding-summary.png");
   await page.getByRole("button", { name: "Calculation", exact: true }).click();
-  await expect(page.locator(".holding-calculation")).toContainText("$1,182.00");
+  await expect(
+    page.getByRole("region", { name: "Carry", exact: true }),
+  ).toContainText("Remaining carry estimate$1,182.00");
   await expect(page.locator(".holding-calculation")).toContainText(
-    "Net capital$8,440.00",
-  );
-  await expect(page.locator(".holding-calculation")).toContainText(
-    "÷ net capital",
+    "Returns use $8,440.00 net invested",
   );
   await screenshot(page, "holding-calculation.png");
 });

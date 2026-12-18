@@ -12,7 +12,10 @@ finite maintenance queue lives in
 
 - Keep the palette to ink and canvas. Use opacity and whitespace for hierarchy;
   do not introduce semantic colors unless the trust boundary cannot be
-  communicated another way.
+  communicated another way. Use the inverse ink surface for the SPV position
+  summary and Return Story. Distinguish remaining proceeds and estimated carry
+  with contrasting tones and explicit amounts. Keep the holding name, supporting
+  sections and editors on the standard canvas.
 - Use whitespace and section rhythm before adding a container or rule.
 - Use type, reading order and space to express the user's task priorities.
   Primary answers or actions must not be subordinate to section headings or
@@ -61,10 +64,26 @@ layout stacks on mobile. Give the amount first emphasis, then pair the signed
 return percentage with its signed monetary change and a muted valuation date on
 the same line when space permits. Show supported shares and their own date under
 capital. An approximation sign marks estimated quantities and proxy values.
-Investment identifies estimated shares explicitly. Calculation owns the carry
-hurdle, distribution treatment and remaining-only assumption. Supported
-before-carry return remains useful when carry terms are missing; an after-carry
-source alone cannot establish a before-carry value or return.
+Investment identifies estimated shares explicitly. State the carry rate and
+hurdle together, including the capital basis.
+
+Lead the SPV summary with after-carry value and its total return when available.
+Below it, split the reported remaining value into proceeds and estimated carry
+using the assessed amounts. Omit the bar when there is no supported split or the
+total is zero. Return Story connects invested capital and receipts to the total
+value and gain. Show carry already charged and capital still to return
+separately below it. Keep dated distribution amounts and completeness below the
+summary, with an inline disclosure for the receipts. Keep the return basis,
+payout inclusion and plain statement names in Calculation. Show each amount once
+there when the distribution totals agree. Keep source links by the value and
+distribution evidence in Sources & history. Label net cash and the historical
+value of stock at receipt directly. Identify an unknown before/after
+classification on the valuation itself. When there are payouts, ask separately
+in Edit valuation whether a position total excludes those payouts. Show
+unresolved issues beside the summary and the saved coverage and provider
+distribution reconciliation in Calculation. A supported before-carry return
+remains useful when carry terms are missing. An after-carry source alone cannot
+establish a before-carry value or return.
 
 For this holding summary, show both supported return treatments using net
 capital after upfront deductions and received capital refunds, with the same

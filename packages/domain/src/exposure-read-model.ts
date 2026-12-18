@@ -1,5 +1,8 @@
+import { DistributionScopeSchema } from "./valuation-record";
 import { ReviewedInvestmentSchema } from "./investment-details";
 import {
+  currentDistributionScope,
+  hasDistributions,
   netInvestmentDate,
   reviewedInvestmentFromReceipt,
 } from "./position-purchases";
@@ -139,6 +142,7 @@ export const InvestmentExposurePositionSchema = z
       InvestmentPositionRecordSchema.shape.snapshot.shape.realizedValueMinor,
     providerCostBasisMinor:
       InvestmentPositionRecordSchema.shape.snapshot.shape.costBasisMinor,
+    distributionScope: DistributionScopeSchema.optional(),
     reviewedInvestment: ReviewedInvestmentSchema.optional(),
     acceptedEconomicsTerms:
       InvestmentPositionRecordSchema.shape.acceptedEconomicsTerms,
@@ -684,6 +688,29 @@ export function createInvestmentExposureView(
                   ? costFallback.amount
                   : reportedPositionValue(position).minor;
         const receipt = position.purchaseReceipt;
+        const reviewedInvestment = reviewedInvestmentFromReceipt(receipt);
+        const distributionScope =
+          (position.kind === "spv_interest" || position.manualContext) &&
+          hasDistributions(
+            receipt?.details.distributionReview,
+            position.snapshot.realizedValueMinor,
+            reviewedInvestment?.includedReturnedCapitalMinor,
+          )
+            ? selected
+              ? currentDistributionScope(
+                  receipt,
+                  position.snapshot.id,
+                  position.linkedReportedValue?.snapshotId ??
+                    position.snapshot.id,
+                  selected,
+                )
+              : !useShareEstimate &&
+                  !privateValueEstimate &&
+                  !costFallback &&
+                  valueMinor !== null
+                ? ("unknown" as const)
+                : undefined
+            : undefined;
         const providerReview =
           receipt?.details.investmentTerms?.reportedValueReview;
         const currentProviderReview =
@@ -788,9 +815,8 @@ export function createInvestmentExposureView(
               : investmentAmount(position),
           realizedValueMinor: position.snapshot.realizedValueMinor,
           providerCostBasisMinor: position.snapshot.costBasisMinor,
-          reviewedInvestment: reviewedInvestmentFromReceipt(
-            position.purchaseReceipt,
-          ),
+          reviewedInvestment,
+          ...(distributionScope && { distributionScope }),
           acceptedEconomicsTerms: position.acceptedEconomicsTerms ?? null,
           reportedEconomicsTerms: position.reportedEconomicsTerms ?? null,
           valueSource: selected

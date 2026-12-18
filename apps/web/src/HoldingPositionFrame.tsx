@@ -53,7 +53,7 @@ export function HoldingPositionFrame({
 
 export function HoldingPositionSummary({ children }: { children: ReactNode }) {
   return (
-    <section aria-label="Position summary" className="holding-value-summary">
+    <section aria-label="Position summary" className="holding-outcome">
       {children}
     </section>
   );

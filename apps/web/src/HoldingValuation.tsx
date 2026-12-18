@@ -1,4 +1,6 @@
 import {
+  currentDistributionScope,
+  hasDistributions,
   netInvestedValuation,
   reviewedInvestmentFromReceipt,
 } from "@keel/domain/position-purchases";
@@ -8,6 +10,7 @@ import type { Holding } from "@keel/domain";
 import {
   AcceptValuationSchema,
   continuedPriceMetadata,
+  type DistributionScope,
   type ValuationRecord,
 } from "@keel/domain/valuation-record";
 import {
@@ -45,6 +48,8 @@ type Draft = {
   date: string;
   priceDate: string;
   classification: ValuationRecord["carryStatus"];
+  scope: DistributionScope;
+  reviewKey: string;
   shareClass: string;
   label: string;
   url: string;
@@ -55,7 +60,9 @@ type Draft = {
 };
 function draftFor(
   record: ValuationRecord,
-  method: "total" | "shares" = "total",
+  method: "total" | "shares",
+  reviewKey: string,
+  scope: DistributionScope,
 ): Draft {
   return {
     record,
@@ -68,6 +75,8 @@ function draftFor(
       record.priceDate ??
       (record.priceMicros === null ? (record.effectiveDate ?? "") : ""),
     classification: record.carryStatus,
+    scope,
+    reviewKey,
     shareClass: record.shareClass ?? "",
     label: record.sourceLabel,
     url: record.sourceUrl ?? "",
@@ -137,6 +146,11 @@ export function HoldingValuationEditor({
     return () => controller.abort();
   }, [holding.id, reload, fetch]);
   const capital = reviewedInvestmentFromReceipt(receipt);
+  const distributions = hasDistributions(
+    receipt?.details.distributionReview,
+    holding.realizedValueMinor,
+    capital?.includedReturnedCapitalMinor,
+  );
   const cost = netInvestedValuation(receipt, context.snapshotId);
   const records: ValuationRecord[] = (saved?.records ?? []).filter(
     (r) => r.origin !== "at_cost",
@@ -155,7 +169,8 @@ export function HoldingValuationEditor({
         ? ""
         : new Date().toISOString().slice(0, 10),
       shareClass: receipt?.details.lots[0]?.shareClass ?? null,
-      carryStatus: holding.manualContext ? "unknown" : "before_carry",
+      carryStatus:
+        holding.manualContext || distributions ? "unknown" : "before_carry",
       sourceLabel: holding.manualContext ? "Your estimate" : "My estimate",
       sourceUrl: null,
       sourceEvidenceId: null,
@@ -197,17 +212,56 @@ export function HoldingValuationEditor({
     else records[index] = record;
   }
   const record = records.find((r) => r.id === source) ?? records[0]!;
+  const sourceSnapshotId =
+    record.origin === "gp"
+      ? (context.reportedValueSnapshotId ?? context.snapshotId)
+      : context.snapshotId;
+  const reviewKey = JSON.stringify([
+    context.snapshotId,
+    sourceSnapshotId,
+    receipt?.id,
+  ]);
+  const savedScope =
+    record.totalMinor != null
+      ? currentDistributionScope(
+          receipt,
+          context.snapshotId,
+          sourceSnapshotId,
+          { ...record, method: "total", valueMinor: record.totalMinor },
+        )
+      : undefined;
   const baseline = draftFor(
     record,
     saved?.selected?.recordId === source ? saved.selected.method : "total",
+    reviewKey,
+    savedScope ?? "unknown",
   );
   const draft = drafts[source] ?? baseline;
-  const update = (key: Exclude<keyof Draft, "record">, value: string) => {
+  const showScope =
+    distributions &&
+    draft.method === "total" &&
+    !!draft.total.trim() &&
+    (record.origin === "gp" || record.origin === "judgment");
+  const scope = draft.reviewKey === reviewKey ? draft.scope : "unknown";
+  const update = (
+    key: Exclude<keyof Draft, "record" | "reviewKey">,
+    value: string,
+  ) => {
     setError(null);
     setDrafts((old) => ({
       ...old,
       [source]: {
         ...draft,
+        reviewKey,
+        classification:
+          distributions && (key === "total" || key === "date")
+            ? "unknown"
+            : draft.classification,
+        scope: ["total", "date", "label", "url", "watch", "method"].includes(
+          key,
+        )
+          ? "unknown"
+          : scope,
         [key]: value,
 
         ...(key === "total"
@@ -320,6 +374,9 @@ export function HoldingValuationEditor({
     expectedReceiptId: receipt?.id ?? null,
     expectedTermsId:
       holding.positionEconomicsContext?.acceptedTerms?.id ?? null,
+    ...(showScope && {
+      distributionScope: { treatment: scope, sourceSnapshotId },
+    }),
     record: candidate,
     method: draft.method,
   });
@@ -361,6 +418,7 @@ export function HoldingValuationEditor({
   const original = saved?.records.find((r) => r.id === source);
   const changed =
     !original ||
+    (showScope && scope !== baseline.scope) ||
     JSON.stringify(candidate) !== JSON.stringify(original) ||
     saved?.selected?.recordId !== source ||
     saved.selected.method !== draft.method;
@@ -611,14 +669,37 @@ export function HoldingValuationEditor({
               />
               {draft.total.trim() && (
                 <HoldingSelect
-                  label="Total includes carry"
+                  label="Valuation before or after carry"
                   value={draft.classification}
                   onChange={(v) => update("classification", v)}
                   options={[
-                    { value: "before_carry", label: "No · Before carry" },
-                    { value: "after_carry", label: "Yes · After carry" },
-                    { value: "unknown", label: "Not specified" },
+                    { value: "before_carry", label: "Before carry" },
+                    { value: "after_carry", label: "After carry" },
+                    { value: "unknown", label: "Unknown" },
                   ]}
+                />
+              )}
+              {showScope && (
+                <HoldingSelect
+                  label="Does the total cover only what remains?"
+                  value={scope}
+                  onChange={(v) => update("scope", v)}
+                  options={[
+                    {
+                      value: "remaining_only",
+                      label: "Yes · Remaining investment only",
+                    },
+                    {
+                      value: "includes_distributions",
+                      label: "No · Includes distributions",
+                    },
+                    { value: "unknown", label: "Unknown" },
+                  ]}
+                  description={
+                    scope === "remaining_only"
+                      ? undefined
+                      : "Use a total that excludes earlier payouts to calculate returns and remaining carry."
+                  }
                 />
               )}
             </div>
@@ -704,7 +785,7 @@ export function HoldingValuationEditor({
                       ? "Before carry"
                       : draft.classification === "after_carry"
                         ? "After carry"
-                        : "Carry unspecified",
+                        : "Valuation before/after carry unknown",
                   ),
                 },
                 {

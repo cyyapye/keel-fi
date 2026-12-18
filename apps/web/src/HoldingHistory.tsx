@@ -1,3 +1,4 @@
+import { useHoldingServices } from "./holding-services";
 import { useEffect, useId, useState } from "react";
 import { InvestmentHistorySchema } from "@keel/domain/position-purchases";
 import {
@@ -56,6 +57,7 @@ function identityChanges(entry: IdentityEntry) {
   ].filter((change) => change.before !== change.after);
 }
 export function HoldingHistory({ positionId }: { positionId: string }) {
+  const { request: fetch } = useHoldingServices();
   const historyId = useId();
   const [page, setPage] = useState<History | null>(null);
   const [cursor, setCursor] = useState<History["next"]>(null);
@@ -79,7 +81,7 @@ export function HoldingHistory({ positionId }: { positionId: string }) {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [positionId, cursor, retry]);
+  }, [positionId, cursor, retry, fetch]);
   if (failed)
     return (
       <Notice tone="error">

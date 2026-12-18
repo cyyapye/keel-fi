@@ -501,6 +501,7 @@ function isExposureEstimate(position: InvestmentExposurePosition): boolean {
 
 function exposurePositionPerformance(position: InvestmentExposurePosition) {
   return calculatePositionPerformance({
+    distributionScope: position.distributionScope,
     currentValueMinor: position.valueMinor,
     valuationDate: position.valueEffectiveDate ?? null,
     currentValueReported:

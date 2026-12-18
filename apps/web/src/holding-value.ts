@@ -3,6 +3,9 @@ import type { Holding } from "@keel/domain";
 import type { PositionValuationEvidenceSchema } from "@keel/domain/position-purchases";
 import {
   currentReportedValueReview,
+  hasDistributions,
+  distributionHistoryChanged,
+  currentDistributionScope,
   reviewedInvestmentFromReceipt,
   effectivePositionValuation,
 } from "@keel/domain/position-purchases";
@@ -224,7 +227,31 @@ export function holdingValueSummary(
       ? { ...investment, ...(distributionReview ? { distributionReview } : {}) }
       : undefined;
   const valuationDate = record?.effectiveDate || null;
+  const distributions = hasDistributions(
+    receiptReview,
+    holding.realizedValueMinor,
+    investment?.includedReturnedCapitalMinor,
+  );
+  const scope =
+    record && distributions
+      ? currentDistributionScope(
+          receipt,
+          context.snapshotId,
+          context.reportedValueSnapshotId ?? context.snapshotId,
+          record,
+        )
+      : undefined;
+  const distributionScope =
+    scope &&
+    distributionReview &&
+    distributionHistoryChanged(
+      receipt?.details.distributionReview,
+      distributionReview,
+    )
+      ? ("unknown" as const)
+      : scope;
   const carry = assessInvestmentCarry({
+    distributionScope,
     valueMinor: record?.valueMinor ?? null,
     carryStatus: record?.carryStatus ?? "unknown",
     valuationDate,
@@ -236,7 +263,7 @@ export function holdingValueSummary(
     asOfDate:
       reviewed?.distributionReview?.coverage.throughDate ?? valuationDate,
   });
-  const historical = reconcileHistoricalProceeds({
+  const historicalInputs = {
     review: receiptReview,
     providerSnapshotId: context.snapshotId,
     realizedValueMinor: holding.realizedValueMinor ?? null,
@@ -244,12 +271,22 @@ export function holdingValueSummary(
     excludedRefundMinor: investment?.additionalReturnedCapitalMinor ?? 0,
     refundReconciliationPending:
       investment?.returnedCapitalReconciliationPending ?? false,
+  };
+  const historical = reconcileHistoricalProceeds({
+    ...historicalInputs,
     asOfDate: valuationDate,
   });
+  const providerReconciled =
+    receiptReview &&
+    reconcileHistoricalProceeds({
+      ...historicalInputs,
+      asOfDate: receiptReview.coverage.throughDate,
+    }).status === "available";
   const performance = (valueMinor: number) =>
     receiptReview && !reviewed
       ? null
       : calculatePositionPerformance({
+          distributionScope,
           currentValueMinor: valueMinor,
           currentValueReported: true,
           realizedValueMinor: holding.realizedValueMinor ?? null,
@@ -271,6 +308,9 @@ export function holdingValueSummary(
         });
   return {
     record,
+    distributions,
+    distributionScope,
+    providerReconciled,
     reviewed,
     after,
     carry,
@@ -291,6 +331,8 @@ export function carryUnavailableReason(reason: UnavailableReason): string {
   return (
     {
       missing_value: "The remaining value is unknown.",
+      unverified_remaining_value:
+        "Awaiting a value that excludes distributions.",
       unknown_source_carry:
         "The source value does not specify carry treatment.",
       unknown_carry_rate: "The carry rate is unknown.",

@@ -98,6 +98,12 @@ const fixed: Record<string, JourneyScope | undefined> = {
     "Holdings",
     "holdings",
   ),
+  "holding-detail": capture(
+    "Walkthrough",
+    "SPV holding detail",
+    "Holding position",
+    "holdings",
+  ),
   "holdings-total-position": position,
   "holdings-total-valuation": capture(
     "Component excerpt",

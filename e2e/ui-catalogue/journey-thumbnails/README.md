@@ -70,6 +70,10 @@ runway comparisons, base case, Forecast History, observed spending and direct
 Evidence entry. The latter has no selected report. Check the receipt and install
 only changed WebPs under their existing names.
 
+The `holdingDetail` capture uses `buildUiCatalogue("/")` and the two headline
+figures from the SPV holding detail. Install only `holding-detail.webp` from
+that run. The walkthrough opens the reviewed synthetic example directly.
+
 ## Check coverage
 
 Export an independent JSON array of IDs from the consuming catalogue's index,

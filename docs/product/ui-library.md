@@ -673,6 +673,16 @@ Holdings. Keep the failed-save switch above the editor. The catalogue supplies
 synthetic evidence and keeps the validated receipt in memory for this
 walkthrough. It makes no portfolio requests.
 
+The [SPV holding detail](/ui/#journeys/holding-detail) opens the approved
+`SpvHoldingDetail` with a synthetic, reviewed remaining value. Read the
+after-carry estimate and return, expand Calculation and compare Return Story
+with the dated cash receipt. Changing the valuation classification to Unknown
+keeps the hurdle and prior carry visible without estimating another deduction.
+The editors and history share an in-memory receipt history for this visit.
+Linked investment records opens with no other eligible investment. Reload to
+reset the example. The approval hash identifies the approved desktop capture of
+this layout. It does not attest to deployment.
+
 Holdings counts each valued noncash legal position once per currency. It keeps
 the undisclosed remainder at the vehicle and shows positions awaiting a
 valuation in both views. Add valuation and Change valuation open the editor on

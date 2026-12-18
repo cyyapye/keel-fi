@@ -239,7 +239,9 @@ test(
       page.getByRole("button", { name: "Add valuation", exact: true }),
     ).toBeVisible();
     await expect(page.getByText("$0", { exact: true })).toHaveCount(0);
-    await expect(page.locator(".holding-value-summary")).toHaveCount(0);
+    await expect(
+      page.getByRole("region", { name: "Position summary" }),
+    ).toHaveCount(0);
     await expect(page.locator(".holding-investment")).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: "Investment", exact: true }),

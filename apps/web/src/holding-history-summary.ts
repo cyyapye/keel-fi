@@ -169,6 +169,21 @@ export function holdingHistorySummary(
     receipt.details.valuation,
     previous?.details.valuation,
   );
+  if (
+    receipt.details.valuation?.distributionScope &&
+    !receipt.details.valuation.reportedTotalRefresh &&
+    differs(
+      receipt.details.valuation.distributionScope,
+      previous?.details.valuation?.distributionScope,
+    )
+  )
+    changes.push(
+      {
+        remaining_only: "Remaining investment only",
+        includes_distributions: "Includes earlier distributions",
+        unknown: "Valuation coverage unknown",
+      }[receipt.details.valuation.distributionScope.treatment],
+    );
   const value = valuationChanged
     ? effectivePositionValuation(receipt, receipt.snapshotId)
     : null;

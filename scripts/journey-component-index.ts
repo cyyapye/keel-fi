@@ -40,6 +40,7 @@ const routes = new Set([
   ...steps.map((s) => s.id),
   ...taskJourneys.flatMap((j) => j.steps.map((s) => s.id)),
   "holdings-total",
+  "holding-detail",
   "holdings-total-position",
   "holdings-total-valuation",
   evidenceProposalRoute,

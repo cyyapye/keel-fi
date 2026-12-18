@@ -38,6 +38,7 @@ describe("catalogue journey reference contract", () => {
       ...steps.map(({ id }) => id),
       ...taskJourneys.flatMap((journey) => journey.steps.map(({ id }) => id)),
       "holdings-total",
+      "holding-detail",
       "holdings-total-position",
       "holdings-total-valuation",
       ...valuationIds,

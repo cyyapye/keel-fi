@@ -12,6 +12,7 @@ import {
   ShareBasisSchema,
   SourcePriceMetadataSchema,
   ValuationStateSchema,
+  type DistributionScope,
   type ValuationRecord,
 } from "./valuation-record";
 import {
@@ -19,6 +20,7 @@ import {
   DistributionReviewSchema,
   reconcileInvestmentCapital,
   unknownInvestmentTerms,
+  type DistributionReview,
   type ReviewedInvestment,
 } from "./investment-details";
 import {
@@ -755,6 +757,74 @@ export function publicClosingValuation(
   return assessment.ok ? { ...record, ...assessment.calculation } : null;
 }
 
+// Provider inclusion reconciles the realized total separately. Correcting that
+// classification or an evidence note alone does not change the payouts.
+export function distributionHistoryChanged(
+  previous: DistributionReview | undefined,
+  next: DistributionReview,
+) {
+  const facts = (review: DistributionReview | undefined) =>
+    review && [
+      review.coverage,
+      review.priorCarry,
+      review.events.map((event) => [
+        event.id,
+        event.kind,
+        event.receivedOn,
+        event.investorValueMinor,
+        event.kind === "in_kind" && [
+          event.securityLabel,
+          event.quantityMicros,
+          event.spvDebit,
+        ],
+      ]),
+    ];
+  return JSON.stringify(facts(previous)) !== JSON.stringify(facts(next));
+}
+
+export function hasDistributions(
+  review: DistributionReview | undefined,
+  realizedValueMinor: number | null | undefined,
+  includedRefundMinor = 0,
+) {
+  return (
+    !!review?.events.length || (realizedValueMinor ?? 0) > includedRefundMinor
+  );
+}
+
+/** Only the reviewed position total can reuse its answer. A GP refresh
+ * preserves old receipt fields by policy, but replaces the reviewed total. */
+export function currentDistributionScope(
+  receipt: PurchaseReceipt | null | undefined,
+  snapshotId: string,
+  sourceSnapshotId: string,
+  record: {
+    id: string;
+    origin: string;
+    method: string;
+    valueMinor: number;
+    effectiveDate: string | null;
+  },
+): DistributionScope | undefined {
+  if (record.method !== "total" || record.origin === "at_cost")
+    return undefined;
+  const state = receipt?.details.valuation;
+  const scope = state?.distributionScope;
+  const selected = state?.records.find((r) => r.id === record.id);
+  return scope &&
+    state?.selected?.method === "total" &&
+    state.selected.recordId === record.id &&
+    receipt?.snapshotId === snapshotId &&
+    state.snapshotId === snapshotId &&
+    !state.reportedTotalRefresh &&
+    selected?.totalMinor === record.valueMinor &&
+    selected.effectiveDate === record.effectiveDate &&
+    scope.sourceSnapshotId ===
+      (record.origin === "gp" ? sourceSnapshotId : snapshotId)
+    ? scope.treatment
+    : "unknown";
+}
+
 export function currentReportedValueReview(
   receipt: PurchaseReceipt | null | undefined,
   snapshotId: string,
@@ -788,6 +858,19 @@ export function proposedCloseProxyBasis(
     snapshotId,
   );
   if (selected?.origin === "at_cost") return null;
+  // A price change cannot turn a cumulative total into a remaining balance.
+  if (
+    receipt.details.distributionReview?.events.length &&
+    (!selected ||
+      (selected.method === "total" &&
+        currentDistributionScope(
+          receipt,
+          snapshotId,
+          reportedSnapshotId,
+          selected,
+        ) !== "remaining_only"))
+  )
+    return null;
   const prior =
     selected ??
     currentReportedValueReview(
