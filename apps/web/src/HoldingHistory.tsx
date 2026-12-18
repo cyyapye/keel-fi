@@ -57,7 +57,7 @@ function identityChanges(entry: IdentityEntry) {
   ].filter((change) => change.before !== change.after);
 }
 export function HoldingHistory({ positionId }: { positionId: string }) {
-  const { request } = useHoldingServices();
+  const { request: fetch } = useHoldingServices();
   const historyId = useId();
   const [page, setPage] = useState<History | null>(null);
   const [cursor, setCursor] = useState<History["next"]>(null);
@@ -65,7 +65,7 @@ export function HoldingHistory({ positionId }: { positionId: string }) {
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    void request(
+    void fetch(
       `/api/investment-positions/${encodeURIComponent(positionId)}/history${cursor ? `?${new URLSearchParams(cursor)}` : ""}`,
       { signal: controller.signal },
     )
@@ -81,7 +81,7 @@ export function HoldingHistory({ positionId }: { positionId: string }) {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [positionId, cursor, retry, request]);
+  }, [positionId, cursor, retry, fetch]);
   if (failed)
     return (
       <Notice tone="error">

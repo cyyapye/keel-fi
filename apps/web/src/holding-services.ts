@@ -17,7 +17,10 @@ type HoldingServices = {
 
 // Keep requests and copy-link destinations scoped to one holding workspace.
 export const HoldingServicesContext = createContext<HoldingServices>({
-  request: (path, init) => fetch(path, init),
+  // Resolve at use time so each fetch stays visible to the runtime inventory.
+  get request() {
+    return globalThis.fetch;
+  },
   loadPositionLinks,
   acceptPositionLink,
   refreshPortfolioBaseline,

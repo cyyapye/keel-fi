@@ -52,7 +52,7 @@ export function HoldingDistributions({
   onEditingChange: (editing: boolean) => void;
   onReadbackPendingChange: (pending: boolean) => void;
 }) {
-  const { request } = useHoldingServices();
+  const { request: fetch } = useHoldingServices();
   const context = holding.purchaseContext!;
   const review = context.receipt?.details.distributionReview;
   const closeQuote = context.receipt?.publicClose;
@@ -138,7 +138,7 @@ export function HoldingDistributions({
     setEditor({ ...pending, phase: "saving", error: null });
     let accepted = false;
     try {
-      const response = await request(
+      const response = await fetch(
         `/api/investment-positions/${encodeURIComponent(holding.id)}/distributions`,
         {
           method: "POST",

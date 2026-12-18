@@ -282,7 +282,7 @@ export function HoldingInvestment({
   editorRef?: Ref<HoldingInvestmentHandle>;
   omitCashPaid?: boolean;
 }) {
-  const { request } = useHoldingServices();
+  const { request: fetch } = useHoldingServices();
   const context = holding.purchaseContext!;
   const receipt = context.receipt;
   const staleInvestment =
@@ -412,7 +412,7 @@ export function HoldingInvestment({
     setBusy(true);
     setError(null);
     try {
-      const response = await request(
+      const response = await fetch(
         `/api/investment-positions/${encodeURIComponent(holding.id)}/purchases`,
         {
           method: "POST",
