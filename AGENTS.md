@@ -15,20 +15,15 @@
 - Validate every external boundary with Zod and keep production authentication
   fail-closed.
 
-## Where deployed jobs run
+## Runtime ownership
 
-- Run recurring application and operational work on Cloudflare. Use the OVH
-  worker for integrations that require persistent private browser sessions or
-  host-only tooling. A provider API key alone belongs in a Cloudflare Worker
-  secret.
-- GitHub Actions owns repository verification and release work. A diagnostic
-  experiment on another host does not authorize moving a deployed job there.
-  Before changing a runtime owner, identify the failure on the existing host,
-  establish why that host cannot meet the requirement, and review the proposed
-  owner and its credentials with the project owner.
-- Include the runtime owner, trigger, failure budget, and how to verify a live
-  run in the recurring-work budget. Required verification checks the GitHub
-  workflow inventory for new jobs and schedules.
+Run recurring jobs on Cloudflare, including API-key integrations using Worker
+secrets. Reserve OVH for persistent private browser sessions or host-only tools.
+GitHub Actions owns verification and releases. Before moving a job, establish
+the failure and why the existing host cannot meet the need. Review the new owner
+and credentials with the project owner. Experiments grant no deployment
+authority. Budget owner, trigger, failure limits and live verification. Preserve
+the GitHub workflow inventory check for jobs and schedules.
 
 ## Read-path architecture
 
@@ -53,72 +48,62 @@
   `EXPLAIN QUERY PLAN` for correlated full scans. Progressive rendering does not
   excuse an inefficient server read.
 
-## Task-specific guidance
+## Apply guidance by task
 
-Load the applicable guidance when the task crosses its boundary:
+- D1 migrations, maintenance, costs, quota admission or recurring producers
+  require [keel-d1-safety](.codex/skills/keel-d1-safety/SKILL.md). Populated
+  OLD-schema proof is separate from empty replay and steady-state tests.
+- User-visible diagnosis, edits, shared UI, catalogue and visual tests require
+  [keel-ui-quality](.codex/skills/keel-ui-quality/SKILL.md). For material
+  appearance, structure, interaction, states or meaning, follow the
+  [released UI workflow](docs/engineering/ui-design-workflow.md#released-project-native-handoff).
+  Before completion or showing a rendered proposal (including scratch
+  prototypes), pass `make ui-handoff` with a current immutable packet, actual
+  native receipts and fresh independent review. Missing, stale, failed or
+  unresolved evidence blocks handoff. Report progress or blockers honestly. This
+  applies in fresh threads without setup or automatic Pstack invocation.
+- For ingestion, acceptance or planning refresh, follow
+  [source update policy](docs/architecture/source-update-policy.md). Preserve
+  recorded policies, manual decisions and identity, evidence and planning
+  exceptions.
+- Before changing polling, retries, heartbeats, schedules or their
+  authentication, apply
+  [shared requirements and affected budgets](docs/engineering/recurring-work-budgets.md#change-requirements).
+- PRs and releases require
+  [exact-revision verification](.github/workflows/README.md). CI artifacts and
+  caches require the
+  [storage budget](docs/engineering/github-storage-budget.md), bounded uploads,
+  one-day success diagnostics, preserved backup/failure retention, aggregate
+  volume and headroom checks, and hard spending stops.
 
-- For D1 schema migrations, database maintenance, quota admission, or recurring
-  D1 producers, use [$keel-d1-safety](.codex/skills/keel-d1-safety/SKILL.md).
-  Its populated OLD-schema cost and preservation evidence is separate from empty
-  migration replay and post-migration query tests.
-- For user-visible frontend work, including `packages/ui` and visual tests, use
-  [$keel-ui-quality](.codex/skills/keel-ui-quality/SKILL.md). It routes minor
-  edits, diagnosis, and material changes to the required product and visual
-  checks.
-- For ingestion, source acceptance, or planning refresh, follow
-  [source-update-policy.md](docs/architecture/source-update-policy.md). Routine
-  updates use recorded policies; identity, evidence, and planning exceptions
-  retain their review boundaries and manual decisions.
-- Before changing polling, retries, heartbeats, schedules, or authentication on
-  those paths, satisfy the change requirements and affected workload budgets in
-  [recurring-work-budgets.md](docs/engineering/recurring-work-budgets.md).
-- When preparing a PR or release, follow the verification and exact-revision
-  evidence requirements in
-  [.github/workflows/README.md](.github/workflows/README.md).
-- For CI artifacts or caches, follow
-  [github-storage-budget.md](docs/engineering/github-storage-budget.md). Use the
-  bounded upload action, keep success diagnostics for one day, and preserve
-  backup/failure retention. Budget aggregate retained bytes and run volume with
-  account headroom; a per-file limit or preflight count alone does not guarantee
-  the shared free allocation. Keep account hard spending stops.
+## Codex and local verification
 
-## Codex and local workflow
-
-- Every test must protect a named Keel behavior, integrity/security boundary,
-  production resource budget, or verification failure. Prefer the cheapest layer
-  that can faithfully catch that failure. Remove redundant owners and setup; do
-  not add cases merely to mirror implementation, pin component choices, or
-  increase a coverage count. Preserve distinct failure modes and real D1 cost,
-  migration, authentication, acceptance and append-only evidence.
-
-- For temporary Linux/Colima tests, use `scripts/linux-test-run.py`; see
-  `docs/deployment/linux-test-cleanup.md`. Do not create unmanaged test copies
-  or caches under guest `/private/tmp`. Export needed evidence before exit or
-  explicitly retain a debug run with `--keep` (seven-day expiry).
-
-- A fresh Codex worktree is prepared by `.codex/environments/environment.toml`.
-  Run `make bootstrap` manually if setup needs to be repaired or repeated.
-- In a managed Codex Cloud environment, use `make bootstrap-cloud` for setup and
-  `make verify-cloud` for task verification. Report live PDF capture and
-  isolation as deferred until GitHub Actions passes the Complete native gate for
-  the revision being verified.
-- Start the frontend and backend together with `make dev`. Use the URLs it
-  prints because linked worktrees receive deterministic, isolated ports.
-- When the user says "clean up worktree" or makes a similar local-runtime
-  cleanup request, run `make dev-clean` before handoff. It removes the Docker
-  development containers, network, and synthetic database volume. Verify the
-  stack is gone with `make dev-status`.
-- Run `make verify` before publishing runtime or migration changes. Use focused
-  targets such as `make lint`, `make typecheck`, `make test`, `make db-verify`,
-  or `make e2e` while iterating; repeat or broaden them when changes, failures,
-  or unresolved concerns justify it. Documentation-only work uses relevant
-  format, link, and instruction checks; required CI checks still apply.
-- Do not copy `.env` files, credentials, or private financial inputs into
-  worktrees. Local development uses only the checked-in synthetic seed.
-- Continue authorized local work through implementation, relevant verification,
-  and fixes caused by the change. Reuse existing authorization for these steps.
-  Ask when an unresolved decision materially changes the outcome or an action
-  exceeds the authorized scope. Report any unverified boundary explicitly.
+- Use only checked-in synthetic inputs. Never copy credentials, `.env` files or
+  private data into worktrees. Setup is automatic via
+  `.codex/environments/environment.toml`. Repair with `make bootstrap`. Use
+  `make dev` and its printed ports. For local runtime cleanup run
+  `make dev-clean` then confirm with `make dev-status`.
+- Temporary Linux/Colima runs require
+  [the managed runner](docs/deployment/linux-test-cleanup.md)
+  (`scripts/linux-test-run.py`). No unmanaged guest copies or caches. Export
+  evidence before exit or explicitly keep a seven-day debug run.
+- Each test must catch a named behavior, integrity, security, resource or
+  verification failure at the cheapest faithful layer. Remove redundant setup
+  and owners. Avoid implementation pins and count-driven tests. Preserve
+  distinct failures and real D1 cost, migration, authentication, acceptance and
+  append-only proof.
+- Iterate with focused checks such as `make test TEST_ARGS=<file>`,
+  `make e2e E2E_ARGS=<spec>`, `make db-verify`, lint and typecheck. Broaden or
+  repeat when warranted. Documentation needs relevant format, link and
+  instruction checks. Required CI still applies.
+- Require unfiltered `make verify` before runtime or migration publication.
+  Material UI receipts already run it. Managed Codex Cloud uses
+  `make bootstrap-cloud` and `make verify-cloud`. Report live PDF capture and
+  isolation deferred until the exact revision passes GitHub's Complete native
+  gate.
+- Continue authorized implementation, local checks and repairs caused by the
+  change without renewed approval. Ask when a decision materially affects the
+  outcome or an action exceeds scope. Report unverified boundaries.
 
 ## Tugling project adapter
 
@@ -133,19 +118,3 @@ Load the applicable guidance when the task crosses its boundary:
 - Promote a lesson only after review, sanitization into a synthetic case, and a
   released-versus-candidate evaluation. Never publish Keel records, prompts,
   credentials, or private source material to Tugling.
-
-### Material UI evidence handoff
-
-For material UI work in `apps/web`, `packages/ui`, or the UI catalogue, follow
-[Keel's UI evidence workflow](docs/engineering/ui-design-workflow.md). Before a
-completion handoff or showing a user-facing material rendered proposal or
-prototype (including one built in a scratch directory), run `make ui-handoff`
-with the current immutable packet, actual native check receipts, and actual
-fresh-context independent review. Material work includes rendered structure,
-styling, interactions, states, and domain meaning. This applies in fresh threads
-without another `$setup-ui` request; it is project routing, not automatic Pstack
-invocation. Missing, stale, failed, or unresolved evidence blocks a verified UI
-handoff. Report blockers honestly; do not invent evidence or bypass the gate.
-Status updates remain possible. Mechanical or non-UI changes use focused checks
-unless they affect these UI contracts. The normal `make verify` gate is
-unchanged.

@@ -25,6 +25,8 @@
         "scripts/d1-migration-safety.ts",
         ".tugling/d1-migrations.json",
         ".codex/skills/keel-d1-safety/SKILL.md",
+        ".codex/skills/keel-d1-safety/references/migration.md",
+        ".codex/skills/keel-d1-safety/references/quota.md",
         "AGENTS.md",
         ".github/workflows/post-merge.yml",
         "scripts/lint-typecheck.mjs",
@@ -56,6 +58,8 @@
       "sources": [
         "scripts/pilot_native.py",
         "scripts/test_tugling_pilot.py",
+        "scripts/ui-evidence.py",
+        "scripts/ui-native.py",
         "scripts/ci-case-timings.py",
         "scripts/test_linux_test_run.py",
         "scripts/linux-test-run.py",

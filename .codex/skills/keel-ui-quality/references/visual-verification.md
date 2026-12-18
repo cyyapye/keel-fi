@@ -83,9 +83,10 @@ capture or application defect. Capture failure diagnostics when they help
 explain an assertion; do not make routine image dumps the correctness gate.
 
 Run the required broad verification after the source and visual review settle.
-`make verify` remains the local gate. Its functional mode does not claim a
-canonical pixel pass; publication requires the exact-revision CI gate with
-canonical comparisons. Report both boundaries explicitly.
+For material UI, collect `make verify` through `make ui-evidence-checks` once.
+Its functional mode does not claim a canonical pixel pass; publication requires
+the exact-revision CI gate with canonical comparisons. Report both boundaries
+explicitly.
 
 Commit only expected canonical images. Never commit test results, actual or diff
 images, traces, Playwright reports, downloaded CI artifacts or real data.

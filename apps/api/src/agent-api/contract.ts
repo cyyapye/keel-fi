@@ -15,6 +15,8 @@ export const marksQuery = z.strictObject({
   baselineId: id,
   after: id.optional(),
 });
+export const debtAssumptionRule =
+  "Set assumeNoDebt only with explicit owner permission for this scenario. Missing reviewed debt is unknown. Recorded debt still applies.";
 export const previewInput = z.strictObject({
   through: date,
   targets: z
@@ -28,7 +30,7 @@ export const previewInput = z.strictObject({
     .max(10_000_000_000_000)
     .optional(),
   immediateCashOutflowMinor: amount.max(10_000_000_000_000).optional(),
-  assumeNoDebt: z.boolean().optional(),
+  assumeNoDebt: z.boolean().describe(debtAssumptionRule).optional(),
 });
 export type PreviewInput = z.infer<typeof previewInput>;
 export const goalRow = z.object({

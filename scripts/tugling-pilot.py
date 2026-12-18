@@ -55,7 +55,7 @@ def validate_source(source, revision):
 def require_unfiltered_environment():
     blocked = {
         "TEST_ARGS", "E2E_ARGS", "PNPM", "COMPOSE", "SCENARIO", "NODE_OPTIONS", "NODE_PATH", "BASH_ENV", "ENV",
-        "MAKEOVERRIDES", "MFLAGS", "MAKEFILES", "MAKEFLAGS",
+        "MAKE", "MAKE_COMMAND", "GNUMAKEFLAGS", "MAKEOVERRIDES", "MFLAGS", "MAKEFILES", "MAKEFLAGS",
         "npm_config_argv", "npm_config_node_options", "KEEL_LOCAL_SCENARIO",
         "KEEL_E2E_ISOLATED", "KEEL_LOCAL_PERSIST_TO", "E2E_PERSIST_TO",
         "KEEL_BROWSER_LANE",

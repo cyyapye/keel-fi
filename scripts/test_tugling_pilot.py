@@ -27,6 +27,8 @@ def load(name, filename):
 
 pilot = load("pilot", "tugling-pilot.py")
 native = load("native", "pilot_native.py")
+ui_source = load("ui_source", "ui-evidence.py")
+ui_native = load("ui_native", "ui-native.py")
 
 
 class SourceBoundaryTests(unittest.TestCase):
@@ -45,6 +47,26 @@ class SourceBoundaryTests(unittest.TestCase):
 
     def git(self, *args):
         return pilot.git(self.root, *args)
+
+    def test_ui_checkout_pins_committed_helpers_without_replacing_local_work(self):
+        design = self.root / ui_source.DESIGN
+        design.parent.mkdir(parents=True)
+        design.write_text("# reviewed")
+        self.git("add", ".")
+        self.git("-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.invalid", "commit", "-qm", "reviewed")
+        pin = self.git("rev-parse", "HEAD").decode().strip()
+        design.write_text("# local edits")
+        with tempfile.TemporaryDirectory() as parent:
+            dest = Path(parent).resolve() / "candidate"
+            ui_source.prepare(self.root, dest, pin)
+            self.assertEqual((dest / ui_source.DESIGN).read_text(), "# reviewed")
+            self.assertEqual(design.read_text(), "# local edits")
+            with self.assertRaisesRegex(ValueError, "reviewed revision"):
+                ui_source.prepare(self.root, dest, self.revision)
+            (dest / ui_source.DESIGN).write_text("# preserve")
+            with self.assertRaisesRegex(ValueError, "clean"):
+                ui_source.prepare(self.root, dest, pin)
+            self.assertEqual((dest / ui_source.DESIGN).read_text(), "# preserve")
 
     def test_rejects_nested_inherited_identity_before_execution(self):
         nested = self.root / "ignored"
@@ -97,6 +119,36 @@ class SourceBoundaryTests(unittest.TestCase):
 
 
 class NativeAccountingTests(unittest.TestCase):
+    def test_ui_handoff_requires_every_native_stage_and_expected_renderer(self):
+        file = "scripts/shared-ui-usage.test.ts"
+        inventory = {"vitest": [file + " :: usage"],
+                     "playwright": ["e2e/a.ts :: desktop :: view"], "exclusions": []}
+        unit = {"success": True, "testResults": [{"name": str(native.ROOT / file),
+                "assertionResults": [{"ancestorTitles": [], "title": "usage", "status": "passed"}]}]}
+        browser = {"config": {"metadata": {"screenshotMode": "functional"}}, "errors": [],
+                   "suites": [{"specs": [{"title": "view", "file": "a.ts", "tests": [
+                       {"projectName": "desktop", "expectedStatus": "passed", "status": "expected",
+                        "results": [{"status": "passed"}]}]}]}]}
+        with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout", new_callable=io.StringIO):
+            root = Path(tmp)
+            (root / "vitest.json").write_text(json.dumps(unit))
+            (root / "playwright.json").write_text(json.dumps(browser))
+            with self.assertRaises(FileNotFoundError):
+                ui_native.account(root, inventory, "functional")
+            (root / "lint").write_text("passed\n")
+            ui_native.account(root, inventory, "functional")
+            with self.assertRaisesRegex(ValueError, "renderer"):
+                ui_native.account(root, inventory, "canonical")
+            for data, runner, key in ((unit, "vitest", "testResults"), (browser, "playwright", "suites")):
+                report = root / (runner + ".json")
+                report.write_text(json.dumps({**data, key: []}))
+                with self.assertRaisesRegex(ValueError, "missing"):
+                    ui_native.account(root, inventory, "functional")
+                report.write_text(json.dumps(data))
+            (root / "playwright.json").write_text(json.dumps({**browser, "errors": ["teardown failed"]}))
+            with self.assertRaisesRegex(ValueError, "runner reported errors"):
+                ui_native.account(root, inventory, "functional")
+
     def test_partial_diagnostics_preserve_scope_and_reject_incomplete_or_failed_work(self):
         for mode in ("layout-draft", "unit-diagnostic"):
             with self.subTest(mode=mode):
@@ -163,7 +215,7 @@ class NativeAccountingTests(unittest.TestCase):
                         pilot.run_partial_native(contract, Path("/candidate"), mode)
 
     def test_rejects_selection_and_reporter_environment_overrides(self):
-        for name in ("TEST_ARGS", "E2E_ARGS", "MAKEFLAGS", "PNPM", "NODE_OPTIONS", "VITEST_MAX_THREADS", "PW_TEST_GREP", "PLAYWRIGHT_JSON_OUTPUT_FILE", "KEEL_BROWSER_LANE"):
+        for name in ("TEST_ARGS", "E2E_ARGS", "MAKE", "MAKE_COMMAND", "GNUMAKEFLAGS", "MAKEFLAGS", "PNPM", "NODE_OPTIONS", "VITEST_MAX_THREADS", "PW_TEST_GREP", "PLAYWRIGHT_JSON_OUTPUT_FILE", "KEEL_BROWSER_LANE"):
             with self.subTest(name=name), patch.dict(os.environ, {name: "narrowed"}):
                 with self.assertRaisesRegex(ValueError, name):
                     pilot.require_unfiltered_environment()

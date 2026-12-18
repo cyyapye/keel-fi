@@ -2165,6 +2165,7 @@
     "test_tugling_pilot.NativeAccountingTests.test_rejects_replacement_identity_duplicates_and_unexpected_success",
     "test_tugling_pilot.NativeAccountingTests.test_rejects_selection_and_reporter_environment_overrides",
     "test_tugling_pilot.NativeAccountingTests.test_unit_pdf_boundary_is_absent_owned_and_independent_of_ambient_images",
+    "test_tugling_pilot.NativeAccountingTests.test_ui_handoff_requires_every_native_stage_and_expected_renderer",
     "test_tugling_pilot.ResourceSamplerTests.test_120_process_scale_and_explicit_discovery_tracking_and_byte_bounds",
     "test_tugling_pilot.ResourceSamplerTests.test_attributes_only_owned_flow_ancestry_and_deltas",
     "test_tugling_pilot.ResourceSamplerTests.test_bounded_direct_reads_complete_short_reads_and_always_close",
@@ -2179,7 +2180,8 @@
     "test_tugling_pilot.SourceBoundaryTests.test_isolates_adjacent_python_imports",
     "test_tugling_pilot.SourceBoundaryTests.test_rejects_dirty_source_and_index_hiding_flags",
     "test_tugling_pilot.SourceBoundaryTests.test_rejects_nested_inherited_identity_before_execution",
-    "test_tugling_pilot.SourceBoundaryTests.test_rejects_symlink_and_wrong_revision"
+    "test_tugling_pilot.SourceBoundaryTests.test_rejects_symlink_and_wrong_revision",
+    "test_tugling_pilot.SourceBoundaryTests.test_ui_checkout_pins_committed_helpers_without_replacing_local_work"
   ],
   "exclusions": [
     {

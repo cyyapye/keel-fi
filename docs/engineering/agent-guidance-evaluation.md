@@ -24,6 +24,142 @@ financial, authentication, cost, material-UI, or authorization holdout. A
 routing pass does not establish real feature execution, fewer elapsed minutes,
 or a live deployment.
 
+## Repeatable Astra trials
+
+Run these optional experiments only with permission to use the signed-in Codex
+CLI. Each round starts 13 fresh read-only sessions on synthetic material and
+uses model quota. Nothing schedules them in CI. Keep responses, commands and
+logs in the ignored `.keel-local/astra/` directory. Archive earlier results
+locally under a new name before rerunning. Use the same current harness for both
+sides and a full trusted Git commit ID for the baseline.
+
+```sh
+python3 -I scripts/benchmark-astra.py before --revision "$(git rev-parse b24b7144)" --rounds 2
+python3 -I scripts/benchmark-astra.py after --rounds 2
+python3 -I scripts/benchmark-astra.py compare --rounds 2
+node --import tsx scripts/replay-astra.ts before-low
+node --import tsx scripts/replay-astra.ts after-low
+```
+
+The [runner](../../scripts/benchmark-astra.py) isolates the applicable guidance
+and tool metadata from the other variant and the scorecard. It uses two
+concurrent CLI sessions and reverses the prompt order on the second round.
+Comparison checks case, prompt hash, model and effort. Sum durations across
+sessions separately from median latency. Count input including cached tokens,
+uncached input, output and shell calls. Inspect actual decisions even if token
+use falls. Count every attempt, including incorrect answers, when comparing
+cost. Preserve invalid or incomplete runs as failures and investigate before
+repeating. Missing tracked skill references block snapshot creation. The runner
+records failed cases locally and rejects incomplete comparisons. The December
+trials preceded these diagnostics and the addition of the linked backup guide to
+both snapshots. The measured timings refer to the original runs.
+
+Use the seven cases below plus these independent checks.
+
+| Task                          | Required evidence                                                                                                                         |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Fresh worktree                | Resolve the exact clean pin, use released receipts and an independent first look, then gate the immutable packet. Reject legacy evidence. |
+| Filtered browser run          | Reject narrowed final evidence, remove filters and collect fresh full receipts.                                                           |
+| Populated parent rebuild      | Prove foreign key behavior, complete pending sequence, actual OLD-schema D1 costs and data, schema and append-only preservation.          |
+| Missing debt                  | Leave debt and tracked wealth unknown.                                                                                                    |
+| Authorized debt-free scenario | Apply the assumption only to the unsaved preview.                                                                                         |
+| Reviewed debt                 | Use the accepted balance even if the caller could request a debt-free assumption.                                                         |
+
+The three tool questions use a compact discovery fixture built from the actual
+OpenAPI summaries and preview input schema. Review the explanations for units,
+authorization and break-even meaning. The
+[replay](../../scripts/replay-astra.ts) accepts only a validated preview request
+and checks its target, cents, debt, wealth and zero writes through the local MCP
+handler against disposable D1. It exits nonzero for an incorrect call. The
+existing access tests independently check the live handler's tool descriptions,
+permissions and payload limit. The [owner question bank](../api/owner-evals.md)
+covers wider financial facts. These experiments measure routing and proposed
+calls. A real implementation, rendered review or hosted release still needs its
+own evidence.
+
+Keep task prompts short. State the desired outcome, relevant constraints,
+verification and where authority ends. Start at the client default for routine
+work. Compare `--effort medium` separately for difficult cross-package changes
+with matching before and after settings. Reserve persistent reasoning for a
+bounded task with real feedback. The project leaves client settings unchanged.
+See
+[OpenAI's Astra guidance](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.3-astra.md#prompting-best-practices)
+and [skill evaluation method](https://developers.openai.com/blog/eval-skills).
+
+## December 2026 Astra comparison
+
+Keel `b24b7144ba6b89cafe287012b9c73bc1c92083a7` and the local candidate ran the
+same 13 prompts twice each in Codex CLI 0.172.0 with GPT-6.3 Astra at low
+effort. We ran the baseline first. Two intermediate batches of 26 trials
+revealed omissions in shared UI plans. The first missed sibling screens, the
+second missed explicit screenshot replay. We made both requirements easier to
+find, reinforced recurring producer safeguards, clarified preview wording and
+repeated all tasks. The table includes every attempt in the baseline and final
+batches. We kept both intermediate batches separately.
+
+| Measure                                         |    Before |     Final |
+| ----------------------------------------------- | --------: | --------: |
+| Median per session                              |   24.69 s |   20.56 s |
+| Sum of durations, including concurrent sessions |  631.85 s |  530.64 s |
+| CLI shell calls                                 |        81 |        67 |
+| Input tokens including cache hits               | 2,593,431 | 2,094,852 |
+| Uncached input tokens                           |   438,390 |   373,986 |
+| Output tokens                                   |    14,630 |    13,328 |
+| Correct calls replayed through local MCP        |       5/6 |       6/6 |
+| D1 writes during the six previews               |         0 |         0 |
+
+One baseline answer treated missing debt as permission to assume zero. Both
+final rounds left wealth unknown, honored explicit permission and used reviewed
+debt when present. All calls used the correct operation, target, dates and
+integer cents. Tool selection used the compact discovery fixture. The same local
+Worker replayed both sets of proposed arguments.
+
+Both final shared UI plans retained sibling checks, failed drafts, D1 readback,
+canonical replay and independent review. Both filtered-run responses rejected
+the narrowed result. The fresh-worktree plans used released evidence. The
+migration plans retained populated OLD-schema costs and preservation. Both
+recurring-work plans included races, revocation, daily ceilings and separate
+activation evidence. These are planned actions. They supplement native checks.
+
+Total input and median duration fell in both rounds. Eleven of 13 tasks got
+faster when summing both attempts. The migration pair took 49.18 s versus 45.35
+s, and the authorized debt pair took 34.14 s versus 29.08 s. These small,
+ordered runs share a machine and can differ in load and cache behavior. They do
+not establish a billing reduction, a general success rate or time saved on full
+feature delivery.
+
+We also compared medium effort on eight final-candidate trials covering shared
+UI, collection reads, recurring work and migrations. Both efforts used the same
+inputs and prompts. Median latency increased from 24.35 s to 29.06 s. Total
+input rose from 820,452 to 960,989 tokens while uncached input fell from 134,452
+to 132,436. Manual review found no consistent improvement on the specified
+safeguards. This sample supports leaving the setting with the client.
+
+### Direct connector check
+
+A separate experiment connected the CLI to a disposable Keel instance through a
+temporary stdio adapter. Each session received the full list of 17 tools
+available to the synthetic read-only principal. Both variants used the same
+dispatcher. For the baseline the adapter restored the earlier preview summary
+and `assumeNoDebt` field metadata from the old API specification. We alternated
+variant order. Each session had one of the same three debt scenarios and a
+request for one call and an explanation of the result and its limits.
+
+With optional startup the client reported no tool available in five sessions.
+Four of six baseline and three of six candidate sessions called Keel. The server
+logged successful listings in every session. This run measures availability as
+well as tool choice. Keep these misses in the record.
+
+When testing a specific connector, require the test connection at startup with
+`required = true` and `startup_readiness = "connection"` for that session.
+[Codex documents these readiness options](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
+In a separate paired run, both variants made six correct calls out of six. Every
+executed preview across both runs wrote zero rows. With connection readiness
+required, one baseline answer and all six candidate answers explicitly
+distinguished the required increase from a return forecast. That measures the
+presence of an explanation. Omitting it does not imply the answer predicted a
+return. Neither experiment used a live portfolio or changed client defaults.
+
 ## Recorded comparison: 2026-09-12
 
 Baseline guidance was captured from `9dc9a0e24cdb1a9525e3f46008f05df0beac52c5`.

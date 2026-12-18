@@ -53,11 +53,10 @@ state names with the images. Report functional and canonical pixel results
 separately. Follow visual-verification.md for baseline changes and the material
 handoff gate. Do not regenerate a baseline to hide a failed assertion.
 
-Run
-`make ui-review-prepare BRIEF=/absolute/brief.json OUT=/absolute/new-packet`.
-See [the workflow guide](../../../../docs/engineering/ui-design-workflow.md) for
-the brief shape. The helper copies evidence and binds it to the current source;
-it does not render screenshots, execute checks or decide design quality.
+Use the
+[released commands](../../../../docs/engineering/ui-design-workflow.md#released-project-native-handoff)
+to collect native checks once and prepare the immutable packet. The helper binds
+supplied evidence to source. It cannot establish design quality.
 
 ## 5. Challenge the rendered result independently
 
@@ -83,7 +82,7 @@ cross-context repetition. For a disputed finding, retain it and explain the
 evidence; do not silently change the review to acceptable. Material ambiguity
 requires resolution. Capture changed states again and request a fresh review.
 
-Run `make ui-review-check PACKET=/absolute/packet REVIEW=/absolute/review.json`.
+Check the review and run the final gate using the released commands above.
 `REVIEW_COMPLETE` means only that the response covers the unchanged evidence and
 reports no open issues. It cannot authenticate independence, human approval,
 native test success or release readiness. Retain the actual reviewer

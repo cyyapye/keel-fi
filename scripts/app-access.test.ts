@@ -726,9 +726,41 @@ it("requires rotation opt-in, attributes goal writes and isolates a foreign hous
       env,
     );
     expect(tools.status).toBe(200);
-    expect(
-      new TextEncoder().encode(await tools.text()).byteLength,
-    ).toBeLessThan(32 * 1024);
+    const discovery = await tools.text();
+    expect(new TextEncoder().encode(discovery).byteLength).toBeLessThan(
+      32 * 1024,
+    );
+    const preview = z
+      .object({
+        result: z.object({
+          tools: z.array(
+            z.object({
+              name: z.string(),
+              description: z.string(),
+              inputSchema: z.unknown(),
+            }),
+          ),
+        }),
+      })
+      .parse(JSON.parse(discovery))
+      .result.tools.find((tool) => tool.name === "previewOutlook");
+    expect(preview?.description).toMatch(
+      /integer USD cents.*break-even.*explicit owner permission/i,
+    );
+    expect(preview?.inputSchema).toMatchObject({
+      $defs: {
+        Preview: {
+          properties: {
+            assumeNoDebt: {
+              type: "boolean",
+              description: expect.stringMatching(
+                /explicit owner permission.*unknown.*recorded debt/i,
+              ),
+            },
+          },
+        },
+      },
+    });
     const target = {
       name: "Synthetic delegated target",
       metric: "net_worth",
