@@ -136,7 +136,10 @@ def run(item, snapshot_dir, out, effort):
                         if not isinstance(item["text"], str):
                             raise ValueError
                         result["answer"] = item["text"]
-                elif last in ("error", "turn.failed"):
+                elif last == "error":
+                    # A transient stream error can precede a successful retry.
+                    result["lastStreamError"] = str(row.get("message", last))[:500]
+                elif last == "turn.failed":
                     result.setdefault("error", str(row.get("error", row.get("message", last)))[:500])
             except (ValueError, KeyError, TypeError):
                 result.setdefault("error", "Malformed CLI output")
