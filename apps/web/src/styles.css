@@ -10056,8 +10056,9 @@ h1,
   margin: 20px 0;
 }
 
+.holding-valuation-editor :is(input, button),
 .holding-distributions :is(input, button) {
-  scroll-margin-block: 8px;
+  scroll-margin-block: var(--space-2);
 }
 .holding-form-fieldset {
   border: 0;

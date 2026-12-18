@@ -19,7 +19,7 @@ import { queued } from "./queued-recipes.mjs";
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const documents = {
   holdingDetail: [
-    "47a564b7310b904f128e2a1faa8bebdd7f7dfcaaf442b212aec7cde3e90b564a",
+    "f1714963d36bf7dc5cb8692cb742155510e10f234ff892a25fbafdacdd1d936e",
   ],
   scenarios: [
     "16f609854a3ea3907320a8848682b6002af41a6a56445762026b6e069fe52ab3",
