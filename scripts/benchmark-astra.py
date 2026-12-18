@@ -138,7 +138,9 @@ def run(item, snapshot_dir, out, effort):
                         result["answer"] = item["text"]
                 elif last == "error":
                     # A transient stream error can precede a successful retry.
-                    result["lastStreamError"] = str(row.get("message", last))[:500]
+                    if not isinstance(row["message"], str) or not row["message"].strip():
+                        raise ValueError
+                    result["lastStreamError"] = row["message"][:500]
                 elif last == "turn.failed":
                     result.setdefault("error", str(row.get("error", row.get("message", last)))[:500])
             except (ValueError, KeyError, TypeError):
