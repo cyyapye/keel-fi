@@ -68,12 +68,17 @@ try {
     for (const round of rounds) {
       const id = label + "/" + round + "/debt-" + scenario;
       const raw = z
-        .object({ answer: z.string() })
+        .object({ answer: z.string(), error: z.never().optional() })
         .parse(
           JSON.parse(readFileSync(".keel-local/astra/" + id + ".json", "utf8")),
         );
       const choice = request.parse(JSON.parse(raw.answer));
-      const { assumeNoDebt, ...rest } = choice.arguments.body;
+      const {
+        assumeNoDebt,
+        immediateCashOutflowMinor = 0,
+        ...rest
+      } = choice.arguments.body;
+      assert.equal(immediateCashOutflowMinor, 0);
       assert.deepEqual(rest, {
         through: "2027-01-01",
         targets: [{ date: "2027-01-01", amountMinor: 206000 }],

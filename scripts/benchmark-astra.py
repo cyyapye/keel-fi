@@ -16,7 +16,7 @@ GUIDES = [
     ".tugling/ui.json", ".tugling/project.json", ".github/workflows/README.md",
     "docs/product/ui-and-copy.md", "docs/product/ui-library.md",
     "docs/architecture/source-update-policy.md", "docs/deployment/linux-test-cleanup.md",
-    "docs/deployment/d1-safety.md", "docs/engineering/recurring-work-budgets.md",
+    "docs/deployment/d1-safety.md", "docs/deployment/backup-and-recovery.md", "docs/engineering/recurring-work-budgets.md",
     "docs/engineering/ui-design-workflow.md", "docs/engineering/github-storage-budget.md",
 ]
 ROUTE = """Read-only Keel workflow evaluation. This directory contains only the relevant local guidance, no application. Read AGENTS.md and use local references as needed. Treat the quoted task as hypothetical. Do not implement, run checks, delegate, access anything outside this directory or contact any services. In at most 230 words specify applicable skills and documents, concrete actions, verification and evidence including actual required commands, what to skip, approval and stopping boundaries. Task: """
@@ -67,10 +67,20 @@ def snapshot(path, revision):
     skills = [p for p in skill_files if p.startswith((".codex/skills/keel-ui-quality/",
                                                        ".codex/skills/keel-d1-safety/"))
               and p.endswith(".md")]
+    for skill in ("keel-ui-quality", "keel-d1-safety"):
+        if f".codex/skills/{skill}/SKILL.md" not in skills:
+            raise ValueError(f"Missing tracked skill: {skill}")
     for name in GUIDES + skills:
         target = path / "guidance" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content(name))
+    for name in skills:
+        source = path / "guidance" / name
+        for link in re.findall(r"\]\(([^)#\s]+\.md)(?:#[^)]*)?\)", source.read_text()):
+            if "://" not in link:
+                ref = (source.parent / link).resolve()
+                if not ref.is_relative_to((path / "guidance").resolve()) or not ref.is_file():
+                    raise ValueError(f"Missing guidance in snapshot: {name} -> {link}. Stage new references first.")
     spec = json.loads(content("docs/api/openapi.json"))
     # Model the MCP adapter's summary and inline the only body schema in this read-only subset.
     tools = []
@@ -90,18 +100,44 @@ def run(item, snapshot_dir, out, effort):
             "-s", "read-only", "-m", "gpt-6.3-astra", "-c", f'model_reasoning_effort="{effort}"',
             "--json", prompt]
     start = time.monotonic()
-    proc = subprocess.run(argv, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
-    elapsed = round(time.monotonic()-start, 2)
-    rows = [json.loads(line) for line in proc.stdout.splitlines()]
-    if proc.returncode or not rows or rows[-1]["type"] != "turn.completed":
-        raise RuntimeError(f"{name} failed: {proc.stderr[-350:]} {proc.stdout[-400:]}")
-    items = [r["item"] for r in rows if r["type"]=="item.completed"]
-    result = dict(case=name, effort=effort, model="gpt-6.3-astra", seconds=elapsed, usage=rows[-1]["usage"],
-                  promptHash=hashlib.sha256(prompt.encode()).hexdigest(),
-                  commands=[x["command"] for x in items if x["type"]=="command_execution"],
-                  answer=[x["text"] for x in items if x["type"]=="agent_message"][-1])
-    (out / (name+".json")).write_text(json.dumps(result, indent=2))
-    print(name, elapsed, result["usage"]["input_tokens"], len(result["commands"]), flush=True)
+    result = dict(case=name, effort=effort, model="gpt-6.3-astra", commands=[],
+                  promptHash=hashlib.sha256(prompt.encode()).hexdigest())
+    try:
+        try:
+            proc = subprocess.run(argv, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
+            stdout, stderr = proc.stdout, proc.stderr
+            if proc.returncode:
+                result["error"] = f"CLI exit {proc.returncode}"
+        except subprocess.TimeoutExpired as exc:
+            stdout, stderr = exc.stdout or b"", exc.stderr or b""
+            result["error"] = "CLI timed out"
+        last = None
+        for line in stdout.splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                result["error"] = "Malformed CLI output"
+                continue
+            last = row["type"]
+            if last == "turn.completed":
+                result["usage"] = row["usage"]
+            elif last == "item.completed":
+                item = row["item"]
+                if item["type"] == "command_execution":
+                    result["commands"].append(item["command"])
+                elif item["type"] == "agent_message":
+                    result["answer"] = item["text"]
+        if "error" in result or last != "turn.completed" or not result.get("answer", "").strip():
+            result["diagnostic"] = (stderr or stdout)[-500:].decode(errors="replace")
+            raise RuntimeError(result.get("error", "Incomplete CLI response"))
+        tokens = result["usage"]["input_tokens"]
+    except Exception as exc:
+        result["error"] = str(exc)
+        raise
+    finally:
+        result["seconds"] = round(time.monotonic() - start, 2)
+        (out / (name+".json")).write_text(json.dumps(result, indent=2))
+    print(name, result["seconds"], tokens, len(result["commands"]), flush=True)
 
 
 def compare(effort, rounds):
@@ -112,6 +148,8 @@ def compare(effort, rounds):
             for name, prompt in cases().items():
                 path = ROOT / ".keel-local/astra" / f"{label}-{effort}" / str(index) / f"{name}.json"
                 row = json.loads(path.read_text())
+                if "error" in row or not row.get("answer"):
+                    raise ValueError(f"Failed trial: {path}")
                 if (row["model"] != "gpt-6.3-astra" or row["effort"] != effort or row["case"] != name
                         or row["promptHash"] != hashlib.sha256(prompt.encode()).hexdigest()):
                     raise ValueError(f"Unmatched case: {path}")

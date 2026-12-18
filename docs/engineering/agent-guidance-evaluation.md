@@ -49,7 +49,10 @@ sessions separately from median latency. Count input including cached tokens,
 uncached input, output and shell calls. Inspect actual decisions even if token
 use falls. Count every attempt, including incorrect answers, when comparing
 cost. Preserve invalid or incomplete runs as failures and investigate before
-repeating.
+repeating. Missing tracked skill references block snapshot creation. The runner
+records failed cases locally and rejects incomplete comparisons. The December
+trials preceded these diagnostics and the addition of the linked backup guide to
+both snapshots. The measured timings refer to the original runs.
 
 Use the seven cases below plus these independent checks.
 

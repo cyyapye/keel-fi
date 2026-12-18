@@ -215,7 +215,7 @@ class NativeAccountingTests(unittest.TestCase):
                         pilot.run_partial_native(contract, Path("/candidate"), mode)
 
     def test_rejects_selection_and_reporter_environment_overrides(self):
-        for name in ("TEST_ARGS", "E2E_ARGS", "MAKEFLAGS", "PNPM", "NODE_OPTIONS", "VITEST_MAX_THREADS", "PW_TEST_GREP", "PLAYWRIGHT_JSON_OUTPUT_FILE", "KEEL_BROWSER_LANE"):
+        for name in ("TEST_ARGS", "E2E_ARGS", "MAKE", "MAKE_COMMAND", "GNUMAKEFLAGS", "MAKEFLAGS", "PNPM", "NODE_OPTIONS", "VITEST_MAX_THREADS", "PW_TEST_GREP", "PLAYWRIGHT_JSON_OUTPUT_FILE", "KEEL_BROWSER_LANE"):
             with self.subTest(name=name), patch.dict(os.environ, {name: "narrowed"}):
                 with self.assertRaisesRegex(ValueError, name):
                     pilot.require_unfiltered_environment()
