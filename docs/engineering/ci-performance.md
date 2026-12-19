@@ -113,7 +113,7 @@ verification and redeployment path.
 Playwright, local selection and the independent receipt checkers. An edit to an
 existing spec runs both projects for that spec on isolated mocks. Stateful tests
 run the entire affected lane to preserve ordering, account history and readback.
-The catalogue on the plan host is independently selectable because its
+The separate catalogue lane is independently selectable because its
 [mock fixture](../../e2e/api-mocked-test.ts) blocks unhandled API traffic. The
 existing browser budget, worker cap, platform exclusions, exact case accounting
 and canonical pixel comparisons apply to selected hosted checks. Local

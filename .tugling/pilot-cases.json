@@ -2174,6 +2174,7 @@
     "test_tugling_pilot.NativeAccountingTests.test_rejects_replacement_identity_duplicates_and_unexpected_success",
     "test_tugling_pilot.NativeAccountingTests.test_rejects_selection_and_reporter_environment_overrides",
     "test_tugling_pilot.NativeAccountingTests.test_unit_pdf_boundary_is_absent_owned_and_independent_of_ambient_images",
+    "test_tugling_pilot.NativeAccountingTests.test_ui_evidence_survives_a_nonblocking_child_pipe",
     "test_tugling_pilot.NativeAccountingTests.test_ui_handoff_requires_every_native_stage_and_expected_renderer",
     "test_tugling_pilot.ResourceSamplerTests.test_120_process_scale_and_explicit_discovery_tracking_and_byte_bounds",
     "test_tugling_pilot.ResourceSamplerTests.test_attributes_only_owned_flow_ancestry_and_deltas",

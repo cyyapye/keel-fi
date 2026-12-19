@@ -53,8 +53,14 @@ def main():
     with tempfile.TemporaryDirectory(prefix="keel-ui-checks-") as work:
         start = time.monotonic()
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
-        subprocess.run(["make", "verify"], check=True, cwd=ROOT,
-                       env={**os.environ, "KEEL_UI_REPORTS": str(Path(work).resolve())})
+        try:
+            subprocess.run(["make", "verify"], check=True, cwd=ROOT,
+                           env={**os.environ, "KEEL_UI_REPORTS": str(Path(work).resolve())})
+        finally:
+            # Children share the helper's pipe flags. A nonblocking pipe can
+            # truncate a complete case inventory once it exceeds the buffer.
+            for stream in (sys.stdout, sys.stderr):
+                os.set_blocking(stream.fileno(), True)
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         print(f"make verify elapsed seconds={time.monotonic() - start:.2f}, "
               f"child CPU seconds={after.ru_utime - before.ru_utime + after.ru_stime - before.ru_stime:.2f}")

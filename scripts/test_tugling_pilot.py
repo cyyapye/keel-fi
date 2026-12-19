@@ -1,5 +1,6 @@
 """Synthetic native-runner and pre-execution source boundary holdouts."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import importlib.util
 import io
@@ -119,6 +120,21 @@ class SourceBoundaryTests(unittest.TestCase):
 
 
 class NativeAccountingTests(unittest.TestCase):
+    def test_ui_evidence_survives_a_nonblocking_child_pipe(self):
+        payload = "verified case\n" * 32_768
+        read_fd, write_fd = os.pipe()
+        with os.fdopen(read_fd) as reader, ThreadPoolExecutor(max_workers=1) as pool:
+            received = pool.submit(reader.read)
+            with os.fdopen(write_fd, "w") as writer, patch("sys.stdout", writer):
+                def verify(*args, **kwargs):
+                    os.set_blocking(write_fd, False)
+
+                with (patch.dict(os.environ, {}, clear=True),
+                      patch.object(ui_native.subprocess, "run", side_effect=verify),
+                      patch.object(ui_native, "account", side_effect=lambda *_: print(payload, end=""))):
+                    ui_native.main()
+            self.assertTrue(received.result().endswith(payload))
+
     def test_ui_handoff_requires_every_native_stage_and_expected_renderer(self):
         file = "scripts/shared-ui-usage.test.ts"
         inventory = {"vitest": [file + " :: usage"],
