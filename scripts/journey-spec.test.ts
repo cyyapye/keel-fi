@@ -1,4 +1,7 @@
-import { discoveryGroups } from "../e2e/ui-catalogue/discovery-routes";
+import {
+  discoveryGroups,
+  searchJourneys,
+} from "../e2e/ui-catalogue/discovery-routes";
 import thumbnails from "../e2e/ui-catalogue/journey-thumbnails/routes.json";
 import { buildJourneyComponentIndex } from "./journey-component-index";
 import {
@@ -265,4 +268,34 @@ it("covers all areas with bounded source-backed task paths and safe stable IDs",
   expect(renderer).not.toMatch(
     /fetch\(|navigator\.clipboard|localStorage|window\.open|<form/,
   );
+});
+
+it("finds each former area and alternative journey by its search terms", () => {
+  function results(query: string) {
+    return searchJourneys(query).groups.flatMap((group) =>
+      [...group.steps, ...group.alternatives].map((step) => step.id),
+    );
+  }
+  for (const [id, title] of areas) {
+    const expected = taskJourneys
+      .filter((journey) => journey.areas.includes(id))
+      .map((journey) => journey.steps[0]!.id);
+    if (id === "overview" || id === "holdings") expected.unshift("portfolio");
+    if (id === "holdings") expected.push("closing-price", "holdings-total");
+    if (id === "watch") expected.push("closing-price-watch");
+    expect(expected.length).toBeGreaterThan(0);
+    expect(results(title), title).toEqual(expect.arrayContaining(expected));
+  }
+  for (const [query, entries] of [
+    ["Evidence Inbox", ["evidence-review"]],
+    ["Forecast History", ["planning-history"]],
+    ["Company ownership journey", ["portfolio"]],
+    ["Valuation sources", ["closing-price"]],
+    ["Reconcile holdings", ["holdings-total"]],
+    ["IPO filing to first close", ["closing-price-watch"]],
+    ["Legal entities", ["source-updates-entities"]],
+    ["Sources", ["source-updates-sources"]],
+  ] as const) {
+    expect(results(query), query).toEqual(expect.arrayContaining([...entries]));
+  }
 });

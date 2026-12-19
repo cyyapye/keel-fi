@@ -30,7 +30,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v9
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10
 
 defaults:
   run:
@@ -361,7 +361,9 @@ jobs:
             pnpm install --frozen-lockfile
           fi
       - name: Install Chromium for canonical web coverage
-        if: steps.scope.outputs.profile == 'web'
+        if:
+          steps.scope.outputs.profile == 'web' || steps.scope.outputs.profile ==
+          'browser-tests' || steps.scope.outputs.profile == 'catalogue'
         run: pnpm exec playwright install --with-deps chromium
       - name: Prepare locked dependencies, Chromium and disposable runtime
         if: steps.scope.outputs.profile == 'full'
@@ -370,7 +372,8 @@ jobs:
       - name: Check dedicated CI browser ports before expensive verification
         if:
           steps.scope.outputs.profile == 'full' || steps.scope.outputs.profile
-          == 'web'
+          == 'web' || steps.scope.outputs.profile == 'browser-tests' ||
+          steps.scope.outputs.profile == 'catalogue'
         run: |
           node --import tsx --input-type=module <<'JS'
           import { readFileSync } from "node:fs";
@@ -446,10 +449,10 @@ jobs:
           case "$PROFILE" in
             parallel) [[ "$COMPLETE" == parallel-v2.* && -z "$SCOPED" ]] ;;
             full) [[ -n "$COMPLETE" && -z "$SCOPED" ]] ;;
-            docs|tests|web) [[ -z "$COMPLETE" && "$SCOPED" == impact-v1.* ]] ;;
+            docs|tests|web|browser-tests|catalogue) [[ -z "$COMPLETE" && "$SCOPED" == impact-v1.* ]] ;;
             *) exit 1 ;;
           esac
-          if [[ "$PROFILE" == docs || "$PROFILE" == tests ]]; then
+          if [[ "$PROFILE" == docs || "$PROFILE" == tests || "$PROFILE" == browser-tests ]]; then
             echo 'decision=unchanged' >> "$GITHUB_OUTPUT"
           else
             echo 'decision=deploy' >> "$GITHUB_OUTPUT"

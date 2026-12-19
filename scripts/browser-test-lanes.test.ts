@@ -151,7 +151,7 @@ describe("browser test lanes", () => {
         "stateful-development": BROWSER_TEST_LANES["stateful-development"],
         "stateful-a": [
           ...BROWSER_TEST_LANES["stateful-a"],
-          BROWSER_TEST_LANES.mocked[0],
+          BROWSER_TEST_LANES.mocked[0]!,
         ],
         "stateful-b": BROWSER_TEST_LANES["stateful-b"],
       }),

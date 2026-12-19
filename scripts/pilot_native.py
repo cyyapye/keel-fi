@@ -520,7 +520,7 @@ def browser_manifest():
     ], cwd=ROOT, text=True))
 
 
-def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None):
+def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, selection=None):
     if manifest is None:
         manifest = browser_manifest()
     lanes, execution, schedule = manifest["lanes"], manifest["execution"], manifest["schedule"]
@@ -532,6 +532,19 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None):
         plan = load_module("ci-shards")
         projects = plan.BROWSER_GROUPS[shard]
         inventory = plan.browser_shards(inventory, lanes)[shard]
+    if selection is not None:
+        if shard or not selection or not set(selection) <= set(lanes):
+            raise ValueError("invalid scoped browser lanes")
+        projects = dict.fromkeys(selection)
+        for lane, files in selection.items():
+            if not files or not set(files) <= set(lanes[lane]):
+                raise ValueError("invalid scoped browser files")
+            # validateMockedBrowserSpecs also enforces API isolation for
+            # the catalogue served by the production cash/plan host.
+            isolated = lane == "stateful-a" and files == ["ui-catalogue.visual.spec.ts"]
+            if execution[lane]["server"] != "mocked" and files != lanes[lane] and not isolated:
+                raise ValueError("partial stateful browser lane")
+        lanes = selection
     required = tuple(projects)
     # External dependencies only reserve worker slots on a single VM.
     external = set(BROWSER_LANES) - set(required)
@@ -558,7 +571,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None):
         signal.signal(name, interrupt)
     original_failure = None
     try:
-        if shard == "mocked":
+        if shard == "mocked" or (selection and all(execution[lane]["server"] == "mocked" for lane in required)):
             if any(execution[lane]["server"] != "mocked" for lane in required):
                 raise ValueError("stateful lane cannot use a mock-only host")
             remove_browser_profiles()
@@ -581,6 +594,8 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None):
             command = ["node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
                        "--forbid-only", "--update-snapshots=none", "--reporter=list,json",
                        f"--output={results / lane}"]
+            if selection and lanes[lane] != manifest["lanes"][lane]:
+                command.extend("/e2e/" + re.escape(file) + "$" for file in lanes[lane])
             if projects[lane]:
                 command.append("--project=" + projects[lane])
             signal_state["registering"] = True
@@ -593,8 +608,14 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None):
                 raise SystemExit(128 + signal_state["pending"])
             started.add(lane)
 
-        for lane in ready_browser_lanes(started, completed, schedule):
-            start_lane(lane)
+        def launch_ready():
+            # Omitting intermediate lanes can make both ends of a worker
+            # chain ready together. Count reserved slots until cleanup ends.
+            available = BROWSER_MAX_ACTIVE_WORKERS - len(started - completed)
+            for lane in ready_browser_lanes(started, completed, schedule)[:available]:
+                start_lane(lane)
+
+        launch_ready()
         while len(completed) < len(BROWSER_LANES):
             finished = []
             for lane in BROWSER_LANES:
@@ -615,8 +636,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None):
                 release_browser_lane(lane, processes, execution)
                 reports[lane] = report
                 completed.add(lane)
-            for lane in ready_browser_lanes(started, completed, schedule):
-                start_lane(lane)
+            launch_ready()
             if not finished and active_browser_workers(processes, execution) == 0:
                 raise ValueError("browser lane schedule cannot make progress")
             if len(completed) < len(BROWSER_LANES):
@@ -1175,6 +1195,14 @@ def run_suite(runner, *, record_timings=False, shard=None):
         log_timings("playwright", playwright_observations(report), inventory, shard=shard)
 
 
+def prepare_artifacts():
+    load_module("tugling-pilot").require_unfiltered_environment()
+    ARTIFACTS.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if ARTIFACTS.resolve() != ARTIFACTS or any((ARTIFACTS / name).is_symlink() for name in (".lease", "browser-results", "vitest.json", "vitest-main.json", "vitest-preflight.json",
+                                                                                   "vitest-preflight-proof.json", "vitest-preflight-used.json", "playwright.json")):
+        raise ValueError("native artifact ownership must not follow symlinks")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1192,11 +1220,7 @@ def main():
                 or os.environ.get("GITHUB_ACTIONS") != "true" or sys.platform != "linux"
                 or os.environ.get("KEEL_SCREENSHOT_MODE") != "canonical"):
             raise ValueError("invalid hosted shard invocation")
-    load_module("tugling-pilot").require_unfiltered_environment()
-    ARTIFACTS.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if ARTIFACTS.resolve() != ARTIFACTS or any((ARTIFACTS / name).is_symlink() for name in (".lease", "browser-results", "vitest.json", "vitest-main.json", "vitest-preflight.json",
-                                                                                   "vitest-preflight-proof.json", "vitest-preflight-used.json", "playwright.json")):
-        raise ValueError("native artifact ownership must not follow symlinks")
+    prepare_artifacts()
     # One report slot per runner, scoped to this checkout; never replace a
     # report still owned by another active verification process.
     with native_lease(native_lease_name(args.runner)):

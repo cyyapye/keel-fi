@@ -188,13 +188,34 @@ def closed_rootful_socket(path, owner_uid):
     raise ValueError("Rootful Docker socket is still accepting connections")
 
 
-def bootstrap_dependencies(*, shell_only=False):
-    # The index download is independent of the locked workspace and browser
-    # downloads. Join both before installing or replacing any system packages.
+# Ubuntu 24.04 x64 Chromium + tools from the locked Playwright. Keep this
+# fixed list out of workspace command output passed to sudo. Playwright checks
+# the completed install against its own dependency set before any test runs.
+CHROMIUM_PACKAGES = (
+    "xvfb", "fonts-noto-color-emoji", "fonts-unifont", "libfontconfig1", "libfreetype6",
+    "xfonts-cyrillic", "xfonts-scalable", "fonts-liberation", "fonts-ipafont-gothic",
+    "fonts-wqy-zenhei", "fonts-tlwg-loma-otf", "fonts-freefont-ttf",
+    "libasound2t64", "libatk-bridge2.0-0t64", "libatk1.0-0t64", "libatspi2.0-0t64",
+    "libcairo2", "libcups2t64", "libdbus-1-3", "libdrm2", "libgbm1", "libglib2.0-0t64",
+    "libnspr4", "libnss3", "libpango-1.0-0", "libx11-6", "libxcb1", "libxcomposite1",
+    "libxdamage1", "libxext6", "libxfixes3", "libxkbcommon0", "libxrandr2",
+)
+ROOTLESS_PACKAGES = ("uidmap", "dbus-user-session", "slirp4netns", "apparmor")
+
+
+def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True):
+    # One apt transaction overlaps the frozen install and browser download.
+    # No Docker service changes until both branches have completed.
+    target = ("bootstrap-shell-ci" if shell_only else "bootstrap-ci") if browser else "bootstrap-workspace-ci"
+    packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ())
     with ThreadPoolExecutor(max_workers=1) as worker:
-        tools = worker.submit(run, "make", "bootstrap-shell-ci" if shell_only else "bootstrap-ci")
-        run("sudo", "apt-get", "update", "-qq")
+        tools = worker.submit(run, "make", target)
+        if packages:
+            run("sudo", "apt-get", "update", "-qq")
+            run("sudo", "apt-get", "install", "-y", "--no-install-recommends", *packages)
         tools.result()
+    if browser:
+        run("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run")
 
 
 def disable_rootful_docker():
@@ -227,32 +248,16 @@ def main(*, tests_only=False):
         if group not in (*plan["UNIT_GROUPS"], *plan["BROWSER_GROUPS"], "quality"):
             raise ValueError("unexpected test host")
         disable_rootful_docker()
-        if group in plan["BROWSER_GROUPS"] or group in ("units", "checks"):
-            # Playwright refreshes apt itself. Download the browser binaries
-            # while it installs system libraries and the canonical fonts.
-            run("make", "bootstrap-workspace-ci")
-            shell = ["--only-shell"] if group in ("units", "checks", "mocked", "positions") else []
-            with ThreadPoolExecutor(max_workers=1) as worker:
-                tools = worker.submit(run, "pnpm", "exec", "playwright", "install", *shell, "chromium")
-                run("pnpm", "exec", "playwright", "install-deps", "chromium")
-                tools.result()
-        else:
-            run("make", "bootstrap-workspace-ci")
+        bootstrap_dependencies(
+            browser=group in plan["BROWSER_GROUPS"] or group in ("units", "checks"),
+            shell_only=group in ("units", "checks", "mocked", "positions"))
         if group in plan["UNIT_GROUPS"]:
             cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
             with environment_file.open("a") as handle:
                 print(f"{NODE_CACHE_VARIABLE}={cache}", file=handle)
         return
     deadlines = os.environ.get("GROUP") == "deadlines"
-    if deadlines:
-        with ThreadPoolExecutor(max_workers=1) as worker:
-            tools = worker.submit(run, "make", "bootstrap-workspace-ci")
-            run("sudo", "apt-get", "update", "-qq")
-            tools.result()
-    else:
-        bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf")
-    run("sudo", "apt-get", "install", "-y", "--no-install-recommends",
-        "uidmap", "dbus-user-session", "slirp4netns", "apparmor")
+    bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines)
     version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True)
     extras = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "docker-ce-rootless-extras"],
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
@@ -308,8 +313,6 @@ def main(*, tests_only=False):
         'import { assertSandboxEngine } from "./scripts/pdf-sandbox.ts"; '
         'assertSandboxEngine(JSON.parse(execFileSync("docker", '
         '["info", "--format", "{{json .}}"], {encoding:"utf8"})));')
-    if not deadlines:
-        run("pnpm", "exec", "playwright", "install-deps", "chromium")
     os.environ[NODE_CACHE_VARIABLE] = str(prepare_unit_compile_cache(
         Path(__file__).resolve().parent.parent / ".tugling/local/pilot"))
     with environment_file.open("a") as handle:

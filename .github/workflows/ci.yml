@@ -127,13 +127,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
-          HOME: ${{ runner.workspace }}
+          HOME: ${{ runner.temp }}
       - name: Schedule independent runners for complete verification
         id: partition
         env:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v9
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10
         run: |
           set -euo pipefail
           if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&

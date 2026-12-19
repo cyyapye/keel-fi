@@ -9,7 +9,7 @@ import {
 } from "@keel/ui";
 import { useState } from "react";
 import { DiscoveryJourney, type JourneyStep } from "./discovery-journey";
-import { discoveryGroups, type DiscoveryRoute } from "./discovery-routes";
+import { searchJourneys, type DiscoveryRoute } from "./discovery-routes";
 import { startIpoWalkthrough } from "./ipo-watch-journey";
 import { referenceHref } from "./component-references";
 import thumbnailFiles from "./journey-thumbnails/routes.json";
@@ -41,43 +41,7 @@ export function JourneyDiscovery() {
         (value ? "?" + new URLSearchParams({ q: value }).toString() : ""),
     );
   }
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const phrase = terms.join(" ");
-  const matches = (value: string) =>
-    terms.every((term) => value.toLowerCase().includes(term));
-  const groups = discoveryGroups
-    .map((group) => {
-      const include = (step: DiscoveryRoute) =>
-        matches(
-          [
-            group.title,
-            group.detail,
-            step.label,
-            step.screen,
-            step.subject,
-            step.kind,
-            step.status,
-            ...step.aliases,
-          ].join(" "),
-        );
-      // Generic scope text can match sibling screens. Prefer the exact step label.
-      const allSteps = [...group.steps, ...(group.alternatives ?? [])];
-      const exact = allSteps.some((step) => matches(step.label));
-      const proposal = allSteps.every((step) => step.status === "Proposal");
-      const filter = (step: DiscoveryRoute) =>
-        !terms.length ||
-        (exact
-          ? matches(step.label) ||
-            step.aliases.some((alias) => alias.toLowerCase() === phrase)
-          : include(step));
-      return {
-        ...group,
-        proposal,
-        steps: group.steps.filter(filter),
-        alternatives: group.alternatives?.filter(filter) ?? [],
-      };
-    })
-    .filter((group) => group.steps.length || group.alternatives.length);
+  const { groups, searching } = searchJourneys(query);
   return (
     <div className="journey-discovery">
       <div className="discovery-search">
@@ -88,7 +52,7 @@ export function JourneyDiscovery() {
           value={query}
           onValueChange={search}
           resultLabel={
-            terms.length
+            searching
               ? groups.length +
                 " " +
                 (groups.length === 1 ? "journey" : "journeys")
@@ -104,13 +68,13 @@ export function JourneyDiscovery() {
             proposal={group.proposal}
             steps={group.steps.map((step) => thumbnail(step, group.proposal))}
           />
-          {group.title === "IPO listing" && !terms.length && (
+          {group.title === "IPO listing" && !searching && (
             <TextLink href="#journeys/closing-price">
               Start from Holdings
             </TextLink>
           )}
           {group.alternatives.length > 0 &&
-            (terms.length ? (
+            (searching ? (
               <DiscoveryJourney
                 alternatives
                 title="Other views and branches"

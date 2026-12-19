@@ -19,8 +19,15 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v9"
-SCOPES = ("docs", "tests", "web")
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10"
+SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue")
+CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
+CATALOGUE_SPECS = ["e2e/ui-catalogue.visual.spec.ts", "e2e/ui-catalogue-pricing.visual.spec.ts"]
+CATALOGUE_CHECKS = sorted(f"scripts/{name}.test.ts" for name in (
+    "browser-test-lanes", "eslint-keel-ui", "journey-spec", "lint-ui-css",
+    "shared-ui-usage", "test-layering", "ui-guide"))
+BROWSER_SPEC = re.compile(r"e2e/([\w.-]+\.spec\.ts)(?:-snapshots/[\w.-]+\.png)?", re.ASCII)
+BROWSER_CHECKS = ["scripts/browser-test-lanes.test.ts", "scripts/test-layering.test.ts"]
 WEB_DOCS = {"docs/engineering/ui-style-debt.md", "docs/product/ui-library.md",
             "docs/product/ui-and-copy.md"}
 WEB_PATH = re.compile(
@@ -41,7 +48,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "7600a28641fbdec0d730c2c6b795e8e91a711daab22d587a2a803150ba3df3f5"
+PARTITION = "a72bd90556038ec5a0730a1784a153d5fa908bc312328153beaa2110573cab96"
 
 
 def require(condition, reason):
@@ -98,6 +105,18 @@ def partition(revision):
                    entry.split("\t", 1)[1] not in (REGISTRY, "scripts/ci-impact.py", "scripts/journey-spec.test.ts")])
 
 
+# The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
+# potential runtime importers and browser consumers outside those views.
+# Shared TS fixture data (cash, watch and burn) are deliberately not views.
+CATALOGUE_PARTITION = "7f49f321ad53552b70fdddadba4bd8daea71580be987f97ebf58f79f73230e46"
+
+
+def catalogue_partition(revision):
+    data = git("ls-tree", "-r", "-z", revision, "--", "apps/web/src", "packages/ui/src", "e2e")
+    return digest([entry for entry in data.decode().split("\0")
+                   if entry and not CATALOGUE_VIEW.fullmatch(entry.split("\t", 1)[1])])
+
+
 def registered(revision):
     inventory = json.loads(git("show", revision + ":" + REGISTRY))
     require(inventory["schema_version"] == 1, "unreviewed inventory")
@@ -121,6 +140,35 @@ def checked_inventory(base, revision, paths):
     return {case.split(" :: ")[0] for case in current["vitest"]}
 
 
+def browser_selection(paths, registry):
+    # A stateful server can observe earlier writes from other files or
+    # projects. The two mock servers reject real API requests and use a
+    # separate browser context per case, so only those allow file selection.
+    owners = json.loads((SCRIPTS / "browser-test-files.json").read_bytes())
+    files = [file for lane in owners.values() for file in lane]
+    registered_files = {case.partition(" :: ")[0] for case in registry["playwright"]}
+    require(len(set(files)) == len(files) and {"e2e/" + f for f in files} == registered_files,
+            "unregistered or duplicate browser owner")
+    changed = set()
+    for path in paths:
+        match = BROWSER_SPEC.fullmatch(path)
+        require(match and match[1] in files, "unowned browser input")
+        changed.add(match[1])
+    require(changed, "empty browser scope")
+    result = {}
+    for lane, names in owners.items():
+        affected = [file for file in names if file in changed]
+        if affected:
+            isolated = lane in ("mocked", "mocked-development") or affected == ["ui-catalogue.visual.spec.ts"]
+            result[lane] = affected if isolated else names
+    return result
+
+
+def selected_cases(selection, registry):
+    files = {"e2e/" + name for names in selection.values() for name in names}
+    return [case for case in registry["playwright"] if case.partition(" :: ")[0] in files]
+
+
 def classify(changes, base, revision):
     paths = set(changes)
     require(paths, "empty diff")
@@ -141,6 +189,15 @@ def classify(changes, base, revision):
             and not any(p.endswith(".d.ts") for p in paths), "worker or declarations changed")
     require(partition(revision) == PARTITION, "web dependency review has changed")
     files = checked_inventory(base, revision, paths)
+    if all(changes[p] == "M" and BROWSER_SPEC.fullmatch(p) for p in paths):
+        browser_selection(paths, registered(revision))
+        require(set(BROWSER_CHECKS) <= files, "missing browser checks")
+        return "browser-tests", BROWSER_CHECKS
+    if (all(changes[p] == "M" and CATALOGUE_VIEW.fullmatch(p) for p in paths)
+            and catalogue_partition(revision) == CATALOGUE_PARTITION):
+        browser_selection(CATALOGUE_SPECS, registered(revision))
+        require(set(CATALOGUE_CHECKS) <= files, "missing catalogue checks")
+        return "catalogue", CATALOGUE_CHECKS
     require(WEB_CONSUMERS <= files, "missing consumer")
     selected = WEB_CONSUMERS | {p for p in files if p.startswith(WEB_ROOTS)}
     require(all(p in selected for p in paths if p.endswith((".test.ts", ".test.tsx"))),
@@ -217,6 +274,9 @@ def coverage(plan):
     selected = set(plan["tests"])
     units = [i for i in registry["vitest"] if i.split(" :: ")[0] in selected]
     browsers = registry["playwright"] if plan["profile"] == "web" else []
+    if plan["profile"] in ("browser-tests", "catalogue"):
+        paths = CATALOGUE_SPECS if plan["profile"] == "catalogue" else plan["changes"]
+        browsers = selected_cases(browser_selection(paths, registry), registry)
     return units, browsers
 
 
@@ -235,7 +295,7 @@ def validate(evidence, plan, baseline):
     require(type(elapsed) is int and 0 < elapsed <= 900_000, "verification deadline")
     browser = evidence["browser_ms"]
     require(type(browser) is int and (0 < browser <= min(300_000, elapsed)
-            if plan["profile"] == "web" else browser == 0), "browser deadline")
+            if plan["profile"] in ("web", "browser-tests", "catalogue") else browser == 0), "browser deadline")
     require(digest(evidence) == digest(dict(expected, elapsed_ms=elapsed, browser_ms=browser)),
             "scope, revision, attempt or coverage mismatch")
 
@@ -244,10 +304,24 @@ def command(*args, timeout=300):
     subprocess.run(args, cwd=ROOT, check=True, timeout=timeout)
 
 
-def browser_gate():
+def scoped_browsers(paths):
+    # This process produces only a report. It cannot issue a full receipt.
+    native = runpy.run_path(str(SCRIPTS / "pilot_native.py"))
+    native["prepare_artifacts"]()
+    registry = json.loads((ROOT / REGISTRY).read_bytes())
+    selection = browser_selection(paths, registry)
+    with native["native_lease"]("playwright"):
+        output = native["ARTIFACTS"] / "playwright.json"
+        native["prepare_report"](output)
+        native["run_browser_lanes"](output, prepared=True, selection=selection)
+
+
+def browser_gate(paths=None, *, canonical=True):
     started = time.monotonic()
     # Allow the native signal handler to tear down its process groups.
-    process = subprocess.Popen([sys.executable, "-I", "scripts/pilot_native.py", "playwright-prepared"], cwd=ROOT)
+    args = (["scripts/ci-impact.py", "browsers", *paths] if paths is not None
+            else ["scripts/pilot_native.py", "playwright-prepared"])
+    process = subprocess.Popen([sys.executable, "-I", *args], cwd=ROOT)
     try:
         require(process.wait(timeout=300) == 0, "browser failure")
     finally:
@@ -257,12 +331,44 @@ def browser_gate():
     elapsed = int((time.monotonic() - started) * 1000) + 1
     require(elapsed <= 300_000, "browser deadline")
     report = json.loads((ROOT / ".tugling/local/pilot/playwright.json").read_bytes())
-    require(report["lanes"] and all(lane["config"]["metadata"]["screenshotMode"] == "canonical"
-                                   for lane in report["lanes"]), "noncanonical browser result")
+    require(report["lanes"] and not report["errors"], "missing or failed browser report")
+    if canonical:
+        require(all(lane["config"]["metadata"]["screenshotMode"] == "canonical"
+                    for lane in report["lanes"]), "noncanonical browser result")
     return elapsed
 
 
-def execute(plan):
+def verify_browser_edits(paths, registry, *, canonical, catalogue=False):
+    selection = browser_selection(paths, registry)
+    expected = selected_cases(selection, registry)
+    native = runpy.run_path(str(SCRIPTS / "pilot_native.py"))
+    native["load_module"]("tugling-pilot").require_unfiltered_environment()
+    sources = [p for p in paths if p.endswith(".ts")]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        seed = None
+        if any(lane.startswith("stateful-") for lane in selection):
+            seed = pool.submit(command, sys.executable, "-I", "scripts/pilot_native.py", "migration-seed")
+        if catalogue:
+            command("make", "lint-typecheck", timeout=600)
+        elif sources:
+            lint = pool.submit(command, "node_modules/.bin/eslint", "--max-warnings=0", *sources)
+            command("node_modules/.bin/tsc", "--noEmit", "-p", "tsconfig.json")
+            lint.result()
+        if set(selection) != {"stateful-development"}:
+            command("pnpm", "--filter", "@keel/web", "build")
+        if seed:
+            seed.result()
+            command(sys.executable, "-I", "scripts/pilot_native.py", "browser-fixture")
+    elapsed = browser_gate(paths, canonical=canonical)
+    report = json.loads((native["ARTIFACTS"] / "playwright.json").read_bytes())
+    require([lane["id"] for lane in report["lanes"]] == list(selection), "wrong browser lanes")
+    native["compare_cases"]("playwright", native["playwright_cases"](report), {
+        "playwright": expected, "exclusions": [e for e in registry["exclusions"] if e["id"] in expected]})
+    print(f"Verified {len(expected)} registered browser cases in {elapsed} ms across {', '.join(selection)}")
+    return elapsed
+
+
+def execute(plan, *, canonical=True):
     native = runpy.run_path(str(SCRIPTS / "pilot_native.py"))
     checks = runpy.run_path(str(SCRIPTS / "ci-draft-checks.py"))
     native["load_module"]("tugling-pilot").require_unfiltered_environment()
@@ -292,6 +398,12 @@ def execute(plan):
         require(test(tests) == expected, "wrong test inventory")
         return 0
 
+    if plan["profile"] in ("browser-tests", "catalogue"):
+        require(test(tests) == expected, "wrong browser checks")
+        catalogue = plan["profile"] == "catalogue"
+        paths = CATALOGUE_SPECS if catalogue else plan["changes"]
+        return verify_browser_edits(paths, registered(plan["revision"]), canonical=canonical, catalogue=catalogue)
+
     require(plan["profile"] == "web", "unknown verification profile")
     strict = set(native["STRICT_VITEST_FILES"])
     observed = test([file for file in tests if file in strict])
@@ -312,8 +424,13 @@ def execute(plan):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("partition", "select", "run", "check"))
+    parser.add_argument("mode", choices=("partition", "select", "run", "check", "browsers"))
+    parser.add_argument("paths", nargs="*")
     args = parser.parse_args()
+    if args.mode == "browsers":
+        scoped_browsers(args.paths)
+        return
+    require(not args.paths, "unexpected path arguments")
     if args.mode == "partition":
         # This early hint only authorizes MORE work. Native admission still
         # independently requires a verified baseline before narrowing scope.

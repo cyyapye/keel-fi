@@ -140,7 +140,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             provision.assert_not_called()
         # A successful package-index refresh cannot hide a failed browser
         # download, and a successful workspace install cannot hide stale apt.
-        for failing in ("make", "sudo"):
+        for failing in ("make", "sudo", "pnpm"):
             def fail_one(command, *args):
                 if command == failing:
                     raise subprocess.CalledProcessError(1, command)
@@ -148,6 +148,26 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.subTest(failing=failing), patch.object(setup, "run", side_effect=fail_one):
                 with self.assertRaises(subprocess.CalledProcessError):
                     setup.bootstrap_dependencies()
+
+        for browser, rootless, shell, target in (
+            (True, True, True, "bootstrap-shell-ci"),
+            (False, True, False, "bootstrap-workspace-ci"),
+            (True, False, False, "bootstrap-ci"),
+            (False, False, False, "bootstrap-workspace-ci"),
+        ):
+            with self.subTest(target=target, rootless=rootless), patch.object(setup, "run") as install:
+                setup.bootstrap_dependencies(browser=browser, rootless=rootless, shell_only=shell)
+                install.assert_any_call("make", target)
+                commands = [call.args for call in install.call_args_list]
+                apt = [cmd for cmd in commands if cmd[:2] == ("sudo", "apt-get")]
+                self.assertEqual([cmd[2] for cmd in apt], ["update", "install"] if browser or rootless else [])
+                if apt:
+                    self.assertEqual("fonts-liberation" in apt[-1], browser)
+                    self.assertEqual("uidmap" in apt[-1], rootless)
+                if browser:
+                    self.assertEqual(commands[-1], ("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run"))
+                else:
+                    self.assertFalse(any("playwright" in cmd for cmd in commands))
 
     def test_preserves_subordinate_ranges_and_allocates_only_unused_ids(self):
         self.assertEqual(setup.subordinate_options("runner", 1001, "runner:100000:65536\n", "1001:200000:65536\n"), [])
@@ -319,6 +339,44 @@ class ImpactTests(unittest.TestCase):
                          "packages/domain/src/unregistered.test.ts"):
                 with self.subTest(path=path), self.assertRaises(ValueError):
                     impact.classify({test: "M", path: "M"}, base, "other")
+
+    def test_browser_edits_bind_real_history_and_isolated_mocks_to_exact_cases(self):
+        registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
+        isolated = "e2e/company-names.visual.spec.ts"
+        source = "e2e/public-source-updates.spec.ts"
+        image = source + "-snapshots/public-source-automatic-chromium-linux.png"
+        with (patch.object(impact, "registered", return_value=registry),
+              patch.object(impact, "partition", return_value=impact.PARTITION)):
+            profile, tests = impact.classify({isolated: "M", image: "M"}, "base", "head")
+            self.assertEqual(profile, "browser-tests")
+            selection = impact.browser_selection([isolated, image], registry)
+            self.assertEqual(selection["mocked"], [isolated.removeprefix("e2e/")])
+            self.assertEqual(set(selection), {"mocked", "stateful-source"})
+            self.assertIn("provider-session.spec.ts", selection["stateful-source"])
+            plan = dict(profile=profile, changes=[isolated, image], tests=tests, revision="head")
+            _, cases = impact.coverage(plan)
+            self.assertEqual({case.split(" :: ")[1] for case in cases}, {"mobile-chromium", "chromium"})
+            receipt = dict(impact.manifest(plan, "77/2"), elapsed_ms=2000, browser_ms=1500)
+            impact.validate(receipt, plan, "77/2")
+            with self.assertRaises(ValueError):
+                impact.validate(receipt, dict(plan, changes=[image]), "77/2")
+            for path in ("e2e/api-mocked-test.ts", "apps/web/src/App.tsx", impact.REGISTRY):
+                self.assertEqual(impact.classify({isolated: "M", path: "M"}, "base", "head")[0], "web")
+            view = {"e2e/ui-catalogue/journey-discovery.tsx": "M"}
+            with patch.object(impact, "catalogue_partition", return_value=impact.CATALOGUE_PARTITION):
+                profile, tests = impact.classify(view, "base", "head")
+                self.assertEqual(profile, "catalogue")
+                _, cases = impact.coverage(dict(profile=profile, tests=tests, changes=list(view), revision="head"))
+                self.assertEqual({c.partition(" :: ")[0] for c in cases}, set(impact.CATALOGUE_SPECS))
+                shared = {"e2e/ui-catalogue/watch-evidence-reports.ts": "M"}
+                self.assertEqual(impact.classify(shared, "base", "head")[0], "web")
+            with patch.object(impact, "catalogue_partition", return_value="dependency drift"):
+                self.assertEqual(impact.classify(view, "base", "head")[0], "web")
+            with self.assertRaises(ValueError):
+                impact.classify({"e2e/unassigned.spec.ts": "M"}, "base", "head")
+            with self.assertRaises(ValueError):
+                impact.browser_selection([isolated], dict(registry, playwright=[
+                    c for c in registry["playwright"] if not c.startswith(isolated)]))
 
     def test_scope_cannot_hide_a_missing_case_or_reuse_a_receipt(self):
         spec = "e2e/overview-links.visual.spec.ts"

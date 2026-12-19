@@ -43,12 +43,14 @@ seconds. Missing or ambiguous history, a failed or pending deployment, a prior
 scoped run, an API failure, merge groups, manual dispatch and changes outside
 the reviewed boundaries use full verification.
 
-| Change                                                                 | Required work                                                                                                                                                                                                                  | Preview on main |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
-| Listed, existing prose documents                                       | Public-data scan and formatting                                                                                                                                                                                                | Unchanged       |
-| Registered workspace TypeScript tests                                  | Public-data scan, formatting, project typechecks, typed lint and exact cases in edited files. Additions require matching inventory entries.                                                                                    | Unchanged       |
-| Web application, UI library and catalogue within the reviewed boundary | Public-data scan, formatting, full lint and typechecks, web and shared UI tests, reviewed cross-project consumers including real D1 costs, workspace builds, migration replay and synthetic seed, every canonical browser case | Deploy          |
-| All other changes                                                      | Complete native suite                                                                                                                                                                                                          | Deploy          |
+| Change                                                                             | Required work                                                                                                                                                                                                                  | Preview on main |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| Listed, existing prose documents                                                   | Public-data scan and formatting                                                                                                                                                                                                | Unchanged       |
+| Registered workspace TypeScript tests                                              | Public-data scan, formatting, project typechecks, typed lint and exact cases in edited files. Additions require matching inventory entries.                                                                                    | Unchanged       |
+| Existing browser specs or their existing image references only                     | Public-data scan, formatting, lane and coverage tests, typed lint and typecheck for changed specs, required web build and D1 setup, canonical browser cases for isolated mocks or complete affected stateful lanes             | Unchanged       |
+| Existing standalone catalogue views and styles only                                | Public-data scan, formatting, full lint and typechecks, guide and usage tests, web build, migration and seed, both catalogue specs on desktop and mobile                                                                       | Deploy          |
+| Other web application, UI library and catalogue edits within the reviewed boundary | Public-data scan, formatting, full lint and typechecks, web and shared UI tests, reviewed cross-project consumers including real D1 costs, workspace builds, migration replay and synthetic seed, every canonical browser case | Deploy          |
+| All other changes                                                                  | Complete native suite                                                                                                                                                                                                          | Deploy          |
 
 The web route keeps the 300-second browser limit. It omits the isolated PDF
 environment and unrelated server checks only when the reviewed source
@@ -230,11 +232,13 @@ architectures and root execution before provisioning. All hosts mask the
 preinstalled rootful daemon and refuse a remaining rootful socket. The
 workspace, tooling, mock, mobile catalogue and PDF capture hosts install the
 pinned headless shell. Browser hosts that launch provider Chrome install both
-Chromium builds. Test VMs overlap browser downloads and library installation
-after the locked workspace is ready. Only PDF hosts provision rootless Docker
-with a user systemd session and delegated cgroup-v2 controllers. Missing
-prerequisites fail the job. The helper never changes a developer or provider
-runtime registry.
+Chromium builds. Browser VMs overlap the locked workspace and browser downloads
+with a single apt transaction for the reviewed Ubuntu Chromium libraries, fonts
+and any rootless prerequisites. Playwright checks the resulting system
+dependencies with `install-deps chromium --dry-run`. A missing package fails
+verification. Only PDF hosts provision rootless Docker with a user systemd
+session and delegated cgroup-v2 controllers. Missing prerequisites fail the job.
+The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -243,10 +247,10 @@ call the native setup helper or consume its Docker daemon. See the
 [PDF sandbox runbook](../../docs/deployment/pdf-sandbox.md).
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v9` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
-seconds. Registered cases, canonical screenshot baselines and receipt checks
-remain unchanged. A local workflow test does not establish hosted compatibility.
+seconds. Canonical screenshot baselines and receipt checks remain required. A
+local workflow test does not establish hosted compatibility.
 
 Changing YAML does not revoke a persistent runner registration. Before public
 contributors can run workflows, remove both legacy repository registrations and

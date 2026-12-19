@@ -141,7 +141,15 @@ def main():
             # overrides into the unfiltered native suite.
             env = {k: v for k, v in os.environ.items() if k not in ("BASE", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES")}
             os.execvpe("make", ["make", "verify"], env)
-        run_feedback(plan, root)
+        if plan["profile"] in ("browser-tests", "catalogue"):
+            for key in ("BASE", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
+                os.environ.pop(key, None)
+            impact = runpy.run_path(str(root / "scripts/ci-impact.py"))
+            print("Local functional browser checks. Canonical screenshot comparisons require Linux CI.", flush=True)
+            impact["execute"](dict(profile=plan["profile"], tests=plan["test_files"], changes=plan["changed_files"],
+                                   revision=plan["merge_base"]), canonical=False)
+        else:
+            run_feedback(plan, root)
         if selector["local_plan"](base) != plan:
             raise ValueError("local inputs changed during verification")
         return

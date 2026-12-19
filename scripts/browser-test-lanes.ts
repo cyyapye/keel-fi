@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import browserTestFiles from "./browser-test-files.json" with { type: "json" };
 import { resolveDevPorts } from "./dev-ports";
 
 const ScreenshotModeSchema = z.enum(["functional", "canonical"]);
@@ -48,61 +49,9 @@ export function resolveScreenshotMode(input: {
   return mode;
 }
 
-export const BROWSER_TEST_LANES = {
-  mocked: [
-    "automatic-investment-review.visual.spec.ts",
-    "company-names.visual.spec.ts",
-    "holdings-detail.visual.spec.ts",
-    "holdings-import.visual.spec.ts",
-    "investment-history.visual.spec.ts",
-    "investment-review.visual.spec.ts",
-    "manual-holdings.visual.spec.ts",
-  ],
-  "mocked-development": [
-    "investment-holdings.visual.spec.ts",
-    "ui-catalogue-pricing.visual.spec.ts",
-  ],
-  "stateful-development": [
-    "app-recovery.visual.spec.ts",
-    "navigation.visual.spec.ts",
-    "portfolio-watch.visual.spec.ts",
-    "provider-portfolio-mac-agent.spec.ts",
-    "provider-reconnect-access.spec.ts",
-    "sydecar-session-renewal.spec.ts",
-  ],
-  // Keep the plan and cash fixtures independent of position and baseline
-  // writes. The overview layout above monitoring consumes those projections.
-  "stateful-a": [
-    "cash-accounts.visual.spec.ts",
-    "goals.visual.spec.ts",
-    "observed-cash-flow.visual.spec.ts",
-    "plan-actual-monitoring.visual.spec.ts",
-    "ui-catalogue.visual.spec.ts",
-  ],
-  "stateful-b": [
-    "app-access.spec.ts",
-    "cash-holdings.visual.spec.ts",
-    "legal-name-resolution.visual.spec.ts",
-    "purchase-details.visual.spec.ts",
-    "share-basis.spec.ts",
-    "legal-entities.visual.spec.ts",
-    "manual-holdings.spec.ts",
-    "obligations.visual.spec.ts",
-    "overview-links.visual.spec.ts",
-    "portfolio-baseline.visual.spec.ts",
-    "portfolio-dashboard.visual.spec.ts",
-    "position-links.visual.spec.ts",
-    "private-alpha.spec.ts",
-    "provider-browser-lifecycle.spec.ts",
-    "provider-legal-documents.spec.ts",
-  ],
-  "stateful-source": [
-    "agreement-security.visual.spec.ts",
-    "public-source-updates.spec.ts",
-    "provider-session.spec.ts",
-  ],
-  "stateful-carry": ["carry-distributions.spec.ts"],
-} as const satisfies Record<string, readonly string[]>;
+// Shared with the dependency-free receipt verifier. Plan/cash and position
+// writes need separate histories even when only one stateful spec changes.
+export const BROWSER_TEST_LANES = browserTestFiles;
 
 const DEVELOPMENT_ONLY_STATEFUL_SPECS = [
   "app-recovery.visual.spec.ts",

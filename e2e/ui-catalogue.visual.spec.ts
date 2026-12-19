@@ -3,7 +3,6 @@ import {
   reviewUpdatedCash,
 } from "./portfolio-baseline-parity";
 import { join } from "node:path";
-import { areas } from "./ui-catalogue/journey-spec";
 import thumbnails from "./ui-catalogue/journey-thumbnails/routes.json" with { type: "json" };
 import {
   clinicReport,
@@ -819,8 +818,9 @@ test("Journeys drill-in composition is an accessible navigation example", async 
 
 test("Journeys company amounts share a value column without a fake action", async ({
   page,
+  isMobile,
 }) => {
-  for (const width of [1053, 1440, 393]) {
+  for (const width of isMobile ? [393] : [1053, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/ui/#journeys/company");
     const rows = page.locator(".holding-position-rows > .record-row");
@@ -844,8 +844,9 @@ test("Journeys company amounts share a value column without a fake action", asyn
 
 test("Journeys navigation and reverse links remain legible at narrow widths", async ({
   page,
+  isMobile,
 }) => {
-  for (const width of [1440, 390, 320]) {
+  for (const width of isMobile ? [390, 320] : [1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/ui/#journeys/company");
     const nav = page.getByRole("navigation", { name: "Journey steps" });
@@ -1565,37 +1566,6 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
   expect(requests).toEqual([]);
 });
 
-test("every former area entry is reachable through journey search", async ({
-  page,
-}) => {
-  await page.goto("/ui/#journeys");
-  const search = page.getByRole("searchbox", { name: "Search journeys" });
-  for (const [id, title] of areas) {
-    const expected = taskJourneys
-      .filter((journey) => journey.areas.includes(id))
-      .map((journey) => journey.steps[0]!.id);
-    if (id === "overview" || id === "holdings") expected.unshift("portfolio");
-    if (id === "holdings") expected.push("closing-price", "holdings-total");
-    if (id === "watch") expected.push("closing-price-watch");
-    expect(expected.length).toBeGreaterThan(0);
-    await search.fill(title);
-    for (const step of expected) {
-      const thumbnail = page.locator(
-        `.discovery-step[href="#journeys/${step}"]`,
-      );
-      await thumbnail.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`#journeys/${step}$`));
-      await expect(
-        page
-          .getByRole("navigation", { name: "Breadcrumb" })
-          .getByRole("link", { name: "Journeys", exact: true }),
-      ).toBeVisible();
-      await page.goBack();
-      await expect(search).toHaveValue(title);
-    }
-  }
-});
-
 test("step strips indicate current location without redundant status copy", async ({
   page,
 }) => {
@@ -1952,23 +1922,18 @@ test("journey search finds former area entries and keeps consistent return links
   await expect(
     page.getByRole("heading", { name: "Browse by area", exact: true }),
   ).toHaveCount(0);
-  for (const [query, entries] of [
-    ["Evidence Inbox", ["evidence-review"]],
-    ["Forecast History", ["planning-history"]],
-    ["Company ownership journey", ["portfolio"]],
-    ["Valuation sources", ["closing-price"]],
-    ["Reconcile holdings", ["holdings-total"]],
-    ["IPO filing to first close", ["closing-price-watch"]],
-    ["Legal entities", ["source-updates-entities"]],
-    ["Sources", ["source-updates-sources"]],
-  ] as const) {
-    await search.fill(query);
-    for (const id of entries) {
-      await expect(
-        page.locator(`.discovery-step[href="#journeys/${id}"]`),
-      ).toBeVisible();
-    }
-  }
+  await search.fill("Holdings");
+  await page
+    .locator('.discovery-step[href="#journeys/portfolio"]')
+    .press("Enter");
+  await expect(page).toHaveURL(/#journeys\/portfolio$/);
+  await expect(
+    page
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .getByRole("link", { name: "Journeys", exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue("Holdings");
   for (const route of ["company", "planning-overview"]) {
     await page.goto(`/ui/#journeys/${route}`);
     // Let each destination finish moving focus before navigating back by keyboard.

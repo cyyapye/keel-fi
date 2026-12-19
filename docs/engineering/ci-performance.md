@@ -19,11 +19,11 @@ Both local change commands compare the current tree with the merge base of
 `origin/main`. Use `BASE=HEAD` for uncommitted work or `BASE=<revision>` for
 another baseline. Neither produces a merge or deployment receipt.
 
-| Command               | Scope                                                                                                                                                                                                                                                                                                |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make feedback`       | For mixed edits, scan public data, check formatting of supported changes, run typed lint on changed TypeScript and run edited Vitest files plus same-name sibling tests. Lists changes without a direct test. Omits project typechecks, indirect tests, builds, Python, browser and live PDF checks. |
-| `make verify-changed` | For [listed documents, modules and registered workspace tests](../../scripts/ci-draft-plan.py), run the selected checks, including affected TypeScript projects and the whole owning unit suite for module edits. Otherwise run `make verify`.                                                       |
-| `make verify`         | Overlap source checks and builds, unit/D1 tests and live PDF verification. Then run the complete browser inventory in isolated lanes.                                                                                                                                                                |
+| Command               | Scope                                                                                                                                                                                                                                                                                                                                               |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make feedback`       | For mixed edits, scan public data, check formatting of supported changes, run typed lint on changed TypeScript and run edited Vitest files plus same-name sibling tests. Lists changes without a direct test. Omits project typechecks, indirect tests, builds, Python, browser and live PDF checks.                                                |
+| `make verify-changed` | For [listed documents, modules and registered workspace tests](../../scripts/ci-draft-plan.py), run the selected checks, including affected TypeScript projects and the whole owning unit suite for module edits. Existing isolated browser spec and catalogue view edits also use the reviewed ownership rules below. Otherwise run `make verify`. |
+| `make verify`         | Overlap source checks and builds, unit/D1 tests and live PDF verification. Then run the complete browser inventory in isolated lanes.                                                                                                                                                                                                               |
 
 Same-repository drafts to `main` use the
 [base revision's policy](../../.github/workflows/README.md). The topic and
@@ -55,6 +55,34 @@ candidate tree with
 An outdated partition requires full checks. Do not refresh the fingerprint
 automatically. Manual dispatch remains the full verification and redeployment
 path.
+
+### Browser and catalogue ownership
+
+[Browser file ownership](../../scripts/browser-test-files.json) is shared by
+Playwright, local selection and the independent receipt checkers. An edit to an
+existing spec runs both projects for that spec on isolated mocks. Stateful tests
+run the entire affected lane to preserve ordering, account history and readback.
+The catalogue on the plan host is independently selectable because its
+[mock fixture](../../e2e/api-mocked-test.ts) blocks unhandled API traffic. The
+existing browser budget, worker cap, platform exclusions, exact case accounting
+and canonical pixel comparisons apply to selected hosted checks. Local
+`make verify-changed` uses the same file selection with functional checks. Only
+hosted selection supports existing reference image edits. Changing ownership or
+the test inventory precludes this shortcut.
+
+Changes confined to existing top-level catalogue TSX and CSS files exercise both
+catalogue specs, the web build, lint and typechecks, guide, usage, journey, lane
+and coverage checks. The separate catalogue asset is deployed on main. Shared
+TypeScript data also feeds cash, watch and burn tests and retains web coverage.
+Review all importers outside the isolated views before changing
+`CATALOGUE_PARTITION`. An importer change disables the narrower catalogue path.
+
+The search matcher now checks every former area and alias in Vitest. Both
+browser projects exercise keyboard and pointer navigation, history and focus.
+Desktop owns the 1053 and 1440 pixel layout checks. Mobile owns 320, 390 and 393
+pixels. Real API/D1 tests retain both quantity and price conversions and their
+immutable receipts. Mock tests concentrate on rejection, pending saves, keyboard
+order, draft recovery, proxy previews and clearing a basis.
 
 ### Local observations
 
