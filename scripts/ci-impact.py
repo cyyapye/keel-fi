@@ -355,7 +355,9 @@ def verify_browser_edits(paths, registry, *, canonical, catalogue=False):
             command("node_modules/.bin/tsc", "--noEmit", "-p", "tsconfig.json")
             lint.result()
         if set(selection) != {"stateful-development"}:
-            command("pnpm", "--filter", "@keel/web", "build")
+            # Match Makefile's local pin, including machines without global pnpm.
+            pnpm = ["pnpm"] if os.environ.get("GITHUB_ACTIONS") == "true" else ["npx", "--yes", "pnpm@11.9.0"]
+            command(*pnpm, "--filter", "@keel/web", "build")
         if seed:
             seed.result()
             command(sys.executable, "-I", "scripts/pilot_native.py", "browser-fixture")
