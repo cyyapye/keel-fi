@@ -28,7 +28,7 @@ INVENTORY = ROOT / ".tugling/pilot-cases.json"
 ARTIFACTS = ROOT / ".tugling/local/pilot"
 SHARED_MEMORY = Path("/dev/shm")
 PYTHON_SUITES = ("test_linux_test_run", "test_tugling_pilot", "test_pdf_sandbox_owner", "test_ci_diagnostics", "test_ci_verification", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test")
-BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "catalogue", "stateful-b", "stateful-source")
+BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source")
 BROWSER_MAX_ACTIVE_WORKERS = 4
 BROWSER_RUNTIME = ROOT / ".keel-local/e2e-lanes"
 BROWSER_SEED = ROOT / ".keel-local/pilot-browser-seed"
@@ -148,7 +148,7 @@ def validate_browser_execution(lanes, execution, schedule):
         "mocked": [],
         "mocked-development": ["stateful-development"],
         "stateful-development": [],
-        "catalogue": [],
+        "stateful-a": [],
         "stateful-b": [],
         "stateful-source": ["mocked"],
     }
@@ -159,7 +159,7 @@ def validate_browser_execution(lanes, execution, schedule):
         "mocked": ("mocked", "production"),
         "mocked-development": ("mocked", "production"),
         "stateful-development": ("stateful", "development"),
-        "catalogue": ("mocked", "production"),
+        "stateful-a": ("stateful", "production"),
         "stateful-b": ("stateful", "production"),
         "stateful-source": ("stateful", "production"),
     }

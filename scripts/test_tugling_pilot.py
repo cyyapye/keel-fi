@@ -296,7 +296,7 @@ class NativeAccountingTests(unittest.TestCase):
             "mocked": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31031, "apiPort": None},
             "mocked-development": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31034, "apiPort": None},
             "stateful-development": {"server": "stateful", "frontend": "development", "workers": 1, "webPort": 31035, "apiPort": 32035},
-            "catalogue": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31032, "apiPort": None},
+            "stateful-a": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31032, "apiPort": 32032},
             "stateful-b": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31033, "apiPort": 32033},
             "stateful-source": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31036, "apiPort": 32036},
         }
@@ -304,21 +304,20 @@ class NativeAccountingTests(unittest.TestCase):
             "mocked": [],
             "mocked-development": ["stateful-development"],
             "stateful-development": [],
-            "catalogue": [],
+            "stateful-a": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
         }
         self.assertEqual(
             native.validate_browser_execution(lanes, execution, schedule),
-            [31031, 31034, 31035, 32035, 31032, 31033, 32033, 31036, 32036],
+            [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31036, 32036],
         )
         for lane, field, value in (
             ("mocked", "workers", 2),
             ("mocked-development", "workers", 4),
             ("mocked-development", "frontend", "development"),
-            ("catalogue", "webPort", 40000),
-            ("stateful-b", "apiPort", 32035),
-            ("catalogue", "apiPort", 32032),
+            ("stateful-a", "webPort", 40000),
+            ("stateful-b", "apiPort", 32032),
             ("stateful-source", "frontend", "development"),
         ):
             invalid = {name: dict(config) for name, config in execution.items()}
@@ -330,7 +329,7 @@ class NativeAccountingTests(unittest.TestCase):
             {**schedule, "mocked-development": ["unknown"]},
             {**schedule, "mocked-development": ["mocked-development"]},
             {**schedule, "mocked": ["mocked-development"]},
-            {**schedule, "mocked-development": ["catalogue"]},
+            {**schedule, "mocked-development": ["stateful-a"]},
         )
         for invalid in invalid_schedules:
             with self.subTest(schedule=invalid), self.assertRaises(ValueError):
@@ -340,7 +339,7 @@ class NativeAccountingTests(unittest.TestCase):
             "mocked": [],
             "mocked-development": ["stateful-development"],
             "stateful-development": [],
-            "catalogue": [],
+            "stateful-a": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
         }
@@ -360,7 +359,7 @@ class NativeAccountingTests(unittest.TestCase):
         started = set()
         completed = set()
         initial = native.ready_browser_lanes(started, completed, schedule)
-        self.assertEqual(initial, ["mocked", "stateful-development", "catalogue", "stateful-b"])
+        self.assertEqual(initial, ["mocked", "stateful-development", "stateful-a", "stateful-b"])
         processes = {lane: Process() for lane in initial}
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
         started.update(initial)
@@ -705,7 +704,7 @@ class NativeAccountingTests(unittest.TestCase):
 
             playwright, port, server_group = start_playwright("sigint")
             runtime = root / ".keel-local" / "e2e-lanes"
-            (runtime / "stateful-source").mkdir(parents=True)
+            (runtime / "stateful-a").mkdir(parents=True)
             try:
                 native.cleanup_browser_processes([playwright])
                 wait_for(
@@ -764,7 +763,7 @@ class NativeAccountingTests(unittest.TestCase):
                 "mocked": {"server": "mocked"},
                 "mocked-development": {"server": "mocked"},
                 "stateful-development": {"server": "stateful"},
-                "catalogue": {"server": "mocked"},
+                "stateful-a": {"server": "stateful"},
                 "stateful-b": {"server": "stateful"},
                 "stateful-source": {"server": "stateful"},
             }
@@ -803,13 +802,13 @@ class NativeAccountingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "must exist"):
                     native.prepare_browser_profiles(execution, prepared=True)
                 run.assert_not_called()
-                for lane in ("mocked", "mocked-development", "catalogue"):
+                for lane in ("mocked", "mocked-development"):
                     self.assertEqual(list((runtime / lane).iterdir()), [])
-                for lane in ("stateful-development", "stateful-b", "stateful-source"):
+                for lane in ("stateful-development", "stateful-a", "stateful-b", "stateful-source"):
                     self.assertEqual(
                         (runtime / lane / "v3/d1/seed.sqlite").read_text(), "base synthetic"
                     )
-                (runtime / "stateful-source/v3/d1/seed.sqlite").write_text("changed")
+                (runtime / "stateful-a/v3/d1/seed.sqlite").write_text("changed")
                 self.assertEqual((canonical / "seed.sqlite").read_text(), "canonical synthetic")
                 self.assertEqual((runtime / "stateful-b/v3/d1/seed.sqlite").read_text(), "base synthetic")
 
@@ -868,7 +867,7 @@ class NativeAccountingTests(unittest.TestCase):
                     ["make", "db-verify-e2e"], cwd=repository, check=True
                 )
                 self.assertEqual(
-                    (runtime / "stateful-source" / "seed.sqlite").read_text(),
+                    (runtime / "stateful-a" / "seed.sqlite").read_text(),
                     "standalone",
                 )
 

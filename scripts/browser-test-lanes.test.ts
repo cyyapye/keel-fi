@@ -149,8 +149,8 @@ describe("browser test lanes", () => {
         mocked: BROWSER_TEST_LANES.mocked,
         "mocked-development": BROWSER_TEST_LANES["mocked-development"],
         "stateful-development": BROWSER_TEST_LANES["stateful-development"],
-        catalogue: [
-          ...BROWSER_TEST_LANES.catalogue,
+        "stateful-a": [
+          ...BROWSER_TEST_LANES["stateful-a"],
           BROWSER_TEST_LANES.mocked[0],
         ],
         "stateful-b": BROWSER_TEST_LANES["stateful-b"],
@@ -163,7 +163,7 @@ describe("browser test lanes", () => {
         "stateful-development": BROWSER_TEST_LANES[
           "stateful-development"
         ].filter((file) => file !== "portfolio-watch.visual.spec.ts"),
-        catalogue: BROWSER_TEST_LANES.catalogue,
+        "stateful-a": BROWSER_TEST_LANES["stateful-a"],
         "stateful-b": [
           ...BROWSER_TEST_LANES["stateful-b"],
           "portfolio-watch.visual.spec.ts",
@@ -215,14 +215,11 @@ describe("browser test lanes", () => {
       server: "stateful",
       workers: 1,
     });
-    expect(
-      resolveBrowserTestLane({ e2eDirectory: "e2e", lane: "catalogue" }),
-    ).toMatchObject({
-      frontend: "production",
-      server: "mocked",
-      workers: 1,
-    });
-    for (const lane of ["stateful-b", "stateful-source"] as const) {
+    for (const lane of [
+      "stateful-a",
+      "stateful-b",
+      "stateful-source",
+    ] as const) {
       expect(
         resolveBrowserTestLane({ e2eDirectory: "e2e", lane }),
       ).toMatchObject({

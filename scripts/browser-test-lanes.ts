@@ -70,14 +70,18 @@ export const BROWSER_TEST_LANES = {
     "provider-reconnect-access.spec.ts",
     "sydecar-session-renewal.spec.ts",
   ],
-  catalogue: ["ui-catalogue.visual.spec.ts"],
-  "stateful-b": [
-    "app-access.spec.ts",
+  // Keep the plan and cash fixtures independent of position and baseline
+  // writes. The overview layout above monitoring consumes those projections.
+  "stateful-a": [
     "cash-accounts.visual.spec.ts",
-    "cash-holdings.visual.spec.ts",
     "goals.visual.spec.ts",
     "observed-cash-flow.visual.spec.ts",
     "plan-actual-monitoring.visual.spec.ts",
+    "ui-catalogue.visual.spec.ts",
+  ],
+  "stateful-b": [
+    "app-access.spec.ts",
+    "cash-holdings.visual.spec.ts",
     "legal-name-resolution.visual.spec.ts",
     "purchase-details.visual.spec.ts",
     "share-basis.spec.ts",
@@ -137,10 +141,10 @@ export const BROWSER_TEST_EXECUTION = {
     webPort: 31_035 + portOffset,
     workers: 1,
   },
-  catalogue: {
-    apiPort: null,
+  "stateful-a": {
+    apiPort: 32_032 + portOffset,
     frontend: "production",
-    server: "mocked",
+    server: "stateful",
     webPort: 31_032 + portOffset,
     workers: 1,
   },
@@ -173,7 +177,7 @@ export const BROWSER_TEST_SCHEDULE = {
   mocked: [],
   "mocked-development": ["stateful-development"],
   "stateful-development": [],
-  catalogue: [],
+  "stateful-a": [],
   "stateful-b": [],
   // Reuse completed worker slots; never overlap more than four browsers.
   "stateful-source": ["mocked"],
@@ -253,14 +257,15 @@ export function discoverBrowserSpecFiles(directory: string): string[] {
 
 export function validateMockedBrowserSpecs(e2eDirectory: string): void {
   const mocked = new Set<string>([
-    ...BROWSER_TEST_LANES.catalogue,
+    // The catalogue uses the production server and rejects every unhandled API.
+    "ui-catalogue.visual.spec.ts",
     ...BROWSER_TEST_LANES.mocked,
     ...BROWSER_TEST_LANES["mocked-development"],
   ]);
   const productionServed = new Set<string>([
     ...BROWSER_TEST_LANES.mocked,
     ...BROWSER_TEST_LANES["mocked-development"],
-    ...BROWSER_TEST_LANES.catalogue,
+    ...BROWSER_TEST_LANES["stateful-a"],
     ...BROWSER_TEST_LANES["stateful-b"],
     ...BROWSER_TEST_LANES["stateful-source"],
   ]);
