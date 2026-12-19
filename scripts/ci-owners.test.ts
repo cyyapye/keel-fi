@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 import { expect, it } from "vitest";
@@ -72,9 +73,26 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
     "scripts/test-support/public-inventory-cost-worker.ts",
   ]);
   expect(migrations).toContain("packages/database/src/holding-imports.ts");
+  const draftModules = z
+    .array(z.string())
+    .parse(
+      JSON.parse(
+        execFileSync(
+          "python3",
+          [
+            "-I",
+            "-c",
+            'import json, runpy; print(json.dumps(sorted(runpy.run_path("scripts/ci-draft-plan.py")["MODULES"])))',
+          ],
+          { encoding: "utf8", timeout: 5000 },
+        ),
+      ),
+    );
+  expect(pdf).toContain("packages/domain/src/position-value.ts");
   expect(
     [...pdf].filter(
       (p) =>
+        draftModules.includes(p) ||
         api.includes(p) ||
         database.includes(p) ||
         p.startsWith("apps/web/") ||

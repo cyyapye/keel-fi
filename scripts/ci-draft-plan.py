@@ -37,12 +37,11 @@ MODULES = frozenset(
             "holding-history-summary", "investment-review-progress", "legal-entity-navigation",
             "portfolio-watch-format", "position-capital-summary", "position-performance-valuation",
         ),
+        # The PDF runtime also loads domain exports through the index barrel.
+        # ci-owners.test.ts checks the entire list against those imports.
         "packages/domain/src": (
-            "cash-balance-history", "exposure-read-model", "investment-details", "investment-events",
-            "investment-history", "investment-holdings-view", "investment-review", "legal-entities",
-            "plan-actual-monitoring", "portfolio-dashboard", "position-economics", "position-purchases",
-            "position-read-model", "position-value", "private-position-value-estimate", "purchase-notice",
-            "valuation-record",
+            "cash-balance-history", "exposure-read-model", "investment-history",
+            "investment-holdings-view", "plan-actual-monitoring", "portfolio-dashboard", "purchase-notice",
         ),
         "packages/ui/src/lib": ("money", "text-search"),
     }.items() for name in names

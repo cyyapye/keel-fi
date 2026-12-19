@@ -27,13 +27,14 @@ NO_DEPLOY = {"docs", "tests", "browser-tests"}
 OWNERS = json.loads((SCRIPTS / "ci-owners.json").read_bytes())
 API = {"apps/api/src/" + item + ".ts" for item in OWNERS["api"]}
 DATABASE = {"packages/database/src/" + item + ".ts" for item in OWNERS["database"]}
-BACKEND = API | DATABASE
+DOMAIN = {p for p in DRAFT["MODULES"] if p.startswith("packages/domain/src/")}
+BACKEND = API | DATABASE | DOMAIN
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "b63b12a6b74f4fa040a5675a31fcf389dea78f270f41b78c8c99c9889f98b167"
-SERVER_PARTITION = "4950b3fac2337a87a21fbd428a2dce26d83f12fcc84089ab76c427c4ae6781b2"
+APP_PARTITION = "97843e39a3fad720659f38c91eea01075d5f1d2b8cd2847e1a3655119bd2f81e"
+SERVER_PARTITION = "4425818533008ff3e31b9265ec1b19e704e3b39130fa49a41d916f05a74993f1"
 FEATURE_PARTITIONS = [
     "c178292a0699337f00a8c5389e1e589fbac0d88fbad56c10d9ad0de8ece83fd6",
     "243822fa502b32000eb82b7317f3988e25432702c959aa2e1d38583f1435bf11",
@@ -67,7 +68,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "269434509d907893d3db0964383eb46896f2b58ca1c431a73f7d0f3ed66c2769"
+PARTITION = "aaf139d737b162be5583c1130118811bcde6b2c3b1238a550d850a6047724ce5"
 
 
 def require(condition, reason):

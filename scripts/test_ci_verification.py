@@ -411,6 +411,8 @@ class ImpactTests(unittest.TestCase):
               patch.object(impact, "partition", side_effect=fingerprint),
               patch.object(impact, "feature_partition", return_value=impact.FEATURE_PARTITIONS[0])):
             self.assertEqual(classify(api), "api")
+            self.assertEqual(classify("packages/domain/src/purchase-notice.ts"), "application")
+            self.assertNotIn("packages/domain/src/position-value.ts", impact.DRAFT["MODULES"])
             self.assertEqual(classify(api, "packages/database/src/cash-accounts.test.ts"), "application")
             self.assertEqual(classify(api, database, view), "application")
             self.assertEqual(classify(view), "feature")
@@ -568,8 +570,8 @@ class DraftSelectionTests(unittest.TestCase):
         selector = importlib.util.module_from_spec(selector_spec)
         selector_spec.loader.exec_module(selector)
         owner = "packages/database/src/exposures.test.ts"
-        module = "packages/domain/src/position-value.ts"
-        sibling = "packages/domain/src/position-value.test.ts"
+        module = "packages/domain/src/purchase-notice.ts"
+        sibling = "packages/domain/src/purchase-notice.test.ts"
         consumer = "packages/domain/src/position-economics.test.ts"
         doc = "docs/engineering/ci-performance.md"
         stylesheet = "apps/web/src/startup.css"

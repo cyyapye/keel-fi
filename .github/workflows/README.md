@@ -62,7 +62,7 @@ rejects results after a 24-second lookup budget.
 | Existing standalone catalogue views and styles only                                | Public-data scan, formatting, full lint and typechecks, guide and usage tests, web build, migration and seed, both catalogue specs on desktop and mobile                                                                       | Deploy          |
 | Reviewed isolated UI components                                                    | Full lint and typechecks, web and UI units, usage and catalogue contracts, web build and affected browser lanes on both platforms                                                                                              | Deploy          |
 | Reviewed API modules, optionally with web and test changes                         | Nine hosted jobs. Keep source, unit, Python, build, D1 replay, real steady-state cost and all browser checks. Omit the two PDF jobs and the independent populated upgrade job.                                                 | Deploy          |
-| Reviewed database modules, including mixed API or web changes                      | Ten hosted jobs. Also run populated upgrades and public-source history checks.                                                                                                                                                 | Deploy          |
+| Reviewed database or domain modules, including mixed API or web changes            | Ten hosted jobs. Also run populated upgrades and public-source history checks.                                                                                                                                                 | Deploy          |
 | Other web application, UI library and catalogue edits within the reviewed boundary | Public-data scan, formatting, full lint and typechecks, web and shared UI tests, reviewed cross-project consumers including real D1 costs, workspace builds, migration replay and synthetic seed, every canonical browser case | Deploy          |
 | All other changes                                                                  | Complete native suite                                                                                                                                                                                                          | Deploy          |
 
@@ -73,8 +73,10 @@ rejects results after a 24-second lookup budget.
   full verification. Changing the sandbox, extraction, capture, agreement
   schemas, transitive dependencies, fixtures, Docker configuration, toolchain,
   lockfile or verification policy always selects full verification. An unknown
-  dependency also selects full verification. The PDF host owns Compose
-  configuration, which can only be skipped with unchanged inputs.
+  dependency also selects full verification. The audit checks draft module
+  shortcuts too, including domain exports pulled in through the package index.
+  The PDF host owns Compose configuration, which can only be skipped with
+  unchanged inputs.
 - **Populated D1 upgrades** run for every migration and every reviewed database
   implementation change. API edits mixed with database, domain or connector
   tests also keep this job because the migration source digest reads those

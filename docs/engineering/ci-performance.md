@@ -19,12 +19,12 @@ The local change commands compare the current tree with the merge base of
 `origin/main`. Use `BASE=HEAD` for uncommitted work or `BASE=<revision>` for
 another baseline. Only full verification can supply local publication evidence.
 
-| Command               | Scope                                                                                                                                                                                                                                                                                                                                                    |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make verify-plan`    | Print the local profile, live PDF decision, populated upgrade decision and selected browser coverage. Runs no tests.                                                                                                                                                                                                                                     |
-| `make feedback`       | For mixed edits, scan public data, check formatting of supported changes, run typed lint on changed TypeScript and run edited Vitest files plus same-name sibling tests. Lists changes without a direct test. Omits project typechecks, indirect tests, builds, Python, browser and live PDF checks.                                                     |
-| `make verify-changed` | For [listed documents, modules and registered workspace tests](../../scripts/ci-draft-plan.py), run the selected checks, including affected TypeScript projects and the whole owning unit suite for module edits. Reviewed API, database, web, isolated component and browser edits follow the expensive-check rules below. Otherwise run `make verify`. |
-| `make verify`         | Overlap source checks and builds, unit/D1 tests and live PDF verification. Then run the complete browser inventory in isolated lanes.                                                                                                                                                                                                                    |
+| Command               | Scope                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make verify-plan`    | Print the local profile, live PDF decision, populated upgrade decision and selected browser coverage. Runs no tests.                                                                                                                                                                                                                                             |
+| `make feedback`       | For mixed edits, scan public data, check formatting of supported changes, run typed lint on changed TypeScript and run edited Vitest files plus same-name sibling tests. Lists changes without a direct test. Omits project typechecks, indirect tests, builds, Python, browser and live PDF checks.                                                             |
+| `make verify-changed` | For [listed documents, modules and registered workspace tests](../../scripts/ci-draft-plan.py), run the selected checks, including affected TypeScript projects and the whole owning unit suite for module edits. Reviewed API, database, domain, web, isolated component and browser edits follow the expensive-check rules below. Otherwise run `make verify`. |
+| `make verify`         | Overlap source checks and builds, unit/D1 tests and live PDF verification. Then run the complete browser inventory in isolated lanes.                                                                                                                                                                                                                            |
 
 Same-repository drafts to `main` use the
 [base revision's policy](../../.github/workflows/README.md). The topic and
@@ -43,7 +43,9 @@ to `apps/api/src/public-company-search.ts` keeps the real steady-state D1 probes
 and browser flows while omitting the historical D1 fixtures and live PDF
 sandbox. Adding `packages/database/src/cash-accounts.ts` restores the historical
 tests. Adding `scripts/subscription-issuer.ts`, a dependency of the extractor,
-restores the full gate. A policy change always exercises full CI.
+restores the full gate. So does changing
+`packages/domain/src/position-value.ts`, which the document runtime loads
+through the domain index. A policy change always exercises full CI.
 
 Hosted selection requires an exact verified base. It can look back through four
 successful scoped main commits to a complete verification and deployment. After
