@@ -6,12 +6,302 @@ quota-owner tests are deferred with that implementation. The current registered
 inventory and required receipt define executable coverage for the CI-only
 branch.
 
-Each ordinary workflow executes the complete native suite once for its exact
-revision. The full requirement map, individual case accounting, expected
-platform exclusions, native assertions and no-flaky-success policy remain
-authoritative. PR merge candidates and merged commits require separate
-execution. Named receipt checks are validation of the native producer, not
-independent test runs.
+Ready PRs and merged revisions use
+[change-based verification](../../.github/workflows/README.md#change-based-verification).
+Merge groups must independently qualify against the event base. PR merge
+candidates and merged commits require separate execution. Named checks validate
+the current producer's receipt. Selected cases retain the same native
+assertions, explicit platform exclusions and rejection of flaky successes.
+
+## Elapsed time and aggregate compute
+
+Run `python3 -I scripts/ci-run-timing.py <run-id> [<run-id>...]` with
+authenticated GitHub CLI access. Compare completed attempts with the same scope,
+inventory and outcomes. The report uses the latest attempt's start and update
+timestamps for elapsed seconds. It sums individual job durations across all
+hosts, including setup, cleanup, gate and failed jobs. Skipped jobs contribute
+zero. Rounding each job up to a minute gives a planning estimate, not a billing
+statement. The gate also reports native runner-seconds from the validated
+execution windows. This counts overlapping work on one VM once and excludes
+setup and cleanup.
+
+For material UI evidence, `make ui-evidence-checks` now uses the same parallel
+path as `make verify`. Its log includes elapsed time and CPU seconds consumed by
+child processes (user plus system). Separate daemons and VM work can fall
+outside that CPU measure. Keep local and hosted measures separate.
+
+The catalogue blocks API traffic and can use two workers on dedicated project
+hosts. Stateful browsers keep one writer per profile. Screenshot checks wait for
+fonts, scrolling and target geometry to settle. Synthetic Chrome restarts
+discard the old debugger endpoint and attach to the new browser's socket.
+Populated migration proofs use up to two independent D1 instances at once. Each
+case starts with its own copy of an empty schema and loads its own OLD data.
+Complete the smaller history before testing growth on the larger one.
+
+## Fast feedback and full verification
+
+The local change commands compare the current tree with the merge base of
+`origin/main`. Use `BASE=HEAD` for uncommitted work or `BASE=<revision>` for
+another baseline. Only full verification can supply local publication evidence.
+
+| Command               | Scope                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make verify-plan`    | Print the local profile, live PDF decision, populated upgrade decision and selected browser coverage. Runs no tests.                                                                                                                                                                                                                                             |
+| `make feedback`       | For mixed edits, scan public data, check formatting of supported changes, run typed lint on changed TypeScript and run edited Vitest files plus same-name sibling tests. Lists changes without a direct test. Omits project typechecks, indirect tests, builds, Python, browser and live PDF checks.                                                             |
+| `make verify-changed` | For [listed documents, modules and registered workspace tests](../../scripts/ci-draft-plan.py), run the selected checks, including affected TypeScript projects and the whole owning unit suite for module edits. Reviewed API, database, domain, web, isolated component and browser edits follow the expensive-check rules below. Otherwise run `make verify`. |
+| `make verify`         | Overlap source checks and builds, unit/D1 tests and live PDF verification. Then run the complete browser inventory in isolated lanes.                                                                                                                                                                                                                            |
+
+Same-repository drafts to `main` use the
+[base revision's policy](../../.github/workflows/README.md). The topic and
+effective merge must agree. The draft shortcut requires existing reviewed files.
+Other changes go through the hosted selector. All 50 first-parent changes ending
+at `e60b1f9a` would have selected full verification as complete diffs. Use
+`make feedback` for early results on changes of that size. Never use a partial
+result for a release.
+
+### When expensive checks run
+
+Use `make verify-plan BASE=origin/main` before a local run. The
+[trigger table](../../.github/workflows/README.md#expensive-checks) and
+[reviewed owners](../../scripts/ci-owners.json) define the boundaries. A change
+to `apps/api/src/public-company-search.ts` keeps the real steady-state D1 probes
+and browser flows while omitting the historical D1 fixtures and live PDF
+sandbox. Adding `packages/database/src/cash-accounts.ts` restores the historical
+tests. Adding `scripts/subscription-issuer.ts`, a dependency of the extractor,
+restores the full gate. So does changing
+`packages/domain/src/position-value.ts`, which the document runtime loads
+through the domain index. A policy change always exercises full CI.
+
+Hosted selection requires an exact verified base. It can look back through four
+successful scoped main commits to a complete verification and deployment. After
+five consecutive scoped main commits, the next candidate runs full CI.
+Unavailable history or ambiguous evidence requires a complete run immediately.
+
+Local selection includes staged and unstaged work. Untracked files, ambiguous
+history and unsupported edits fall back to full verification. Local feedback
+never authorizes deployment. Run unfiltered `make verify` before publishing
+runtime or migration changes. Only hosted checks compare canonical screenshots.
+
+### Hosted verification by change
+
+The
+[successful second attempt for PR #422](https://github.com/cyyapye/keel-fi/actions/runs/50325766993/attempts/2)
+took 803 seconds from attempt start to completion. The secret scan took 18
+seconds, the native job 660 seconds and deployment 83 seconds. Queue and handoff
+time contribute to the total. A 100-fold speedup would allow 8.03 seconds for
+everything, less than the secret scan in this sample.
+
+Local replays of the hosted checks on synthetic Git revisions took 0.36 seconds
+for a listed document and 1.66 seconds for a nine-case test edit with
+dependencies already installed. The web route selected 279 unit cases and all
+309 browser cases, including reviewed platform exclusions. GitHub setup,
+canonical rendering and actual release duration must be measured on Actions.
+
+The web selection pins the files outside the reviewed UI boundary. After changes
+there, review the omitted tests and their transitive dependencies before
+updating `WEB_CONSUMERS` and `PARTITION` in `scripts/ci-impact.py`. Inspect the
+candidate tree with
+`python3 -I -c 'import runpy; print(runpy.run_path("scripts/ci-impact.py")["partition"]("HEAD"))'`.
+A change outside the pinned web boundary requires the broader application checks
+if the API or database fingerprint still matches. Otherwise the full suite runs.
+Do not refresh the fingerprints automatically. Manual dispatch remains the full
+verification and redeployment path.
+
+### Browser and catalogue ownership
+
+[Browser file ownership](../../scripts/browser-test-files.json) is shared by
+Playwright, local selection and the independent receipt checkers. An edit to an
+existing spec runs both projects for that spec on isolated mocks. Stateful tests
+run the entire affected lane to preserve ordering, account history and readback.
+The separate catalogue lane is independently selectable because its
+[mock fixture](../../e2e/api-mocked-test.ts) blocks unhandled API traffic. The
+existing browser budget, worker cap, platform exclusions, exact case accounting
+and canonical pixel comparisons apply to selected hosted checks. Local
+`make verify-changed` uses the same file selection with functional checks. Only
+hosted selection supports existing reference image edits. Changing ownership or
+the test inventory precludes this shortcut.
+
+Changes confined to existing top-level catalogue TSX and CSS files exercise both
+catalogue specs, the web build, lint and typechecks, guide, usage, journey, lane
+and coverage checks. The separate catalogue asset is deployed on main. Shared
+TypeScript data also feeds cash, watch and burn tests and retains web coverage.
+Review all importers outside the isolated views before changing
+`CATALOGUE_PARTITION`. An importer change disables the narrower catalogue path.
+
+The search matcher now checks every former area and alias in Vitest. Both
+browser projects exercise keyboard and pointer navigation, history and focus.
+Desktop owns the 1053 and 1440 pixel layout checks. Mobile owns 320, 390 and 393
+pixels. Real API/D1 tests retain both quantity and price conversions and their
+immutable receipts. Mock tests concentrate on rejection, pending saves, keyboard
+order, draft recovery, proxy previews and clearing a basis.
+
+### Local observations
+
+On macOS with installed dependencies, single synthetic edits took 0.51 seconds
+for a document, 1.82 seconds for a nine-case domain test file, 4.32 seconds for
+a domain module (225 cases), and 6.39 seconds for a web test file (eight cases).
+Replaying the 57-file diff of `e60b1f9a` through `make feedback` took 15.84
+seconds including 155 cases in 11 files. Expensive directly edited tests still
+run in full.
+
+The original full local run took 945.53 seconds. The parallel run took 315.06
+seconds with the same 1,796 unit/D1 and 294 functional browser passes, one unit
+exclusion and 15 browser exclusions. Browser execution spanned 167.96 seconds.
+These are single observations with other local work in progress. The integrated
+rerun on top of `d4101b54` took 302.27 seconds, with a 171.38-second browser
+span. A single run cannot establish a percentile or canonical Linux screenshot
+results.
+
+The populated migration suite now clones a sealed, empty D1 schema through
+`0088` within the current run. Each upgrade still builds its own OLD frontier,
+inserts its synthetic history and measures real D1 execution. A focused 27-case
+comparison took 67.39 and 60.04 seconds, respectively. The baseline and all 12
+upgrade records matched exactly, including row counts and preservation evidence.
+Test-only Vite preview also serves built assets and the catalogue without
+repeated loopback compression. The deployed build is unchanged.
+
+### Parallel hosted execution
+
+The [full gate](../../.github/workflows/README.md#full-native-execution)
+projects eleven native commands onto twelve disposable Ubuntu runners. Every
+unit and browser case has one owner. Browser hosts prepare only their required
+builds and synthetic databases locally to avoid sharing mutable state or reusing
+prior runs. In return for lower contention, this increases aggregate runner
+time. The complete browser deadline covers the earliest shard start through the
+last shard's cleanup including any skew. Each of the two PDF hosts enforces the
+same one-container admission rule. The 30-second caller timeout and 32-second
+independent watchdog run on one engine while the other handles document and
+kernel checks. Local and fallback verification keep all probes on one daemon.
+
+The
+[first twelve-runner attempt](https://github.com/cyyapye/keel-fi/actions/runs/50452882994)
+failed in 331 seconds. One Overview crop changed height by a pixel and only
+passed on retry. Measure the crop after scrolling and font readiness. Original
+reference images, thresholds and retry rejection stay in force. The slowest
+setup took 135 seconds, including Node provisioning, downloads and installation.
+The
+[second attempt](https://github.com/cyyapye/keel-fi/actions/runs/50453706746)
+failed after 279 seconds. The Overview crop passed. With fresh mobile-only
+source history a source screenshot differed by one pixel in height. The failure
+interrupted the adjacent Watch example. Keep the two source projects on one
+profile and assert the failure control is armed before testing the error.
+
+Three production browser hosts spent 45–65 seconds each on the CLI replay. All
+stateful browser hosts now reuse a local Wrangler binding for the ordered
+migration batches. The independent source host retains the full CLI replay and
+scenario assertions. Each host still gets a fresh D1 database. Compare their
+schema, rows and migration order in the combined receipt and all downstream
+checks. Only the mock host builds all workspaces. The three other production
+hosts build their own web assets and verify the same entry budget.
+
+The
+[first green twelve-runner run](https://github.com/cyyapye/keel-fi/actions/runs/50454572311)
+took 244 seconds and occupied 1,801 runner-seconds. All four browser database
+digests matched. The three single-binding replays took 7.5–9.7 seconds each. The
+combined native span was 162.6 seconds. The slowest job ran source and
+distribution checks in sequence for 130.3 seconds. These now use separate
+profiles on the same host, with desktop and mobile history preserved within each
+profile. The two D1 suites using populated migration fixtures now share one
+store per run. Generate the 12- and 24-capture histories independently and join
+both generators before cleanup or publication.
+
+The
+[next complete run](https://github.com/cyyapye/keel-fi/actions/runs/50455297468)
+took 270 seconds and occupied 1,816 runner-seconds. The source and distribution
+tests fell to 74.0 seconds. The two D1 jobs used 191.1 seconds of combined
+execution time, down from 233.8. All 31 logged migration and public-source
+measurements matched. The longest path shifted to development, with 51.6 seconds
+of CLI replay before 103.6 seconds of browser work. The CLI replay now runs
+alongside source checks and each consumer verifies its twelve proofs on three
+workers. These observations include machine variability.
+
+The [next attempt](https://github.com/cyyapye/keel-fi/actions/runs/50455980197)
+rejected another flaky Overview capture on mobile. Aligning the origin alone
+still allowed Playwright to round the element edges in separate measurements.
+Capture the full measured dimensions in one document clip and assert stable
+bounds. Keep the original reference, pixel tolerances and rejection of retries.
+
+The
+[run before test pruning](https://github.com/cyyapye/keel-fi/actions/runs/50456509996)
+passed in 237 seconds. The
+[pruned run](https://github.com/cyyapye/keel-fi/actions/runs/50460540439) passed
+in 236 seconds. The changed browser cases took 17.5 aggregate seconds, down from
+25.6. Setup across twelve jobs took 392 runner-seconds, down from 516. Occupied
+time across all PR Checks jobs increased from 1,712 to 1,753 runner-seconds. The
+change in elapsed time is within the variation observed between hosts. All 31
+logged D1 measurements matched. The Overview crop now waits for the upstream
+portfolio snapshot to finish loading before measuring its position.
+
+The latter run spent 36 seconds after the last group finished. On parallel PRs
+the four protected consumers now verify the raw job results concurrently. Each
+requires a complete set of successful jobs and validates all twelve pinned
+proofs before writing its own combined receipt. Only the complete gate retains
+the bounded upload. No earlier attempt can supply a missing job.
+
+For a distributed run, pass the complete attempt log to the case timing decoder.
+Each shard records consecutive ranges in the exact revision's ordered registry.
+The decoder rejects missing and duplicate entries across jobs.
+
+The
+[last three-runner run](https://github.com/cyyapye/keel-fi/actions/runs/50451149246)
+took 389 seconds and occupied 987 runner-seconds. Main unit verification took
+252 seconds, browser workflows 227 seconds, source checks 120 seconds and PDF
+isolation 102 seconds. The previous measurements below describe earlier runs.
+The requested 60 seconds includes setup, secret scanning and receipt checks.
+Deployment time is separate on PRs and counts toward the main push target.
+
+The
+[first complete three-runner result](https://github.com/cyyapye/keel-fi/actions/runs/50450479325)
+passed in 373 seconds from PR Checks start through the last named check. The
+[earlier single-runner PR attempt](https://github.com/cyyapye/keel-fi/actions/runs/50226347175/attempts/2)
+took 704 seconds. These were different revisions and hosts. Total occupied job
+time in PR Checks rose from 710 to 908 seconds. The separate project contract
+and post-merge deployment are outside those figures.
+
+| Group                       | Setup through job completion | Active execution | Longest command                |
+| --------------------------- | ---------------------------: | ---------------: | ------------------------------ |
+| Unit, integrity and D1 cost |                        292 s |            225 s | Main units and D1 cost, 182 s  |
+| Source, Compose and PDF     |                        238 s |            184 s | PDF isolation, 93 s            |
+| Build, seed and browsers    |                        321 s |            261 s | Canonical browser suite, 217 s |
+
+The failed
+[earlier run on this PR](https://github.com/cyyapye/keel-fi/actions/runs/50449015576)
+took 861 seconds. Its mobile plan monitoring screenshot was one pixel shorter
+after two stateful profiles were combined. Keeping plan and cash data isolated
+from position and baseline writes restored the original screenshot. No visual
+thresholds, expected images, retries or deadlines changed. Exclude this failed
+attempt from speed comparisons.
+
+### Hosted limits and next measurements
+
+Before these changes,
+[PR #421's successful native job](https://github.com/cyyapye/keel-fi/actions/runs/50226347175/job/154911129494)
+spent about 81 seconds on setup and 573 seconds in verification. Browser work
+took 237 seconds after 336 seconds of prerequisites. The
+[merged revision](https://github.com/cyyapye/keel-fi/actions/runs/50230412608/job/154918953960)
+hit the 300-second browser limit. A
+[previous protected deployment](https://github.com/cyyapye/keel-fi/actions/runs/49445209941/job/152209614173)
+took about 81 seconds after verification. Compare the next complete Linux runs
+by setup, unit/D1, browser span, active gate and deployment time. Include queue
+and receipt checks separately.
+
+The VM overlaps the locked workspace and Chromium downloads with the first
+package-index refresh. Both must succeed before system package changes.
+Deployment starts the installed tools directly where possible and retains the
+encrypted backup, migration readback, exact versions and protected smokes.
+
+- A Bun switch would need parity for Node SQLite, workerd, test reporting and
+  the PDF process boundary. A Rust rewrite would still need real D1 and browser
+  execution. Neither has a measured end-to-end benefit here.
+- [Flashwright](https://github.com/xcodebeast/flashwright) changes browser reuse
+  and waiting behavior. A trial would need to demonstrate equivalent context
+  isolation, failure detection, traces and canonical screenshots.
+- [Sharding across runners](https://playwright.dev/docs/test-sharding) would
+  need independent seeded profiles and a verifier that binds every shard to the
+  same revision and attempt. Preserve the complete inventory and storage budget.
+  Reuse setup within a run, never prior test results.
+- Retire a case only after identifying the cheaper check that catches the same
+  failure. Keep real billing, authentication, browser and kernel evidence.
 
 ## Temporary private CI bridge
 
@@ -452,15 +742,15 @@ repository methods, accepted decisions and link records. The test still meters
 every positive, history, empty and unrelated-household read against real D1,
 with the same 120-position scale, row budgets and query-plan assertions.
 
-Browser verification produces six reports with at most four active workers.
-Three stateful partitions and one mocked partition start together. The first
-mocked partition releases its slot to the isolated production source-update
-partition. The development stateful partition releases its slot to the remaining
-mocked holdings and agreement-security checks. This separates the real source
-fixture from the longer general production partition while retaining every case
-and the complete 300-second deadline. At most four stateful API processes can
-overlap; neither mocked partition starts an API. The other partitions can finish
-independently.
+Browser verification produces six reports with at most four active workers. Two
+stateful partitions, the mocked catalogue and the first mocked partition start
+together. The first mocked partition releases its slot to the isolated
+production source-update partition. The development stateful partition releases
+its slot to the remaining mocked holdings and pricing checks. This separates the
+real source fixture from the longer general production partition while retaining
+every case and the complete 300-second deadline. At most three stateful API
+processes can overlap. No mocked partition starts an API. The other partitions
+can finish independently.
 
 A November 8 Linux x64 canonical replay accounted for all 178 cases: 163 passed,
 15 existing exclusions, zero unexpected or flaky results. Its merged browser
@@ -474,26 +764,26 @@ exclusions on each platform. Each retired case and its remaining coverage are
 recorded in [test performance coverage](test-performance-coverage.md).
 
 The manual-holding visual tests and UI catalogue use the fail-closed API-mocked
-fixture inside production stateful-a. API mocking belongs to each test's
-fixture, independently of its lane's server. The fixture blocks service workers
-and rejects unhandled API reads and writes. Each stateful partition receives a
-separate copy of the verified, closed synthetic seed and owns distinct API/web
-ports. Neither mocked lane starts an API server. The legal-entity suite uses the
-built frontend and bundles the actual collection search module for its browser
-timing check. The development stateful lane owns the recovery, navigation and
-Watch development behavior. Its provider cases use controlled browser profiles
-or provider pages, and the reconnect interstitial still reaches the local API.
-Missing production JS or CSS fails startup. Each retained visual comparison uses
-its existing platform reference. Each lane owns its dependency cache and output.
-Development readiness validates the initial module graph; stateful readiness
-also checks the actual holdings projection through the web proxy. A simpler
-health endpoint cannot hide a cold first read.
+fixture on separate production preview servers. API mocking belongs to each
+test's fixture, independently of its lane's server. The fixture blocks service
+workers and rejects unhandled API reads and writes. Each stateful partition
+receives a separate copy of the verified, closed synthetic seed and owns
+distinct API/web ports. The legal-entity suite uses the built frontend and
+bundles the actual collection search module for its browser timing check. The
+development stateful lane owns the recovery, navigation and Watch development
+behavior. Its provider cases use controlled browser profiles or provider pages,
+and the reconnect interstitial still reaches the local API. Missing production
+JS or CSS fails startup. Each retained visual comparison uses its existing
+platform reference. Each lane owns its dependency cache and output. Development
+readiness validates the initial module graph; stateful readiness also checks the
+actual holdings projection through the web proxy. A simpler health endpoint
+cannot hide a cold first read.
 
 The migration flow runs every migration and the base synthetic seed, then copies
 its closed D1 tree into a dedicated allowlisted browser path before applying
 default-scenario additions and checking all canonical invariants. It verifies
 the browser binding/readback and seals both source inputs and complete fixture
-contents. The required browser command only accepts that seal, clones four
+contents. The required browser command only accepts that seal, clones three
 profiles and consumes the seed; it never falls back to a reset on the browser
 critical path. The standalone `pilot_native.py playwright` command retains its
 reset-and-verify behavior and uses a separate seed path. All commands share the
@@ -777,8 +1067,8 @@ The prior two-worker budget failure started native work 153.8 seconds later and
 had not yet included the rename timing hint. Full unchanged membership and a
 complete successful receipt remain the acceptance criteria for this schedule.
 
-Native CI uses loopback web ports 31031–31035 and API ports 32032, 32033 and
-32035, outside local development ranges and OVH's Linux ephemeral range
+Native CI uses loopback web ports 31031–31036 and API ports 32033, 32035 and
+32036, outside local development ranges and the usual Linux ephemeral range
 (32768-60999). A preflight checks port availability and the live kernel range
 before expensive verification. This avoids automatic outbound-port allocation
 colliding with browser startup after the unit suite; it does not reserve ports

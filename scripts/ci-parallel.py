@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Run and independently verify disjoint required Tugling groups on separate VMs."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PILOT = runpy.run_path(str(ROOT / "scripts/tugling-pilot.py"))
+TRANSPORT = runpy.run_path(str(ROOT / "scripts/ci-verification.py"))
+SHARDS = runpy.run_path(str(ROOT / "scripts/ci-shards.py"))
+UNIT_GROUPS = SHARDS["UNIT_GROUPS"]
+BROWSER_GROUPS = SHARDS["BROWSER_GROUPS"]
+PREFLIGHT = "gate-and-artifact-integrity"
+UNIT = "native-unit-and-cost"
+BROWSER = "browser-workflows"
+BROWSER_SETUP = ("migration-and-seed", "browser-fixture-preparation", "build-and-entry-budget")
+GROUPS = {
+    "units": (PREFLIGHT, UNIT),
+    **{name: (UNIT,) for name in UNIT_GROUPS if name != "units"},
+    **{name: (*BROWSER_SETUP, BROWSER) for name in BROWSER_GROUPS},
+    "mocked": ("build-and-entry-budget", BROWSER),
+    "development": ("migration-and-seed", "browser-fixture-preparation", BROWSER),
+    "quality": ("source-quality", "migration-and-seed"),
+    "pdf": ("compose-configuration", "pdf-sandbox-build", "provider-document-runtime", "pdf-isolation"),
+    "deadlines": ("pdf-isolation",),
+}
+# Only resource barriers can cross VMs. The strict cases and their one-use
+# proof remain together. Every other unit shard has independent seed setup.
+RESOURCE_EDGES = {(name, PREFLIGHT) for name in (
+    "source-quality", "compose-configuration", "pdf-sandbox-build", "provider-document-runtime",
+    "pdf-isolation", "migration-and-seed", "build-and-entry-budget", UNIT
+)} | {(BROWSER, name) for name in ("source-quality", UNIT, "provider-document-runtime")} | {
+    ("pdf-isolation", "source-quality")
+}
+PREFIX = "parallel-v2."
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def config_path(group):
+    return Path(f".tugling/ci/{group}.json")
+
+
+def projection(config, mapping, group):
+    master = config["project"]["verification"]
+    path = f".tugling/ci/{group}-flows.json"
+    project = dict(config["project"], verification=path)
+    ids = GROUPS[group]
+    flows = []
+    for flow in mapping["flows"]:
+        name = flow["id"]
+        if name not in ids:
+            continue
+        local = [p for p in flow["depends_on"] if p in ids]
+        for parent in flow["depends_on"]:
+            # Mock servers reject D1 paths, development uses Vite directly,
+            # and the deadline proof builds the kernel probe on its own VM.
+            standalone = {(BROWSER, "browser-fixture-preparation", "mocked"),
+                          (BROWSER, "build-and-entry-budget", "development"),
+                          ("pdf-isolation", "pdf-sandbox-build", "deadlines"),
+                          ("pdf-isolation", "provider-document-runtime", "deadlines")}
+            require(parent in ids or (name, parent) in RESOURCE_EDGES or (name, parent, group) in standalone,
+                    "new cross-VM dependency")
+        # The original inventory, sources and requirements are validated again
+        # from the master map on both producers and consumers.
+        data = dict(flow, sources=[master, "scripts/ci-parallel.py", "scripts/ci-shards.py"], depends_on=local)
+        if name == "migration-and-seed":
+            require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", "migration-seed"],
+                    "review the canonical migration command")
+            data["argv"] = [*flow["argv"], "--shard", group]
+            data["sources"].extend(["scripts/pilot_native.py", "scripts/ci-browser-seed.ts"])
+            if group in SHARDS["FAST_SEED"]:
+                data["description"] = "Replay each local D1 migration and the synthetic browser seed on one binding."
+                data["runtime"] = dict(flow["runtime"],
+                    launch="Run each ordered SQL batch on a fresh local Wrangler binding, close it and verify readback.",
+                    health="Require a sealed seed and matching schema and rows from the separate full CLI replay.")
+        if name == "build-and-entry-budget" and group != "mocked":
+            require(flow["argv"] == ["make", "build"], "review the complete build command")
+            data["argv"] = ["pnpm", "--filter", "@keel/web", "build"]
+            data["description"] = "Build the production web assets and check the entry budget. The mock host builds every workspace."
+        if name in (UNIT, BROWSER):
+            original = "vitest-main" if name == UNIT else "playwright-prepared"
+            require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", original],
+                    "review changes to the partitioned runner")
+            runner = "vitest" if name == UNIT and group != "units" else original
+            data["argv"] = [*flow["argv"][:-1], runner, "--shard", group]
+            data["description"] = f"Run and account for the {group} partition of {name}."
+            data["runtime"] = dict(flow["runtime"],
+                launch="Run the committed shard with its own disposable runtime and isolated synthetic state.",
+                health="Match every assigned case to the registry and reviewed platform exclusions.")
+        if name == "pdf-isolation":
+            require(flow["argv"] == ["make", "pdf-sandbox-verify"], "review the PDF proof command")
+            flag = "--ci-deadlines" if group == "deadlines" else "--ci-documents"
+            data["argv"] = ["node", "--import", "tsx", "scripts/pdf-sandbox-verify.ts", flag]
+            data["sources"].append("scripts/pdf-sandbox-verify.ts")
+            if group == "deadlines":
+                data["description"] = "Exercise the real reader timeout and independent orphan watchdog."
+                data["runtime"] = dict(flow["runtime"],
+                    launch="Build the daily probe target on a second isolated rootless engine.",
+                    health="Require the production timeout, independent watchdog, kernel attestation and cleanup.")
+            else:
+                data["description"] = "Exercise caller death, scanner, extraction and kernel boundaries."
+        flows.append(data)
+    require([f["id"] for f in flows] == list(ids), "missing or reordered native flow")
+    rule = dict(id=group, description="Run every assigned native flow for the complete gate.",
+                sources=[master], flows=list(ids))
+    return {config_path(group): dict(config, project=project),
+            Path(path): dict(schema_version=1, flows=flows, requirements=[rule], execution=mapping["execution"])}
+
+
+def check_maps(sync=False):
+    config = json.loads((ROOT / PILOT["CONFIG"]).read_bytes())
+    mapping = json.loads((ROOT / config["project"]["verification"]).read_bytes())
+    assigned = [name for ids in GROUPS.values() for name in ids]
+    expected = [f["id"] for f in mapping["flows"]]
+    require(tuple(GROUPS) == SHARDS["GROUP_NAMES"] and len(expected) == len(set(expected))
+            and set(assigned) == set(expected) and all(
+                assigned.count(name) == (len(UNIT_GROUPS) if name == UNIT else
+                                         len(BROWSER_GROUPS) if name == BROWSER else
+                                         len(SHARDS["FAST_SEED"]) + 1 if name == "migration-and-seed" else
+                                         len(BROWSER_GROUPS) - 1 if name in BROWSER_SETUP else
+                                         2 if name == "pdf-isolation" else 1)
+                for name in expected), "incomplete native partition")
+    for group in GROUPS:
+        for path, data in projection(config, mapping, group).items():
+            actual = ROOT / path
+            if sync:
+                actual.parent.mkdir(exist_ok=True)
+                actual.write_text(json.dumps(data, indent=2) + "\n")
+            require(json.dumps(json.loads(actual.read_bytes()), sort_keys=True) == json.dumps(data, sort_keys=True),
+                    f"stale native plan {path}")
+    return config
+
+
+def contract(config):
+    PILOT["require_unfiltered_environment"]()
+    env = PILOT["git_environment"]()
+    os.environ.clear()
+    os.environ.update(env)
+    source = Path(os.environ["TUGLING_PILOT_SOURCE"]).resolve(strict=True)
+    require(ROOT != source and ROOT not in source.parents and source not in ROOT.parents,
+            "separate pinned checkout required")
+    helper = PILOT["validate_source"](source, config["tugling"]["revision"])
+    pinned = runpy.run_path(str(helper))
+    master = pinned["validate_project"](root=ROOT, config_path=Path(PILOT["CONFIG"]),
+                                        source_root=source, source_mode="pinned")
+    require(master["status"] == "PASS" and master["project_revision"] == os.environ["GITHUB_SHA"]
+            and master["verification_budget_seconds"] == 900
+            and set(pinned["required_flow_ids"](master["verification"])) ==
+            {name for ids in GROUPS.values() for name in ids}, "incomplete master contract")
+    return helper, source, master
+
+
+def command(helper, source, group, mode, receipt=None):
+    args = PILOT["helper_command"](helper, source, mode, receipt)
+    args[args.index("--config") + 1] = str(config_path(group))
+    return args
+
+
+def check_group(helper, source, group, evidence, directory=None):
+    # Always re-run the original pinned required checker on the recipient VM.
+    if directory is None:
+        TRANSPORT["write_receipt"](evidence)
+        relative = TRANSPORT["RECEIPT"]
+    else:
+        path = directory / f"{group}.json"
+        with path.open("x") as stream:
+            json.dump(evidence, stream, allow_nan=False)
+        relative = path.relative_to(ROOT).as_posix()
+    args = command(helper, source, group, "evidence", relative)
+    report = json.loads(subprocess.check_output(args, cwd=ROOT))
+    proof = report["flow_verification"]
+    require(report["status"] == "PASS" and proof["state"] == "REQUIRED_PASS"
+            and proof["evidence"] == evidence, "invalid required group receipt")
+
+
+def check_groups(helper, source, groups):
+    # Each checker reads one private input. Join every child before removing
+    # the inputs, including when a subprocess rejects its proof.
+    parent = (ROOT / TRANSPORT["RECEIPT"]).parent
+    require(parent.resolve() == parent, "unsafe receipt directory")
+    parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory(dir=parent, prefix="checks-") as directory:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            pending = [pool.submit(check_group, helper, source, g, groups[g], Path(directory)) for g in groups]
+            for task in pending:
+                task.result()
+
+
+def native_runner_seconds(groups):
+    # Concurrent flows on a single host occupy that host just once.
+    return sum((datetime.fromisoformat(e["finished_at"]) - datetime.fromisoformat(e["started_at"])).total_seconds()
+               for e in groups.values())
+
+
+def verify_window(groups, master, *, omitted=frozenset()):
+    require(set(groups) == set(GROUPS) - omitted, "missing required group")
+    limits = {f["id"]: f["timeout_seconds"] for f in master["verification"]["flows"]}
+    for name, evidence in groups.items():
+        require(evidence["requested_flows"] == list(GROUPS[name])
+                and [row["id"] for row in evidence["results"]] == list(GROUPS[name])
+                and all(row["duration_seconds"] <= limits[row["id"]] for row in evidence["results"]),
+                "wrong flow membership or command deadline exceeded")
+    # Include skew between VMs in the original browser wall-clock budget.
+    windows = []
+    for group in BROWSER_GROUPS:
+        evidence = groups[group]
+        row = next(r for r in evidence["results"] if r["id"] == BROWSER)
+        origin = datetime.fromisoformat(evidence["started_at"])
+        windows.append((origin + timedelta(seconds=row["started_offset_seconds"]),
+                        origin + timedelta(seconds=row["finished_offset_seconds"])))
+    span = (max(end for _, end in windows) - min(start for start, _ in windows)).total_seconds()
+    require(0 < span <= limits[BROWSER], "combined browser deadline exceeded")
+    start = min(datetime.fromisoformat(e["started_at"]) for e in groups.values())
+    end = max(datetime.fromisoformat(e["finished_at"]) for e in groups.values())
+    elapsed = (end - start).total_seconds()
+    require(0 < elapsed <= master["verification_budget_seconds"], "combined native deadline exceeded")
+    return elapsed
+
+
+def verify_databases(receipts):
+    canonical = SHARDS["CLI_SEED"]
+    seeds = {canonical, *SHARDS["FAST_SEED"]}
+    require(canonical == "quality" and set(SHARDS["FAST_SEED"]) == set(BROWSER_GROUPS) - {"mocked"} and seeds == {
+        group for group, flows in GROUPS.items() if "migration-and-seed" in flows
+    }, "missing canonical migration owner")
+    reference = receipts[canonical].get("database")
+    require(isinstance(reference, str) and re.fullmatch(r"[0-9a-f]{64}", reference)
+            and all(receipts[group].get("database") == reference for group in seeds),
+            "browser databases disagree with the canonical CLI replay")
+
+
+def run(group, helper, source):
+    local = ROOT / ".tugling/local"
+    local.mkdir(parents=True, exist_ok=True)
+    require(local.resolve() == local, "invalid output directory")
+    report = local / "pilot-required.json"
+    with report.open("x") as output:
+        subprocess.run(command(helper, source, group, "required"), cwd=ROOT, check=True, stdout=output)
+    evidence = json.loads(report.read_bytes())["flow_verification"]["evidence"]
+    check_group(helper, source, group, evidence)
+    receipt = {"evidence": evidence}
+    if "migration-and-seed" in GROUPS[group]:
+        receipt["database"] = (local / "pilot/browser-db.sha256").read_text()
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        print("receipt=" + TRANSPORT["encode_receipt"](receipt), file=output)
+
+
+def group_receipts(jobs, *, forwarded, omitted=frozenset()):
+    # A reusable workflow exposes its jobs context, including the skipped
+    # single-host coordinator. The release coordinator sees only its needs.
+    if forwarded and "required" in jobs:
+        require(jobs["required"]["result"] == "skipped", "unexpected coordinator result")
+        jobs = {key: job for key, job in jobs.items() if key != "required"}
+    require(set(jobs) == set(GROUPS) and all(
+        job["result"] == ("skipped" if name in omitted else "success")
+        and (name not in omitted or not job.get("outputs", {}).get("receipt"))
+        for name, job in jobs.items()), "unexpected runner result or skipped group")
+    return {g: TRANSPORT["decode_receipt"](jobs[g]["outputs"]["receipt"]) for g in GROUPS if g not in omitted}
+
+
+def application_scope(env):
+    impact = runpy.run_path(str(ROOT / "scripts/ci-impact.py"))
+    plan = impact["context"](env)
+    profile = env["APPLICATION"]
+    require(profile in impact["DISTRIBUTED"] and profile == plan["profile"]
+            and re.fullmatch(r"[1-9][0-9]{0,19}/[1-9][0-9]{0,19}", env["ANCHOR"]),
+            "unverified application scope")
+    omitted = impact["DISTRIBUTED"][profile]
+    return dict(plan, baseline=env["ANCHOR"], omitted=sorted(omitted)), omitted
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("sync", "validate", "publish", "publish-pr", "check", *GROUPS))
+    mode = parser.parse_args().mode
+    config = check_maps(mode == "sync")
+    if mode == "sync":
+        return
+    helper, source, master = contract(config)
+    if mode == "validate":
+        return
+    require(os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform == "linux"
+            and os.uname().machine == "x86_64", "native Linux required")
+    if mode in GROUPS:
+        require(os.environ["KEEL_SCREENSHOT_MODE"] == "canonical", "canonical renderer required")
+        run(mode, helper, source)
+        return
+    publishing = mode in ("publish", "publish-pr")
+    scope = None
+    omitted = frozenset()
+    if publishing:
+        if os.environ.get("APPLICATION"):
+            scope, omitted = application_scope(os.environ)
+        else:
+            require(not os.environ.get("ANCHOR"), "unexpected scoped baseline")
+        receipts = group_receipts(json.loads(os.environ["NATIVE_JOBS"]), forwarded=mode == "publish-pr",
+                                  omitted=omitted)
+    else:
+        receipt = os.environ["NATIVE_RECEIPT"]
+        require(receipt.startswith(PREFIX), "wrong receipt kind")
+        receipts = TRANSPORT["decode_receipt"](receipt[len(PREFIX):])
+    groups = {name: data["evidence"] for name, data in receipts.items()}
+    verify_databases(receipts)
+    check_groups(helper, source, groups)
+    elapsed = verify_window(groups, master, omitted=omitted)
+    if publishing:
+        packet = dict(scope=scope, receipts=receipts) if scope else receipts
+        prefix = "application-v1." if scope else PREFIX
+        TRANSPORT["write_receipt"](packet)
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("receipt=" + prefix + TRANSPORT["encode_receipt"](packet), file=output)
+    title = f"Scoped {scope['profile']} checks (omitted {', '.join(sorted(omitted))})" if scope else "All native checks"
+    lines = [f"## {title} passed at `{master['project_revision']}` in {elapsed:.1f}s",
+             "", f"Native execution occupied {native_runner_seconds(groups):.1f} runner-seconds "
+             f"across {len(groups)} hosts, excluding setup and teardown.",
+             "", "| Runner | Flow | Seconds |", "| --- | --- | ---: |"]
+    for group, evidence in groups.items():
+        lines.extend(f"| {group} | {r['id']} | {r['duration_seconds']:.1f} |" for r in evidence["results"])
+    print("\n".join(lines))
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+        print("\n".join(lines), file=output)
+
+
+if __name__ == "__main__":
+    main()

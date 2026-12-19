@@ -163,3 +163,44 @@ export const discoveryGroups: DiscoveryGroup[] = [
     }),
   })),
 ];
+
+export function searchJourneys(query: string) {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const phrase = terms.join(" ");
+  const matches = (value: string) =>
+    terms.every((term) => value.toLowerCase().includes(term));
+  const groups = discoveryGroups
+    .map((group) => {
+      const include = (step: DiscoveryRoute) =>
+        matches(
+          [
+            group.title,
+            group.detail,
+            step.label,
+            step.screen,
+            step.subject,
+            step.kind,
+            step.status,
+            ...step.aliases,
+          ].join(" "),
+        );
+      // Generic scope text can match sibling screens. Prefer the exact step label.
+      const allSteps = [...group.steps, ...(group.alternatives ?? [])];
+      const exact = allSteps.some((step) => matches(step.label));
+      const proposal = allSteps.every((step) => step.status === "Proposal");
+      const filter = (step: DiscoveryRoute) =>
+        !terms.length ||
+        (exact
+          ? matches(step.label) ||
+            step.aliases.some((alias) => alias.toLowerCase() === phrase)
+          : include(step));
+      return {
+        ...group,
+        proposal,
+        steps: group.steps.filter(filter),
+        alternatives: group.alternatives?.filter(filter) ?? [],
+      };
+    })
+    .filter((group) => group.steps.length || group.alternatives.length);
+  return { groups, searching: terms.length > 0 };
+}

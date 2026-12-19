@@ -89,6 +89,7 @@ describe("post-merge preview deployment workflow", () => {
     const hostedJobs: Record<string, string[]> = {
       "ci.yml": [
         "native",
+        "complete",
         "quality",
         "migrations",
         "browser",
@@ -97,7 +98,21 @@ describe("post-merge preview deployment workflow", () => {
         "draft-layout",
       ],
       "linux-test-cleanup.yml": ["lifecycle"],
-      "native-verification.yml": ["required"],
+      "native-verification.yml": [
+        "units",
+        "checks",
+        "upgrades",
+        "costs",
+        "deadlines",
+        "browsers",
+        "positions",
+        "development",
+        "sources",
+        "mocked",
+        "quality",
+        "pdf",
+        "required",
+      ],
       "post-merge.yml": [
         "verify",
         "secret-scan",
@@ -124,6 +139,97 @@ describe("post-merge preview deployment workflow", () => {
       expect(Object.keys(workflow.jobs).sort(), name).toEqual(
         hostedJobs[name]!.sort(),
       );
+      if (name === "native-verification.yml") {
+        for (const [key, job] of Object.entries(workflow.jobs)) {
+          if (key === "required") continue;
+          const condition =
+            key === "pdf" || key === "deadlines"
+              ? "inputs.parallel && inputs.application == ''"
+              : key === "upgrades"
+                ? "inputs.parallel && inputs.application != 'api'"
+                : "inputs.parallel";
+          expect(job, key).toMatchObject({ if: condition });
+        }
+      }
+      if (name === "ci.yml") {
+        for (const [key, label] of Object.entries({
+          complete: "Complete native pilot gate / Complete native gate",
+          quality: "Quality",
+          migrations: "D1 migration and synthetic seed",
+          browser: "Critical browser flows",
+        })) {
+          // Resolve aliases so changing one consumer cannot bypass a check.
+          const job = workflow.jobs[key];
+          const { steps } = z
+            .object({ steps: z.array(z.unknown()) })
+            .parse(job);
+          const uploads = steps.filter(
+            (step) =>
+              z
+                .object({
+                  uses: z.literal(
+                    "./keel/.github/actions/upload-bounded-artifact",
+                  ),
+                })
+                .safeParse(step).success,
+          );
+          expect(uploads).toMatchObject(
+            key === "complete"
+              ? [
+                  {
+                    if: "needs.secret-scan.outputs.parallel == 'true'",
+                    with: {
+                      kind: "receipt",
+                      path: ".tugling/local/verification/required.json",
+                    },
+                  },
+                ]
+              : [],
+          );
+          expect(job).toMatchObject({
+            name: label,
+            needs: ["secret-scan", "native"],
+            if: "!cancelled() && (needs.secret-scan.result != 'success' || needs.secret-scan.outputs.plan == '')",
+          });
+          expect(steps.slice(0, 3)).toMatchObject([
+            {
+              env: {
+                SCAN_RESULT: "${{ needs.secret-scan.result }}",
+                NATIVE_RESULT: "${{ needs.native.result }}",
+              },
+              run: 'test "$SCAN_RESULT" = success && test "$NATIVE_RESULT" = success',
+            },
+            {
+              uses: "actions/checkout@v5",
+              with: { ref: "${{ github.sha }}", "persist-credentials": false },
+            },
+            {
+              uses: "./keel/.github/actions/verify-native-receipt",
+              with: {
+                parallel: "${{ needs.secret-scan.outputs.parallel == 'true' }}",
+                application: "${{ needs.secret-scan.outputs.application }}",
+                anchor: "${{ needs.secret-scan.outputs.anchor }}",
+                groups: "${{ needs.native.outputs.groups }}",
+                receipt: "${{ needs.native.outputs.receipt }}",
+                baseline: "${{ needs.native.outputs.baseline }}",
+              },
+            },
+          ]);
+        }
+      }
+      if (name === "ci.yml" || name === "post-merge.yml") {
+        expect(workflow.jobs["secret-scan"], name).toMatchObject({
+          steps: expect.arrayContaining([
+            expect.objectContaining({
+              uses: "gitleaks/gitleaks-action@v2",
+              env: expect.objectContaining({
+                HOME: "${{ runner.temp }}",
+                GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false",
+              }),
+            }),
+          ]),
+        });
+      }
       const triggers =
         typeof workflow.on === "string"
           ? [workflow.on]
@@ -189,11 +295,6 @@ describe("post-merge preview deployment workflow", () => {
     expect(postMergeWorkflow).not.toContain("runs-on: ubuntu-latest");
     expect(pullRequestWorkflow).not.toContain("playwright install --with-deps");
     expect(postMergeWorkflow).not.toContain("playwright install --with-deps");
-    expect(
-      [pullRequestWorkflow, postMergeWorkflow]
-        .join("\n")
-        .match(/HOME: \$\{\{ runner\.workspace \}\}/g),
-    ).toHaveLength(2);
   });
 
   it("preserves exact-SHA gates, safe ordering, and the no-seed boundary", async () => {
@@ -215,7 +316,13 @@ describe("post-merge preview deployment workflow", () => {
     expect(deployment).toContain(
       'echo "KEEL_API_WRANGLER_OUTPUT_PATH=$RUNNER_TEMP/keel-api-deploy.jsonl"',
     );
-    expect(jobConfiguration).toContain("if: github.ref == 'refs/heads/main'");
+    expect(jobConfiguration.replace(/\s+/gu, " ")).toContain(
+      "if: github.ref == 'refs/heads/main' && needs.verify.outputs.delivery != 'unchanged'",
+    );
+    expect(deployment.indexOf('test "$DELIVERY" = deploy')).toBeGreaterThan(0);
+    expect(deployment.indexOf('test "$DELIVERY" = deploy')).toBeLessThan(
+      deployment.indexOf("secrets."),
+    );
     expect(deployment).not.toContain("KEEL_PAUSE_ARTIFACT_UPLOADS");
     expect(deployment).not.toContain("upload-bounded-artifact");
     expect(deployment).not.toMatch(/db:seed|seed:local|synthetic\.sql/);

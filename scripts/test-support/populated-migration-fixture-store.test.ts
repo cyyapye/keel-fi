@@ -136,6 +136,17 @@ it("rejects stale, changed, unowned and incomplete expected migration inputs bef
     source.digest = "a".repeat(64);
 
     const incomplete = directory();
+    let joined = false;
+    await expect(
+      prepareExpectedFixtureStore(incomplete, async (history) => {
+        if (history === 12) throw new Error("generator stopped");
+        await new Promise<void>((done) => setImmediate(done));
+        joined = true;
+        return bundle(history);
+      }),
+    ).rejects.toThrow("generator stopped");
+    expect(joined).toBe(true);
+    expect(existsSync(join(incomplete, "manifest.json"))).toBe(false);
     await expect(
       prepareExpectedFixtureStore(incomplete, () => Promise.resolve("{}")),
     ).rejects.toThrow();

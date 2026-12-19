@@ -16,6 +16,7 @@ from pathlib import Path
 import signal
 import shutil
 import socket
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -28,7 +29,7 @@ INVENTORY = ROOT / ".tugling/pilot-cases.json"
 ARTIFACTS = ROOT / ".tugling/local/pilot"
 SHARED_MEMORY = Path("/dev/shm")
 PYTHON_SUITES = ("test_linux_test_run", "test_tugling_pilot", "test_pdf_sandbox_owner", "test_ci_diagnostics", "test_ci_verification", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test")
-BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source")
+BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry", "catalogue")
 BROWSER_MAX_ACTIVE_WORKERS = 4
 BROWSER_RUNTIME = ROOT / ".keel-local/e2e-lanes"
 BROWSER_SEED = ROOT / ".keel-local/pilot-browser-seed"
@@ -78,10 +79,10 @@ def prepare_report(path):
     os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
 
 
-def merge_browser_reports(reports):
-    if set(reports) != set(BROWSER_LANES):
+def merge_browser_reports(reports, required=BROWSER_LANES):
+    if set(reports) != set(required):
         raise ValueError("browser reports must contain every required lane exactly once")
-    ordered = [reports[lane] for lane in BROWSER_LANES]
+    ordered = [reports[lane] for lane in required]
     starts = [datetime.fromisoformat(report["stats"]["startTime"].replace("Z", "+00:00"))
               for report in ordered]
     start = min(starts)
@@ -92,7 +93,7 @@ def merge_browser_reports(reports):
     return {
         "kind": "keel-browser-lanes",
         "lanes": [{"id": lane, "config": reports[lane].get("config"), "stats": reports[lane]["stats"]}
-                  for lane in BROWSER_LANES],
+                  for lane in required],
         "suites": [suite for report in ordered for suite in report["suites"]],
         "errors": [error for report in ordered for error in report["errors"]],
         "stats": {
@@ -146,22 +147,26 @@ def validate_browser_execution(lanes, execution, schedule):
 
     expected_schedule = {
         "mocked": [],
-        "mocked-development": ["stateful-development"],
+        "mocked-development": ["stateful-source"],
         "stateful-development": [],
-        "stateful-a": [],
+        "stateful-a": ["stateful-b"],
+        "catalogue": [],
         "stateful-b": [],
         "stateful-source": ["mocked"],
+        "stateful-carry": ["stateful-development"],
     }
     if schedule != expected_schedule:
         raise ValueError("browser lane dependencies differ from the reviewed four-slot schedule")
     ports = []
     expected = {
         "mocked": ("mocked", "production"),
+        "catalogue": ("mocked", "production"),
         "mocked-development": ("mocked", "production"),
         "stateful-development": ("stateful", "development"),
         "stateful-a": ("stateful", "production"),
         "stateful-b": ("stateful", "production"),
         "stateful-source": ("stateful", "production"),
+        "stateful-carry": ("stateful", "production"),
     }
     for lane in BROWSER_LANES:
         config = execution[lane]
@@ -244,6 +249,7 @@ def browser_seed_input_digest():
         ROOT / "apps/api/wrangler.jsonc",
         ROOT / "scripts/reset-e2e-state.mjs",
         ROOT / "scripts/local-seed-scenarios.ts",
+        ROOT / "scripts/ci-browser-seed.ts",
         ROOT / "packages/database/seed/synthetic.sql",
         ROOT / "packages/database/seed/scenarios/default.sql",
         *sorted((ROOT / "packages/database/migrations").glob("*.sql")),
@@ -323,7 +329,34 @@ def validate_browser_seed_seal():
         raise ValueError("browser seed seal does not match the verified fixture")
 
 
-def prepare_browser_seed():
+def browser_database_digest(base):
+    # Compare the actual closed D1 databases across hosts. Ignore only the
+    # migration clock and whitespace in the CLI's bookkeeping DDL. Application
+    # schema, storage classes, source rows, sequences and migration order count.
+    files = [p for p in (base / "v3/d1").glob("*/*.sqlite") if p.name != "metadata.sqlite"]
+    if len(files) != 1 or not re.fullmatch(r"[a-f0-9]{64}\.sqlite", files[0].name):
+        raise ValueError("expected one local browser D1 database")
+    db = sqlite3.connect(files[0].as_uri() + "?mode=ro", uri=True)
+    digest = hashlib.sha256()
+    try:
+        catalog = db.execute("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").fetchall()
+        if not any(name == "d1_migrations" for _, name, _, _ in catalog):
+            raise ValueError("browser D1 missing migration history")
+        for kind, name, table, sql in catalog:
+            if name == "d1_migrations" and kind == "table":
+                sql = "".join(sql.split())
+            digest.update(repr((kind, name, table, sql)).encode() + b"\n")
+            if kind == "table":
+                columns = "id, name" if name == "d1_migrations" else "*"
+                quoted = name.replace('"', '""')
+                for row in db.execute(f'SELECT {columns} FROM "{quoted}"'):
+                    digest.update(repr(row).encode() + b"\n")
+        return digest.hexdigest()
+    finally:
+        db.close()
+
+
+def prepare_browser_seed(shard=None):
     local = ROOT / ".keel-local"
     base = local / "e2e"
     validate_owned_browser_path(local, "browser profile parent", allow_missing=True)
@@ -334,13 +367,19 @@ def prepare_browser_seed():
     base.mkdir(parents=True, mode=0o700)
     # Replay every migration and the canonical synthetic readback once. Wrangler
     # has exited before copying; browser lanes receive independent mutable state.
-    subprocess.run(["node", "--import", "tsx", "scripts/local-seed-scenarios.ts", "verify-ci", "default"], cwd=ROOT, check=True)
+    if shard is not None and shard in load_module("ci-shards").FAST_SEED:
+        subprocess.run(["node", "--import", "tsx", "scripts/ci-browser-seed.ts", str(base)], cwd=ROOT, check=True)
+    else:
+        subprocess.run(["node", "--import", "tsx", "scripts/local-seed-scenarios.ts", "verify-ci", "default"], cwd=ROOT, check=True)
     validate_owned_browser_path(local, "browser profile parent")
     validate_owned_browser_path(base / "v3" / "d1", "verified base D1 state", recursive=True)
     # Keep the independent browser binding/readback check, without replaying the
     # same migrations a second time. Explicit persistence cannot inherit an override.
     subprocess.run(["make", "db-check-e2e", "E2E_PERSIST_TO=.keel-local/e2e"], cwd=ROOT, check=True)
     validate_owned_browser_path(base, "verified browser seed", recursive=True)
+    if shard is not None:
+        with (ARTIFACTS / "browser-db.sha256").open("x") as output:
+            output.write(browser_database_digest(base))
     base.rename(BROWSER_SEED)
     write_browser_seed_seal()
     validate_browser_seed_seal()
@@ -475,16 +514,49 @@ def cleanup_browser_runtime(processes, original_failure):
         )
 
 
-def run_browser_lanes(output, *, prepared=False):
-    manifest = json.loads(subprocess.check_output([
+def browser_manifest():
+    return json.loads(subprocess.check_output([
         "node", "--import", "tsx", "--input-type=module", "--eval",
         "import { BROWSER_TEST_EXECUTION, BROWSER_TEST_LANES, BROWSER_TEST_SCHEDULE } from './scripts/browser-test-lanes.ts';"
         "console.log(JSON.stringify({execution:BROWSER_TEST_EXECUTION,lanes:BROWSER_TEST_LANES,schedule:BROWSER_TEST_SCHEDULE}));",
     ], cwd=ROOT, text=True))
+
+
+def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, selection=None):
+    if manifest is None:
+        manifest = browser_manifest()
     lanes, execution, schedule = manifest["lanes"], manifest["execution"], manifest["schedule"]
     ports = validate_browser_execution(lanes, execution, schedule)
     assert_browser_ports_available(ports)
     inventory = json.loads(INVENTORY.read_text())
+    projects = dict.fromkeys(BROWSER_LANES)
+    if shard:
+        plan = load_module("ci-shards")
+        projects = plan.BROWSER_GROUPS[shard]
+        inventory = plan.browser_shards(inventory, lanes)[shard]
+    if selection is not None:
+        if shard or not selection or not set(selection) <= set(lanes):
+            raise ValueError("invalid scoped browser lanes")
+        projects = dict.fromkeys(selection)
+        for lane, files in selection.items():
+            if not files or not set(files) <= set(lanes[lane]):
+                raise ValueError("invalid scoped browser files")
+            if execution[lane]["server"] != "mocked" and files != lanes[lane]:
+                raise ValueError("partial stateful browser lane")
+        lanes = selection
+    required = tuple(projects)
+    # Catalogue cases have independent contexts and reject unhandled API calls.
+    # Only a dedicated hosted project (or an isolated catalogue selection)
+    # can spend two slots here. Never parallelize writes on a D1 profile.
+    if "catalogue" in required and (shard or selection):
+        if lanes["catalogue"] != ["ui-catalogue.visual.spec.ts"]:
+            raise ValueError("unexpected catalogue ownership")
+        execution = {**execution, "catalogue": dict(execution["catalogue"], workers=2)}
+    if shard:
+        # The local worker dependency only reserves slots on the same host.
+        schedule = {lane: [] for lane in schedule}
+    # External dependencies only reserve worker slots on a single VM.
+    external = set(BROWSER_LANES) - set(required)
     results = ARTIFACTS / "browser-results"
     if results.is_symlink():
         raise ValueError("browser results must not follow symlinks")
@@ -508,9 +580,17 @@ def run_browser_lanes(output, *, prepared=False):
         signal.signal(name, interrupt)
     original_failure = None
     try:
-        prepare_browser_profiles(execution, prepared=prepared)
-        started = set()
-        completed = set()
+        if shard == "mocked" or (selection and all(execution[lane]["server"] == "mocked" for lane in required)):
+            if any(execution[lane]["server"] != "mocked" for lane in required):
+                raise ValueError("stateful lane cannot use a mock-only host")
+            remove_browser_profiles()
+            BROWSER_RUNTIME.mkdir(mode=0o700, parents=True)
+            for lane in required:
+                (BROWSER_RUNTIME / lane).mkdir(mode=0o700)
+        else:
+            prepare_browser_profiles(execution, prepared=prepared)
+        started = set(external)
+        completed = set(external)
 
         def start_lane(lane):
             if active_browser_workers(processes, execution) + execution[lane]["workers"] > BROWSER_MAX_ACTIVE_WORKERS:
@@ -523,6 +603,12 @@ def run_browser_lanes(output, *, prepared=False):
             command = ["node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
                        "--forbid-only", "--update-snapshots=none", "--reporter=list,json",
                        f"--output={results / lane}"]
+            if execution[lane]["workers"] > 1:
+                command.append("--workers=" + str(execution[lane]["workers"]))
+            if selection and lanes[lane] != manifest["lanes"][lane]:
+                command.extend("/e2e/" + re.escape(file) + "$" for file in lanes[lane])
+            if projects[lane]:
+                command.append("--project=" + projects[lane])
             signal_state["registering"] = True
             try:
                 process = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
@@ -533,8 +619,16 @@ def run_browser_lanes(output, *, prepared=False):
                 raise SystemExit(128 + signal_state["pending"])
             started.add(lane)
 
-        for lane in ready_browser_lanes(started, completed, schedule):
-            start_lane(lane)
+        def launch_ready():
+            # Omitting intermediate lanes can make both ends of a worker
+            # chain ready together. Count reserved slots until cleanup ends.
+            available = BROWSER_MAX_ACTIVE_WORKERS - sum(execution[lane]["workers"] for lane in processes)
+            for lane in ready_browser_lanes(started, completed, schedule):
+                if execution[lane]["workers"] <= available:
+                    start_lane(lane)
+                    available -= execution[lane]["workers"]
+
+        launch_ready()
         while len(completed) < len(BROWSER_LANES):
             finished = []
             for lane in BROWSER_LANES:
@@ -555,13 +649,14 @@ def run_browser_lanes(output, *, prepared=False):
                 release_browser_lane(lane, processes, execution)
                 reports[lane] = report
                 completed.add(lane)
-            for lane in ready_browser_lanes(started, completed, schedule):
-                start_lane(lane)
-            if not finished and active_browser_workers(processes, execution) == 0:
+            launch_ready()
+            # A process can exit after the poll above. It still owns its slot
+            # until its report and teardown have been checked on the next pass.
+            if not processes and len(completed) < len(BROWSER_LANES):
                 raise ValueError("browser lane schedule cannot make progress")
             if len(completed) < len(BROWSER_LANES):
                 time.sleep(0.1)
-        output.write_text(json.dumps(merge_browser_reports(reports)))
+        output.write_text(json.dumps(merge_browser_reports(reports, required)))
         return 0
     except BaseException as error:
         original_failure = error
@@ -649,7 +744,7 @@ def timing_registry_hash(inventory):
     return hashlib.sha256(data).hexdigest()
 
 
-def timing_line(runner, observations, inventory, revision, run, attempt, platform):
+def timing_line(runner, observations, inventory, revision, run, attempt, platform, *, shard=None):
     # Units are microseconds rounded up. Null belongs exclusively to reviewed skips.
     if (runner not in ("python", "vitest", "playwright") or not re.fullmatch(r"[0-9a-f]{40}", revision)
             or not all(re.fullmatch(r"[1-9][0-9]{0,19}", value) for value in (run, attempt))):
@@ -668,22 +763,35 @@ def timing_line(runner, observations, inventory, revision, run, attempt, platfor
             durations[identity] = math.ceil(milliseconds * 1000)
         else:
             raise ValueError("missing duration or unexpected outcome")
+    extra = {}
+    if shard:
+        # Compact consecutive registry offsets for cross-VM log decoding.
+        spans = []
+        for i, name in enumerate(names):
+            if name not in durations:
+                continue
+            if spans and spans[-1][1] == i:
+                spans[-1][1] += 1
+            else:
+                spans.append([i, i + 1])
+        extra = {"spans": spans}
+        names = [name for name in names if name in durations]
     if not names or len(names) != len(set(names)) or durations.keys() != set(names):
         raise ValueError("incomplete case timings")
     content = json.dumps({"suite": runner, "revision": revision, "run": run, "attempt": attempt,
                           "platform": platform, "registry": timing_registry_hash(inventory),
-                          "us": [durations[name] for name in names]}, separators=(",", ":"))
+                          **extra, "us": [durations[name] for name in names]}, separators=(",", ":"))
     line = TIMING_PREFIX + hashlib.sha256(content.encode()).hexdigest() + " " + content
     if len(line) + 1 > TIMING_LINE_LIMIT:
         raise ValueError("case timing line exceeds log budget")
     return line
 
 
-def log_timings(runner, observations, inventory):
+def log_timings(runner, observations, inventory, *, shard=None):
     # Timings are optional diagnostics emitted after native accounting succeeds.
     try:
         line = timing_line(runner, observations, inventory, os.environ["GITHUB_SHA"],
-                           os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"], sys.platform)
+                           os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"], sys.platform, shard=shard)
     except (KeyError, TypeError, ValueError, OverflowError):
         line = f"Case timing diagnostics unavailable for {runner}."
     print(line, file=sys.stderr, flush=True)
@@ -950,13 +1058,28 @@ def merge_vitest_reports(strict, main):
     return merged
 
 
-def run_vitest(runner, inventory):
+def run_vitest(runner, inventory, *, shard=None):
+    original = inventory
+    # This internal mode has no CLI flag and cannot emit a native report.
+    # Discover the entire tree except the exact same reviewed upgrade files.
+    excluded = set()
+    if runner == "local-api":
+        if shard or os.environ.get("GITHUB_ACTIONS") == "true":
+            raise ValueError("local API feedback cannot replace hosted verification")
+        upgrades = load_module("ci-shards").unit_shards(original, STRICT_VITEST_FILES)["upgrades"]
+        skipped = set(upgrades["vitest"])
+        excluded = {case.partition(" :: ")[0] for case in skipped}
+        inventory = {"vitest": [c for c in original["vitest"] if c not in skipped],
+                     "exclusions": [e for e in original["exclusions"] if e["id"] not in skipped]}
+    if shard:
+        inventory = load_module("ci-shards").unit_shards(original, STRICT_VITEST_FILES)[shard]
     partitioned = runner in ("preflight", "vitest-main")
     strict = runner == "preflight"
     subset = vitest_partition(inventory, strict) if partitioned else inventory
-    context = vitest_context() if partitioned else None
+    context = vitest_context() if partitioned or shard else None
     earlier = strict_vitest_report(inventory, context) if runner == "vitest-main" else None
-    output = ARTIFACTS / ("vitest-preflight.json" if strict else "vitest-main.json"
+    output = ARTIFACTS / ("vitest-local-api.json" if excluded else
+                          "vitest-preflight.json" if strict else "vitest-main.json"
                           if partitioned else "vitest.json")
     if strict:
         for name in ("vitest-preflight-used.json", "vitest-main.json"):
@@ -987,8 +1110,20 @@ def run_vitest(runner, inventory):
             command.extend(["--maxWorkers=1", *STRICT_VITEST_FILES])
             returncode = subprocess.run(command, cwd=ROOT, check=False, env=env).returncode
         else:
-            env["KEEL_TEST_POPULATED_MIGRATION_FIXTURES"] = migration_fixtures
-            if partitioned:
+            if excluded:
+                command.extend(f"--exclude={file}" for file in sorted(excluded))
+            elif shard in (None, "upgrades"):
+                env["KEEL_TEST_POPULATED_MIGRATION_FIXTURES"] = migration_fixtures
+            if shard:
+                files = {case.partition(" :: ")[0] for case in subset["vitest"]}
+                if shard == "checks":
+                    # Leave native discovery enabled here. An extra unregistered
+                    # test anywhere in the tree must still fail accounting.
+                    others = {case.partition(" :: ")[0] for case in original["vitest"]} - files
+                    command.extend(f"--exclude={file}" for file in sorted(others))
+                else:
+                    command.extend(str(ROOT / file) for file in sorted(files))
+            elif partitioned:
                 command.extend(f"--exclude={file}" for file in STRICT_VITEST_FILES)
             with provider_day_scratch() as provider_scratch:
                 subprocess.run(["node", "--import", "tsx", "scripts/prepare-d1-cost-seed.ts", seed],
@@ -1001,9 +1136,9 @@ def run_vitest(runner, inventory):
                                                  "KEEL_PROVIDER_DAY_SCRATCH": provider_scratch,
                                                  "KEEL_PDF_SANDBOX_CONFIG": str(unavailable_pdf)}).returncode
     completed_at = int(time.time() * 1000)
-    raw = read_vitest_artifact(output) if partitioned else output.read_bytes()
+    raw = read_vitest_artifact(output) if partitioned or shard else output.read_bytes()
     report = json.loads(raw)
-    if partitioned:
+    if partitioned or shard:
         if (not isinstance(report, dict) or type(report.get("startTime")) is not int
                 or not started_at <= report["startTime"] <= completed_at):
             raise ValueError("Vitest report predates its phase execution")
@@ -1012,7 +1147,7 @@ def run_vitest(runner, inventory):
         compare_cases("vitest", vitest_cases(report), subset)
     if returncode or report["success"] is not True:
         raise ValueError(f"vitest reported errors (exit {returncode})")
-    if partitioned and context != vitest_context():
+    if (partitioned or shard) and context != vitest_context():
         raise ValueError("Vitest source changed during its partition execution")
     if cache_owner is not None:
         cache_owner.admit_unit_compile_cache(ARTIFACTS / "node-compile")
@@ -1031,9 +1166,24 @@ def run_vitest(runner, inventory):
         return report
 
 
-def run_suite(runner, *, record_timings=False):
+def export_ui_report(runner, report):
+    # Export the validated value under the suite lease. Never retrieve a shared
+    # report later, when an unrelated verification may already have replaced it.
+    destination = os.environ.get("KEEL_UI_REPORTS")
+    if not destination:
+        return
+    directory = Path(destination)
+    if (runner not in ("vitest", "playwright") or not directory.is_absolute()
+            or directory.resolve() != directory or directory.stat().st_uid != os.geteuid()
+            or stat.S_IMODE(directory.stat().st_mode) != 0o700):
+        raise ValueError("UI reports require a private, owned directory")
+    with (directory / (runner + ".json")).open("x", encoding="utf-8") as output:
+        json.dump(report, output)
+
+
+def run_suite(runner, *, record_timings=False, shard=None):
     if runner == "migration-seed":
-        prepare_browser_seed()
+        prepare_browser_seed(shard)
         return
     if runner == "browser-fixture":
         validate_browser_seed_seal()
@@ -1052,22 +1202,53 @@ def run_suite(runner, *, record_timings=False):
     if runner in ("vitest", "vitest-main", "preflight"):
         if runner == "preflight":
             validate_preflight_dependencies(json.loads((ROOT / ".tugling/pilot-verification.json").read_text()))
-        report = run_vitest(runner, inventory)
+        if shard == "checks" or (runner == "vitest" and not shard and os.environ.get("KEEL_UI_REPORTS")):
+            # Inventory all projects without filters so a newly introduced
+            # project or case cannot disappear behind a hosted --project flag.
+            discovery = json.loads(subprocess.check_output([
+                "node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
+                "--forbid-only", "--list", "--reporter=json",
+            ], cwd=ROOT, timeout=60))
+            if (discovery["errors"] or sorted(case for case, _ in playwright_cases(discovery))
+                    != sorted(inventory["playwright"])):
+                raise ValueError("unfiltered browser discovery differs from the reviewed registry")
+        report = run_vitest(runner, inventory, shard=shard) if shard else run_vitest(runner, inventory)
+        if runner == "vitest" and not shard:
+            export_ui_report("vitest", report)
         if record_timings and report is not None:
-            log_timings("vitest", vitest_observations(report), inventory)
+            log_timings("vitest", vitest_observations(report), inventory, shard=shard)
         if runner == "preflight":
             with native_lease("python"):
                 run_suite("python", record_timings=record_timings)
         return
     output = ARTIFACTS / "playwright.json"
     prepare_report(output)
-    returncode = run_browser_lanes(output, prepared=runner == "playwright-prepared")
+    expected = inventory
+    if shard:
+        plan = load_module("ci-shards")
+        manifest = browser_manifest()
+        expected = plan.browser_shards(inventory, manifest["lanes"])[shard]
+        returncode = run_browser_lanes(output, prepared=True, manifest=manifest, shard=shard)
+    else:
+        returncode = run_browser_lanes(output, prepared=runner == "playwright-prepared")
     report = json.loads(output.read_text())
-    compare_cases("playwright", playwright_cases(report), inventory)
+    if shard and not all(lane["config"]["metadata"]["screenshotMode"] == "canonical" for lane in report["lanes"]):
+        raise ValueError("hosted browser reports require canonical screenshots")
+    compare_cases("playwright", playwright_cases(report), expected)
     if returncode or report["errors"]:
         raise ValueError(f"playwright reported errors (exit {returncode})")
+    if runner == "playwright" and not shard:
+        export_ui_report("playwright", report)
     if record_timings:
-        log_timings("playwright", playwright_observations(report), inventory)
+        log_timings("playwright", playwright_observations(report), inventory, shard=shard)
+
+
+def prepare_artifacts():
+    load_module("tugling-pilot").require_unfiltered_environment()
+    ARTIFACTS.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if ARTIFACTS.resolve() != ARTIFACTS or any((ARTIFACTS / name).is_symlink() for name in (".lease", "browser-results", "vitest.json", "vitest-main.json", "vitest-preflight.json",
+                                                                                   "vitest-preflight-proof.json", "vitest-preflight-used.json", "playwright.json")):
+        raise ValueError("native artifact ownership must not follow symlinks")
 
 
 def main():
@@ -1076,16 +1257,22 @@ def main():
         "runner",
         choices=("migration-seed", "browser-fixture", "vitest", "vitest-main", "preflight", "playwright", "playwright-prepared", "python"),
     )
+    parser.add_argument("--shard")
     args = parser.parse_args()
-    load_module("tugling-pilot").require_unfiltered_environment()
-    ARTIFACTS.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if ARTIFACTS.resolve() != ARTIFACTS or any((ARTIFACTS / name).is_symlink() for name in (".lease", "browser-results", "vitest.json", "vitest-main.json", "vitest-preflight.json",
-                                                                                   "vitest-preflight-proof.json", "vitest-preflight-used.json", "playwright.json")):
-        raise ValueError("native artifact ownership must not follow symlinks")
+    if args.shard is not None:
+        plan = load_module("ci-shards")
+        expected = ("playwright-prepared" if args.shard in plan.BROWSER_GROUPS else
+                    "vitest-main" if args.shard == "units" else "vitest" if args.shard in plan.UNIT_GROUPS else None)
+        seed = args.runner == "migration-seed" and args.shard in (*plan.FAST_SEED, plan.CLI_SEED)
+        if ((args.runner != expected and not seed) or os.environ.get("GROUP") != args.shard
+                or os.environ.get("GITHUB_ACTIONS") != "true" or sys.platform != "linux"
+                or os.environ.get("KEEL_SCREENSHOT_MODE") != "canonical"):
+            raise ValueError("invalid hosted shard invocation")
+    prepare_artifacts()
     # One report slot per runner, scoped to this checkout; never replace a
     # report still owned by another active verification process.
     with native_lease(native_lease_name(args.runner)):
-        run_suite(args.runner, record_timings=os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform == "linux")
+        run_suite(args.runner, shard=args.shard, record_timings=os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform == "linux")
 
 
 if __name__ == "__main__":

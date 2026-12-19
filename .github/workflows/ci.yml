@@ -24,10 +24,15 @@ concurrency:
 
 jobs:
   native:
-    name: Complete native pilot gate
+    name: Native execution
     needs: secret-scan
     if: success() && needs.secret-scan.outputs.plan == ''
     uses: ./.github/workflows/native-verification.yml
+    with:
+      forward_groups: true
+      parallel: ${{ needs.secret-scan.outputs.parallel == 'true' }}
+      application: ${{ needs.secret-scan.outputs.application }}
+      anchor: ${{ needs.secret-scan.outputs.anchor }}
 
   quality:
     name: Quality
@@ -37,19 +42,32 @@ jobs:
       needs.secret-scan.outputs.plan == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    steps:
-      - name: Require successful native execution
+    steps: &verify-receipt
+      - &require-success
+        name: Require successful native execution
         env:
+          SCAN_RESULT: ${{ needs.secret-scan.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
-        run: test "$NATIVE_RESULT" = success
-      - uses: actions/checkout@v5
+        run: test "$SCAN_RESULT" = success && test "$NATIVE_RESULT" = success
+      - &checkout-merge
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
           path: keel
+          fetch-depth:
+            ${{ (needs.secret-scan.outputs.application != '' ||
+            startsWith(needs.native.outputs.receipt, 'impact-v1.')) && '0' ||
+            '1' }}
           persist-credentials: false
-      - uses: ./keel/.github/actions/verify-native-receipt
+      - &validate-receipt
+        uses: ./keel/.github/actions/verify-native-receipt
         with:
+          parallel: ${{ needs.secret-scan.outputs.parallel == 'true' }}
+          application: ${{ needs.secret-scan.outputs.application }}
+          anchor: ${{ needs.secret-scan.outputs.anchor }}
+          groups: ${{ needs.native.outputs.groups }}
           receipt: ${{ needs.native.outputs.receipt }}
+          baseline: ${{ needs.native.outputs.baseline }}
 
   migrations:
     name: D1 migration and synthetic seed
@@ -59,19 +77,7 @@ jobs:
       needs.secret-scan.outputs.plan == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    steps:
-      - name: Require successful native execution
-        env:
-          NATIVE_RESULT: ${{ needs.native.result }}
-        run: test "$NATIVE_RESULT" = success
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          path: keel
-          persist-credentials: false
-      - uses: ./keel/.github/actions/verify-native-receipt
-        with:
-          receipt: ${{ needs.native.outputs.receipt }}
+    steps: *verify-receipt
 
   browser:
     name: Critical browser flows
@@ -81,23 +87,60 @@ jobs:
       needs.secret-scan.outputs.plan == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    steps: *verify-receipt
+
+  complete:
+    name: Complete native pilot gate / Complete native gate
+    needs: [secret-scan, native]
+    if: >-
+      !cancelled() && (needs.secret-scan.result != 'success' ||
+      needs.secret-scan.outputs.plan == '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Require successful native execution
-        env:
-          NATIVE_RESULT: ${{ needs.native.result }}
-        run: test "$NATIVE_RESULT" = success
-      - uses: actions/checkout@v5
+      - *require-success
+      - *checkout-merge
+      - *validate-receipt
+      # The other three consumers never upload a second copy.
+      - uses: pnpm/action-setup@v4
+        if:
+          needs.secret-scan.outputs.parallel == 'true' &&
+          vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true'
         with:
-          ref: ${{ github.sha }}
-          path: keel
-          persist-credentials: false
-      - uses: ./keel/.github/actions/verify-native-receipt
+          run_install: false
+          version: 11.9.0
+          package_json_file: keel/package.json
+      - uses: actions/setup-node@v5
+        if:
+          needs.secret-scan.outputs.parallel == 'true' &&
+          vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true'
         with:
-          receipt: ${{ needs.native.outputs.receipt }}
+          node-version: 22.13.0
+          cache: pnpm
+          cache-dependency-path: keel/pnpm-lock.yaml
+      - name: Install the budget checker for the combined PR receipt
+        if:
+          needs.secret-scan.outputs.parallel == 'true' &&
+          vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true'
+        working-directory: keel
+        run: |
+          node scripts/check-toolchain.mjs
+          pnpm --filter keel install --frozen-lockfile --ignore-scripts
+      - uses: ./keel/.github/actions/upload-bounded-artifact
+        if: needs.secret-scan.outputs.parallel == 'true'
+        with:
+          paused: ${{ vars.KEEL_PAUSE_ARTIFACT_UPLOADS || 'false' }}
+          kind: receipt
+          status: ${{ job.status }}
+          name: native-required-${{ github.sha }}-${{ github.run_attempt }}
+          path: .tugling/local/verification/required.json
 
   secret-scan:
     name: Secret scan
     outputs:
+      parallel: ${{ steps.partition.outputs.parallel }}
+      application: ${{ steps.partition.outputs.application }}
+      anchor: ${{ steps.partition.outputs.anchor }}
       plan: >-
         ${{ steps.draft.outcome == 'success' && steps.draft.outputs.selected ==
         'true' && steps.draft.outputs.plan || '' }}
@@ -112,7 +155,24 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
-          HOME: ${{ runner.workspace }}
+          HOME: ${{ runner.temp }}
+      - name: Schedule independent runners for complete verification
+        id: partition
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA:
+            ${{ github.event.pull_request.base.sha ||
+            github.event.merge_group.base_sha || github.event.before }}
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10
+        run: |
+          set -euo pipefail
+          if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
+             git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- \
+               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py scripts/ci-owners.json scripts/browser-test-files.json; then
+            python3 -I scripts/ci-impact.py partition
+          else
+            echo 'parallel=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Select checks for an eligible draft
         id: draft
         continue-on-error: true
@@ -124,6 +184,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PARALLEL: ${{ steps.partition.outputs.parallel }}
         run: |
           set -euo pipefail
           full() { printf 'Draft verification will run in full (%s).\n' "$1" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
@@ -137,8 +198,9 @@ jobs:
           [[ ${#raw} -le 4096 ]] || full "invalid decision"
           plan=$(jq -ces 'select(length == 1) | .[0] | select(.schema_version == 1 and (.reason | test("^[a-z-]{1,64}$")))' <<< "$raw") || full "invalid decision"
           profile=$(jq -r '.profile' <<< "$plan")
+          if [[ "$profile" == layout && "$PARALLEL" == false ]]; then exit 0; fi
           if [[ "$profile" == full ]]; then full "$(jq -r '.reason' <<< "$plan")"; fi
-          [[ "$profile" == docs || "$profile" == test-files || "$profile" == layout ]] || full "unknown profile"
+          [[ "$profile" == docs || "$profile" == test-files || "$profile" == modules || "$profile" == layout ]] || full "unknown profile"
           jq -e --arg base "$BASE_SHA" --arg head "$HEAD_SHA" '
             .base == $base and .head == $head and (.merge_base | test("^[a-f0-9]{40}$"))
             and (.test_files | type == "array") and (.changed_count | type == "number" and . >= 1)

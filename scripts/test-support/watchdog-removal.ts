@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { request, type ClientRequest } from "node:http";
 import { z } from "zod";
+import type { SandboxCommand } from "../pdf-sandbox";
 
 // Test-only, passive observers on the already validated rootless socket.
 // Docker acknowledges registration in the response headers before waiting for
@@ -138,6 +139,51 @@ async function bounded<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+// The worker writes its execution marker on the attach stream. Confirm
+// that Docker itself has committed the start before killing that client.
+// Inspect the same live process on both sides, without polling a list.
+export async function abandonRunningProbe(
+  command: SandboxCommand,
+  name: string,
+  id: string,
+  attached: { kill: () => boolean; finished: Promise<void> },
+) {
+  const running = z.tuple([
+    z.object({
+      Id: z.literal(id),
+      Name: z.literal("/" + name),
+      RestartCount: z.literal(0),
+      State: z.object({
+        Status: z.literal("running"),
+        Running: z.literal(true),
+        Paused: z.literal(false),
+        Restarting: z.literal(false),
+        Dead: z.literal(false),
+        OOMKilled: z.literal(false),
+        Pid: z.number().int().positive(),
+        StartedAt: z.string().min(1),
+      }),
+    }),
+  ]);
+  async function inspect(check: string) {
+    const result = await command(["inspect", "--type", "container", id]);
+    assert.equal(result.code, 0, "orphan-alive-query");
+    const snapshot = running.safeParse(JSON.parse(result.output));
+    if (!snapshot.success) throw failure(check);
+    return snapshot.data[0].State;
+  }
+  const before = await inspect("orphan-started").finally(async () => {
+    const killed = attached.kill();
+    await attached.finished;
+    assert.ok(killed, "orphan-caller-killed");
+  });
+  const after = await inspect("orphan-survives-caller");
+  assert.ok(
+    before.Pid === after.Pid && before.StartedAt === after.StartedAt,
+    "orphan-survives-caller",
+  );
 }
 
 export async function observeWatchdogLifecycle(

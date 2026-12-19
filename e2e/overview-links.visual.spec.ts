@@ -1,3 +1,4 @@
+import { expectStableCapture } from "./stable-capture";
 import { expect, test, type Page } from "@playwright/test";
 import type { AlphaData } from "../packages/domain/src/index";
 import { formatCompactMoney, formatProbability } from "../apps/web/src/format";
@@ -174,6 +175,12 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
   await expect(portfolioBase).toContainText(
     "$41k/month after a $103k cash floor",
   );
+  // The lazy snapshot above the chart expands after both holdings and
+  // baseline resolve. Fonts and a stable chart alone cannot establish its
+  // final document position. Require the successful read before measuring.
+  await expect(
+    page.getByRole("region", { name: "Portfolio snapshot" }),
+  ).toContainText("Portfolio value");
   const [chartBox, portfolioBaseBox] = await Promise.all([
     portfolioOutlook.locator(".liquidity-chart").boundingBox(),
     portfolioBase.boundingBox(),
@@ -216,21 +223,40 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
       ),
     ).toBeLessThanOrEqual(1);
   }
-  // The chart above can place this crop at a fractional CSS pixel. Align only
-  // the capture origin so equivalent layouts do not gain a blank pixel row.
-  const captureStyle = await page.addStyleTag({
-    content: `.portfolio-outlook__base { transform: translateY(${Math.ceil(portfolioBaseBox!.y) - portfolioBaseBox!.y}px); }`,
+  // Measure the whole element in document coordinates. Locator screenshots
+  // scroll again and round both edges independently, which can add a row on
+  // fractional device scales. Keep the origin and size in one CSS pixel grid.
+  await portfolioBase.scrollIntoViewIfNeeded();
+  await expectStableCapture(portfolioBase);
+  const captureStyle = await portfolioBase.evaluateHandle((base) => {
+    const top = base.getBoundingClientRect().top + window.scrollY;
+    const style = document.createElement("style");
+    style.textContent = `.portfolio-outlook__base { transform: translateY(${Math.ceil(top) - top}px); }`;
+    document.head.appendChild(style);
+    return style;
   });
   try {
-    await expect(portfolioBase).toHaveScreenshot(
-      "overview-portfolio-base.png",
-      {
-        animations: "disabled",
-        caret: "hide",
-        maxDiffPixelRatio: 0.025,
-        threshold: 0.25,
-      },
-    );
+    const measureCrop = () =>
+      portfolioBase.evaluate((base) => {
+        const rect = base.getBoundingClientRect();
+        return {
+          x: Math.round(rect.left + window.scrollX),
+          y: Math.round(rect.top + window.scrollY),
+          width: Math.ceil(rect.width),
+          height: Math.ceil(rect.height),
+        };
+      });
+    await expectStableCapture(portfolioBase);
+    const clip = await measureCrop();
+    await expect(page).toHaveScreenshot("overview-portfolio-base.png", {
+      fullPage: true,
+      clip,
+      animations: "disabled",
+      caret: "hide",
+      maxDiffPixelRatio: 0.025,
+      threshold: 0.25,
+    });
+    expect(await measureCrop()).toEqual(clip);
   } finally {
     await captureStyle.evaluate((element) => {
       element.parentNode?.removeChild(element);

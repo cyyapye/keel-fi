@@ -3,21 +3,292 @@ name: Native verification
 on:
   workflow_call:
     inputs:
+      parallel:
+        description: Run all required groups on separate disposable VMs.
+        type: boolean
+        default: false
+      application:
+        description: Independently rechecked distributed application profile
+        type: string
+        default: ""
+      anchor:
+        description: Reviewed base attempt for the application profile
+        type: string
+        default: ""
+      forward_groups:
+        description:
+          Pass group results directly to the four independent PR checks.
+        type: boolean
+        default: false
       layout_plan:
         description: Verified partial plan from the draft PR selector.
         type: string
         default: ""
     outputs:
+      groups:
+        description: Unverified runner outputs from this parallel PR attempt
+        value:
+          ${{ inputs.parallel && inputs.forward_groups && toJSON(jobs) || '' }}
       receipt:
-        description: Complete validated native receipt for this attempt
-        value: ${{ jobs.required.outputs.receipt }}
+        description: Validated full or scoped receipt for this attempt
+        value:
+          ${{ jobs.required.outputs.receipt || jobs.required.outputs.scoped ||
+          jobs.required.outputs.application }}
+      baseline:
+        description: Successful complete base attempt selected before any tests
+        value: ${{ jobs.required.outputs.baseline }}
+      delivery:
+        description: Whether the verified revision requires deployment
+        value: ${{ jobs.required.outputs.delivery }}
 
 permissions:
   contents: read
   actions: read
 
+env:
+  KEEL_SCREENSHOT_MODE: canonical
+  TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10
+
+defaults:
+  run:
+    working-directory: keel
+
 jobs:
+  units:
+    name: Integrity, Python and workspace units
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: units
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: &native-steps
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: keel
+          persist-credentials: false
+      - name: Assert exact event revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/checkout@v5
+        with:
+          repository: cyyapye/tugling
+          ref: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
+          path: tugling-candidate
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+          version: 11.9.0
+          package_json_file: keel/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.13.0
+          cache: pnpm
+          cache-dependency-path: keel/pnpm-lock.yaml
+      - name: Prepare the isolated PDF runtime
+        if: env.GROUP == 'pdf' || env.GROUP == 'deadlines'
+        timeout-minutes: 15
+        run: python3 -I scripts/ci-disposable-linux.py
+      - name: Prepare locked test dependencies
+        if: env.GROUP != 'pdf' && env.GROUP != 'deadlines'
+        timeout-minutes: 15
+        run: python3 -I scripts/ci-disposable-linux.py --tests-only
+      - name: Check dedicated CI browser ports before expensive verification
+        if:
+          contains(fromJSON('["browsers", "positions", "development", "sources",
+          "mocked"]'), env.GROUP)
+        run: |
+          node --import tsx --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+          import { createServer } from "node:net";
+          import { BROWSER_TEST_EXECUTION } from "./scripts/browser-test-lanes.ts";
+
+          const [low, high] = readFileSync("/proc/sys/net/ipv4/ip_local_port_range", "utf8").trim().split(/\s+/).map(Number);
+          const ports = Object.values(BROWSER_TEST_EXECUTION).flatMap(({ webPort, apiPort }) => apiPort === null ? [webPort] : [webPort, apiPort]);
+          if (new Set(ports).size !== ports.length) throw new Error("Browser lanes share ports");
+          const servers = [];
+          try {
+            for (const port of ports) {
+              if (port >= low && port <= high) throw new Error(`Browser port ${port} overlaps ephemeral range ${low}-${high}`);
+              const server = createServer();
+              servers.push(server);
+              await new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
+              console.log(`Browser port ${port} is available and outside the ephemeral range`);
+            }
+          } finally {
+            for (const server of servers) server.close();
+          }
+          JS
+      - name: Execute the pinned native group
+        id: proof
+        timeout-minutes: 16
+        run: |
+          set -euo pipefail
+          mkdir -p .tugling/local
+          python3 scripts/ci-resource-sampler.py > .tugling/local/ci-resources.jsonl &
+          resource_sampler_pid=$!
+          trap 'kill "$resource_sampler_pid" 2>/dev/null || true; wait "$resource_sampler_pid" 2>/dev/null || true' EXIT
+          python3 -I scripts/ci-parallel.py "$GROUP"
+      - name: Package group diagnostics within the shared cap
+        id: diagnostics
+        if: always()
+        env:
+          DIAGNOSTIC_STATUS: ${{ job.status }}
+        run:
+          python3 -I scripts/ci-diagnostics.py --status "$DIAGNOSTIC_STATUS"
+          --group "$GROUP"
+      - name: Retain group diagnostics
+        if: ${{ always() && steps.diagnostics.outcome == 'success' }}
+        uses: ./keel/.github/actions/upload-bounded-artifact
+        with:
+          paused: ${{ vars.KEEL_PAUSE_ARTIFACT_UPLOADS || 'false' }}
+          kind: diagnostics
+          status: ${{ job.status }}
+          name:
+            native-${{ env.GROUP }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: .tugling/local/ci-upload/diagnostics.zip
+
+  checks:
+    name: Tooling and integration checks
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: checks
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  upgrades:
+    name: Populated D1 upgrades
+    if: inputs.parallel && inputs.application != 'api'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: upgrades
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  costs:
+    name: D1 cost and scale
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: costs
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  deadlines:
+    name: PDF timeout and orphan watchdog
+    if: inputs.parallel && inputs.application == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: deadlines
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  browsers:
+    name: Desktop catalogue and positions
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: browsers
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  positions:
+    name: Mobile catalogue and positions
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: positions
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  development:
+    name: Recovery and provider sessions
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: development
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  sources:
+    name: Sources and distributions
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: sources
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  mocked:
+    name: Isolated mock browsers
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: mocked
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  quality:
+    name: Source quality and canonical migration replay
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: quality
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  pdf:
+    name: Compose and live PDF isolation
+    if: inputs.parallel && inputs.application == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: pdf
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
   required:
+    needs:
+      [
+        units,
+        checks,
+        upgrades,
+        costs,
+        deadlines,
+        browsers,
+        positions,
+        development,
+        sources,
+        mocked,
+        quality,
+        pdf,
+      ]
+    if: ${{ !cancelled() && !(inputs.parallel && inputs.forward_groups) }}
     name:
       ${{ inputs.layout_plan == '' && 'Complete native gate' || 'Layout draft
       native checks' }}
@@ -25,24 +296,45 @@ jobs:
     timeout-minutes: 65
     outputs:
       receipt: ${{ steps.receipt.outputs.receipt }}
-    defaults:
-      run:
-        working-directory: keel
-    env:
-      KEEL_SCREENSHOT_MODE: canonical
-      TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-      TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v8
+      scoped: ${{ steps.scoped.outputs.receipt }}
+      application: ${{ steps.application.outputs.receipt }}
+      baseline: ${{ steps.scope.outputs.baseline }}
+      delivery: ${{ steps.delivery.outputs.decision }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
           path: keel
-          fetch-depth: ${{ inputs.layout_plan == '' && 1 || 0 }}
+          fetch-depth:
+            ${{ inputs.parallel && inputs.application == '' && '1' || '0' }}
           persist-credentials: false
       - name: Assert exact event revision
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Determine required verification from the event base
+        id: scope
+        env:
+          PARALLEL: ${{ inputs.parallel }}
+          APPLICATION: ${{ inputs.application }}
+          BASE_SHA:
+            ${{ github.event.pull_request.base.sha ||
+            github.event.merge_group.base_sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$APPLICATION" ]]; then
+            test "$PARALLEL" = true
+            echo 'profile=application' >> "$GITHUB_OUTPUT"
+          elif [[ "$PARALLEL" == true ]]; then
+            echo 'profile=parallel' >> "$GITHUB_OUTPUT"
+          elif [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
+             git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- \
+               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py scripts/ci-owners.json scripts/browser-test-files.json; then
+            python3 -I scripts/ci-impact.py select
+          else
+            echo 'profile=full' >> "$GITHUB_OUTPUT"
+          fi
       - name: Verify the layout draft event and trusted base policy
         if: inputs.layout_plan != ''
         env:
@@ -60,26 +352,58 @@ jobs:
           test "$(git --no-replace-objects show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA"
           git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- scripts/ci-draft-plan.py scripts/ci-draft-checks.py scripts/tugling-pilot.py
       - uses: actions/checkout@v5
+        if: inputs.parallel || steps.scope.outputs.profile == 'full'
         with:
           repository: cyyapye/tugling
           ref: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
           path: tugling-candidate
           persist-credentials: false
       - uses: pnpm/action-setup@v4
+        if:
+          ${{ !inputs.parallel || vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}
         with:
           run_install: false
           version: 11.9.0
           package_json_file: keel/package.json
       - uses: actions/setup-node@v5
+        if:
+          ${{ !inputs.parallel || vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}
         with:
           node-version: 22.13.0
           cache: pnpm
           cache-dependency-path: keel/pnpm-lock.yaml
-      - run: make bootstrap-ci
-      - name: Prepare disposable native runtime
+      - name: Install only the dependencies for selected checks
+        if:
+          steps.scope.outputs.profile == 'docs' || steps.scope.outputs.profile
+          == 'tests' || (inputs.parallel && vars.KEEL_PAUSE_ARTIFACT_UPLOADS !=
+          'true')
+        env:
+          PROFILE: ${{ steps.scope.outputs.profile }}
+        run: |
+          node scripts/check-toolchain.mjs
+          if [[ "$PROFILE" == docs || "$PROFILE" == parallel || "$PROFILE" == application ]]; then
+            pnpm --filter keel install --frozen-lockfile --ignore-scripts
+          else
+            pnpm install --frozen-lockfile
+          fi
+      - name: Overlap locked workspace and canonical browser setup
+        if:
+          steps.scope.outputs.profile == 'web' || steps.scope.outputs.profile ==
+          'feature' || steps.scope.outputs.profile == 'browser-tests' ||
+          steps.scope.outputs.profile == 'catalogue'
+        env:
+          GROUP: ${{ steps.scope.outputs.profile }}
+        run: python3 -I scripts/ci-disposable-linux.py --tests-only
+      - name: Prepare locked dependencies, Chromium and disposable runtime
+        if: steps.scope.outputs.profile == 'full'
         timeout-minutes: 15
         run: python3 -I scripts/ci-disposable-linux.py
       - name: Check dedicated CI browser ports before expensive verification
+        if:
+          steps.scope.outputs.profile == 'full' || steps.scope.outputs.profile
+          == 'web' || steps.scope.outputs.profile == 'feature' ||
+          steps.scope.outputs.profile == 'browser-tests' ||
+          steps.scope.outputs.profile == 'catalogue'
         run: |
           node --import tsx --input-type=module <<'JS'
           import { readFileSync } from "node:fs";
@@ -110,20 +434,75 @@ jobs:
           test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
           git --no-replace-objects diff --quiet --no-ext-diff HEAD --
           printf '%s\n' "$DRAFT_PLAN" | python3 -I scripts/ci-draft-checks.py --layout-plan-stdin
+      - name: Verify the selected scope and record exact coverage
+        if:
+          inputs.layout_plan == '' && !inputs.parallel &&
+          steps.scope.outputs.profile != 'full'
+        id: scoped
+        timeout-minutes: 16
+        env:
+          PROFILE: ${{ steps.scope.outputs.profile }}
+          BASELINE: ${{ steps.scope.outputs.baseline }}
+        run: python3 -I scripts/ci-impact.py run
       - name: Execute each required native suite once
-        if: inputs.layout_plan == ''
+        if: inputs.layout_plan == '' && steps.scope.outputs.profile == 'full'
         run: |
           mkdir -p .tugling/local
           python3 scripts/ci-resource-sampler.py > .tugling/local/ci-resources.jsonl &
           resource_sampler_pid=$!
           trap 'kill "$resource_sampler_pid" 2>/dev/null || true; wait "$resource_sampler_pid" 2>/dev/null || true' EXIT
           make pilot-verify > .tugling/local/pilot-required.json
+      - name: Validate the application scope and publish its receipt
+        id: application
+        if:
+          inputs.layout_plan == '' && inputs.parallel && inputs.application !=
+          ''
+        env:
+          APPLICATION: ${{ inputs.application }}
+          ANCHOR: ${{ inputs.anchor }}
+          NATIVE_JOBS: ${{ toJSON(needs) }}
+        run: python3 -I scripts/ci-parallel.py publish
       - name: Validate and publish the complete receipt
-        if: inputs.layout_plan == ''
+        if:
+          inputs.layout_plan == '' && inputs.application == '' &&
+          (inputs.parallel || steps.scope.outputs.profile == 'full')
         id: receipt
-        run: python3 -I scripts/ci-verification.py publish
-      - uses: ./keel/.github/actions/upload-bounded-artifact
+        env:
+          PARALLEL: ${{ inputs.parallel }}
+          NATIVE_JOBS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          if [[ "$PARALLEL" == true ]]; then
+            python3 -I scripts/ci-parallel.py publish
+          else
+            python3 -I scripts/ci-verification.py publish
+          fi
+      - name: Require the matching receipt before deciding delivery
+        id: delivery
         if: inputs.layout_plan == ''
+        env:
+          PROFILE: ${{ steps.scope.outputs.profile }}
+          COMPLETE: ${{ steps.receipt.outputs.receipt }}
+          SCOPED: ${{ steps.scoped.outputs.receipt }}
+          APPLICATION: ${{ steps.application.outputs.receipt }}
+        run: |
+          set -euo pipefail
+          case "$PROFILE" in
+            application) [[ "$APPLICATION" == application-v1.* && -z "$COMPLETE$SCOPED" ]] ;;
+            parallel) [[ "$COMPLETE" == parallel-v2.* && -z "$SCOPED" ]] ;;
+            full) [[ -n "$COMPLETE" && -z "$SCOPED" ]] ;;
+            docs|tests|web|browser-tests|catalogue|feature) [[ -z "$COMPLETE" && "$SCOPED" == impact-v1.* ]] ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$PROFILE" == docs || "$PROFILE" == tests || "$PROFILE" == browser-tests ]]; then
+            echo 'decision=unchanged' >> "$GITHUB_OUTPUT"
+          else
+            echo 'decision=deploy' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: ./keel/.github/actions/upload-bounded-artifact
+        if:
+          inputs.layout_plan == '' && (inputs.parallel ||
+          steps.scope.outputs.profile == 'full')
         with:
           paused: ${{ vars.KEEL_PAUSE_ARTIFACT_UPLOADS || 'false' }}
           kind: receipt
@@ -132,7 +511,7 @@ jobs:
           path: .tugling/local/verification/required.json
       - name: Package bounded native diagnostics
         id: diagnostics
-        if: always() && inputs.layout_plan == ''
+        if: always() && inputs.layout_plan == '' && !inputs.parallel
         env:
           DIAGNOSTIC_STATUS: ${{ job.status }}
         run: python3 -I scripts/ci-diagnostics.py --status "$DIAGNOSTIC_STATUS"

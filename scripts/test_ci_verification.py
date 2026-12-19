@@ -5,6 +5,7 @@ import json
 import os
 import runpy
 import socket
+import sqlite3
 from pathlib import Path
 import subprocess
 import tempfile
@@ -18,6 +19,10 @@ spec.loader.exec_module(ci)
 setup_spec = importlib.util.spec_from_file_location("ci_disposable", Path(__file__).with_name("ci-disposable-linux.py"))
 setup = importlib.util.module_from_spec(setup_spec)
 setup_spec.loader.exec_module(setup)
+
+impact_spec = importlib.util.spec_from_file_location("ci_impact", Path(__file__).with_name("ci-impact.py"))
+impact = importlib.util.module_from_spec(impact_spec)
+impact_spec.loader.exec_module(impact)
 
 
 class DisposableSetupTests(unittest.TestCase):
@@ -129,9 +134,40 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.subTest(system=system, machine=machine, version=version, uid=uid), self.assertRaises(ValueError):
                 setup.require_hosted_vm(environment, system, machine, {**release, "VERSION_ID": version}, uid)
         with patch.dict(os.environ, {}, clear=True), patch.object(setup, "run") as provision:
-            with self.assertRaises(ValueError):
-                setup.main()
+            for tests_only in (False, True):
+                with self.assertRaises(ValueError):
+                    setup.main(tests_only=tests_only)
             provision.assert_not_called()
+        # A successful package-index refresh cannot hide a failed browser
+        # download, and a successful workspace install cannot hide stale apt.
+        for failing in ("make", "sudo", "pnpm"):
+            def fail_one(command, *args):
+                if command == failing:
+                    raise subprocess.CalledProcessError(1, command)
+
+            with self.subTest(failing=failing), patch.object(setup, "run", side_effect=fail_one):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    setup.bootstrap_dependencies()
+
+        for browser, rootless, shell, target in (
+            (True, True, True, "bootstrap-shell-ci"),
+            (False, True, False, "bootstrap-workspace-ci"),
+            (True, False, False, "bootstrap-ci"),
+            (False, False, False, "bootstrap-workspace-ci"),
+        ):
+            with self.subTest(target=target, rootless=rootless), patch.object(setup, "run") as install:
+                setup.bootstrap_dependencies(browser=browser, rootless=rootless, shell_only=shell)
+                install.assert_any_call("make", target)
+                commands = [call.args for call in install.call_args_list]
+                apt = [cmd for cmd in commands if cmd[:2] == ("sudo", "apt-get")]
+                self.assertEqual([cmd[2] for cmd in apt], ["update", "install"] if browser or rootless else [])
+                if apt:
+                    self.assertEqual("fonts-liberation" in apt[-1], browser)
+                    self.assertEqual("uidmap" in apt[-1], rootless)
+                if browser:
+                    self.assertEqual(commands[-1], ("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run"))
+                else:
+                    self.assertFalse(any("playwright" in cmd for cmd in commands))
 
     def test_preserves_subordinate_ranges_and_allocates_only_unused_ids(self):
         self.assertEqual(setup.subordinate_options("runner", 1001, "runner:100000:65536\n", "1001:200000:65536\n"), [])
@@ -164,6 +200,345 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             (proc / "9/status").write_text("PPid:\t10\n")
             with self.assertRaisesRegex(ValueError, "ancestry"):
                 setup.assert_worker_outside_manager(proc, 10, 1001)
+
+
+class ImpactTests(unittest.TestCase):
+    def test_web_accepts_functional_results_only_for_local_checks(self):
+        plan = dict(profile="web", tests=[], changes=["apps/web/src/App.tsx"])
+        with (tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {}, clear=True),
+              patch.object(impact, "ROOT", Path(work)), patch.object(impact, "command"),
+              patch.object(impact, "coverage", return_value=([], [])),
+              patch.object(impact.subprocess, "Popen") as launch):
+            report = Path(work) / ".tugling/local/pilot/playwright.json"
+            report.parent.mkdir(parents=True)
+            launch.return_value.wait.return_value = 0
+            launch.return_value.poll.return_value = 0
+            def result(mode):
+                lane = {"config": {"metadata": {"screenshotMode": mode}}}
+                report.write_text(json.dumps(dict(lanes=[lane], errors=[])))
+
+            result("functional")
+            self.assertGreater(impact.execute(plan, canonical=False), 0)
+            with self.assertRaisesRegex(ValueError, "noncanonical"):
+                impact.execute(plan)
+            result("canonical")
+            self.assertGreater(impact.execute(plan), 0)
+
+    def test_timing_counts_parallel_jobs_once_and_rejects_incomplete_attempts(self):
+        report = runpy.run_path(str(Path(__file__).with_name("ci-run-timing.py")))["summarize"]
+        run = dict(id=3, run_attempt=2, head_sha="1" * 40, status="completed", conclusion="failure",
+                   run_started_at="2026-01-01T00:00:00Z", updated_at="2026-01-01T00:01:10Z")
+        job = dict(run_id=3, run_attempt=2, head_sha=run["head_sha"], status="completed", conclusion="success",
+                   started_at="2026-01-01T00:00:05Z", completed_at="2026-01-01T00:01:06Z")
+        jobs = [dict(job, id=1, name="a"), dict(job, id=2, name="b", conclusion="failure"),
+                dict(job, id=3, name="c", conclusion="skipped", started_at=None)]
+        result = report(run, dict(total_count=3, jobs=jobs))
+        self.assertEqual((result["elapsed_seconds"], result["runner_seconds"], result["rounded_job_minutes"]),
+                         (70, 122, 4))
+        for invalid in (jobs[:-1], [*jobs[:2], jobs[0]], [*jobs[:2], dict(jobs[2], run_attempt=1)]):
+            with self.assertRaises(ValueError):
+                report(run, dict(total_count=3, jobs=invalid))
+
+    def test_parallel_gate_rejects_omissions_new_dependencies_and_combined_overruns(self):
+        parallel = runpy.run_path(str(Path(__file__).with_name("ci-parallel.py")))
+        config = parallel["check_maps"]()
+        mapping = json.loads((ci.ROOT / config["project"]["verification"]).read_bytes())
+        master = dict(verification=mapping, verification_budget_seconds=900)
+        groups = {name: dict(requested_flows=list(ids),
+                             results=[dict(id=f, duration_seconds=10, started_offset_seconds=0,
+                                           finished_offset_seconds=10) for f in ids],
+                             started_at="2026-02-01T00:00:00+00:00", finished_at="2026-02-01T00:01:00+00:00")
+                  for name, ids in parallel["GROUPS"].items()}
+        # All PR consumers receive the same untrusted workflow-call context.
+        # A skipped coordinator is only valid on this route, never on release.
+        decode = parallel["group_receipts"]
+        jobs = {k: dict(result="success", outputs={"receipt": ci.encode_receipt(v)})
+                for k, v in groups.items()}
+        forwarded = dict(jobs, required=dict(result="skipped"))
+        self.assertEqual(decode(jobs, forwarded=False), groups)
+        self.assertEqual(decode(forwarded, forwarded=True), groups)
+        with self.assertRaises(ValueError):
+            decode(forwarded, forwarded=False)
+        for invalid in ({k: v for k, v in forwarded.items() if k != "pdf"},
+                        dict(forwarded, required=dict(result="success")),
+                        dict(forwarded, extra=jobs["pdf"]),
+                        dict(forwarded, pdf=dict(jobs["pdf"], result="skipped")),
+                        dict(forwarded, pdf=dict(jobs["pdf"], result="failure")),
+                        dict(forwarded, pdf=dict(result="success", outputs={"receipt": ""}))):
+            with self.assertRaises(ValueError):
+                decode(invalid, forwarded=True)
+        check = parallel["verify_window"]
+        self.assertEqual(check(groups, master), 60)
+        self.assertEqual(parallel["native_runner_seconds"](groups), 60 * len(groups))
+        # Concurrent rechecks must never overwrite another group's input or
+        # turn an individual rejection into a combined success.
+        seen = {}
+        def inspect(args, *, cwd):
+            name = Path(args[args.index("--config") + 1]).stem
+            path = cwd / args[-1]
+            seen[name] = path
+            data = json.loads(path.read_bytes())
+            self.assertEqual(data, groups[name])
+            return json.dumps({"status": "PASS", "flow_verification": {
+                "state": "REQUIRED_PASS" if name != "quality" else "REQUIRED_FAIL", "evidence": data,
+            }})
+        with patch.object(subprocess, "check_output", side_effect=inspect):
+            with self.assertRaisesRegex(ValueError, "invalid required group"):
+                parallel["check_groups"]("helper", "source", groups)
+        self.assertEqual(set(seen), set(groups))
+        self.assertEqual(len(set(seen.values())), len(groups))
+        self.assertFalse(any(path.exists() for path in seen.values()))
+        for field, value in (("finished_at", "2026-02-01T00:15:01+00:00"),
+                             ("results", groups["browsers"]["results"][:-1]),
+                             ("requested_flows", groups["units"]["requested_flows"])):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check({**groups, "browsers": {**groups["browsers"], field: value}}, master)
+        with self.assertRaisesRegex(ValueError, "missing"):
+            check({"units": groups["units"]}, master)
+        # Two individually fast jobs can still overrun the browser deadline.
+        with self.assertRaisesRegex(ValueError, "combined browser"):
+            check({**groups, "positions": {**groups["positions"],
+                   "started_at": "2026-02-01T00:05:00+00:00",
+                   "finished_at": "2026-02-01T00:06:00+00:00"}}, master)
+        groups["browsers"]["results"][-1]["duration_seconds"] = 300.1
+        with self.assertRaisesRegex(ValueError, "deadline"):
+            check(groups, master)
+        next(f for f in mapping["flows"] if f["id"] == "browser-workflows")["depends_on"].append("pdf-isolation")
+        with self.assertRaisesRegex(ValueError, "cross-VM"):
+            parallel["projection"](config, mapping, "browsers")
+        diagnostics = runpy.run_path(str(Path(__file__).with_name("ci-diagnostics.py")))
+        for status, limit in diagnostics["LIMITS"].items():
+            total = sum(diagnostics["diagnostic_limit"](status, g) for g in groups)
+            self.assertLessEqual(total + (len(groups) - 1) * 65536, limit)
+
+        native = runpy.run_path(str(ci.ROOT / "scripts/pilot_native.py"))
+        plan = parallel["SHARDS"]
+        # A successful replay with different synthetic data must still block
+        # the combined receipt. Only Wrangler's migration wall clock may vary.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            db = root / "v3/d1/fixture" / ("a" * 64 + ".sqlite")
+            db.parent.mkdir(parents=True)
+            connection = sqlite3.connect(db)
+            try:
+                connection.executescript("""
+                    CREATE TABLE d1_migrations(id INTEGER, name TEXT, applied_at TEXT);
+                    INSERT INTO d1_migrations VALUES(1, 'base.sql', 'first');
+                    CREATE TABLE sample(state TEXT);
+                    INSERT INTO sample VALUES('original');
+                """)
+                digest = native["browser_database_digest"]
+                receipts = {name: {"database": digest(root)} for name in (*plan["FAST_SEED"], "quality")}
+                connection.executescript("UPDATE d1_migrations SET applied_at = 'later';")
+                receipts["browsers"]["database"] = digest(root)
+                parallel["verify_databases"](receipts)
+                for sql in ("UPDATE sample SET state = 'changed';",
+                            "UPDATE sample SET state = 'original'; CREATE INDEX lookup ON sample(state);"):
+                    connection.executescript(sql)
+                    receipts["browsers"]["database"] = digest(root)
+                    with self.assertRaisesRegex(ValueError, "canonical"):
+                        parallel["verify_databases"](receipts)
+                receipts["browsers"].clear()
+                with self.assertRaisesRegex(ValueError, "canonical"):
+                    parallel["verify_databases"](receipts)
+            finally:
+                connection.close()
+        registry = json.loads(native["INVENTORY"].read_bytes())
+        units = plan["unit_shards"](registry, native["STRICT_VITEST_FILES"])
+        lanes = {lane: [lane + ".spec.ts"] for lane in native["BROWSER_LANES"]}
+        cases = [f"e2e/{names[0]} :: {project} :: test" for names in lanes.values()
+                 for project in ("chromium", "mobile-chromium")]
+        fixture = dict(playwright=cases, exclusions=[])
+        browsers = plan["browser_shards"](fixture, lanes)
+        for suite, split, expected in [("vitest", units, registry["vitest"]), ("playwright", browsers, cases)]:
+            self.assertCountEqual([case for entry in split.values() for case in entry[suite]], expected)
+            for group in split:
+                projected = json.loads((ci.ROOT / f".tugling/ci/{group}-flows.json").read_bytes())
+                self.assertEqual(projected["flows"][-1]["argv"][-2:], ["--shard", group])
+        with self.assertRaisesRegex(ValueError, "unowned"):
+            plan["browser_shards"](dict(fixture, playwright=[*cases, cases[0].replace("chromium", "new")]), lanes)
+        with self.assertRaisesRegex(ValueError, "repeated browser file"):
+            plan["browser_shards"](fixture, {**lanes, "stateful-b": lanes["stateful-a"]})
+        with self.assertRaisesRegex(ValueError, "missing owner"):
+            plan["browser_shards"](dict(fixture, playwright=cases[:-2]), lanes)
+        with self.assertRaisesRegex(ValueError, "omitted"):
+            plan["browser_shards"](fixture, dict(list(lanes.items())[:-1]))
+
+    def test_eligibility_requires_a_successful_full_base_and_exact_diff(self):
+        base = "a" * 40
+        run = dict(id=77, run_attempt=2, head_sha=base, head_branch="main", event="push",
+                   path=".github/workflows/post-merge.yml", conclusion="success")
+        step = dict(name="Validate and publish the complete receipt", conclusion="success")
+        job = dict(run_id=77, run_attempt=2, head_sha=base, conclusion="success")
+        native = dict(job, name="Exact merged commit / Complete native gate", steps=[step])
+        deploy = dict(job, name="Deploy exact SHA to preview")
+        for expected, jobs in (
+            ("docs", [native, deploy]),
+            ("full", [native, dict(deploy, conclusion="skipped")]),
+            ("full", [dict(native, steps=[dict(step, conclusion="skipped")]), deploy]),
+            ("full", [dict(native, run_attempt=1), deploy]),
+            ("full", [dict(native, head_sha="b" * 40), deploy]),
+            ("full", []),
+        ):
+            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}]),
+                  patch.object(impact, "context", return_value=dict(profile="docs", base=base))):
+                self.assertEqual(impact.select({})[0], expected)
+        doc = "docs/engineering/ci-performance.md"
+        test = "packages/domain/src/position-value.test.ts"
+        original = dict(vitest=[test + " :: values"], playwright=[], exclusions=[])
+        with patch.object(impact, "registered", return_value=original):
+            self.assertEqual(impact.classify({doc: "M"}, base, "other")[0], "docs")
+            self.assertEqual(impact.classify({doc: "M", test: "M"}, base, "other"), ("tests", [test]))
+            for path in ("packages/database/migrations/0102_change.sql", "apps/api/src/auth.ts",
+                         "scripts/ci-impact.py", "packages/domain/src/position-value.ts", "pnpm-lock.yaml",
+                         "packages/domain/src/unregistered.test.ts"):
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    impact.classify({test: "M", path: "M"}, base, "other")
+
+    def test_browser_edits_bind_real_history_and_isolated_mocks_to_exact_cases(self):
+        registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
+        isolated = "e2e/company-names.visual.spec.ts"
+        source = "e2e/public-source-updates.spec.ts"
+        image = source + "-snapshots/public-source-automatic-chromium-linux.png"
+        with (patch.object(impact, "registered", return_value=registry),
+              patch.object(impact, "partition", return_value=impact.PARTITION)):
+            profile, tests = impact.classify({isolated: "M", image: "M"}, "base", "head")
+            self.assertEqual(profile, "browser-tests")
+            selection = impact.browser_selection([isolated, image], registry)
+            self.assertEqual(selection["mocked"], [isolated.removeprefix("e2e/")])
+            self.assertEqual(set(selection), {"mocked", "stateful-source"})
+            self.assertIn("provider-session.spec.ts", selection["stateful-source"])
+            plan = dict(profile=profile, changes=[isolated, image], tests=tests, revision="head")
+            _, cases = impact.coverage(plan)
+            self.assertEqual({case.split(" :: ")[1] for case in cases}, {"mobile-chromium", "chromium"})
+            receipt = dict(impact.manifest(plan, "77/2"), elapsed_ms=2000, browser_ms=1500)
+            impact.validate(receipt, plan, "77/2")
+            with self.assertRaises(ValueError):
+                impact.validate(receipt, dict(plan, changes=[image]), "77/2")
+            for path in ("e2e/api-mocked-test.ts", "apps/web/src/App.tsx", impact.REGISTRY):
+                self.assertEqual(impact.classify({isolated: "M", path: "M"}, "base", "head")[0], "web")
+            view = {"e2e/ui-catalogue/journey-discovery.tsx": "M"}
+            with patch.object(impact, "catalogue_partition", return_value=impact.CATALOGUE_PARTITION):
+                profile, tests = impact.classify(view, "base", "head")
+                self.assertEqual(profile, "catalogue")
+                _, cases = impact.coverage(dict(profile=profile, tests=tests, changes=list(view), revision="head"))
+                self.assertEqual({c.partition(" :: ")[0] for c in cases}, set(impact.CATALOGUE_SPECS))
+                shared = {"e2e/ui-catalogue/watch-evidence-reports.ts": "M"}
+                self.assertEqual(impact.classify(shared, "base", "head")[0], "web")
+            with patch.object(impact, "catalogue_partition", return_value="dependency drift"):
+                self.assertEqual(impact.classify(view, "base", "head")[0], "web")
+            with self.assertRaises(ValueError):
+                impact.classify({"e2e/unassigned.spec.ts": "M"}, "base", "head")
+            with self.assertRaises(ValueError):
+                impact.browser_selection([isolated], dict(registry, playwright=[
+                    c for c in registry["playwright"] if not c.startswith(isolated)]))
+
+    def test_only_reviewed_consumers_can_omit_pdf_or_upgrade_proofs(self):
+        registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
+        api = "apps/api/src/public-company-search.ts"
+        database = "packages/database/src/cash-accounts.ts"
+        view = "apps/web/src/Obligations.tsx"
+        parallel = runpy.run_path(str(Path(__file__).with_name("ci-parallel.py")))
+        def classify(*paths):
+            return impact.classify(dict.fromkeys(paths, "M"), "base", "head")[0]
+        def fingerprint(_, owners=None):
+            return (impact.SERVER_PARTITION if owners == impact.API else
+                    impact.APP_PARTITION if owners == impact.BACKEND else impact.PARTITION)
+        with (patch.object(impact, "registered", return_value=registry),
+              patch.object(impact, "partition", side_effect=fingerprint),
+              patch.object(impact, "feature_partition", return_value=impact.FEATURE_PARTITIONS[0])):
+            self.assertEqual(classify(api), "api")
+            self.assertEqual(classify("packages/domain/src/purchase-notice.ts"), "application")
+            self.assertNotIn("packages/domain/src/position-value.ts", impact.DRAFT["MODULES"])
+            self.assertEqual(classify(api, "packages/database/src/cash-accounts.test.ts"), "application")
+            self.assertEqual(classify(api, database, view), "application")
+            self.assertEqual(classify(view), "feature")
+            self.assertEqual(classify(view, "apps/web/src/App.tsx"), "web")
+            coverage = impact.coverage(dict(profile="feature", revision="head", changes=[view], tests=[]))[1]
+            self.assertIn("e2e/obligations.visual.spec.ts", {c.split(" :: ")[0] for c in coverage})
+            self.assertFalse(any("company-names.visual.spec.ts" in c for c in coverage))
+            with patch.object(impact, "feature_partition", return_value="new importer"):
+                self.assertEqual(classify(view), "web")
+            for path in ("scripts/pdf-sandbox/probe.py", "scripts/pdf-sandbox-owner.py",
+                         "scripts/provider-legal-document-capture.ts", "scripts/subscription-issuer.ts",
+                         "packages/domain/src/agreement-economics.ts", "packages/database/src/schema.ts",
+                         "apps/api/src/auth.ts", "apps/api/src/provider-legal-documents.ts",
+                         "apps/api/src/index.ts", "packages/database/migrations/0102_new.sql",
+                         "scripts/ci-owners.json", "apps/api/src/unknown.ts", "pnpm-lock.yaml"):
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    classify(api, path)
+            with patch.object(impact, "partition", return_value="drift"), self.assertRaises(ValueError):
+                classify(api)
+        for profile, omitted in (("api", {"pdf", "deadlines", "upgrades"}),
+                                 ("application", {"pdf", "deadlines"})):
+            self.assertEqual(impact.DISTRIBUTED[profile], omitted)
+            jobs = {name: dict(result="skipped", outputs={}) if name in omitted else
+                    dict(result="success", outputs={"receipt": ci.encode_receipt({"group": name})})
+                    for name in parallel["GROUPS"]}
+            verify = parallel["group_receipts"]
+            self.assertEqual(set(verify(jobs, forwarded=False, omitted=omitted)), set(jobs) - omitted)
+            with self.assertRaises(ValueError):
+                verify(jobs, forwarded=False)
+            for key in jobs:
+                broken = dict(jobs, **{key: dict(jobs[key], result="failure" if key in omitted else "skipped")})
+                with self.subTest(profile=profile, group=key), self.assertRaises(ValueError):
+                    verify(broken, forwarded=True, omitted=omitted)
+
+    def test_scoped_bases_require_unbroken_ancestry_and_successful_delivery(self):
+        head, previous, anchor = ("a" * 40, "b" * 40, "c" * 40)
+        def evidence(rev, ident, step, deployment):
+            run = dict(id=ident, run_attempt=1, head_sha=rev, head_branch="main", event="push",
+                       path=".github/workflows/post-merge.yml", conclusion="success")
+            job = dict(run_id=ident, run_attempt=1, head_sha=rev)
+            native = dict(job, name="Exact merged commit / Complete native gate", conclusion="success",
+                          steps=[dict(name=step, conclusion="success"),
+                                 dict(name="Require the matching receipt before deciding delivery", conclusion="success")])
+            deploy = dict(job, name="Deploy exact SHA to preview", conclusion=deployment)
+            return [dict(workflow_runs=[run]), dict(jobs=[native, deploy])]
+        full = evidence(anchor, 71, "Validate and publish the complete receipt", "success")
+        docs = evidence(head, 73, "Verify the selected scope and record exact coverage", "skipped")
+        api = evidence(previous, 72, "Validate the application scope and publish its receipt", "success")
+        def verify(responses):
+            with (patch.object(impact, "api", side_effect=responses),
+                  patch.object(impact, "value", side_effect=[previous, anchor]),
+                  patch.object(impact, "checked_inputs", return_value={}),
+                  patch.object(impact, "classify", side_effect=[("docs", []), ("api", [])])):
+                return impact.verified_base(head)
+        self.assertEqual(verify(docs + api + full), "73/1")
+        for invalid in [api + full, docs + full,
+                        docs + evidence(previous, 72, "Validate the application scope and publish its receipt", "skipped"),
+                        docs + evidence(previous, 72, "Verify the selected scope and record exact coverage", "success"),
+                        docs + api + evidence(anchor, 71, "Validate and publish the complete receipt", "failure")]:
+            with self.assertRaises(ValueError):
+                verify(invalid)
+        with patch.object(impact, "MAX_SCOPED_BASES", 1), self.assertRaises(ValueError):
+            verify(docs + api + full)
+
+    def test_scope_cannot_hide_a_missing_case_or_reuse_a_receipt(self):
+        spec = "e2e/overview-links.visual.spec.ts"
+        case = spec + " :: chromium :: overview"
+        old = dict(vitest=[f + " :: synthetic" for f in impact.WEB_CONSUMERS],
+                   playwright=[case], exclusions=[])
+        added = dict(old, playwright=[case, spec + " :: chromium :: new"])
+        changes = {"apps/web/src/App.tsx": "M", spec: "M", impact.REGISTRY: "M"}
+        with patch.object(impact, "partition", return_value=impact.PARTITION):
+            for bad in [dict(old, playwright=[]), dict(old, exclusions=[case]),
+                        dict(old, vitest=old["vitest"] + ["other.ts :: extra"])]:
+                with patch.object(impact, "registered", side_effect=[bad, old]), self.assertRaises(ValueError):
+                    impact.classify(changes, "base", "head")
+            with patch.object(impact, "registered", side_effect=[added, old]):
+                profile, files = impact.classify(changes, "base", "head")
+        self.assertEqual(profile, "web")
+        self.assertIn("scripts/cash-request-d1-cost.test.ts", files)
+        plan = dict(profile=profile, tests=files, revision="b" * 40, attempt="2", run="81")
+        with patch.object(impact, "registered", return_value=added):
+            receipt = dict(impact.manifest(plan, "77/2"), elapsed_ms=400000, browser_ms=300000)
+            impact.validate(receipt, plan, "77/2")
+            for field, changed in (("browser_ms", 300001), ("elapsed_ms", 900001), ("attempt", "1"),
+                                   ("revision", "a" * 40), ("baseline", "77/1"), ("tests", []), ("browser_ids", "omitted"),
+                                   ("profile", "docs"), ("unit_count", 0)):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    impact.validate({**receipt, field: changed}, plan, "77/2")
 
 
 class ReceiptTransportTests(unittest.TestCase):
@@ -232,6 +607,9 @@ class DraftSelectionTests(unittest.TestCase):
         selector = importlib.util.module_from_spec(selector_spec)
         selector_spec.loader.exec_module(selector)
         owner = "packages/database/src/exposures.test.ts"
+        module = "packages/domain/src/purchase-notice.ts"
+        sibling = "packages/domain/src/purchase-notice.test.ts"
+        consumer = "packages/domain/src/position-economics.test.ts"
         doc = "docs/engineering/ci-performance.md"
         stylesheet = "apps/web/src/startup.css"
         shared_stylesheet = "packages/ui/src/styles.css"
@@ -264,6 +642,9 @@ class DraftSelectionTests(unittest.TestCase):
 
             git("init", "-q", "-b", "base")
             change(owner, "original synthetic case")
+            change(module, "original implementation")
+            change(sibling, "original sibling")
+            change(consumer, "original consumer")
             change(doc, "original synthetic notes")
             change(stylesheet, "html { color: black; }")
             change(shared_stylesheet, ".button { color: black; }")
@@ -272,8 +653,9 @@ class DraftSelectionTests(unittest.TestCase):
                 target = root / name
                 target.parent.mkdir(exist_ok=True, parents=True)
                 target.write_bytes(original_png)
-            change(".tugling/pilot-cases.json",
-                   json.dumps({"schema_version": 1, "vitest": [owner + " :: synthetic"]}))
+            change(".tugling/pilot-cases.json", json.dumps({
+                "schema_version": 1, "vitest": [p + " :: synthetic" for p in (owner, sibling, consumer)],
+            }))
             initial = commit()
             git("switch", "-qc", "topic")
             change(doc, "updated notes")
@@ -299,6 +681,53 @@ class DraftSelectionTests(unittest.TestCase):
             previous = os.getcwd()
             try:
                 os.chdir(root)
+                # Staged test and unstaged implementation changes need their union.
+                change(sibling, "edited sibling")
+                git("add", sibling)
+                self.assertEqual(selector.local_plan(base)["test_files"], [sibling])
+                change(module, "edited implementation")
+                local = selector.local_plan(base)
+                self.assertEqual((local["profile"], local["test_files"]), ("modules", [consumer, sibling]))
+                change(sibling, "original sibling")
+                self.assertEqual(selector.local_plan(base)["profile"], "full")
+                change(sibling, "edited sibling")
+                change(module, "edited again")
+                self.assertNotEqual(local["input_digest"], selector.local_plan(base)["input_digest"])
+                change("unregistered.ts", "new dependency")
+                self.assertEqual(selector.local_plan(base)["profile"], "full")
+                feedback = selector.feedback_plan(base)
+                self.assertEqual(feedback["test_files"], [sibling])
+                self.assertEqual(feedback["unmatched"], ["unregistered.ts"])
+                self.assertNotIn(feedback["profile"], checks["PROFILES"])
+                (root / "unregistered.ts").unlink()
+                git("restore", "--source=HEAD", "--staged", "--worktree", sibling, module)
+                change(module, "changed on a branch")
+                module_head = commit()
+                self.assertEqual(impact.checked_inputs(base, module_head), {module: "M"})
+                self.assertEqual(impact.checked_inputs(initial, docs_head), {doc: "M"})
+                with self.assertRaisesRegex(ValueError, "single fast-forward"):
+                    impact.checked_inputs(initial, test_head)
+                clean_merge = git("commit-tree", git("write-tree"), "-p", base, "-p", module_head,
+                                  "-m", "synthetic PR merge")
+                self.assertEqual(impact.checked_inputs(base, clean_merge, module_head), {module: "M"})
+                self.assertEqual(impact.checked_inputs(base, clean_merge), {module: "M"})
+                different = git("commit-tree", git("rev-parse", base + "^{tree}"),
+                                "-p", base, "-p", module_head, "-m", "substituted tree")
+                with self.assertRaisesRegex(ValueError, "effective merge"):
+                    impact.checked_inputs(base, different, module_head)
+                with self.assertRaisesRegex(ValueError, "effective merge"):
+                    impact.checked_inputs(base, different)
+                self.assertEqual(selector.plan(base, module_head)["test_files"], [consumer, sibling])
+                self.assertEqual(selector.local_plan(base)["profile"], "modules")
+                change(".tugling/pilot-cases.json", json.dumps({"schema_version": 1, "vitest": []}))
+                without_owner = commit()
+                self.assertEqual(selector.plan(base, without_owner)["profile"], "full")
+                change(module, "no test owner")
+                self.assertEqual(selector.plan(without_owner, commit())["profile"], "full")
+                change(sibling, "unregistered test")
+                self.assertEqual(selector.local_plan("HEAD")["profile"], "full")
+                git("restore", "--", sibling)
+                git("switch", "-q", "--detach", base)
                 result = selector.plan(base, test_head)
                 self.assertEqual((result["profile"], result["merge_base"], result["changed_count"],
                                   result["test_files"]), ("test-files", initial, 2, [owner]))

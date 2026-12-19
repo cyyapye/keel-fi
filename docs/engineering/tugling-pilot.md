@@ -19,6 +19,14 @@ Its `legacy_skill` preserves `scale-cost-review` for comparisons against older
 releases; its five decisions and readiness criteria are unchanged. Learning
 stays local and is never a CI input or artifact.
 
+## Hosted parallel execution
+
+For a broad change, the
+[hosted gate](../../.github/workflows/README.md#full-native-execution) runs the
+pinned required command on twelve checked partitions of the same map. The
+coordinator and named checks revalidate each required receipt. The commands
+below and the single-VM scheduling constraints apply to the standalone pilot.
+
 ## First setup and required execution
 
 Keep the reviewed source checkout beside Keel, outside its discovery tree. Run

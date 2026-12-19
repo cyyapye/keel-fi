@@ -26,7 +26,7 @@ SUITES = ("python", "vitest", "playwright")
 def ranked_cases(lines, inventory, revision, run, attempt, suites):
     registry = native.timing_registry_hash(inventory)
     rows = []
-    found = set()
+    found = {}
     for line in lines:
         _, marker, record = line.partition(native.TIMING_PREFIX)
         if not marker:
@@ -37,16 +37,32 @@ def ranked_cases(lines, inventory, revision, run, attempt, suites):
                 or hashlib.sha256(content.encode()).hexdigest() != checksum):
             raise ValueError("truncated or corrupt case timing line")
         value = json.loads(content)
+        spans = value.pop("spans", None) if isinstance(value, dict) else None
         if (not isinstance(value, dict)
                 or set(value) != {"suite", "revision", "run", "attempt", "platform", "registry", "us"}
                 or (value["revision"], value["run"], value["attempt"], value["platform"], value["registry"])
                 != (revision, run, attempt, "linux", registry)):
             raise ValueError("case timings do not match the requested revision, attempt and registry")
         suite = value["suite"]
-        if suite not in SUITES or suite in found:
-            raise ValueError("unknown or repeated case timing suite")
-        found.add(suite)
+        if suite not in SUITES:
+            raise ValueError("unknown case timing suite")
         names = inventory[suite]
+        if spans is not None:
+            parts = []
+            end = 0
+            if not isinstance(spans, list):
+                raise ValueError("invalid shard ranges")
+            for span in spans:
+                if (not isinstance(span, list) or len(span) != 2 or any(type(i) is not int for i in span)
+                        or not end <= span[0] < span[1] <= len(names)):
+                    raise ValueError("invalid shard range")
+                parts.extend(names[span[0]:span[1]])
+                end = span[1]
+            names = parts
+        covered = found.setdefault(suite, set())
+        if covered.intersection(names):
+            raise ValueError("repeated case timing")
+        covered.update(names)
         excluded = {entry["id"] for entry in inventory["exclusions"]
                     if entry["runner"] == suite and "linux" in entry["platforms"]}
         if (not names or len(names) != len(set(names)) or not isinstance(value["us"], list)
@@ -60,8 +76,9 @@ def ranked_cases(lines, inventory, revision, run, attempt, suites):
                 raise ValueError("required case has no valid duration")
             if suite in suites:
                 rows.append((suite, name, "excluded" if name in excluded else "passed", duration))
-    if set(suites) - found:
-        raise ValueError("missing complete timing lines for " + ", ".join(sorted(set(suites) - found)))
+    for suite in suites:
+        if suite not in found or found[suite] != set(inventory[suite]):
+            raise ValueError("missing complete timing lines for " + suite)
     return sorted(rows, key=lambda row: (row[3] is None, -(row[3] or 0), row[0], row[1]))
 
 

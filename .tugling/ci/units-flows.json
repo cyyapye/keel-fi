@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "flows": [
+    {
+      "id": "gate-and-artifact-integrity",
+      "description": "Run strict CPU workloads without competing native flows, then reject substituted source, incomplete cases and unsafe cleanup.",
+      "argv": ["python3", "-I", "scripts/pilot_native.py", "preflight"],
+      "timeout_seconds": 120,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
+      "runtime": {
+        "owner": "native-command",
+        "launch": "A one-worker Vitest preflight executes the strict files before the Python ownership and accounting cases. Other flows on the same VM wait for this gate. A same-source, same-attempt, same-coordinator proof binds its complete report for one main-phase consumer.",
+        "health": "Preflight and main Vitest partitions must form the complete reviewed unit inventory exactly once. Existing five-second deadlines, real hashes, Python failure controls and exact case accounting remain. Quota-owner tests stay with the deferred runtime implementation.",
+        "cleanup": "Owned leases prevent report replacement. Main claims the preflight proof once; missing, stale, mismatched or overlapping results fail. Existing temporary checkout and process cleanup remains mandatory."
+      },
+      "depends_on": []
+    },
+    {
+      "id": "native-unit-and-cost",
+      "description": "Run and account for the units partition of native-unit-and-cost.",
+      "argv": [
+        "python3",
+        "-I",
+        "scripts/pilot_native.py",
+        "vitest-main",
+        "--shard",
+        "units"
+      ],
+      "timeout_seconds": 1500,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
+      "runtime": {
+        "owner": "native-command",
+        "launch": "Run the committed shard with its own disposable runtime and isolated synthetic state.",
+        "health": "Match every assigned case to the registry and reviewed platform exclusions.",
+        "cleanup": "Native teardown disposes workerd and synthetic fixture files. The disposable hosted VM owns unit bytecode until job disposal; local runs disable the cache. The helper rejects lingering owned descendants before accepting a receipt."
+      },
+      "depends_on": ["gate-and-artifact-integrity"]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "units",
+      "description": "Run every assigned native flow for the complete gate.",
+      "sources": [".tugling/pilot-verification.json"],
+      "flows": ["gate-and-artifact-integrity", "native-unit-and-cost"]
+    }
+  ],
+  "execution": {
+    "max_parallel": 3
+  }
+}

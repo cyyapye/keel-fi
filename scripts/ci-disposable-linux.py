@@ -1,8 +1,11 @@
+from concurrent.futures import ThreadPoolExecutor
+import argparse
 import errno
 import json
 import os
 from pathlib import Path
 import platform
+import runpy
 import shutil
 import socket
 import stat
@@ -185,7 +188,51 @@ def closed_rootful_socket(path, owner_uid):
     raise ValueError("Rootful Docker socket is still accepting connections")
 
 
-def main():
+# Ubuntu 24.04 x64 Chromium + tools from the locked Playwright. Keep this
+# fixed list out of workspace command output passed to sudo. Playwright checks
+# the completed install against its own dependency set before any test runs.
+CHROMIUM_PACKAGES = (
+    "xvfb", "fonts-noto-color-emoji", "fonts-unifont", "libfontconfig1", "libfreetype6",
+    "xfonts-cyrillic", "xfonts-scalable", "fonts-liberation", "fonts-ipafont-gothic",
+    "fonts-wqy-zenhei", "fonts-tlwg-loma-otf", "fonts-freefont-ttf",
+    "libasound2t64", "libatk-bridge2.0-0t64", "libatk1.0-0t64", "libatspi2.0-0t64",
+    "libcairo2", "libcups2t64", "libdbus-1-3", "libdrm2", "libgbm1", "libglib2.0-0t64",
+    "libnspr4", "libnss3", "libpango-1.0-0", "libx11-6", "libxcb1", "libxcomposite1",
+    "libxdamage1", "libxext6", "libxfixes3", "libxkbcommon0", "libxrandr2",
+)
+ROOTLESS_PACKAGES = ("uidmap", "dbus-user-session", "slirp4netns", "apparmor")
+
+
+def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True):
+    # One apt transaction overlaps the frozen install and browser download.
+    # No Docker service changes until both branches have completed.
+    target = ("bootstrap-shell-ci" if shell_only else "bootstrap-ci") if browser else "bootstrap-workspace-ci"
+    packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ())
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        tools = worker.submit(run, "make", target)
+        if packages:
+            run("sudo", "apt-get", "update", "-qq")
+            run("sudo", "apt-get", "install", "-y", "--no-install-recommends", *packages)
+        tools.result()
+    if browser:
+        run("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run")
+
+
+def disable_rootful_docker():
+    services = ("docker.service", "docker.socket", "containerd.service")
+    run("sudo", "systemctl", "mask", "--now", *services)
+    for service in services:
+        if run("systemctl", "show", service, "-p", "ActiveState", "--value", capture=True) != "inactive":
+            raise ValueError("A rootful container service remains active")
+        if run("systemctl", "show", service, "-p", "UnitFileState", "--value", capture=True) != "masked":
+            raise ValueError("A rootful container service is not masked")
+    if closed_rootful_socket("/run/docker.sock", 0):
+        run("sudo", "rm", "--", "/run/docker.sock")
+    if os.path.lexists("/run/docker.sock"):
+        raise ValueError("Rootful Docker socket remains available")
+
+
+def main(*, tests_only=False):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
     require_hosted_vm(os.environ, platform.system(), platform.machine(), release, uid)
@@ -195,9 +242,23 @@ def main():
     if run("stat", "-fc", "%T", "/sys/fs/cgroup", capture=True) != "cgroup2fs":
         raise ValueError("Native setup requires cgroup v2")
     user = run("id", "-un", capture=True)
-    run("sudo", "apt-get", "update", "-qq")
-    run("sudo", "apt-get", "install", "-y", "--no-install-recommends",
-        "uidmap", "dbus-user-session", "slirp4netns", "apparmor")
+    if tests_only:
+        plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
+        group = os.environ.get("GROUP")
+        browser_hosts = (*plan["BROWSER_GROUPS"], "web", "catalogue", "browser-tests", "feature")
+        if group not in (*plan["UNIT_GROUPS"], *browser_hosts, "quality"):
+            raise ValueError("unexpected test host")
+        disable_rootful_docker()
+        bootstrap_dependencies(
+            browser=group in browser_hosts or group in ("units", "checks"),
+            shell_only=group in ("units", "checks", "mocked", "positions", "catalogue"))
+        if group in plan["UNIT_GROUPS"]:
+            cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
+            with environment_file.open("a") as handle:
+                print(f"{NODE_CACHE_VARIABLE}={cache}", file=handle)
+        return
+    deadlines = os.environ.get("GROUP") == "deadlines"
+    bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines)
     version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True)
     extras = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "docker-ce-rootless-extras"],
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
@@ -239,17 +300,7 @@ def main():
     controllers = (Path("/sys/fs/cgroup") / control_group.lstrip("/") / "cgroup.controllers").read_text().split()
     if not {"cpu", "memory", "pids"}.issubset(controllers):
         raise ValueError("Required user cgroup controllers are not delegated")
-    services = ("docker.service", "docker.socket", "containerd.service")
-    run("sudo", "systemctl", "mask", "--now", *services)
-    for service in services:
-        if run("systemctl", "show", service, "-p", "ActiveState", "--value", capture=True) != "inactive":
-            raise ValueError("A rootful container service remains active")
-        if run("systemctl", "show", service, "-p", "UnitFileState", "--value", capture=True) != "masked":
-            raise ValueError("A rootful container service is not masked")
-    if closed_rootful_socket("/run/docker.sock", 0):
-        run("sudo", "rm", "--", "/run/docker.sock")
-    if os.path.lexists("/run/docker.sock"):
-        raise ValueError("Rootful Docker socket remains available")
+    disable_rootful_docker()
     run("dockerd-rootless-setuptool.sh", "check")
     run("dockerd-rootless-setuptool.sh", "install")
     run("systemctl", "--user", "start", "docker.service")
@@ -263,7 +314,6 @@ def main():
         'import { assertSandboxEngine } from "./scripts/pdf-sandbox.ts"; '
         'assertSandboxEngine(JSON.parse(execFileSync("docker", '
         '["info", "--format", "{{json .}}"], {encoding:"utf8"})));')
-    run("pnpm", "exec", "playwright", "install-deps", "chromium")
     os.environ[NODE_CACHE_VARIABLE] = str(prepare_unit_compile_cache(
         Path(__file__).resolve().parent.parent / ".tugling/local/pilot"))
     with environment_file.open("a") as handle:
@@ -275,4 +325,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tests-only", action="store_true")
+    main(tests_only=parser.parse_args().tests_only)

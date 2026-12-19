@@ -1,6 +1,8 @@
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import browserTestFiles from "./browser-test-files.json" with { type: "json" };
+import { resolveDevPorts } from "./dev-ports";
 
 const ScreenshotModeSchema = z.enum(["functional", "canonical"]);
 export type ScreenshotMode = z.infer<typeof ScreenshotModeSchema>;
@@ -47,59 +49,9 @@ export function resolveScreenshotMode(input: {
   return mode;
 }
 
-export const BROWSER_TEST_LANES = {
-  mocked: [
-    "automatic-investment-review.visual.spec.ts",
-    "company-names.visual.spec.ts",
-    "holdings-detail.visual.spec.ts",
-    "holdings-import.visual.spec.ts",
-    "investment-history.visual.spec.ts",
-    "investment-review.visual.spec.ts",
-  ],
-  "mocked-development": [
-    "investment-holdings.visual.spec.ts",
-    "ui-catalogue-pricing.visual.spec.ts",
-  ],
-  "stateful-development": [
-    "app-recovery.visual.spec.ts",
-    "navigation.visual.spec.ts",
-    "portfolio-watch.visual.spec.ts",
-    "provider-portfolio-mac-agent.spec.ts",
-    "provider-reconnect-access.spec.ts",
-    "sydecar-session-renewal.spec.ts",
-  ],
-  "stateful-a": [
-    "cash-accounts.visual.spec.ts",
-    "goals.visual.spec.ts",
-    "observed-cash-flow.visual.spec.ts",
-    "plan-actual-monitoring.visual.spec.ts",
-    "ui-catalogue.visual.spec.ts",
-  ],
-  "stateful-b": [
-    "app-access.spec.ts",
-    "cash-holdings.visual.spec.ts",
-    "legal-name-resolution.visual.spec.ts",
-    "purchase-details.visual.spec.ts",
-    "share-basis.spec.ts",
-    "legal-entities.visual.spec.ts",
-    "manual-holdings.spec.ts",
-    "obligations.visual.spec.ts",
-    "overview-links.visual.spec.ts",
-    "portfolio-baseline.visual.spec.ts",
-    "portfolio-dashboard.visual.spec.ts",
-    "position-links.visual.spec.ts",
-    "private-alpha.spec.ts",
-    "provider-browser-lifecycle.spec.ts",
-    "provider-legal-documents.spec.ts",
-  ],
-  "stateful-source": [
-    "agreement-security.visual.spec.ts",
-    "carry-distributions.spec.ts",
-    "manual-holdings.visual.spec.ts",
-    "public-source-updates.spec.ts",
-    "provider-session.spec.ts",
-  ],
-} as const satisfies Record<string, readonly string[]>;
+// Shared with the dependency-free receipt verifier. Plan/cash and position
+// writes need separate histories even when only one stateful spec changes.
+export const BROWSER_TEST_LANES = browserTestFiles;
 
 const DEVELOPMENT_ONLY_STATEFUL_SPECS = [
   "app-recovery.visual.spec.ts",
@@ -109,47 +61,68 @@ const DEVELOPMENT_ONLY_STATEFUL_SPECS = [
   "portfolio-watch.visual.spec.ts",
 ] as const;
 
+// CI already owns a disposable VM. Give concurrent local checkouts distinct
+// blocks inside the native runner's checked 31000–32767 range. The launcher
+// still probes every port and fails before starting a server on collision.
+const portOffset = process.env.CI
+  ? 0
+  : (resolveDevPorts({ env: {}, linkedWorktree: true }).webPort % 91) * 8;
+
 export const BROWSER_TEST_EXECUTION = {
   mocked: {
     apiPort: null,
     frontend: "production",
     server: "mocked",
-    webPort: 31_031,
+    webPort: 31_031 + portOffset,
     workers: 1,
   },
   "mocked-development": {
     apiPort: null,
     frontend: "production",
     server: "mocked",
-    webPort: 31_034,
+    webPort: 31_034 + portOffset,
     workers: 1,
   },
   "stateful-development": {
-    apiPort: 32_035,
+    apiPort: 32_035 + portOffset,
     frontend: "development",
     server: "stateful",
-    webPort: 31_035,
+    webPort: 31_035 + portOffset,
     workers: 1,
   },
   "stateful-a": {
-    apiPort: 32_032,
+    apiPort: 32_032 + portOffset,
     frontend: "production",
     server: "stateful",
-    webPort: 31_032,
+    webPort: 31_032 + portOffset,
     workers: 1,
   },
   "stateful-b": {
-    apiPort: 32_033,
+    apiPort: 32_033 + portOffset,
     frontend: "production",
     server: "stateful",
-    webPort: 31_033,
+    webPort: 31_033 + portOffset,
     workers: 1,
   },
   "stateful-source": {
-    apiPort: 32_036,
+    apiPort: 32_036 + portOffset,
     frontend: "production",
     server: "stateful",
-    webPort: 31_036,
+    webPort: 31_036 + portOffset,
+    workers: 1,
+  },
+  "stateful-carry": {
+    apiPort: 32_037 + portOffset,
+    frontend: "production",
+    server: "stateful",
+    webPort: 31_037 + portOffset,
+    workers: 1,
+  },
+  catalogue: {
+    apiPort: null,
+    frontend: "production",
+    server: "mocked",
+    webPort: 31_038 + portOffset,
     workers: 1,
   },
 } as const satisfies Record<
@@ -165,12 +138,14 @@ export const BROWSER_TEST_EXECUTION = {
 
 export const BROWSER_TEST_SCHEDULE = {
   mocked: [],
-  "mocked-development": ["stateful-development"],
+  "mocked-development": ["stateful-source"],
   "stateful-development": [],
-  "stateful-a": [],
+  "stateful-a": ["stateful-b"],
+  catalogue: [],
   "stateful-b": [],
   // Reuse completed worker slots; never overlap more than four browsers.
   "stateful-source": ["mocked"],
+  "stateful-carry": ["stateful-development"],
 } as const satisfies Record<
   keyof typeof BROWSER_TEST_LANES,
   readonly (keyof typeof BROWSER_TEST_LANES)[]
@@ -248,16 +223,18 @@ export function discoverBrowserSpecFiles(directory: string): string[] {
 export function validateMockedBrowserSpecs(e2eDirectory: string): void {
   const mocked = new Set<string>([
     // The catalogue uses the production server and rejects every unhandled API.
-    "ui-catalogue.visual.spec.ts",
+    ...BROWSER_TEST_LANES.catalogue,
     ...BROWSER_TEST_LANES.mocked,
     ...BROWSER_TEST_LANES["mocked-development"],
   ]);
   const productionServed = new Set<string>([
+    ...BROWSER_TEST_LANES.catalogue,
     ...BROWSER_TEST_LANES.mocked,
     ...BROWSER_TEST_LANES["mocked-development"],
     ...BROWSER_TEST_LANES["stateful-a"],
     ...BROWSER_TEST_LANES["stateful-b"],
     ...BROWSER_TEST_LANES["stateful-source"],
+    ...BROWSER_TEST_LANES["stateful-carry"],
   ]);
   for (const file of Object.values(BROWSER_TEST_LANES).flat()) {
     const source = readFileSync(path.join(e2eDirectory, file), "utf8");

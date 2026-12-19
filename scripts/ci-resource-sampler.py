@@ -61,7 +61,8 @@ def same_process(first, second):
 
 
 class FlowSampler:
-    def __init__(self, repo, source, flows, *, proc=Path("/proc"), scope_pid=None, ticks_per_second=None):
+    def __init__(self, repo, source, flows, *, proc=Path("/proc"), scope_pid=None, ticks_per_second=None,
+                 config=".tugling/pilot.json"):
         if (not isinstance(flows, dict) or not 1 <= len(flows) <= 32
                 or any(not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name)
                        or not isinstance(argv, list) or not 1 <= len(argv) <= 128
@@ -76,7 +77,7 @@ class FlowSampler:
         source = source.resolve()
         self.coordinator_args = tuple(arg.encode() for arg in [
             "-I", str(source / "plugins/tugling/scripts/project_contract.py"),
-            "--repo", str(self.repo), "--config", ".tugling/pilot.json",
+            "--repo", str(self.repo), "--config", config,
             "--source-root", str(source), "--source-mode", "pinned", "--json", "--run-required",
         ])
         self.scope = read_stat(proc, os.getppid() if scope_pid is None else scope_pid)
@@ -92,14 +93,19 @@ class FlowSampler:
     @classmethod
     def from_environment(cls):
         repo = Path(__file__).resolve().parent.parent
-        mapping = json.loads(read_bytes(repo / ".tugling/pilot-verification.json", 131072))
+        group = os.environ.get("GROUP")
+        if group and not re.fullmatch(r"[a-z]{1,24}", group):
+            raise ValueError("invalid sampler group")
+        config = f".tugling/ci/{group}.json" if group else ".tugling/pilot.json"
+        plan = f".tugling/ci/{group}-flows.json" if group else ".tugling/pilot-verification.json"
+        mapping = json.loads(read_bytes(repo / plan, 131072))
         flows = mapping["flows"]
         if not isinstance(flows, list) or not 1 <= len(flows) <= 32:
             raise ValueError("invalid bounded flow map")
         by_id = {flow["id"]: flow["argv"] for flow in flows}
         if len(by_id) != len(flows):
             raise ValueError("duplicate flow names")
-        return cls(repo, Path(os.environ["TUGLING_PILOT_SOURCE"]), by_id)
+        return cls(repo, Path(os.environ["TUGLING_PILOT_SOURCE"]), by_id, config=config)
 
     def collect(self):
         started, cpu_started = time.monotonic_ns(), time.process_time_ns()

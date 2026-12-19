@@ -7,6 +7,8 @@ const checks = new Set([
   "orphan-created",
   "orphan-inspection-query",
   "orphan-alive-query",
+  "orphan-started",
+  "orphan-caller-killed",
   "orphan-survives-caller",
   ...["orphan-exit", "orphan-removal"].flatMap((phase) =>
     [

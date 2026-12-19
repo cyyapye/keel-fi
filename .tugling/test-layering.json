@@ -3,7 +3,7 @@
   "baselineRevision": "1ee7afcccd464510c26b88f64ef6acb22fd1d211",
   "baselineBrowserInventorySha256": "dcc91fae51ceae887cc8d27246dee895af82a62b4cbac6da8b56f910370fa7e4",
   "baselineBrowserCases": 396,
-  "retiredBrowserCaseCount": 350,
+  "retiredBrowserCaseCount": 352,
   "addedBrowserCases": [
     "e2e/app-access.spec.ts :: chromium :: creates, persists, rotates and revokes a scoped key with a retained draft",
     "e2e/app-access.spec.ts :: chromium :: recovers a failed access list without loading unrelated portfolio data",
@@ -2976,6 +2976,21 @@
         "e2e/investment-history.visual.spec.ts :: mobile-chromium :: shows incomplete lot coverage and recovers an expired read without retry loops"
       ],
       "assertions": "Source units, dates, unknowns and exact coverage; real accepted ingestion, atomic cumulative capacity and failure retention; 120-item HTTP/MCP isolation, immutable corrections, tied growing history, indexed fixed-cost zero-write reads; native desktop/mobile activity, lot ordering, account scope, source disclosures and explicit conflict recovery. Fresh shared expected-fixture inputs reject stale source/runtime, altered bytes, missing frontiers/history, unsafe ownership and oversized inflation before real D1 certification."
+    },
+    {
+      "id": "journey-search",
+      "retiredBrowserCases": [
+        "e2e/ui-catalogue.visual.spec.ts :: chromium :: every former area entry is reachable through journey search",
+        "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: every former area entry is reachable through journey search"
+      ],
+      "unitCases": [
+        "scripts/journey-spec.test.ts :: finds each former area and alternative journey by its search terms"
+      ],
+      "browserCases": [
+        "e2e/ui-catalogue.visual.spec.ts :: chromium :: journey search finds former area entries and keeps consistent return links",
+        "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: journey search finds former area entries and keeps consistent return links"
+      ],
+      "assertions": "Check every area, alias and alternative with the catalogue search function. Keep the keyboard, click, URL, breadcrumb, browser history, empty results and focus checks on desktop and mobile."
     }
   ],
   "requiredProviderDocumentFlow": "provider-document-runtime"

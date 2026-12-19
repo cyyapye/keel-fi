@@ -22,7 +22,12 @@ a later commit is not sufficient.
 2. Run `make bootstrap` in a fresh clone or worktree.
 3. Start both local services with `make dev` and use the printed URLs.
 4. Make the smallest cohesive change.
-5. Run `make verify`, or focused Make targets while iterating.
+5. Run `make feedback` for a quick partial check of mixed edits. It reports
+   files without direct tests. For stricter selection, `make verify-changed`
+   compares the branch and working tree with the merge base of `origin/main`.
+   Use `BASE=<revision>` to choose another base. Unsupported changes run the
+   full suite. Run `make verify` for complete local verification before
+   publication.
 6. Explain calculation, migration, security, and data-provenance effects in the
    pull request.
 
@@ -31,6 +36,10 @@ configured checkout, run `make pdf-sandbox-register` there once. For a new host,
 follow the
 [PDF runtime setup](docs/deployment/pdf-sandbox.md#development-worktree-bootstrap).
 Bootstrap reports missing or inaccessible infrastructure before seeding D1.
+
+See [CI performance](docs/engineering/ci-performance.md) for the partial check
+scope, full verification timings and platform limits. Use `make test` and
+`make e2e` for explicit filters.
 
 Review the [development toolchain](docs/engineering/development-toolchain.md)
 before changing dependency pins or overrides.

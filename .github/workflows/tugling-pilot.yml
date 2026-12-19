@@ -45,7 +45,7 @@ jobs:
         working-directory: keel
     env:
       KEEL_SCREENSHOT_MODE: canonical
-      TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v8
+      TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10
       EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
     steps:
@@ -81,9 +81,7 @@ jobs:
           node-version: 22.13.0
           cache: pnpm
           cache-dependency-path: keel/pnpm-lock.yaml
-      - name: Prepare locked dependencies and Chromium
-        run: make bootstrap-ci
-      - name: Prepare disposable native runtime
+      - name: Prepare locked dependencies, Chromium and disposable runtime
         timeout-minutes: 15
         run: python3 -I scripts/ci-disposable-linux.py
       - name: Execute complete required gate on this revision

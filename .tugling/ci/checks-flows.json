@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "flows": [
+    {
+      "id": "native-unit-and-cost",
+      "description": "Run and account for the checks partition of native-unit-and-cost.",
+      "argv": [
+        "python3",
+        "-I",
+        "scripts/pilot_native.py",
+        "vitest",
+        "--shard",
+        "checks"
+      ],
+      "timeout_seconds": 1500,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
+      "runtime": {
+        "owner": "native-command",
+        "launch": "Run the committed shard with its own disposable runtime and isolated synthetic state.",
+        "health": "Match every assigned case to the registry and reviewed platform exclusions.",
+        "cleanup": "Native teardown disposes workerd and synthetic fixture files. The disposable hosted VM owns unit bytecode until job disposal; local runs disable the cache. The helper rejects lingering owned descendants before accepting a receipt."
+      },
+      "depends_on": []
+    }
+  ],
+  "requirements": [
+    {
+      "id": "checks",
+      "description": "Run every assigned native flow for the complete gate.",
+      "sources": [".tugling/pilot-verification.json"],
+      "flows": ["native-unit-and-cost"]
+    }
+  ],
+  "execution": {
+    "max_parallel": 3
+  }
+}

@@ -213,6 +213,7 @@ describe("GitHub artifact storage budgets", () => {
       }
     }
     expect(uploaders.sort()).toEqual([
+      "ci.yml",
       "native-verification.yml",
       "tugling-pilot.yml",
     ]);

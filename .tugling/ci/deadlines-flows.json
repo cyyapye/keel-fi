@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "flows": [
+    {
+      "id": "pdf-isolation",
+      "description": "Exercise the real reader timeout and independent orphan watchdog.",
+      "argv": [
+        "node",
+        "--import",
+        "tsx",
+        "scripts/pdf-sandbox-verify.ts",
+        "--ci-deadlines"
+      ],
+      "timeout_seconds": 600,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py",
+        "scripts/pdf-sandbox-verify.ts"
+      ],
+      "runtime": {
+        "owner": "native-command",
+        "launch": "Build the daily probe target on a second isolated rootless engine.",
+        "health": "Require the production timeout, independent watchdog, kernel attestation and cleanup.",
+        "cleanup": "The independent owner removes its exact container and proves absence before releasing capacity; caller death cannot bypass cleanup. Dirty ownership refuses admission; no shared daemon or image cleanup."
+      },
+      "depends_on": []
+    }
+  ],
+  "requirements": [
+    {
+      "id": "deadlines",
+      "description": "Run every assigned native flow for the complete gate.",
+      "sources": [".tugling/pilot-verification.json"],
+      "flows": ["pdf-isolation"]
+    }
+  ],
+  "execution": {
+    "max_parallel": 3
+  }
+}

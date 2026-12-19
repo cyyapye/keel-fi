@@ -2,6 +2,7 @@
 """Run partial checks for one trusted draft plan on its verified merge checkout."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -10,6 +11,8 @@ import runpy
 import subprocess
 import sys
 import tempfile
+
+PROFILES = ("docs", "test-files", "modules", "layout")
 
 
 def unique_fields(pairs):
@@ -24,7 +27,7 @@ def checked_plan(stream, selector):
     if len(raw) > 4096:
         raise ValueError("draft plan exceeds its size limit")
     supplied = json.loads(raw, object_pairs_hook=unique_fields)
-    if not isinstance(supplied, dict) or supplied.get("profile") not in ("docs", "test-files", "layout"):
+    if not isinstance(supplied, dict) or supplied.get("profile") not in PROFILES:
         raise ValueError("only a selective draft plan can run partial checks")
     expected = selector(supplied.get("base"), supplied.get("head"))
     if json.dumps(supplied, sort_keys=True) != json.dumps(expected, sort_keys=True):
@@ -32,7 +35,7 @@ def checked_plan(stream, selector):
     return expected
 
 
-def run_selected_tests(files, root, native):
+def run_selected_tests(files, root, native, *, environment=None):
     registry = json.loads((root / ".tugling/pilot-cases.json").read_bytes())
     identities = [case for case in registry["vitest"] if case.partition(" :: ")[0] in files]
     if not files or {case.partition(" :: ")[0] for case in identities} != set(files):
@@ -47,7 +50,7 @@ def run_selected_tests(files, root, native):
             "node", "node_modules/vitest/vitest.mjs", "run", "--config=vitest.config.ts", "--maxWorkers=1",
             "--allowOnly=false", "--passWithNoTests=false", "--reporter=default", "--reporter=json",
             "--reporter=./scripts/pilot-vitest-reporter.ts", f"--outputFile={report}", *files,
-        ], check=True, cwd=root)
+        ], check=True, cwd=root, env=environment)
         phase = json.loads(native["read_vitest_artifact"](report))
         native["validate_vitest_phase_report"](phase, inventory)
     return identities
@@ -67,17 +70,52 @@ def select_merge(selector, base, head, merge):
     plan = selector["plan"](base, head)
     if plan["profile"] == "full":
         return plan
-    if (plan["profile"] not in ("docs", "test-files", "layout") or plan["schema_version"] != 1
+    if (plan["profile"] not in PROFILES or plan["schema_version"] != 1
             or (plan["base"], plan["head"]) != (base, head)):
         raise ValueError("unrecognized draft selection")
     if checked_merge(plan) != merge:
         raise ValueError("draft merge does not match the event SHA")
     # A cumulative topic diff and the tree about to run must both be eligible.
     effective = selector["plan"](base, merge)
-    if any(effective.get(key) != plan.get(key) for key in ("profile", "test_files", "layout_files", "changed_count")):
+    if any(effective.get(key) != plan.get(key) for key in ("profile", "changed_files", "test_files", "layout_files", "changed_count")):
         plan.pop("layout_files", None)
         return {**plan, "profile": "full", "reason": "effective-merge-differs", "test_files": []}
     return plan
+
+
+def run_feedback(plan, root):
+    changed = plan["changed_files"]
+    source = [name for name in changed if name.endswith((".ts", ".tsx"))]
+    quick = plan["profile"] == "feedback"
+    projects = [] if quick else sorted({path.split("/src/")[0] + "/tsconfig.json" for path in source})
+    print(f"Partial checks ({plan['profile']}). No merge or deployment receipt. "
+          f"Selected files: {', '.join(changed)}", flush=True)
+    if quick:
+        print("Direct tests only. Run make verify for typecheck, indirect coverage, builds and browser checks.",
+              "No direct tests for: " + json.dumps(plan["unmatched"]), sep="\n", flush=True)
+    subprocess.run(["node", "scripts/check-public-data.mjs"], cwd=root, check=True)
+    if changed:
+        subprocess.run(["node_modules/.bin/prettier", "--check", *changed], cwd=root, check=True)
+    if not quick and (bool(source) != bool(plan["test_files"]) or (not source and plan["profile"] != "docs")):
+        raise ValueError("missing source owner for selected tests")
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        tests = lint = None
+        if plan["test_files"]:
+            native = runpy.run_path(str(root / "scripts/pilot_native.py"))
+            tests = workers.submit(run_selected_tests, plan["test_files"], root, native)
+        if source:
+            lint = workers.submit(subprocess.run, [
+                "node_modules/.bin/eslint", "--max-warnings=0", *source,
+            ], cwd=root, check=True)
+        for project in projects:
+            subprocess.run(["node_modules/.bin/tsc", "--noEmit", "-p", project], cwd=root, check=True)
+        if lint:
+            lint.result()
+        cases = tests.result() if tests else []
+    print("Keel partial checks " + json.dumps({
+        "profile": plan["profile"], "projects": projects, "test_files": plan["test_files"], "cases": len(cases),
+        "case_ids_sha256": hashlib.sha256(json.dumps(sorted(cases), separators=(",", ":")).encode()).hexdigest(),
+    }, sort_keys=True))
 
 
 def main():
@@ -86,41 +124,83 @@ def main():
     mode.add_argument("--plan-stdin", action="store_true")
     mode.add_argument("--layout-plan-stdin", action="store_true")
     mode.add_argument("--route", nargs=3, metavar=("BASE", "HEAD", "MERGE"))
+    mode.add_argument("--explain", action="store_true")
+    mode.add_argument("--local", action="store_true")
+    mode.add_argument("--feedback", action="store_true")
     args = parser.parse_args()
     root = Path.cwd()
     selector = runpy.run_path(str(Path(__file__).with_name("ci-draft-plan.py")))
+    if args.feedback:
+        run_feedback(selector["feedback_plan"](os.environ.get("BASE", "origin/main")), root)
+        return
+    if args.local or args.explain:
+        base = os.environ.get("BASE", "origin/main")
+        plan = selector["local_plan"](base)
+        if args.explain:
+            profile = plan["profile"]
+            impact = runpy.run_path(str(root / "scripts/ci-impact.py"))
+            browsers = "all" if profile in ("full", "application", "api", "web") else "none"
+            if profile in ("browser-tests", "catalogue", "feature"):
+                registry = impact["registered"](plan["merge_base"])
+                selection = impact["browser_selection"](impact["scope_specs"](
+                    dict(profile=profile, changes=plan["changed_files"])), registry)
+                browsers = dict(lanes=list(selection), cases=len(impact["selected_cases"](selection, registry)))
+            print(json.dumps(dict(base=base, profile=profile, reason=plan.get("reason", "reviewed-dependencies"),
+                                  live_pdf=profile == "full", populated_upgrades=profile in ("application", "full"),
+                                  browser_checks=browsers), indent=2))
+            return
+        if plan["profile"] == "full":
+            print(f"Running make verify ({plan['reason']}).", flush=True)
+            # BASE belongs only to selection. Do not propagate recursive Make
+            # overrides into the unfiltered native suite.
+            env = {k: v for k, v in os.environ.items() if k not in ("BASE", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES")}
+            os.execvpe("make", ["make", "verify"], env)
+        for key in ("BASE", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
+            os.environ.pop(key, None)
+        if plan["profile"] in ("api", "application"):
+            print("Local application verification without live PDF checks. No release receipt.", flush=True)
+            native = runpy.run_path(str(root / "scripts/pilot_native.py"))
+            native["load_module"]("tugling-pilot").require_unfiltered_environment()
+            if plan["profile"] == "api":
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    source = pool.submit(subprocess.run, ["make", "local-source"], check=True)
+                    subprocess.run(["make", "pdf-sandbox-refresh-test", "ci-storage-test"], check=True)
+                    native["prepare_artifacts"]()
+                    with native["native_lease"]("vitest"):
+                        native["run_vitest"]("local-api", json.loads(native["INVENTORY"].read_bytes()))
+                    source.result()
+            else:
+                subprocess.run(["make", "-j2", "local-source", "local-units"], check=True)
+            subprocess.run([sys.executable, "-I", "scripts/pilot_native.py", "playwright"], check=True)
+        elif plan["profile"] in ("browser-tests", "catalogue", "feature", "web"):
+            impact = runpy.run_path(str(root / "scripts/ci-impact.py"))
+            print("Local functional browser checks. Canonical screenshot comparisons require Linux CI.", flush=True)
+            impact["execute"](dict(profile=plan["profile"], tests=plan["test_files"], changes=plan["changed_files"],
+                                   revision=plan["merge_base"]), canonical=False)
+        else:
+            run_feedback(plan, root)
+        if selector["local_plan"](base) != plan:
+            raise ValueError("local inputs changed during verification")
+        return
     if args.route:
         plan = select_merge(selector, *args.route)
         print(json.dumps(plan, sort_keys=True, separators=(",", ":")))
         return
+    revision = os.environ["GITHUB_SHA"]
+    plan = checked_plan(sys.stdin.buffer, lambda base, head: select_merge(selector, base, head, revision))
     if args.layout_plan_stdin:
-        revision = os.environ["GITHUB_SHA"]
-        plan = checked_plan(sys.stdin.buffer, lambda base, head: select_merge(selector, base, head, revision))
         if plan["profile"] != "layout":
             raise ValueError("layout verification requires a reviewed stylesheet change")
         subprocess.run([sys.executable, "-I", "scripts/tugling-pilot.py", "layout-draft"], cwd=root, check=True)
         if checked_merge(plan) != revision:
             raise ValueError("draft checkout changed during layout verification")
         return
-    plan = checked_plan(sys.stdin.buffer, selector["plan"])
     if plan["profile"] == "layout":
         raise ValueError("layout changes require the native draft workflow")
-    revision = checked_merge(plan)
-    targets = ["data-scan", "format-check"]
-    if plan["test_files"]:
-        targets.append("lint-typecheck")
-    subprocess.run(["make", "-j2", *targets], cwd=root, check=True)
-    cases = []
-    if plan["test_files"]:
-        native = runpy.run_path(str(root / "scripts/pilot_native.py"))
-        cases = run_selected_tests(plan["test_files"], root, native)
+    print(f"Selected draft merge {revision} (base {plan['base']}, head {plan['head']})", flush=True)
+    run_feedback(plan, root)
     if checked_merge(plan) != revision:
         raise ValueError("draft checkout changed during verification")
-    print("Keel draft partial checks " + json.dumps({
-        "profile": plan["profile"], "base": plan["base"], "head": plan["head"], "merge": revision,
-        "checks": targets, "test_files": plan["test_files"], "cases": len(cases),
-        "case_ids_sha256": hashlib.sha256(json.dumps(sorted(cases), separators=(",", ":")).encode()).hexdigest(),
-    }, sort_keys=True))
 
 
 if __name__ == "__main__":

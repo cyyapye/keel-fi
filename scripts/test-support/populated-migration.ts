@@ -930,16 +930,29 @@ const runtimeOptions = {
   compatibilityDate: "2026-07-28",
 };
 
-function populatedMigrationBootstrap(fixture: PopulatedMigrationFixture) {
+// Only the empty, common historical schema may be shared across upgrades.
+// Each clone still builds its own old frontier and inserts its entire history.
+const schemaFrontier = "0088";
+
+function schemaBatches(frontier: string, after = "") {
+  return migrationFiles(frontier)
+    .filter((file) => file.split("/").at(-1)!.slice(0, 4) > after)
+    .map((file) => unstable_splitSqlQuery(readFileSync(file, "utf8")));
+}
+
+function populatedMigrationBootstrap(
+  fixture: PopulatedMigrationFixture,
+  after = "",
+) {
+  if (fixture.frontier < after)
+    throw new Error("Migration seed is ahead of the fixture");
   const triggers = fixture.objects.filter(
     (object) => object.type === "trigger",
   );
   return JSON.stringify({
     kind: "bootstrap",
     batches: [
-      ...migrationFiles(fixture.frontier).map((file) =>
-        unstable_splitSqlQuery(readFileSync(file, "utf8")),
-      ),
+      ...schemaBatches(fixture.frontier, after),
       triggers.map(({ name }) => `DROP TRIGGER ${identifier(name)}`),
       [
         "PRAGMA defer_foreign_keys=ON",
@@ -952,6 +965,7 @@ function populatedMigrationBootstrap(fixture: PopulatedMigrationFixture) {
 }
 
 type PopulatedMigrationSeed = {
+  kind: "schema" | "populated";
   directory: string;
   platformSchemaObjects: z.infer<typeof SchemaObject>[];
   close: () => void;
@@ -960,7 +974,20 @@ type PopulatedMigrationSeed = {
 function populatedMigrationSeedInput(
   fixture: PopulatedMigrationFixture,
   platformSchemaObjects: z.infer<typeof SchemaObject>[],
+  kind: PopulatedMigrationSeed["kind"],
 ) {
+  if (kind === "schema")
+    return costSeedInput(
+      JSON.stringify({
+        kind,
+        runtimeOptions,
+        platformSchemaObjects,
+        sources: migrationFiles(schemaFrontier).map((file) => [
+          file,
+          migrationDigest(readFileSync(file)),
+        ]),
+      }),
+    );
   return costSeedInput(
     JSON.stringify({
       frontier: fixture.frontier,
@@ -974,11 +1001,13 @@ function populatedMigrationSeedInput(
 
 export async function preparePopulatedMigrationSeed(
   fixture: PopulatedMigrationFixture,
+  kind: PopulatedMigrationSeed["kind"] = "populated",
 ): Promise<PopulatedMigrationSeed> {
   const directory = mkdtempSync(join(tmpdir(), "keel-migration-seed-"));
   try {
     const source = await populatedMigrationDatabase(fixture, {
       resourcePersistencePath: directory,
+      schemaOnly: kind === "schema",
     });
     let platformSchemaObjects: z.infer<typeof SchemaObject>[];
     try {
@@ -990,9 +1019,10 @@ export async function preparePopulatedMigrationSeed(
     }
     sealCostSeed(
       directory,
-      populatedMigrationSeedInput(fixture, platformSchemaObjects),
+      populatedMigrationSeedInput(fixture, platformSchemaObjects, kind),
     );
     return {
+      kind,
       directory,
       platformSchemaObjects,
       close: () => rmSync(directory, { recursive: true, force: true }),
@@ -1007,6 +1037,7 @@ export async function populatedMigrationDatabase(
   fixture: PopulatedMigrationFixture,
   options: {
     resourcePersistencePath?: string;
+    schemaOnly?: boolean;
     seed?: PopulatedMigrationSeed;
     replayWorker?: string;
   } = {},
@@ -1033,7 +1064,11 @@ export async function populatedMigrationDatabase(
       copyCostSeed(
         options.seed.directory,
         persist,
-        populatedMigrationSeedInput(fixture, carriedPlatformObjects!),
+        populatedMigrationSeedInput(
+          fixture,
+          carriedPlatformObjects!,
+          options.seed.kind,
+        ),
       );
     const { script, modules, ...bindings } = runtimeOptions;
     runtime = new Miniflare(
@@ -1112,12 +1147,20 @@ export default { fetch(request, env, context) {
         throw new Error(`Preservation read failed with ${response.status}`);
       return z.array(TableDigestSchema).parse(await response.json());
     });
-    if (!options.seed) {
+    if (options.seed?.kind !== "populated") {
       const bootstrap = await runtime.dispatchFetch(
         "https://synthetic-populated-migration.invalid",
         {
           method: "POST",
-          body: populatedMigrationBootstrap(fixture),
+          body: options.schemaOnly
+            ? JSON.stringify({
+                kind: "bootstrap",
+                batches: schemaBatches(schemaFrontier),
+              })
+            : populatedMigrationBootstrap(
+                fixture,
+                options.seed ? schemaFrontier : "",
+              ),
         },
       );
       if (!bootstrap.ok)
@@ -1224,6 +1267,13 @@ export async function preserveMigrationFixtures(
       )
       .all()
   ).results;
+  const objectKey = (type: unknown, name: unknown) =>
+    JSON.stringify([type, name]);
+  const byName = new Map(
+    objects.map((row) => [objectKey(row.type, row.name), row]),
+  );
+  if (byName.size !== objects.length)
+    throw new Error("Ambiguous migration schema object");
   const verify = ({ fixture, exactObjects }: MigrationPreservationCheck) => {
     for (const table of fixture.tables) {
       const actual = byProjection.get(preservationProjection(table))!;
@@ -1234,16 +1284,13 @@ export async function preserveMigrationFixtures(
       ...fixture.objects,
       ...(runtimePlatformObjects.get(database) ?? []),
     ];
-    const changed = expectedObjects.find(
-      (old) =>
-        !objects.some(
-          (row) =>
-            row.type === old.type &&
-            row.name === old.name &&
-            (!exactObjects ||
-              normalizedSql(row.sql) === normalizedSql(old.sql)),
-        ),
-    );
+    const changed = expectedObjects.find((old) => {
+      const row = byName.get(objectKey(old.type, old.name));
+      return (
+        !row ||
+        (exactObjects && normalizedSql(row.sql) !== normalizedSql(old.sql))
+      );
+    });
     if (changed)
       throw new Error(
         `Migration lost or changed old schema object ${changed.type} ${changed.name}`,

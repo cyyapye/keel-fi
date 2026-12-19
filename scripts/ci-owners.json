@@ -1,0 +1,91 @@
+{
+  "api": [
+    "agent-api/goals",
+    "agent-api/investment-history",
+    "agent-api/outlook",
+    "agent-api/read",
+    "agent-api/resources",
+    "holding-import-upload",
+    "market-close",
+    "plaid-cash-flow-sync",
+    "plaid-cash-sync",
+    "plaid-investment-history",
+    "plaid-investments-sync",
+    "plaid-liabilities-sync",
+    "portfolio-watch",
+    "public-company-search",
+    "retained-public-exposure",
+    "us-equity-sessions",
+    "watch-website-search"
+  ],
+  "database": [
+    "automatic-investment-review",
+    "cash-account-identity",
+    "cash-accounts",
+    "cash-balance-history",
+    "cash-flow",
+    "company-identity",
+    "exposure-read-model",
+    "exposures",
+    "gp-reported-totals",
+    "group-rows",
+    "holding-imports",
+    "holdings-page",
+    "investment-connections",
+    "investment-history",
+    "investment-review",
+    "liabilities",
+    "manual-holdings",
+    "market-close",
+    "personal-daily-closes",
+    "plan-actual-monitoring",
+    "plan-inputs",
+    "portfolio-baseline",
+    "portfolio-watch-activity",
+    "portfolio-watch-inbox",
+    "portfolio-watch",
+    "position-economics",
+    "position-links",
+    "position-purchases",
+    "position-read-model",
+    "position-value-adjustments",
+    "price-proxies",
+    "public-company-links",
+    "public-source-state",
+    "watch-website"
+  ],
+  "features": [
+    {
+      "components": ["Obligations"],
+      "specs": [
+        "navigation.visual",
+        "obligations.visual",
+        "observed-cash-flow.visual"
+      ]
+    },
+    {
+      "components": ["CompanyNames"],
+      "specs": [
+        "company-names.visual",
+        "automatic-investment-review.visual",
+        "investment-holdings.visual",
+        "manual-holdings.visual",
+        "investment-review.visual",
+        "legal-entities.visual",
+        "agreement-security.visual",
+        "ui-catalogue.visual"
+      ]
+    },
+    {
+      "components": ["PortfolioWatchMonitor", "WatchWebsiteRecovery"],
+      "specs": [
+        "portfolio-watch.visual",
+        "private-alpha",
+        "ui-catalogue.visual",
+        "ui-catalogue-pricing.visual",
+        "investment-holdings.visual",
+        "holdings-import.visual"
+      ]
+    }
+  ]
+}

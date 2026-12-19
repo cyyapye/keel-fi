@@ -21,6 +21,7 @@ import {
   migrationDigest,
   populatedMigrationDatabase,
   populatedMigrationFixtures,
+  type PopulatedMigrationFixture,
   preparePopulatedMigrationSeed,
   preserveMigrationFixture,
   preserveMigrationFixtures,
@@ -150,12 +151,20 @@ const receiptPath =
 let sourceDigest = "";
 const populatedMigrationFixture = populatedMigrationFixtures();
 
+let commonSchema: ReturnType<typeof preparePopulatedMigrationSeed> | undefined;
+
+async function openOldSchema(fixture: PopulatedMigrationFixture) {
+  commonSchema ??= preparePopulatedMigrationSeed(fixture, "schema");
+  return populatedMigrationDatabase(fixture, { seed: await commonSchema });
+}
+
 beforeAll(() => {
   if (receiptPath) rmSync(receiptPath, { force: true });
   sourceDigest = migrationSourceDigest();
 });
 
-afterAll(() => {
+afterAll(async () => {
+  (await commonSchema)?.close();
   if (
     ![12, 24].every((history) => completedRegressions.has(history)) ||
     JSON.stringify(
@@ -374,9 +383,13 @@ describe("populated OLD-schema D1 migration safety", () => {
     }, 120_000);
   }
 
-  for (const review of registry.cases) {
-    for (const history of review.histories) {
-      it(`certifies ${review.id} from populated ${review.frontier} at ${history} captures`, async () => {
+  // Each frontier owns a fresh D1 clone. A serial test between the two
+  // concurrent groups keeps growth comparisons behind all 12-capture proofs.
+  for (const index of [0, 1] as const) {
+    for (const review of registry.cases) {
+      const history = review.histories[index];
+      const test = review === registry.cases[0] ? it : it.concurrent;
+      test(`certifies ${review.id} from populated ${review.frontier} at ${history} captures`, async () => {
         if (
           review.id === "app-access-v1" ||
           review.id === "investment-history-v1" ||
@@ -426,7 +439,7 @@ describe("populated OLD-schema D1 migration safety", () => {
           expect(terminal.tables.filter((t) => !createdTable(t.name))).toEqual(
             fixture.tables,
           );
-          const runtime = await populatedMigrationDatabase(fixture);
+          const runtime = await openOldSchema(fixture);
           try {
             await preserveMigrationFixture(runtime.database, fixture, true);
             const cost = await runtime.execute(pending);
@@ -560,7 +573,7 @@ describe("populated OLD-schema D1 migration safety", () => {
           expect(fixture.counts.holding_position_snapshots).toBe(
             240 * (history + 2) + 1,
           );
-          const runtime = await populatedMigrationDatabase(fixture);
+          const runtime = await openOldSchema(fixture);
           try {
             await preserveMigrationFixture(runtime.database, fixture, true);
             const cost = await runtime.execute(pending);
@@ -868,7 +881,7 @@ describe("populated OLD-schema D1 migration safety", () => {
           upgrade.changedNames.length -
             (review.id === "price-metadata-continuation-v1" ? 1 : 0),
         );
-        const runtime = await populatedMigrationDatabase(fixture);
+        const runtime = await openOldSchema(fixture);
         try {
           await preserveMigrationFixture(runtime.database, fixture, true);
           expect(
@@ -1137,7 +1150,7 @@ describe("populated OLD-schema D1 migration safety", () => {
           "New frontier needs an implemented baseline and OLD-schema upgrade runner, not a metadata-only approval",
         );
       const fixture = await populatedMigrationFixture(history, "0101");
-      const runtime = await populatedMigrationDatabase(fixture);
+      const runtime = await openOldSchema(fixture);
       let scenario: MigrationSafetyBaselineScenario;
       try {
         const plans = await migrationForeignKeyPlans(runtime.database, fixture);

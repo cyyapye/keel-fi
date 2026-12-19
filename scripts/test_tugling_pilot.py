@@ -1,5 +1,6 @@
 """Synthetic native-runner and pre-execution source boundary holdouts."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import importlib.util
 import io
@@ -119,26 +120,57 @@ class SourceBoundaryTests(unittest.TestCase):
 
 
 class NativeAccountingTests(unittest.TestCase):
+    def test_ui_evidence_survives_a_nonblocking_child_pipe(self):
+        payload = "verified case\n" * 32_768
+        read_fd, write_fd = os.pipe()
+        with os.fdopen(read_fd) as reader, ThreadPoolExecutor(max_workers=1) as pool:
+            received = pool.submit(reader.read)
+            with os.fdopen(write_fd, "w") as writer, patch("sys.stdout", writer):
+                def verify(*args, **kwargs):
+                    os.set_blocking(write_fd, False)
+
+                with (patch.dict(os.environ, {}, clear=True),
+                      patch.object(ui_native.subprocess, "run", side_effect=verify),
+                      patch.object(ui_native, "account", side_effect=lambda *_: print(payload, end=""))):
+                    ui_native.main()
+            self.assertTrue(received.result().endswith(payload))
+
     def test_ui_handoff_requires_every_native_stage_and_expected_renderer(self):
         file = "scripts/shared-ui-usage.test.ts"
         inventory = {"vitest": [file + " :: usage"],
                      "playwright": ["e2e/a.ts :: desktop :: view"], "exclusions": []}
         unit = {"success": True, "testResults": [{"name": str(native.ROOT / file),
                 "assertionResults": [{"ancestorTitles": [], "title": "usage", "status": "passed"}]}]}
-        browser = {"config": {"metadata": {"screenshotMode": "functional"}}, "errors": [],
+        lanes = [{"id": lane, "config": {"metadata": {"screenshotMode": "functional"}}}
+                 for lane in native.BROWSER_LANES]
+        browser = {"kind": "keel-browser-lanes", "lanes": lanes, "errors": [],
                    "suites": [{"specs": [{"title": "view", "file": "a.ts", "tests": [
                        {"projectName": "desktop", "expectedStatus": "passed", "status": "expected",
                         "results": [{"status": "passed"}]}]}]}]}
         with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout", new_callable=io.StringIO):
-            root = Path(tmp)
-            (root / "vitest.json").write_text(json.dumps(unit))
-            (root / "playwright.json").write_text(json.dumps(browser))
+            root = Path(tmp).resolve()
+            with patch.dict(os.environ, KEEL_UI_REPORTS=str(root)):
+                native.export_ui_report("vitest", unit)
+                native.export_ui_report("playwright", browser)
+                with self.assertRaises(FileExistsError):
+                    native.export_ui_report("vitest", unit)
+                with self.assertRaises(ValueError):
+                    native.export_ui_report("vitest-main", unit)
             with self.assertRaises(FileNotFoundError):
                 ui_native.account(root, inventory, "functional")
             (root / "lint").write_text("passed\n")
             ui_native.account(root, inventory, "functional")
             with self.assertRaisesRegex(ValueError, "renderer"):
                 ui_native.account(root, inventory, "canonical")
+            for partial in (lanes[:-1], [*lanes[:-1], lanes[0]]):
+                (root / "playwright.json").write_text(json.dumps(dict(browser, lanes=partial)))
+                with self.assertRaisesRegex(ValueError, "browser lane"):
+                    ui_native.account(root, inventory, "functional")
+            mixed = [*lanes[:-1], dict(lanes[-1], config={"metadata": {"screenshotMode": "canonical"}})]
+            (root / "playwright.json").write_text(json.dumps(dict(browser, lanes=mixed)))
+            with self.assertRaisesRegex(ValueError, "renderer"):
+                ui_native.account(root, inventory, "functional")
+            (root / "playwright.json").write_text(json.dumps(browser))
             for data, runner, key in ((unit, "vitest", "testResults"), (browser, "playwright", "suites")):
                 report = root / (runner + ".json")
                 report.write_text(json.dumps({**data, key: []}))
@@ -281,7 +313,7 @@ class NativeAccountingTests(unittest.TestCase):
         native.compare_cases("playwright", native.playwright_cases(merged), inventory)
         self.assertEqual(merged["stats"]["expected"], len(native.BROWSER_LANES))
         self.assertEqual(merged["stats"]["duration"], 10)
-        self.assertEqual(merged["totalWorkDuration"], 60)
+        self.assertEqual(merged["totalWorkDuration"], 10 * len(native.BROWSER_LANES))
         self.assertEqual(merged["errors"], reports["mocked"]["errors"])
         for incomplete in (
             {"mocked": reports["mocked"]},
@@ -293,24 +325,28 @@ class NativeAccountingTests(unittest.TestCase):
     def test_browser_execution_rejects_oversubscription_and_unsafe_ports(self):
         lanes = {lane: [f"{lane}.spec.ts"] for lane in native.BROWSER_LANES}
         execution = {
+            "catalogue": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31038, "apiPort": None},
             "mocked": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31031, "apiPort": None},
             "mocked-development": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31034, "apiPort": None},
             "stateful-development": {"server": "stateful", "frontend": "development", "workers": 1, "webPort": 31035, "apiPort": 32035},
             "stateful-a": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31032, "apiPort": 32032},
             "stateful-b": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31033, "apiPort": 32033},
             "stateful-source": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31036, "apiPort": 32036},
+            "stateful-carry": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31037, "apiPort": 32037},
         }
         schedule = {
             "mocked": [],
-            "mocked-development": ["stateful-development"],
+            "mocked-development": ["stateful-source"],
+            "stateful-carry": ["stateful-development"],
             "stateful-development": [],
-            "stateful-a": [],
+            "stateful-a": ["stateful-b"],
+            "catalogue": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
         }
         self.assertEqual(
             native.validate_browser_execution(lanes, execution, schedule),
-            [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31036, 32036],
+            [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31036, 32036, 31037, 32037, 31038],
         )
         for lane, field, value in (
             ("mocked", "workers", 2),
@@ -337,9 +373,11 @@ class NativeAccountingTests(unittest.TestCase):
 
         schedule = {
             "mocked": [],
-            "mocked-development": ["stateful-development"],
+            "mocked-development": ["stateful-source"],
+            "stateful-carry": ["stateful-development"],
             "stateful-development": [],
-            "stateful-a": [],
+            "stateful-a": ["stateful-b"],
+            "catalogue": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
         }
@@ -359,7 +397,7 @@ class NativeAccountingTests(unittest.TestCase):
         started = set()
         completed = set()
         initial = native.ready_browser_lanes(started, completed, schedule)
-        self.assertEqual(initial, ["mocked", "stateful-development", "stateful-a", "stateful-b"])
+        self.assertEqual(initial, ["mocked", "stateful-development", "stateful-b", "catalogue"])
         processes = {lane: Process() for lane in initial}
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
         started.update(initial)
@@ -409,6 +447,12 @@ class NativeAccountingTests(unittest.TestCase):
         processes["stateful-development"].running = False
         self.assertEqual(native.active_browser_workers(processes, execution), 3)
         completed.add("stateful-development")
+        self.assertEqual(native.ready_browser_lanes(started, completed, schedule), ["stateful-carry"])
+        processes["stateful-carry"] = Process()
+        started.add("stateful-carry")
+        self.assertEqual(native.active_browser_workers(processes, execution), 4)
+        processes["stateful-source"].running = False
+        completed.add("stateful-source")
         self.assertEqual(native.ready_browser_lanes(started, completed, schedule), ["mocked-development"])
         processes["mocked-development"] = Process()
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
@@ -762,10 +806,12 @@ class NativeAccountingTests(unittest.TestCase):
             execution = {
                 "mocked": {"server": "mocked"},
                 "mocked-development": {"server": "mocked"},
+                "catalogue": {"server": "mocked"},
                 "stateful-development": {"server": "stateful"},
                 "stateful-a": {"server": "stateful"},
                 "stateful-b": {"server": "stateful"},
                 "stateful-source": {"server": "stateful"},
+                "stateful-carry": {"server": "stateful"},
             }
             def export_base(command, **_options):
                 if command[0] == "node":
@@ -802,9 +848,9 @@ class NativeAccountingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "must exist"):
                     native.prepare_browser_profiles(execution, prepared=True)
                 run.assert_not_called()
-                for lane in ("mocked", "mocked-development"):
+                for lane in ("mocked", "mocked-development", "catalogue"):
                     self.assertEqual(list((runtime / lane).iterdir()), [])
-                for lane in ("stateful-development", "stateful-a", "stateful-b", "stateful-source"):
+                for lane in ("stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry"):
                     self.assertEqual(
                         (runtime / lane / "v3/d1/seed.sqlite").read_text(), "base synthetic"
                     )
@@ -1405,6 +1451,12 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
         self.assertEqual(decode(["some native output", "2026-08-07T00:00:00Z " + line]),
                          [("python", "slow", "passed", 2500), ("python", "fast", "passed", 1),
                           ("python", "excluded", "excluded", None)])
+        parts = [native.timing_line("python", part, registry, *identity, "linux", shard="split")
+                 for part in [records[:1], records[1:]]]
+        self.assertEqual(decode(parts), decode([line]))
+        for incomplete in [parts[:1], parts + parts[:1], parts + [line]]:
+            with self.assertRaises(ValueError):
+                decode(incomplete)
         for invalid in ([("fast", "passed", 0)], [*records, records[0]],
                         [("slow", "passed", None), *records[1:]],
                         [("slow", "passed", float("nan")), *records[1:]],
@@ -1440,8 +1492,8 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v8", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v8", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)
@@ -1453,8 +1505,10 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
         self.assertEqual(complete_probe.count("!inputs.regression_probe && !inputs.isolated_browser && !inputs.isolated_unit"), 2)
         self.assertIn("(inputs.isolated_browser && inputs.regression_probe) || (inputs.isolated_unit && (inputs.isolated_browser || inputs.regression_probe))", " ".join(probe.split()))
         self.assertIn("scripts/ci-verification.py publish", workflow)
-        self.assertEqual(ci.count("needs: [secret-scan, native]"), 3)
-        self.assertEqual(ci.count("!cancelled() && (needs.secret-scan.result != 'success' ||"), 3)
+        self.assertIn("forward_groups: true", ci)
+        self.assertNotIn("forward_groups:", post_merge)
+        self.assertIn("inputs.parallel && inputs.forward_groups && toJSON(jobs)", " ".join(workflow.split()))
+        self.assertIn("!cancelled() && !(inputs.parallel && inputs.forward_groups)", workflow)
         self.assertIn("if: success() && needs.secret-scan.outputs.plan == ''", ci)
         self.assertIn("if: success() && needs.secret-scan.outputs.plan != ''", " ".join(ci.split()))
         self.assertIn("github.event_name == 'pull_request' && github.event.pull_request.draft", ci)
@@ -1462,13 +1516,13 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", ci)
         self.assertIn("ready_for_review", ci)
         self.assertIn("converted_to_draft", ci)
-        self.assertEqual(ci.count('test "$NATIVE_RESULT" = success'), 3)
-        self.assertEqual(ci.count("./keel/.github/actions/verify-native-receipt"), 3)
+        self.assertIn("scripts/ci-parallel.py publish-pr", action)
+        self.assertIn('test -z "$BASELINE$NATIVE_RECEIPT"', action)
+        self.assertIn('test -z "$NATIVE_JOBS$APPLICATION$ANCHOR"', action)
         self.assertIn("uses: ./.github/workflows/native-verification.yml", post_merge)
         self.assertIn("scripts/ci-verification.py check", action)
         self.assertIn("NATIVE_RECEIPT: ${{ inputs.receipt }}", action)
         self.assertNotIn("download-artifact", action)
-        self.assertEqual(ci.count("receipt: ${{ needs.native.outputs.receipt }}"), 3)
         self.assertIn("receipt: ${{ steps.receipt.outputs.receipt }}", workflow)
         self.assertNotIn("make pdf-sandbox-build", workflow)
         self.assertNotIn("make pdf-sandbox-build", probe)

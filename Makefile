@@ -31,7 +31,8 @@ ui-handoff:
 npm_config_cache ?= $(CURDIR)/.npm-cache
 npm_config_prefer_offline ?= true
 npm_config_update_notifier ?= false
-PNPM ?= npx --yes pnpm@11.9.0
+# Actions installs the exact pin on PATH before invoking Make.
+PNPM ?= $(if $(filter true,$(GITHUB_ACTIONS)),pnpm,npx --yes pnpm@11.9.0)
 COMPOSE ?= docker compose
 TEST_ARGS ?=
 E2E_ARGS ?=
@@ -57,6 +58,9 @@ help:
 	@echo "  make dev-logs      Follow Docker development service logs"
 	@echo "  make dev-build     Rebuild Docker development images"
 	@echo "  make verify        Run the complete local verification suite"
+	@echo "  make feedback      Check formatting, typed lint and direct tests on mixed changes (partial only)"
+	@echo "  make verify-plan     Show local verification scope and expensive checks without running them"
+	@echo "  make verify-changed  Check reviewed changes vs origin/main (BASE=... to override), otherwise run verify"
 	@echo "  make verify-cloud  Run Cloud checks and defer live PDF verification to GitHub Actions"
 	@echo "  make pilot-verify  Run the isolated Tugling pilot required gate (TUGLING_PILOT_SOURCE required)"
 	@echo "  make pdf-sandbox-build   Build the PDF reader using a provisioned rootless Docker socket"
@@ -94,9 +98,17 @@ bootstrap:
 
 # The required migration flow owns reset and readback before CI consumers start.
 # Developer bootstrap above still prepares a ready-to-use local database.
-bootstrap-ci:
+.PHONY: bootstrap-workspace-ci bootstrap-shell-ci
+bootstrap-workspace-ci:
 	node scripts/check-toolchain.mjs
 	$(PNPM) install --frozen-lockfile
+
+# Python API-guard probes and PDF capture use the default headless shell.
+# Provider browser restarts in the full UI inventory also need headed Chrome.
+bootstrap-shell-ci: bootstrap-workspace-ci
+	$(PNPM) exec playwright install --only-shell chromium
+
+bootstrap-ci: bootstrap-workspace-ci
 	$(PNPM) exec playwright install chromium
 
 .PHONY: bootstrap-cloud verify-cloud
@@ -155,24 +167,32 @@ test:
 build:
 	$(PNPM) build
 
-check:
+.PHONY: local-source local-units local-pdf verify-plan verify-changed feedback
+# Reuse the hosted compiler pass, fixture owners and exhaustive case checks.
+# Only our recursive make's scheduling flags are internal to these recipes.
+local-source:
+	$(MAKE) data-scan format-check lint-typecheck d1-migration-check
+ifdef KEEL_UI_REPORTS
+	@set -C; echo passed > "$(KEEL_UI_REPORTS)/lint"
+endif
+	$(MAKE) build
+
+local-units:
 	$(MAKE) pdf-sandbox-refresh-test
 	$(MAKE) ci-storage-test
-	$(MAKE) d1-migration-check
-	$(MAKE) source-check
+	env -u MAKEFLAGS -u MFLAGS python3 -I scripts/pilot_native.py vitest
 
-# One definition of the package checks. Material handoff retains native
-# reports from this same execution, never a second lint or unit run.
+check:
+	$(MAKE) -j2 local-source local-units
+
+# Standalone package checks. Material evidence uses the full native path below.
 .PHONY: source-check
 source-check:
 	$(PNPM) data:scan
 	$(PNPM) format:check
 	$(PNPM) lint
-ifdef KEEL_UI_REPORTS
-	@echo passed > "$(KEEL_UI_REPORTS)/lint"
-endif
 	$(PNPM) typecheck
-	$(PNPM) test $(if $(KEEL_UI_REPORTS),--allowOnly=false --passWithNoTests=false --reporter=default --reporter=json --reporter=./scripts/pilot-vitest-reporter.ts --outputFile="$(KEEL_UI_REPORTS)/vitest.json")
+	$(PNPM) test
 	$(PNPM) build
 
 .PHONY: d1-migration-check
@@ -205,11 +225,11 @@ db-scenarios:
 
 db-reset-e2e:
 	node scripts/reset-e2e-state.mjs
-	$(PNPM) exec wrangler d1 migrations apply keel-local --env local --local --config apps/api/wrangler.jsonc --persist-to "$(E2E_PERSIST_TO)"
-	$(PNPM) exec wrangler d1 execute keel-local --env local --local --config apps/api/wrangler.jsonc --persist-to "$(E2E_PERSIST_TO)" --file packages/database/seed/synthetic.sql
+	node_modules/.bin/wrangler d1 migrations apply keel-local --env local --local --config apps/api/wrangler.jsonc --persist-to "$(E2E_PERSIST_TO)"
+	node_modules/.bin/wrangler d1 execute keel-local --env local --local --config apps/api/wrangler.jsonc --persist-to "$(E2E_PERSIST_TO)" --file packages/database/seed/synthetic.sql
 
 db-check-e2e:
-	$(PNPM) exec wrangler d1 execute keel-local --env local --local --config apps/api/wrangler.jsonc --persist-to "$(E2E_PERSIST_TO)" --command "SELECT COUNT(*) AS households FROM households; SELECT COUNT(*) AS snapshots FROM forecast_snapshots; SELECT COUNT(*) AS goals FROM goals; SELECT COUNT(*) AS primary_goals FROM goals WHERE is_primary = 1 AND archived_at IS NULL; SELECT COUNT(*) AS goal_versions_without_snapshot FROM goal_versions version LEFT JOIN goal_forecast_snapshots snapshot ON snapshot.goal_version_id = version.id WHERE snapshot.id IS NULL;"
+	node_modules/.bin/wrangler d1 execute keel-local --env local --local --config apps/api/wrangler.jsonc --persist-to "$(E2E_PERSIST_TO)" --command "SELECT COUNT(*) AS households FROM households; SELECT COUNT(*) AS snapshots FROM forecast_snapshots; SELECT COUNT(*) AS goals FROM goals; SELECT COUNT(*) AS primary_goals FROM goals WHERE is_primary = 1 AND archived_at IS NULL; SELECT COUNT(*) AS goal_versions_without_snapshot FROM goal_versions version LEFT JOIN goal_forecast_snapshots snapshot ON snapshot.goal_version_id = version.id WHERE snapshot.id IS NULL;"
 
 db-verify-e2e:
 	$(MAKE) db-reset-e2e
@@ -248,10 +268,6 @@ provider-agent-run:
 		tokenfolio|sydecar) $(PNPM) provider:run -- --provider "$(PROVIDER)" --keel-url "$(KEEL_URL)" ;; \
 		*) echo "PROVIDER must be angellist, tokenfolio, or sydecar."; exit 2 ;; \
 	esac
-ifdef KEEL_UI_REPORTS
-e2e: export PLAYWRIGHT_JSON_OUTPUT_FILE := $(KEEL_UI_REPORTS)/playwright.json
-e2e: override E2E_ARGS := --reporter=list,json
-endif
 e2e:
 	$(MAKE) db-verify-e2e
 	KEEL_E2E_ISOLATED=1 KEEL_LOCAL_PERSIST_TO="$(E2E_PERSIST_TO)" $(PNPM) test:e2e $(E2E_ARGS)
@@ -295,16 +311,28 @@ verify verify-cloud: verify-unfiltered
 verify-unfiltered:
 	@$(if $(strip $(TEST_ARGS) $(E2E_ARGS) $(KEEL_BROWSER_LANE)),echo "Full verification rejects test filters. Use make test or make e2e for focused runs." >&2; exit 2,true)
 
-verify:
+local-pdf:
 	$(MAKE) pdf-sandbox-check
 	$(MAKE) provider-document-runtime-verify
 	$(MAKE) pdf-sandbox-verify
-	$(MAKE) check
-	$(MAKE) e2e
+
+verify:
+	$(MAKE) -j3 local-source local-units local-pdf
+	python3 -I scripts/pilot_native.py playwright
+
+feedback verify-plan verify-changed: export BASE ?= origin/main
+feedback:
+	python3 -I scripts/ci-draft-checks.py --feedback
+
+verify-plan:
+	@python3 -I scripts/ci-draft-checks.py --explain
+
+verify-changed:
+	python3 -I scripts/ci-draft-checks.py --local
 
 verify-cloud:
 	$(MAKE) check
-	$(MAKE) e2e
+	python3 -I scripts/pilot_native.py playwright
 	@echo "Cloud checks passed. Live PDF capture and sandbox isolation are deferred to the GitHub Actions Complete native gate for the tested revision."
 
 pilot-validate:

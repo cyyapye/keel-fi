@@ -1,0 +1,73 @@
+"""Deterministic owners for disposable hosted jobs. No test result cache."""
+
+UNIT_GROUPS = ("units", "checks", "upgrades", "costs")
+# Each worker owns one server and (when stateful) a private mutable D1 copy.
+# Split production lanes only between independent desktop and mobile projects.
+DESKTOP = "chromium"
+MOBILE = "mobile-chromium"
+BROWSER_GROUPS = {
+    "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP, "catalogue": DESKTOP},
+    "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE, "catalogue": MOBILE},
+    "development": {"stateful-development": None},
+    # Mobile source captures depend on the earlier desktop account history.
+    "sources": {"stateful-source": None, "stateful-carry": None},
+    "mocked": {"mocked": None, "mocked-development": None},
+}
+FAST_SEED = ("browsers", "positions", "sources", "development")
+CLI_SEED = "quality"
+GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, "quality", "pdf", "deadlines")
+
+
+def unit_owner(path, strict):
+    if path in strict or not path.startswith("scripts/"):
+        return "units"
+    # Share both sealed history bundles between their only two consumers.
+    if path in ("scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts"):
+        return "upgrades"
+    return "costs" if path.endswith("-cost.test.ts") else "checks"
+
+
+def partition(inventory, suite, owners, groups):
+    cases = inventory[suite]
+    if len(cases) != len(set(cases)) or set(owners.values()) != set(groups):
+        raise ValueError("duplicate cases or empty hosted shard")
+    result = {group: [] for group in groups}
+    for name in cases:
+        path, sep, title = name.partition(" :: ")
+        key = (path, title.partition(" :: ")[0]) if suite == "playwright" else path
+        if key not in owners or not sep or not title:
+            raise ValueError(f"unowned {suite} case: {name}")
+        result[owners[key]].append(name)
+    return {group: {suite: names, "exclusions": [e for e in inventory["exclusions"]
+                                                if e["runner"] == suite and e["id"] in names]}
+            for group, names in result.items()}
+
+
+def unit_shards(inventory, strict):
+    paths = {case.partition(" :: ")[0] for case in inventory["vitest"]}
+    if not set(strict) <= paths:
+        raise ValueError("missing preflight owner")
+    return partition(inventory, "vitest", {p: unit_owner(p, strict) for p in paths}, UNIT_GROUPS)
+
+
+def browser_shards(inventory, lanes):
+    assigned = {}
+    for group, selected in BROWSER_GROUPS.items():
+        for lane, project in selected.items():
+            for platform in [project] if project else [DESKTOP, MOBILE]:
+                if (lane, platform) in assigned:
+                    raise ValueError("repeated browser lane and project")
+                assigned[lane, platform] = group
+    if set(assigned) != {(lane, project) for lane in lanes for project in (DESKTOP, MOBILE)}:
+        raise ValueError("omitted or unrecognized browser lane and project")
+    owners = {}
+    for lane, files in lanes.items():
+        for file in files:
+            for platform in (DESKTOP, MOBILE):
+                key = ("e2e/" + file, platform)
+                if key in owners:
+                    raise ValueError("repeated browser file")
+                owners[key] = assigned[lane, platform]
+    if {path for path, _ in owners} != {case.partition(" :: ")[0] for case in inventory["playwright"]}:
+        raise ValueError("browser file without registered cases or missing owner")
+    return partition(inventory, "playwright", owners, BROWSER_GROUPS)

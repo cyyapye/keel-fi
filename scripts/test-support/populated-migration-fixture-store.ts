@@ -164,8 +164,17 @@ export async function prepareExpectedFixtureStore(
     throw new Error("Expected fixture preparation requires an empty directory");
   const input = currentInput();
   const files = [];
-  for (const history of [12, 24] as const) {
-    const text = await generate(history);
+  // Both bounded child processes have private SQLite state. Join both even
+  // on failure so cleanup cannot race a surviving fixture generator.
+  const generated = await Promise.allSettled(
+    ([12, 24] as const).map(async (history) => ({
+      history,
+      text: await generate(history),
+    })),
+  );
+  for (const result of generated) {
+    if (result.status === "rejected") throw result.reason;
+    const { history, text } = result.value;
     if (Buffer.byteLength(text) > POPULATED_FIXTURE_BYTE_LIMIT)
       throw new Error("Expected fixture bundle exceeds its byte bound");
     EncodedMigrationFixturesSchema.parse(JSON.parse(text));

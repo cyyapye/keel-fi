@@ -58,7 +58,7 @@ const environment = {
     "node_modules",
     ".vite",
   ),
-  KEEL_BROWSER_VITE_READINESS: execution.frontend === "development" ? "1" : "0",
+  KEEL_BROWSER_VITE_READINESS: "1",
   KEEL_WEB_PORT: String(execution.webPort),
   ...(execution.server === "stateful"
     ? {

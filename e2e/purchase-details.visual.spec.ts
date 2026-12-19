@@ -593,29 +593,8 @@ test("custom quantity share bases save, reload and preserve equivalent proxy val
   expect(state.receipt().details.lots[0]!.remainingSharesMicros).toBe(
     422_000_000,
   );
-  await page.reload();
-  await page.getByRole("button", { name: "Edit investment" }).click();
-  await page
-    .getByRole("button", { name: "Source details", exact: true })
-    .click();
-  await expect(basis).toHaveValue("5");
-  await expect(
-    page.getByRole("combobox", { name: "Quantity status", exact: true }),
-  ).toContainText("Estimated shares");
-  await basis.fill("10");
-  await shares.fill("844");
-  await save.click();
-  await expect(
-    page.getByRole("button", { name: "Edit investment" }),
-  ).toBeVisible();
-  await page.reload();
-  await page.getByRole("button", { name: "Edit investment" }).click();
-  await page
-    .getByRole("button", { name: "Source details", exact: true })
-    .click();
-  await expect(basis).toHaveValue("10");
-  await expect(shares).toHaveValue("844");
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  // share-basis.spec.ts owns both factor changes and immutable D1 readback.
+  // Exercise the proxy on the retained draft immediately after retry.
   await page.getByRole("button", { name: "Edit valuation" }).click();
   await select(page, "Source", "Follow Tokenfolio price");
   const preview = page.getByRole("form", { name: "Edit valuation" });
@@ -725,18 +704,8 @@ test("custom price share bases save, reload and preserve equivalent valuations",
   await expect(page.locator(".holding-valuation-preview")).toContainText(
     "Estimated shares",
   );
-  await save.click();
-  await expect(
-    page.getByRole("button", { name: "Edit valuation" }),
-  ).toBeVisible();
-  await page.reload();
-  await expect(summary).toContainText("$16,880.00");
-  await page.getByRole("button", { name: "Edit valuation" }).click();
-  await page
-    .getByRole("button", { name: "Share class and split basis", exact: true })
-    .click();
-  await expect(basis).toHaveValue("10");
-  await expect(price).toHaveValue("20");
+  // The real API test saves the equivalent second price. Here, switch
+  // the edited draft to a total and verify that it drops the share basis.
   await page.getByRole("textbox", { name: "Position total · $" }).fill("16880");
   await basis.fill("");
   await save.click();

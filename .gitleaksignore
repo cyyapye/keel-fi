@@ -1,2 +1,4 @@
 # Historical sessionStorage key "keel-catalogue-ipo-v1" from the synthetic IPO walkthrough.
 303967cd667c8dcab4359020749110163522acca:e2e/ui-catalogue/ipo-watch-journey.tsx:generic-api-key:24
+# SHA-256 of the reviewed Git file listing, reproducible with partition(revision, API).
+85bccbfe55d8c7472676d7a2bc94d42591f8a75b:scripts/ci-impact.py:generic-api-key:36

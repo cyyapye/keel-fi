@@ -8,10 +8,12 @@ import math
 import os
 from pathlib import Path
 import re
+import runpy
 import stat
 import zipfile
 import zlib
 
+GROUPS = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["GROUP_NAMES"]
 MIB = 1024 * 1024
 LIMITS = {"success": MIB, "failure": 12 * MIB, "cancelled": 12 * MIB}
 REPORTS = (
@@ -256,7 +258,19 @@ def regular_file(root, path):
     return info.st_size
 
 
-def prepare(root, status):
+def diagnostic_limit(status, group):
+    if group is None:
+        return LIMITS[status]
+    if group not in GROUPS:
+        raise ValueError("unknown diagnostic group")
+    # Reserve one extra 64 KiB outer ZIP per additional job, including
+    # mixed outcomes. Successful groups may log omissions for large reports.
+    return (LIMITS[status] - (len(GROUPS) - 1) * 65536) // len(GROUPS)
+
+
+def prepare(root, status, group=None):
+    limit = diagnostic_limit(status, group)
+    reserve = min(limit // 2, 512 * 1024)
     root = root.absolute()
     local = root / ".tugling/local"
     candidates = set()
@@ -314,8 +328,8 @@ def prepare(root, status):
                     compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
                     compressed = compressor.compress(data) + compressor.flush()
                     cost = len(compressed) + 76 + 2 * len(name.encode("utf8"))
-                    # Reserve 512 KiB for an explicit, bounded omission manifest.
-                    if archive_bytes + cost > LIMITS[status] - 512 * 1024:
+                    # Reserve a bounded omission manifest even for small group bundles.
+                    if archive_bytes + cost > limit - reserve:
                         reason = "bundle byte budget"
                 if reason:
                     reasons[reason] += 1
@@ -326,15 +340,15 @@ def prepare(root, status):
                 archive_bytes += cost
                 included.append({"path": name, "bytes": size})
             manifest = json.dumps({
-                "schema_version": 1, "status": status, "limit_bytes": LIMITS[status],
+                "schema_version": 1, "status": status, "limit_bytes": limit,
                 "included": included, "omitted_counts": dict(reasons),
                 "omitted_sample": omitted,
                 "browser_policy": "failure/cancellation only; lane/test PNG, error-context.md and trace.zip; no nested profiles",
             }, indent=2).encode()
-            if len(manifest) > 512 * 1024 - 1024:
+            if len(manifest) > reserve - 1024:
                 raise ValueError("diagnostic manifest exceeds reserved capacity")
             archive.writestr("manifest.json", manifest)
-        if pending.stat().st_size > LIMITS[status]:
+        if pending.stat().st_size > limit:
             raise ValueError("diagnostic archive exceeds upload capacity")
         pending.replace(output)
     finally:
@@ -346,7 +360,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--status", choices=LIMITS, required=True)
+    parser.add_argument("--group", choices=GROUPS)
     args = parser.parse_args()
-    output = prepare(args.root, args.status)
+    output = prepare(args.root, args.status, args.group)
     print(json.dumps({"path": str(output), "bytes": output.stat().st_size,
                       "summary": diagnostic_summary(args.root)}, allow_nan=False))

@@ -30,13 +30,16 @@ if (npm.error || npm.status !== 0) {
   process.exit(1);
 }
 
-const pnpm = spawnSync("npx", ["--yes", "pnpm@11.9.0", "--version"], {
-  encoding: "utf8",
-});
+const pnpm =
+  process.env.GITHUB_ACTIONS === "true"
+    ? spawnSync("pnpm", ["--version"], { encoding: "utf8" })
+    : spawnSync("npx", ["--yes", "pnpm@11.9.0", "--version"], {
+        encoding: "utf8",
+      });
 
 if (pnpm.error || pnpm.status !== 0) {
   console.error(
-    "npm could not prepare Keel's pinned pnpm 11.9.0. Check network access and retry make bootstrap.",
+    "Keel could not start the pinned pnpm 11.9.0. Check toolchain setup and network access.",
   );
   process.exit(1);
 }
