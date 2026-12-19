@@ -7,11 +7,13 @@ DESKTOP = "chromium"
 MOBILE = "mobile-chromium"
 BROWSER_GROUPS = {
     "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP},
-    "positions": {"stateful-b": MOBILE, "stateful-source": DESKTOP},
+    "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE},
     "development": {"stateful-development": None},
-    "sources": {"stateful-source": MOBILE, "stateful-a": MOBILE},
+    # Mobile source captures depend on the earlier desktop account history.
+    "sources": {"stateful-source": None},
     "mocked": {"mocked": None, "mocked-development": None},
 }
+FAST_SEED = ("browsers", "positions", "sources")
 GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, "quality", "pdf", "deadlines")
 
 

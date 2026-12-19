@@ -3,18 +3,27 @@
   "flows": [
     {
       "id": "migration-and-seed",
-      "description": "Replay all migrations and verify canonical synthetic scenario invariants in owned local D1.",
-      "argv": ["python3", "-I", "scripts/pilot_native.py", "migration-seed"],
+      "description": "Replay each local D1 migration and the synthetic browser seed on one binding.",
+      "argv": [
+        "python3",
+        "-I",
+        "scripts/pilot_native.py",
+        "migration-seed",
+        "--shard",
+        "sources"
+      ],
       "timeout_seconds": 300,
       "sources": [
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
-        "scripts/ci-shards.py"
+        "scripts/ci-shards.py",
+        "scripts/pilot_native.py",
+        "scripts/ci-browser-seed.ts"
       ],
       "runtime": {
         "owner": "native-command",
-        "launch": "The native seed runner resets the default synthetic scenario and replays every migration. After the base synthetic seed closes, it exports an isolated browser copy before applying default-only additions and checking all canonical invariants. It then verifies the browser binding/readback and seals all source inputs and persisted bytes.",
-        "health": "Scenario readback assertions check migrations, seeds and relationships.",
+        "launch": "Run each ordered SQL batch on a fresh local Wrangler binding, close it and verify readback.",
+        "health": "Require a sealed seed and matching schema and rows from the separate full CLI replay.",
         "cleanup": "Wrangler exits; disposable synthetic state remains under ignored .keel-local."
       },
       "depends_on": []
@@ -39,8 +48,8 @@
     },
     {
       "id": "build-and-entry-budget",
-      "description": "Build every workspace and enforce the native 100 KiB initial JavaScript gzip budget and lazy application boundary.",
-      "argv": ["make", "build"],
+      "description": "Build the production web assets and check the entry budget. The mock host builds every workspace.",
+      "argv": ["pnpm", "--filter", "@keel/web", "build"],
       "timeout_seconds": 300,
       "sources": [
         ".tugling/pilot-verification.json",

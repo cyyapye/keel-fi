@@ -2608,7 +2608,10 @@ test("Watch opens the selected report and offers decisions for its claim", async
     /confidence|estimated middle-outcome impact|snapshot|a review preserves both values/i,
   );
   await expect(decisions).toHaveCount(2);
-  await page.getByRole("button", { name: "Fail next decision" }).click();
+  const failDecision = page.getByRole("button", { name: "Fail next decision" });
+  await failDecision.scrollIntoViewIfNeeded();
+  await failDecision.click();
+  await expect(failDecision).toHaveAttribute("aria-pressed", "true");
   await ignore.click();
   await expect(
     report.getByRole("button", { name: "Ignoring…" }),

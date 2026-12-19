@@ -5,6 +5,7 @@ import json
 import os
 import runpy
 import socket
+import sqlite3
 from pathlib import Path
 import subprocess
 import tempfile
@@ -219,6 +220,36 @@ class ImpactTests(unittest.TestCase):
 
         native = runpy.run_path(str(ci.ROOT / "scripts/pilot_native.py"))
         plan = parallel["SHARDS"]
+        # A successful replay with different synthetic data must still block
+        # the combined receipt. Only Wrangler's migration wall clock may vary.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            db = root / "v3/d1/fixture" / ("a" * 64 + ".sqlite")
+            db.parent.mkdir(parents=True)
+            connection = sqlite3.connect(db)
+            try:
+                connection.executescript("""
+                    CREATE TABLE d1_migrations(id INTEGER, name TEXT, applied_at TEXT);
+                    INSERT INTO d1_migrations VALUES(1, 'base.sql', 'first');
+                    CREATE TABLE sample(state TEXT);
+                    INSERT INTO sample VALUES('original');
+                """)
+                digest = native["browser_database_digest"]
+                receipts = {name: {"database": digest(root)} for name in (*plan["FAST_SEED"], "development")}
+                connection.executescript("UPDATE d1_migrations SET applied_at = 'later';")
+                receipts["browsers"]["database"] = digest(root)
+                parallel["verify_databases"](receipts)
+                for sql in ("UPDATE sample SET state = 'changed';",
+                            "UPDATE sample SET state = 'original'; CREATE INDEX lookup ON sample(state);"):
+                    connection.executescript(sql)
+                    receipts["browsers"]["database"] = digest(root)
+                    with self.assertRaisesRegex(ValueError, "canonical"):
+                        parallel["verify_databases"](receipts)
+                receipts["browsers"].clear()
+                with self.assertRaisesRegex(ValueError, "canonical"):
+                    parallel["verify_databases"](receipts)
+            finally:
+                connection.close()
         registry = json.loads(native["INVENTORY"].read_bytes())
         units = plan["unit_shards"](registry, native["STRICT_VITEST_FILES"])
         lanes = {lane: [lane + ".spec.ts"] for lane in native["BROWSER_LANES"]}

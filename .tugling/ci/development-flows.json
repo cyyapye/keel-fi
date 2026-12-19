@@ -4,12 +4,21 @@
     {
       "id": "migration-and-seed",
       "description": "Replay all migrations and verify canonical synthetic scenario invariants in owned local D1.",
-      "argv": ["python3", "-I", "scripts/pilot_native.py", "migration-seed"],
+      "argv": [
+        "python3",
+        "-I",
+        "scripts/pilot_native.py",
+        "migration-seed",
+        "--shard",
+        "development"
+      ],
       "timeout_seconds": 300,
       "sources": [
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
-        "scripts/ci-shards.py"
+        "scripts/ci-shards.py",
+        "scripts/pilot_native.py",
+        "scripts/ci-browser-seed.ts"
       ],
       "runtime": {
         "owner": "native-command",

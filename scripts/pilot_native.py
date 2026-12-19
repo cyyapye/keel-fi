@@ -16,6 +16,7 @@ from pathlib import Path
 import signal
 import shutil
 import socket
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -244,6 +245,7 @@ def browser_seed_input_digest():
         ROOT / "apps/api/wrangler.jsonc",
         ROOT / "scripts/reset-e2e-state.mjs",
         ROOT / "scripts/local-seed-scenarios.ts",
+        ROOT / "scripts/ci-browser-seed.ts",
         ROOT / "packages/database/seed/synthetic.sql",
         ROOT / "packages/database/seed/scenarios/default.sql",
         *sorted((ROOT / "packages/database/migrations").glob("*.sql")),
@@ -323,7 +325,34 @@ def validate_browser_seed_seal():
         raise ValueError("browser seed seal does not match the verified fixture")
 
 
-def prepare_browser_seed():
+def browser_database_digest(base):
+    # Compare the actual closed D1 databases across hosts. Ignore only the
+    # migration clock and whitespace in the CLI's bookkeeping DDL. Application
+    # schema, storage classes, source rows, sequences and migration order count.
+    files = [p for p in (base / "v3/d1").glob("*/*.sqlite") if p.name != "metadata.sqlite"]
+    if len(files) != 1 or not re.fullmatch(r"[a-f0-9]{64}\.sqlite", files[0].name):
+        raise ValueError("expected one local browser D1 database")
+    db = sqlite3.connect(files[0].as_uri() + "?mode=ro", uri=True)
+    digest = hashlib.sha256()
+    try:
+        catalog = db.execute("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").fetchall()
+        if not any(name == "d1_migrations" for _, name, _, _ in catalog):
+            raise ValueError("browser D1 missing migration history")
+        for kind, name, table, sql in catalog:
+            if name == "d1_migrations" and kind == "table":
+                sql = "".join(sql.split())
+            digest.update(repr((kind, name, table, sql)).encode() + b"\n")
+            if kind == "table":
+                columns = "id, name" if name == "d1_migrations" else "*"
+                quoted = name.replace('"', '""')
+                for row in db.execute(f'SELECT {columns} FROM "{quoted}"'):
+                    digest.update(repr(row).encode() + b"\n")
+        return digest.hexdigest()
+    finally:
+        db.close()
+
+
+def prepare_browser_seed(shard=None):
     local = ROOT / ".keel-local"
     base = local / "e2e"
     validate_owned_browser_path(local, "browser profile parent", allow_missing=True)
@@ -334,13 +363,19 @@ def prepare_browser_seed():
     base.mkdir(parents=True, mode=0o700)
     # Replay every migration and the canonical synthetic readback once. Wrangler
     # has exited before copying; browser lanes receive independent mutable state.
-    subprocess.run(["node", "--import", "tsx", "scripts/local-seed-scenarios.ts", "verify-ci", "default"], cwd=ROOT, check=True)
+    if shard is not None and shard in load_module("ci-shards").FAST_SEED:
+        subprocess.run(["node", "--import", "tsx", "scripts/ci-browser-seed.ts", str(base)], cwd=ROOT, check=True)
+    else:
+        subprocess.run(["node", "--import", "tsx", "scripts/local-seed-scenarios.ts", "verify-ci", "default"], cwd=ROOT, check=True)
     validate_owned_browser_path(local, "browser profile parent")
     validate_owned_browser_path(base / "v3" / "d1", "verified base D1 state", recursive=True)
     # Keep the independent browser binding/readback check, without replaying the
     # same migrations a second time. Explicit persistence cannot inherit an override.
     subprocess.run(["make", "db-check-e2e", "E2E_PERSIST_TO=.keel-local/e2e"], cwd=ROOT, check=True)
     validate_owned_browser_path(base, "verified browser seed", recursive=True)
+    if shard is not None:
+        with (ARTIFACTS / "browser-db.sha256").open("x") as output:
+            output.write(browser_database_digest(base))
     base.rename(BROWSER_SEED)
     write_browser_seed_seal()
     validate_browser_seed_seal()
@@ -1082,7 +1117,7 @@ def run_vitest(runner, inventory, *, shard=None):
 
 def run_suite(runner, *, record_timings=False, shard=None):
     if runner == "migration-seed":
-        prepare_browser_seed()
+        prepare_browser_seed(shard)
         return
     if runner == "browser-fixture":
         validate_browser_seed_seal()
@@ -1150,7 +1185,8 @@ def main():
         plan = load_module("ci-shards")
         expected = ("playwright-prepared" if args.shard in plan.BROWSER_GROUPS else
                     "vitest-main" if args.shard == "units" else "vitest" if args.shard in plan.UNIT_GROUPS else None)
-        if (args.runner != expected or os.environ.get("GROUP") != args.shard
+        seed = args.runner == "migration-seed" and args.shard in (*plan.FAST_SEED, "development")
+        if ((args.runner != expected and not seed) or os.environ.get("GROUP") != args.shard
                 or os.environ.get("GITHUB_ACTIONS") != "true" or sys.platform != "linux"
                 or os.environ.get("KEEL_SCREENSHOT_MODE") != "canonical"):
             raise ValueError("invalid hosted shard invocation")

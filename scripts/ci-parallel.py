@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -73,6 +74,20 @@ def projection(config, mapping, group):
         # The original inventory, sources and requirements are validated again
         # from the master map on both producers and consumers.
         data = dict(flow, sources=[master, "scripts/ci-parallel.py", "scripts/ci-shards.py"], depends_on=local)
+        if name == "migration-and-seed":
+            require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", "migration-seed"],
+                    "review the canonical migration command")
+            data["argv"] = [*flow["argv"], "--shard", group]
+            data["sources"].extend(["scripts/pilot_native.py", "scripts/ci-browser-seed.ts"])
+            if group in SHARDS["FAST_SEED"]:
+                data["description"] = "Replay each local D1 migration and the synthetic browser seed on one binding."
+                data["runtime"] = dict(flow["runtime"],
+                    launch="Run each ordered SQL batch on a fresh local Wrangler binding, close it and verify readback.",
+                    health="Require a sealed seed and matching schema and rows from the separate full CLI replay.")
+        if name == "build-and-entry-budget" and group != "mocked":
+            require(flow["argv"] == ["make", "build"], "review the complete build command")
+            data["argv"] = ["pnpm", "--filter", "@keel/web", "build"]
+            data["description"] = "Build the production web assets and check the entry budget. The mock host builds every workspace."
         if name in (UNIT, BROWSER):
             original = "vitest-main" if name == UNIT else "playwright-prepared"
             require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", original],
@@ -186,6 +201,17 @@ def verify_window(groups, master):
     return elapsed
 
 
+def verify_databases(receipts):
+    seeds = {"development", *SHARDS["FAST_SEED"]}
+    require("development" not in SHARDS["FAST_SEED"] and seeds == {
+        group for group, flows in GROUPS.items() if "migration-and-seed" in flows
+    }, "missing canonical migration owner")
+    reference = receipts["development"].get("database")
+    require(isinstance(reference, str) and re.fullmatch(r"[0-9a-f]{64}", reference)
+            and all(receipts[group].get("database") == reference for group in seeds),
+            "browser databases disagree with the canonical CLI replay")
+
+
 def run(group, helper, source):
     local = ROOT / ".tugling/local"
     local.mkdir(parents=True, exist_ok=True)
@@ -195,8 +221,11 @@ def run(group, helper, source):
         subprocess.run(command(helper, source, group, "required"), cwd=ROOT, check=True, stdout=output)
     evidence = json.loads(report.read_bytes())["flow_verification"]["evidence"]
     check_group(helper, source, group, evidence)
+    receipt = {"evidence": evidence}
+    if "migration-and-seed" in GROUPS[group]:
+        receipt["database"] = (local / "pilot/browser-db.sha256").read_text()
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        print("receipt=" + TRANSPORT["encode_receipt"](evidence), file=output)
+        print("receipt=" + TRANSPORT["encode_receipt"](receipt), file=output)
 
 
 def main():
@@ -219,18 +248,20 @@ def main():
         jobs = json.loads(os.environ["NATIVE_JOBS"])
         require(set(jobs) == set(GROUPS) and all(job["result"] == "success" for job in jobs.values()),
                 "all required runner jobs must succeed")
-        groups = {g: TRANSPORT["decode_receipt"](jobs[g]["outputs"]["receipt"]) for g in GROUPS}
+        receipts = {g: TRANSPORT["decode_receipt"](jobs[g]["outputs"]["receipt"]) for g in GROUPS}
     else:
         receipt = os.environ["NATIVE_RECEIPT"]
         require(receipt.startswith(PREFIX), "wrong receipt kind")
-        groups = TRANSPORT["decode_receipt"](receipt[len(PREFIX):])
+        receipts = TRANSPORT["decode_receipt"](receipt[len(PREFIX):])
+    groups = {name: data["evidence"] for name, data in receipts.items()}
+    verify_databases(receipts)
     for name in GROUPS:
         check_group(helper, source, name, groups[name])
     elapsed = verify_window(groups, master)
     if mode == "publish":
-        TRANSPORT["write_receipt"](groups)
+        TRANSPORT["write_receipt"](receipts)
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-            print("receipt=" + PREFIX + TRANSPORT["encode_receipt"](groups), file=output)
+            print("receipt=" + PREFIX + TRANSPORT["encode_receipt"](receipts), file=output)
     lines = [f"## All native checks passed at `{master['project_revision']}` in {elapsed:.1f}s",
              "", "| Runner | Flow | Seconds |", "| --- | --- | ---: |"]
     for group, evidence in groups.items():

@@ -77,13 +77,20 @@ The full path starts twelve standard Ubuntu VMs after secret scanning. Four
 share the unit inventory, including a single owner for Python and strict
 preflight. The tooling host discovers new unit files and checks the unfiltered
 Playwright project list against the full registry. Five hosts own six browser
-lanes, with separate desktop and mobile profiles for the three largest stateful
-lanes. Each worker has its own ports and mutable state. Mock-only servers reject
-database access. Development servers use Vite directly. One host runs source
-checks. Two run PDF verification, each with a separate rootless daemon and
-one-container limit. The timeout and orphan watchdog use a fresh daily build of
-the probe target. The other host retains the image build, Compose, live capture,
-scanner, reader, other kernel probes and caller races. Both proofs are
+lanes. Catalogue and positions use separate desktop and mobile profiles. Sources
+retain desktop and mobile on the same profile to preserve the synthetic account
+history. Each worker has its own ports and mutable state. The mock host builds
+all workspaces and its servers reject database access. Other production hosts
+build the web workspace and check the entry budget. Development uses Vite and
+runs the complete Wrangler CLI migration and scenario verification. Three other
+hosts replay the migrations in order on a single fresh local Wrangler binding
+per host. All four verify the closed fixture using Wrangler. The gate and each
+receipt consumer require identical schema and row digests, ignoring only the
+migration clock and whitespace in Wrangler's bookkeeping DDL. One host runs
+source checks. Two run PDF verification, each with a separate rootless daemon
+and one-container limit. The timeout and orphan watchdog use a fresh daily build
+of the probe target. The other host retains the image build, Compose, live
+capture, scanner, reader, other kernel probes and caller races. Both proofs are
 mandatory. The early routing decision can only request complete coverage.
 Changes that might qualify for a smaller scope still need independent admission.
 A missing baseline falls back to a complete single-VM run.
@@ -220,13 +227,12 @@ Native verification receives no preview secrets.
 manual pilot VMs. It rejects other runner environments, operating systems,
 architectures and root execution before provisioning. All hosts mask the
 preinstalled rootful daemon and refuse a remaining rootful socket. The
-workspace, tooling, mock, mobile sources and PDF capture hosts install the
-pinned headless shell. Browser hosts that launch provider Chrome install both
-Chromium builds. Test VMs overlap browser downloads and library installation
-after the locked workspace is ready. Only PDF hosts provision rootless Docker
-with a user systemd session and delegated cgroup-v2 controllers. Missing
-prerequisites fail the job. The helper never changes a developer or provider
-runtime registry.
+workspace, tooling, mock and PDF capture hosts install the pinned headless
+shell. Browser hosts that launch provider Chrome install both Chromium builds.
+Test VMs overlap browser downloads and library installation after the locked
+workspace is ready. Only PDF hosts provision rootless Docker with a user systemd
+session and delegated cgroup-v2 controllers. Missing prerequisites fail the job.
+The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns

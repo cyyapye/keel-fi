@@ -189,7 +189,7 @@ jobs:
     steps: *native-steps
 
   positions:
-    name: Mobile positions and desktop sources
+    name: Mobile catalogue and positions
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
@@ -211,7 +211,7 @@ jobs:
     steps: *native-steps
 
   sources:
-    name: Mobile sources and catalogue
+    name: Sources and distributions
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32

@@ -100,8 +100,20 @@ failed in 331 seconds. One Overview crop changed height by a pixel and only
 passed on retry. Measure the crop after scrolling and font readiness. Original
 reference images, thresholds and retry rejection stay in force. The slowest
 setup took 135 seconds, including Node provisioning, downloads and installation.
-The next split pairs production browser projects on different synthetic profiles
-and removes the unused mock database and development build.
+The
+[second attempt](https://github.com/cyyapye/keel-fi/actions/runs/50453706746)
+failed after 279 seconds. The Overview crop passed. With fresh mobile-only
+source history a source screenshot differed by one pixel in height. The Watch
+example also missed a simulated save error. Keep the two source projects on one
+profile and assert the failure control is armed before testing the error.
+
+Three production browser hosts spent 45–65 seconds each on the CLI replay. They
+now reuse a local Wrangler binding for the ordered migration batches. The
+independent development host retains the full CLI replay and scenario
+assertions. Each host still gets a fresh D1 database. Compare their schema, rows
+and migration order in the combined receipt and all downstream checks. Only the
+mock host builds all workspaces. The three other production hosts build their
+own web assets and verify the same entry budget.
 
 For a distributed run, pass the complete attempt log to the case timing decoder.
 Each shard records consecutive ranges in the exact revision's ordered registry.
