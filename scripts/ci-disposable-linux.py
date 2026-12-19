@@ -243,7 +243,13 @@ def apt_sources(*, docker, prepare=True):
             "-o", "APT::Get::List-Cleanup=false")
 
 
-UPDATE_OPTIONS = ("-qq", "-o", "Acquire::Languages=none", "-o", "APT::Update::Error-Mode=any")
+# Headless runners need the signed package and security indexes. Desktop
+# AppStream metadata and command-not-found suggestions serve no apt install.
+UPDATE_OPTIONS = (
+    "-qq", "-o", "Acquire::Languages=none", "-o", "APT::Update::Error-Mode=any",
+    "-o", "Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false",
+    "-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
+)
 INSTALL_OPTIONS = ("-y", "--no-install-recommends")
 
 
@@ -251,7 +257,7 @@ def package_plan(rootless, *, prepare):
     version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True) if rootless else None
     extras = rootless_extras(version, prepare=prepare) if rootless else ()
     sources = apt_sources(docker=bool(extras), prepare=prepare)
-    # Recompute the selection before installation. A different engine, extras
+    # Recompute the selection before accepting the service. A different engine, extras
     # requirement or source list cannot consume the prior refresh.
     early_packages = () if rootless else CHROMIUM_PACKAGES
     selection = hashlib.sha256(json.dumps([version, extras, sources, early_packages]).encode()).hexdigest()

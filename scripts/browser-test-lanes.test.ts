@@ -242,9 +242,10 @@ describe("browser test lanes", () => {
       1, 1, 1, 2,
     ]);
     expect(BROWSER_TEST_SCHEDULE["mocked-development"]).toEqual([
-      "stateful-source",
+      "stateful-development",
     ]);
     expect(BROWSER_TEST_SCHEDULE["stateful-carry"]).toEqual([
+      "catalogue",
       "stateful-development",
     ]);
     expect(BROWSER_TEST_SCHEDULE["stateful-source"]).toEqual(["mocked"]);

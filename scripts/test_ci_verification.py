@@ -499,6 +499,11 @@ class ImpactTests(unittest.TestCase):
             self.assertEqual(selection["mocked"], [isolated.removeprefix("e2e/")])
             self.assertEqual(set(selection), {"mocked", "stateful-source"})
             self.assertIn("provider-session.spec.ts", selection["stateful-source"])
+            provider = "e2e/provider-portfolio-mac-agent.spec.ts"
+            renewal = "e2e/sydecar-session-renewal.spec.ts"
+            providers = impact.browser_selection([provider, renewal], registry)
+            self.assertEqual(providers["mocked-development"], [provider.removeprefix("e2e/")])
+            self.assertIn("portfolio-watch.visual.spec.ts", providers["stateful-development"])
             plan = dict(profile=profile, changes=[isolated, image], tests=tests, revision="head")
             _, cases = impact.coverage(plan)
             self.assertEqual({case.split(" :: ")[1] for case in cases}, {"mobile-chromium", "chromium"})

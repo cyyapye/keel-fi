@@ -218,6 +218,22 @@ and 12 pricing cases from 23.25 to 11.47 seconds. Combined process CPU rose from
 the canonical screenshots.
 
 The
+[three-group trial](https://github.com/cyyapye/keel-fi/actions/runs/50533547739)
+passed in 204 seconds with 1,483 runner-seconds. The compiler and typed lint
+took 65.9 seconds. Pricing and catalogue case durations summed to 191.6 seconds,
+down from 238.6. Overall browser work still rose from 376.2 to 394.6 seconds
+across the five hosts. All 2,188 outcomes and 31 D1 readings matched.
+
+Recovery and provider sessions finished last. Synthetic provider portfolio tests
+used 36.4 seconds of that host's single worker. They now run with the
+API-blocked holdings and pricing files. Real browser restarts keep their
+dedicated profiles. The two production D1 profiles shared by each desktop and
+mobile host used 16.9 and 140.6 seconds of case time across projects. The
+shorter profile now takes app access, provider lifecycle, provider documents and
+share basis. Each profile still has a single writer. Both hosted projects still
+run each applicable case and compare their original canonical screenshots.
+
+The
 [first twelve-runner attempt](https://github.com/cyyapye/keel-fi/actions/runs/50452882994)
 failed in 331 seconds. One Overview crop changed height by a pixel and only
 passed on retry. Measure the crop after scrolling and font readiness. Original
@@ -341,10 +357,12 @@ took about 81 seconds after verification. Compare the next complete Linux runs
 by setup, unit/D1, browser span, active gate and deployment time. Include queue
 and receipt checks separately.
 
-The VM overlaps the locked workspace and Chromium downloads with the first
-package-index refresh. Both must succeed before system package changes.
-Deployment starts the installed tools directly where possible and retains the
-encrypted backup, migration readback, exact versions and protected smokes.
+The VM overlaps workspace and Chromium setup with signed package provisioning.
+It omits AppStream and command suggestions from the index download. It checks
+Ubuntu package sources, including security updates, and requires both setup
+paths to succeed before verification. Deployment starts the installed tools
+directly where possible and retains the encrypted backup, migration readback,
+exact versions and protected smokes.
 
 - A Bun switch would need parity for Node SQLite, workerd, test reporting and
   the PDF process boundary. A Rust rewrite would still need real D1 and browser
