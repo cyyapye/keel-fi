@@ -10,7 +10,7 @@ BROWSER_GROUPS = {
     "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE},
     "development": {"stateful-development": None},
     # Mobile source captures depend on the earlier desktop account history.
-    "sources": {"stateful-source": None},
+    "sources": {"stateful-source": None, "stateful-carry": None},
     "mocked": {"mocked": None, "mocked-development": None},
 }
 FAST_SEED = ("browsers", "positions", "sources")
@@ -20,7 +20,8 @@ GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, "quality", "pdf", "deadlines")
 def unit_owner(path, strict):
     if path in strict or not path.startswith("scripts/"):
         return "units"
-    if path == "scripts/populated-migration-d1-cost.test.ts":
+    # Share both sealed history bundles between their only two consumers.
+    if path in ("scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts"):
         return "upgrades"
     return "costs" if path.endswith("-cost.test.ts") else "checks"
 

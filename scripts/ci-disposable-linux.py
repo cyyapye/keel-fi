@@ -231,7 +231,7 @@ def main(*, tests_only=False):
             # Playwright refreshes apt itself. Download the browser binaries
             # while it installs system libraries and the canonical fonts.
             run("make", "bootstrap-workspace-ci")
-            shell = ["--only-shell"] if group in ("units", "checks", "mocked") else []
+            shell = ["--only-shell"] if group in ("units", "checks", "mocked", "positions") else []
             with ThreadPoolExecutor(max_workers=1) as worker:
                 tools = worker.submit(run, "pnpm", "exec", "playwright", "install", *shell, "chromium")
                 run("pnpm", "exec", "playwright", "install-deps", "chromium")

@@ -219,6 +219,7 @@ describe("browser test lanes", () => {
       "stateful-a",
       "stateful-b",
       "stateful-source",
+      "stateful-carry",
     ] as const) {
       expect(
         resolveBrowserTestLane({ e2eDirectory: "e2e", lane }),
@@ -241,6 +242,9 @@ describe("browser test lanes", () => {
       1, 1, 1, 2,
     ]);
     expect(BROWSER_TEST_SCHEDULE["mocked-development"]).toEqual([
+      "stateful-source",
+    ]);
+    expect(BROWSER_TEST_SCHEDULE["stateful-carry"]).toEqual([
       "stateful-development",
     ]);
     expect(BROWSER_TEST_SCHEDULE["stateful-source"]).toEqual(["mocked"]);

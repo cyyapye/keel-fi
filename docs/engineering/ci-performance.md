@@ -42,8 +42,8 @@ time contribute to the total. A 100-fold speedup would allow 8.03 seconds for
 everything, less than the secret scan in this sample.
 
 Local replays of the hosted checks on synthetic Git revisions took 0.36 seconds
-for a listed document and 1.81 seconds for a nine-case test edit with
-dependencies already installed. The web route selected 269 unit cases and all
+for a listed document and 1.66 seconds for a nine-case test edit with
+dependencies already installed. The web route selected 279 unit cases and all
 309 browser cases, including reviewed platform exclusions. GitHub setup,
 canonical rendering and actual release duration must be measured on Actions.
 
@@ -114,6 +114,17 @@ assertions. Each host still gets a fresh D1 database. Compare their schema, rows
 and migration order in the combined receipt and all downstream checks. Only the
 mock host builds all workspaces. The three other production hosts build their
 own web assets and verify the same entry budget.
+
+The
+[first green twelve-runner run](https://github.com/cyyapye/keel-fi/actions/runs/50454572311)
+took 244 seconds and occupied 1,801 runner-seconds. All four browser database
+digests matched. The three single-binding replays took 7.5–9.7 seconds each. The
+combined native span was 162.6 seconds. The slowest job ran source and
+distribution checks in sequence for 130.3 seconds. These now use separate
+profiles on the same host, with desktop and mobile history preserved within each
+profile. The two D1 suites using populated migration fixtures now share one
+store per run. Generate the 12- and 24-capture histories independently and join
+both generators before cleanup or publication.
 
 For a distributed run, pass the complete attempt log to the case timing decoder.
 Each shard records consecutive ranges in the exact revision's ordered registry.

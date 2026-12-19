@@ -281,7 +281,7 @@ class NativeAccountingTests(unittest.TestCase):
         native.compare_cases("playwright", native.playwright_cases(merged), inventory)
         self.assertEqual(merged["stats"]["expected"], len(native.BROWSER_LANES))
         self.assertEqual(merged["stats"]["duration"], 10)
-        self.assertEqual(merged["totalWorkDuration"], 60)
+        self.assertEqual(merged["totalWorkDuration"], 10 * len(native.BROWSER_LANES))
         self.assertEqual(merged["errors"], reports["mocked"]["errors"])
         for incomplete in (
             {"mocked": reports["mocked"]},
@@ -299,10 +299,12 @@ class NativeAccountingTests(unittest.TestCase):
             "stateful-a": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31032, "apiPort": 32032},
             "stateful-b": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31033, "apiPort": 32033},
             "stateful-source": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31036, "apiPort": 32036},
+            "stateful-carry": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31037, "apiPort": 32037},
         }
         schedule = {
             "mocked": [],
-            "mocked-development": ["stateful-development"],
+            "mocked-development": ["stateful-source"],
+            "stateful-carry": ["stateful-development"],
             "stateful-development": [],
             "stateful-a": [],
             "stateful-b": [],
@@ -310,7 +312,7 @@ class NativeAccountingTests(unittest.TestCase):
         }
         self.assertEqual(
             native.validate_browser_execution(lanes, execution, schedule),
-            [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31036, 32036],
+            [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31036, 32036, 31037, 32037],
         )
         for lane, field, value in (
             ("mocked", "workers", 2),
@@ -337,7 +339,8 @@ class NativeAccountingTests(unittest.TestCase):
 
         schedule = {
             "mocked": [],
-            "mocked-development": ["stateful-development"],
+            "mocked-development": ["stateful-source"],
+            "stateful-carry": ["stateful-development"],
             "stateful-development": [],
             "stateful-a": [],
             "stateful-b": [],
@@ -409,6 +412,12 @@ class NativeAccountingTests(unittest.TestCase):
         processes["stateful-development"].running = False
         self.assertEqual(native.active_browser_workers(processes, execution), 3)
         completed.add("stateful-development")
+        self.assertEqual(native.ready_browser_lanes(started, completed, schedule), ["stateful-carry"])
+        processes["stateful-carry"] = Process()
+        started.add("stateful-carry")
+        self.assertEqual(native.active_browser_workers(processes, execution), 4)
+        processes["stateful-source"].running = False
+        completed.add("stateful-source")
         self.assertEqual(native.ready_browser_lanes(started, completed, schedule), ["mocked-development"])
         processes["mocked-development"] = Process()
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
@@ -766,6 +775,7 @@ class NativeAccountingTests(unittest.TestCase):
                 "stateful-a": {"server": "stateful"},
                 "stateful-b": {"server": "stateful"},
                 "stateful-source": {"server": "stateful"},
+                "stateful-carry": {"server": "stateful"},
             }
             def export_base(command, **_options):
                 if command[0] == "node":
@@ -804,7 +814,7 @@ class NativeAccountingTests(unittest.TestCase):
                 run.assert_not_called()
                 for lane in ("mocked", "mocked-development"):
                     self.assertEqual(list((runtime / lane).iterdir()), [])
-                for lane in ("stateful-development", "stateful-a", "stateful-b", "stateful-source"):
+                for lane in ("stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry"):
                     self.assertEqual(
                         (runtime / lane / "v3/d1/seed.sqlite").read_text(), "base synthetic"
                     )

@@ -35,13 +35,13 @@ WEB_CONSUMERS = {
     *(f"packages/database/src/{name}.test.ts" for name in (
         "cash-accounts", "gp-reported-totals", "position-links", "price-proxies")),
     *(f"scripts/{name}.test.ts" for name in (
-        "automatic-investment-review-d1-cost", "cash-request-d1-cost", "eslint-keel-ui",
+        "automatic-investment-review-d1-cost", "browser-test-lanes", "cash-request-d1-cost", "eslint-keel-ui",
         "journey-spec", "keel-session-check", "lint-ui-css", "portfolio-watch-activity",
         "position-link-suggestion", "preview-deployment-smoke", "provider-agent-d1-cost",
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "ba35f278e4bd0f7268b256d4a79553090d0edd551e3086d59b5b658335128a85"
+PARTITION = "e5b325e81b928a9b416883e3132e0f07a9298390a408c198ca580a7dfd851031"
 
 
 def require(condition, reason):

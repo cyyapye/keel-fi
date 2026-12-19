@@ -29,7 +29,7 @@ INVENTORY = ROOT / ".tugling/pilot-cases.json"
 ARTIFACTS = ROOT / ".tugling/local/pilot"
 SHARED_MEMORY = Path("/dev/shm")
 PYTHON_SUITES = ("test_linux_test_run", "test_tugling_pilot", "test_pdf_sandbox_owner", "test_ci_diagnostics", "test_ci_verification", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test")
-BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source")
+BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry")
 BROWSER_MAX_ACTIVE_WORKERS = 4
 BROWSER_RUNTIME = ROOT / ".keel-local/e2e-lanes"
 BROWSER_SEED = ROOT / ".keel-local/pilot-browser-seed"
@@ -147,11 +147,12 @@ def validate_browser_execution(lanes, execution, schedule):
 
     expected_schedule = {
         "mocked": [],
-        "mocked-development": ["stateful-development"],
+        "mocked-development": ["stateful-source"],
         "stateful-development": [],
         "stateful-a": [],
         "stateful-b": [],
         "stateful-source": ["mocked"],
+        "stateful-carry": ["stateful-development"],
     }
     if schedule != expected_schedule:
         raise ValueError("browser lane dependencies differ from the reviewed four-slot schedule")
@@ -163,6 +164,7 @@ def validate_browser_execution(lanes, execution, schedule):
         "stateful-a": ("stateful", "production"),
         "stateful-b": ("stateful", "production"),
         "stateful-source": ("stateful", "production"),
+        "stateful-carry": ("stateful", "production"),
     }
     for lane in BROWSER_LANES:
         config = execution[lane]
@@ -1061,7 +1063,7 @@ def run_vitest(runner, inventory, *, shard=None):
             command.extend(["--maxWorkers=1", *STRICT_VITEST_FILES])
             returncode = subprocess.run(command, cwd=ROOT, check=False, env=env).returncode
         else:
-            if shard in (None, "upgrades", "costs"):
+            if shard in (None, "upgrades"):
                 env["KEEL_TEST_POPULATED_MIGRATION_FIXTURES"] = migration_fixtures
             if shard:
                 files = {case.partition(" :: ")[0] for case in subset["vitest"]}

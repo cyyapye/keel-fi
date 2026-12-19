@@ -98,10 +98,10 @@ export const BROWSER_TEST_LANES = {
   ],
   "stateful-source": [
     "agreement-security.visual.spec.ts",
-    "carry-distributions.spec.ts",
     "public-source-updates.spec.ts",
     "provider-session.spec.ts",
   ],
+  "stateful-carry": ["carry-distributions.spec.ts"],
 } as const satisfies Record<string, readonly string[]>;
 
 const DEVELOPMENT_ONLY_STATEFUL_SPECS = [
@@ -117,7 +117,7 @@ const DEVELOPMENT_ONLY_STATEFUL_SPECS = [
 // still probes every port and fails before starting a server on collision.
 const portOffset = process.env.CI
   ? 0
-  : (resolveDevPorts({ env: {}, linkedWorktree: true }).webPort % 120) * 6;
+  : (resolveDevPorts({ env: {}, linkedWorktree: true }).webPort % 104) * 7;
 
 export const BROWSER_TEST_EXECUTION = {
   mocked: {
@@ -162,6 +162,13 @@ export const BROWSER_TEST_EXECUTION = {
     webPort: 31_036 + portOffset,
     workers: 1,
   },
+  "stateful-carry": {
+    apiPort: 32_037 + portOffset,
+    frontend: "production",
+    server: "stateful",
+    webPort: 31_037 + portOffset,
+    workers: 1,
+  },
 } as const satisfies Record<
   keyof typeof BROWSER_TEST_LANES,
   {
@@ -175,12 +182,13 @@ export const BROWSER_TEST_EXECUTION = {
 
 export const BROWSER_TEST_SCHEDULE = {
   mocked: [],
-  "mocked-development": ["stateful-development"],
+  "mocked-development": ["stateful-source"],
   "stateful-development": [],
   "stateful-a": [],
   "stateful-b": [],
   // Reuse completed worker slots; never overlap more than four browsers.
   "stateful-source": ["mocked"],
+  "stateful-carry": ["stateful-development"],
 } as const satisfies Record<
   keyof typeof BROWSER_TEST_LANES,
   readonly (keyof typeof BROWSER_TEST_LANES)[]
@@ -268,6 +276,7 @@ export function validateMockedBrowserSpecs(e2eDirectory: string): void {
     ...BROWSER_TEST_LANES["stateful-a"],
     ...BROWSER_TEST_LANES["stateful-b"],
     ...BROWSER_TEST_LANES["stateful-source"],
+    ...BROWSER_TEST_LANES["stateful-carry"],
   ]);
   for (const file of Object.values(BROWSER_TEST_LANES).flat()) {
     const source = readFileSync(path.join(e2eDirectory, file), "utf8");
