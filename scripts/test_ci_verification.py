@@ -203,6 +203,27 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
 
 
 class ImpactTests(unittest.TestCase):
+    def test_web_accepts_functional_results_only_for_local_checks(self):
+        plan = dict(profile="web", tests=[], changes=["apps/web/src/App.tsx"])
+        with (tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {}, clear=True),
+              patch.object(impact, "ROOT", Path(work)), patch.object(impact, "command"),
+              patch.object(impact, "coverage", return_value=([], [])),
+              patch.object(impact.subprocess, "Popen") as launch):
+            report = Path(work) / ".tugling/local/pilot/playwright.json"
+            report.parent.mkdir(parents=True)
+            launch.return_value.wait.return_value = 0
+            launch.return_value.poll.return_value = 0
+            def result(mode):
+                lane = {"config": {"metadata": {"screenshotMode": mode}}}
+                report.write_text(json.dumps(dict(lanes=[lane], errors=[])))
+
+            result("functional")
+            self.assertGreater(impact.execute(plan, canonical=False), 0)
+            with self.assertRaisesRegex(ValueError, "noncanonical"):
+                impact.execute(plan)
+            result("canonical")
+            self.assertGreater(impact.execute(plan), 0)
+
     def test_timing_counts_parallel_jobs_once_and_rejects_incomplete_attempts(self):
         report = runpy.run_path(str(Path(__file__).with_name("ci-run-timing.py")))["summarize"]
         run = dict(id=3, run_attempt=2, head_sha="1" * 40, status="completed", conclusion="failure",
