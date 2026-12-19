@@ -187,11 +187,11 @@ def closed_rootful_socket(path, owner_uid):
     raise ValueError("Rootful Docker socket is still accepting connections")
 
 
-def bootstrap_dependencies():
+def bootstrap_dependencies(*, shell_only=False):
     # The index download is independent of the locked workspace and browser
     # downloads. Join both before installing or replacing any system packages.
     with ThreadPoolExecutor(max_workers=1) as worker:
-        tools = worker.submit(run, "make", "bootstrap-ci")
+        tools = worker.submit(run, "make", "bootstrap-shell-ci" if shell_only else "bootstrap-ci")
         run("sudo", "apt-get", "update", "-qq")
         tools.result()
 
@@ -223,15 +223,18 @@ def main(*, tests_only=False):
     if tests_only:
         # Only the PDF and Compose owner provisions a rootless engine.
         # No test process on these hosts may use the preinstalled daemon.
+        group = os.environ.get("GROUP")
+        if group not in ("units", "browsers"):
+            raise ValueError("Test-only setup requires a unit or browser host")
         disable_rootful_docker()
-        run("make", "bootstrap-ci")
+        bootstrap_dependencies(shell_only=group == "units")
         run("pnpm", "exec", "playwright", "install-deps", "chromium")
-        if os.environ.get("GROUP") == "units":
+        if group == "units":
             cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
             with environment_file.open("a") as handle:
                 print(f"{NODE_CACHE_VARIABLE}={cache}", file=handle)
         return
-    bootstrap_dependencies()
+    bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "quality")
     run("sudo", "apt-get", "install", "-y", "--no-install-recommends",
         "uidmap", "dbus-user-session", "slirp4netns", "apparmor")
     version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True)

@@ -211,15 +211,17 @@ Verification and protected deployment run in separate jobs and separate VMs.
 Native verification receives no preview secrets.
 
 `scripts/ci-disposable-linux.py` prepares only the native verification and
-manual pilot VMs. The test-only mode masks the rootful daemon and installs the
-locked workspace and Chromium without provisioning a PDF runtime. It rejects
-other runner environments, operating systems, architectures, and root execution
-before provisioning. It runs `make bootstrap-ci` alongside the first apt index
-refresh. Both must succeed before any system package installation. It installs
-Chromium system dependencies, starts a user systemd session with delegated
-cgroup-v2 controllers, and prepares rootless Docker. It masks the preinstalled
-rootful daemon and refuses a remaining rootful socket. Missing prerequisites
-fail the job. The helper never changes a developer or provider runtime registry.
+manual pilot VMs. It rejects other runner environments, operating systems,
+architectures and root execution before provisioning. All three hosts mask the
+preinstalled rootful daemon and refuse a remaining rootful socket. The unit host
+runs a live browser guard and the PDF host runs live capture. Both use
+`make bootstrap-shell-ci` for the pinned Chromium headless shell. The browser
+host needs both Chromium builds for provider restarts, so it runs
+`make bootstrap-ci`. Each host overlaps its downloads with the first apt index
+refresh. Both must succeed before any system package installation. Only PDF
+hosts provision rootless Docker with a user systemd session and delegated
+cgroup-v2 controllers. Missing prerequisites fail the job. The helper never
+changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
