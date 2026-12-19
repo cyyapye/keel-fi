@@ -1,3 +1,7 @@
+import {
+  clearSyntheticEndpoint,
+  syntheticChromeEndpoint,
+} from "./synthetic-chrome";
 import { expect, test } from "@playwright/test";
 
 import { parseProviderHoldingsTemplateCsv } from "../packages/connectors/src/index";
@@ -1277,12 +1281,12 @@ test(
   "Google account browser callbacks work through the production tsx runtime",
   { tag: "@desktop-only" },
   async ({ playwright }, testInfo) => {
-    const { readFile } = await import("node:fs/promises");
     const { promisify } = await import("node:util");
     const { execFile } = await import("node:child_process");
     const path = await import("node:path");
     const { pathToFileURL } = await import("node:url");
     const profile = testInfo.outputPath("synthetic-google-profile");
+    await clearSyntheticEndpoint(profile);
     const context = await playwright.chromium.launchPersistentContext(profile, {
       headless: true,
       args: ["--remote-debugging-port=0"],
@@ -1309,13 +1313,11 @@ test(
           body: `<button id="portfolio-tab-active" role="tab">Active Holdings0</button><table data-testid="investments-table"></table><script>self.__next_f=[];self.__next_f.push(${JSON.stringify([1, "1:" + JSON.stringify({ authenticatedUser: { email: "known@example.invalid" }, auth0UserEmail: "known@example.invalid" }) + "\n"])});</script><script>localStorage.setItem('auth_token','synthetic-token');localStorage.setItem('@@auth0spajs@@::synthetic-client::@@user@@',${JSON.stringify(JSON.stringify(syntheticGoogleIdentity()))})</script>`,
         });
       });
-      const port = (
-        await readFile(path.join(profile, "DevToolsActivePort"), "utf8")
-      ).split("\n")[0];
+      const { socket } = await syntheticChromeEndpoint(profile);
       const module = pathToFileURL(
         path.resolve("scripts/provider-google-account.ts"),
       ).href;
-      const script = `import {chromium} from '@playwright/test'; import {verifiedProviderGoogleAccount,matchingGoogleAccount} from ${JSON.stringify(module)}; const browser=await chromium.connectOverCDP('http://127.0.0.1:${port}',{noDefaults:true}); try {const page=browser.contexts()[0].pages()[0];await page.goto('https://app.tokenfolio.co/portfolio');const tokenfolio=await verifiedProviderGoogleAccount(page,'tokenfolio');await page.goto('https://app.sydecar.io/investments');const sydecar=await verifiedProviderGoogleAccount(page,'sydecar');await page.goto('https://accounts.google.com/v3/signin/accountchooser');const selected=await matchingGoogleAccount(page,tokenfolio);console.log(JSON.stringify({sameVerifiedIdentity:tokenfolio!==null&&tokenfolio===sydecar,selected}));} finally {await browser.close();}`;
+      const script = `import {chromium} from '@playwright/test'; import {verifiedProviderGoogleAccount,matchingGoogleAccount} from ${JSON.stringify(module)}; const browser=await chromium.connectOverCDP(${JSON.stringify(socket)},{noDefaults:true}); try {const page=browser.contexts()[0].pages()[0];await page.goto('https://app.tokenfolio.co/portfolio');const tokenfolio=await verifiedProviderGoogleAccount(page,'tokenfolio');await page.goto('https://app.sydecar.io/investments');const sydecar=await verifiedProviderGoogleAccount(page,'sydecar');await page.goto('https://accounts.google.com/v3/signin/accountchooser');const selected=await matchingGoogleAccount(page,tokenfolio);console.log(JSON.stringify({sameVerifiedIdentity:tokenfolio!==null&&tokenfolio===sydecar,selected}));} finally {await browser.close();}`;
       const result = await promisify(execFile)(
         process.execPath,
         ["--import", "tsx", "--input-type=module", "-e", script],

@@ -29,7 +29,7 @@ INVENTORY = ROOT / ".tugling/pilot-cases.json"
 ARTIFACTS = ROOT / ".tugling/local/pilot"
 SHARED_MEMORY = Path("/dev/shm")
 PYTHON_SUITES = ("test_linux_test_run", "test_tugling_pilot", "test_pdf_sandbox_owner", "test_ci_diagnostics", "test_ci_verification", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test")
-BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry")
+BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry", "catalogue")
 BROWSER_MAX_ACTIVE_WORKERS = 4
 BROWSER_RUNTIME = ROOT / ".keel-local/e2e-lanes"
 BROWSER_SEED = ROOT / ".keel-local/pilot-browser-seed"
@@ -149,7 +149,8 @@ def validate_browser_execution(lanes, execution, schedule):
         "mocked": [],
         "mocked-development": ["stateful-source"],
         "stateful-development": [],
-        "stateful-a": [],
+        "stateful-a": ["stateful-b"],
+        "catalogue": [],
         "stateful-b": [],
         "stateful-source": ["mocked"],
         "stateful-carry": ["stateful-development"],
@@ -159,6 +160,7 @@ def validate_browser_execution(lanes, execution, schedule):
     ports = []
     expected = {
         "mocked": ("mocked", "production"),
+        "catalogue": ("mocked", "production"),
         "mocked-development": ("mocked", "production"),
         "stateful-development": ("stateful", "development"),
         "stateful-a": ("stateful", "production"),
@@ -539,13 +541,20 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
         for lane, files in selection.items():
             if not files or not set(files) <= set(lanes[lane]):
                 raise ValueError("invalid scoped browser files")
-            # validateMockedBrowserSpecs also enforces API isolation for
-            # the catalogue served by the production cash/plan host.
-            isolated = lane == "stateful-a" and files == ["ui-catalogue.visual.spec.ts"]
-            if execution[lane]["server"] != "mocked" and files != lanes[lane] and not isolated:
+            if execution[lane]["server"] != "mocked" and files != lanes[lane]:
                 raise ValueError("partial stateful browser lane")
         lanes = selection
     required = tuple(projects)
+    # Catalogue cases have independent contexts and reject unhandled API calls.
+    # Only a dedicated hosted project (or an isolated catalogue selection)
+    # can spend two slots here. Never parallelize writes on a D1 profile.
+    if "catalogue" in required and (shard or selection):
+        if lanes["catalogue"] != ["ui-catalogue.visual.spec.ts"]:
+            raise ValueError("unexpected catalogue ownership")
+        execution = {**execution, "catalogue": dict(execution["catalogue"], workers=2)}
+    if shard:
+        # The local worker dependency only reserves slots on the same host.
+        schedule = {lane: [] for lane in schedule}
     # External dependencies only reserve worker slots on a single VM.
     external = set(BROWSER_LANES) - set(required)
     results = ARTIFACTS / "browser-results"
@@ -594,6 +603,8 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             command = ["node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
                        "--forbid-only", "--update-snapshots=none", "--reporter=list,json",
                        f"--output={results / lane}"]
+            if execution[lane]["workers"] > 1:
+                command.append("--workers=" + str(execution[lane]["workers"]))
             if selection and lanes[lane] != manifest["lanes"][lane]:
                 command.extend("/e2e/" + re.escape(file) + "$" for file in lanes[lane])
             if projects[lane]:
@@ -611,9 +622,11 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
         def launch_ready():
             # Omitting intermediate lanes can make both ends of a worker
             # chain ready together. Count reserved slots until cleanup ends.
-            available = BROWSER_MAX_ACTIVE_WORKERS - len(started - completed)
-            for lane in ready_browser_lanes(started, completed, schedule)[:available]:
-                start_lane(lane)
+            available = BROWSER_MAX_ACTIVE_WORKERS - sum(execution[lane]["workers"] for lane in processes)
+            for lane in ready_browser_lanes(started, completed, schedule):
+                if execution[lane]["workers"] <= available:
+                    start_lane(lane)
+                    available -= execution[lane]["workers"]
 
         launch_ready()
         while len(completed) < len(BROWSER_LANES):
@@ -637,7 +650,9 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
                 reports[lane] = report
                 completed.add(lane)
             launch_ready()
-            if not finished and active_browser_workers(processes, execution) == 0:
+            # A process can exit after the poll above. It still owns its slot
+            # until its report and teardown have been checked on the next pass.
+            if not processes and len(completed) < len(BROWSER_LANES):
                 raise ValueError("browser lane schedule cannot make progress")
             if len(completed) < len(BROWSER_LANES):
                 time.sleep(0.1)
@@ -1151,6 +1166,21 @@ def run_vitest(runner, inventory, *, shard=None):
         return report
 
 
+def export_ui_report(runner, report):
+    # Export the validated value under the suite lease. Never retrieve a shared
+    # report later, when an unrelated verification may already have replaced it.
+    destination = os.environ.get("KEEL_UI_REPORTS")
+    if not destination:
+        return
+    directory = Path(destination)
+    if (runner not in ("vitest", "playwright") or not directory.is_absolute()
+            or directory.resolve() != directory or directory.stat().st_uid != os.geteuid()
+            or stat.S_IMODE(directory.stat().st_mode) != 0o700):
+        raise ValueError("UI reports require a private, owned directory")
+    with (directory / (runner + ".json")).open("x", encoding="utf-8") as output:
+        json.dump(report, output)
+
+
 def run_suite(runner, *, record_timings=False, shard=None):
     if runner == "migration-seed":
         prepare_browser_seed(shard)
@@ -1172,7 +1202,7 @@ def run_suite(runner, *, record_timings=False, shard=None):
     if runner in ("vitest", "vitest-main", "preflight"):
         if runner == "preflight":
             validate_preflight_dependencies(json.loads((ROOT / ".tugling/pilot-verification.json").read_text()))
-        if shard == "checks":
+        if shard == "checks" or (runner == "vitest" and not shard and os.environ.get("KEEL_UI_REPORTS")):
             # Inventory all projects without filters so a newly introduced
             # project or case cannot disappear behind a hosted --project flag.
             discovery = json.loads(subprocess.check_output([
@@ -1183,6 +1213,8 @@ def run_suite(runner, *, record_timings=False, shard=None):
                     != sorted(inventory["playwright"])):
                 raise ValueError("unfiltered browser discovery differs from the reviewed registry")
         report = run_vitest(runner, inventory, shard=shard) if shard else run_vitest(runner, inventory)
+        if runner == "vitest" and not shard:
+            export_ui_report("vitest", report)
         if record_timings and report is not None:
             log_timings("vitest", vitest_observations(report), inventory, shard=shard)
         if runner == "preflight":
@@ -1205,6 +1237,8 @@ def run_suite(runner, *, record_timings=False, shard=None):
     compare_cases("playwright", playwright_cases(report), expected)
     if returncode or report["errors"]:
         raise ValueError(f"playwright reported errors (exit {returncode})")
+    if runner == "playwright" and not shard:
+        export_ui_report("playwright", report)
     if record_timings:
         log_timings("playwright", playwright_observations(report), inventory, shard=shard)
 

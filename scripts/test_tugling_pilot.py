@@ -125,20 +125,36 @@ class NativeAccountingTests(unittest.TestCase):
                      "playwright": ["e2e/a.ts :: desktop :: view"], "exclusions": []}
         unit = {"success": True, "testResults": [{"name": str(native.ROOT / file),
                 "assertionResults": [{"ancestorTitles": [], "title": "usage", "status": "passed"}]}]}
-        browser = {"config": {"metadata": {"screenshotMode": "functional"}}, "errors": [],
+        lanes = [{"id": lane, "config": {"metadata": {"screenshotMode": "functional"}}}
+                 for lane in native.BROWSER_LANES]
+        browser = {"kind": "keel-browser-lanes", "lanes": lanes, "errors": [],
                    "suites": [{"specs": [{"title": "view", "file": "a.ts", "tests": [
                        {"projectName": "desktop", "expectedStatus": "passed", "status": "expected",
                         "results": [{"status": "passed"}]}]}]}]}
         with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout", new_callable=io.StringIO):
-            root = Path(tmp)
-            (root / "vitest.json").write_text(json.dumps(unit))
-            (root / "playwright.json").write_text(json.dumps(browser))
+            root = Path(tmp).resolve()
+            with patch.dict(os.environ, KEEL_UI_REPORTS=str(root)):
+                native.export_ui_report("vitest", unit)
+                native.export_ui_report("playwright", browser)
+                with self.assertRaises(FileExistsError):
+                    native.export_ui_report("vitest", unit)
+                with self.assertRaises(ValueError):
+                    native.export_ui_report("vitest-main", unit)
             with self.assertRaises(FileNotFoundError):
                 ui_native.account(root, inventory, "functional")
             (root / "lint").write_text("passed\n")
             ui_native.account(root, inventory, "functional")
             with self.assertRaisesRegex(ValueError, "renderer"):
                 ui_native.account(root, inventory, "canonical")
+            for partial in (lanes[:-1], [*lanes[:-1], lanes[0]]):
+                (root / "playwright.json").write_text(json.dumps(dict(browser, lanes=partial)))
+                with self.assertRaisesRegex(ValueError, "browser lane"):
+                    ui_native.account(root, inventory, "functional")
+            mixed = [*lanes[:-1], dict(lanes[-1], config={"metadata": {"screenshotMode": "canonical"}})]
+            (root / "playwright.json").write_text(json.dumps(dict(browser, lanes=mixed)))
+            with self.assertRaisesRegex(ValueError, "renderer"):
+                ui_native.account(root, inventory, "functional")
+            (root / "playwright.json").write_text(json.dumps(browser))
             for data, runner, key in ((unit, "vitest", "testResults"), (browser, "playwright", "suites")):
                 report = root / (runner + ".json")
                 report.write_text(json.dumps({**data, key: []}))
@@ -293,6 +309,7 @@ class NativeAccountingTests(unittest.TestCase):
     def test_browser_execution_rejects_oversubscription_and_unsafe_ports(self):
         lanes = {lane: [f"{lane}.spec.ts"] for lane in native.BROWSER_LANES}
         execution = {
+            "catalogue": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31038, "apiPort": None},
             "mocked": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31031, "apiPort": None},
             "mocked-development": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31034, "apiPort": None},
             "stateful-development": {"server": "stateful", "frontend": "development", "workers": 1, "webPort": 31035, "apiPort": 32035},
@@ -306,13 +323,14 @@ class NativeAccountingTests(unittest.TestCase):
             "mocked-development": ["stateful-source"],
             "stateful-carry": ["stateful-development"],
             "stateful-development": [],
-            "stateful-a": [],
+            "stateful-a": ["stateful-b"],
+            "catalogue": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
         }
         self.assertEqual(
             native.validate_browser_execution(lanes, execution, schedule),
-            [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31036, 32036, 31037, 32037],
+            [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31036, 32036, 31037, 32037, 31038],
         )
         for lane, field, value in (
             ("mocked", "workers", 2),
@@ -342,7 +360,8 @@ class NativeAccountingTests(unittest.TestCase):
             "mocked-development": ["stateful-source"],
             "stateful-carry": ["stateful-development"],
             "stateful-development": [],
-            "stateful-a": [],
+            "stateful-a": ["stateful-b"],
+            "catalogue": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
         }
@@ -362,7 +381,7 @@ class NativeAccountingTests(unittest.TestCase):
         started = set()
         completed = set()
         initial = native.ready_browser_lanes(started, completed, schedule)
-        self.assertEqual(initial, ["mocked", "stateful-development", "stateful-a", "stateful-b"])
+        self.assertEqual(initial, ["mocked", "stateful-development", "stateful-b", "catalogue"])
         processes = {lane: Process() for lane in initial}
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
         started.update(initial)
@@ -771,6 +790,7 @@ class NativeAccountingTests(unittest.TestCase):
             execution = {
                 "mocked": {"server": "mocked"},
                 "mocked-development": {"server": "mocked"},
+                "catalogue": {"server": "mocked"},
                 "stateful-development": {"server": "stateful"},
                 "stateful-a": {"server": "stateful"},
                 "stateful-b": {"server": "stateful"},
@@ -812,7 +832,7 @@ class NativeAccountingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "must exist"):
                     native.prepare_browser_profiles(execution, prepared=True)
                 run.assert_not_called()
-                for lane in ("mocked", "mocked-development"):
+                for lane in ("mocked", "mocked-development", "catalogue"):
                     self.assertEqual(list((runtime / lane).iterdir()), [])
                 for lane in ("stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry"):
                     self.assertEqual(

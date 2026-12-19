@@ -66,7 +66,7 @@ const DEVELOPMENT_ONLY_STATEFUL_SPECS = [
 // still probes every port and fails before starting a server on collision.
 const portOffset = process.env.CI
   ? 0
-  : (resolveDevPorts({ env: {}, linkedWorktree: true }).webPort % 104) * 7;
+  : (resolveDevPorts({ env: {}, linkedWorktree: true }).webPort % 91) * 8;
 
 export const BROWSER_TEST_EXECUTION = {
   mocked: {
@@ -118,6 +118,13 @@ export const BROWSER_TEST_EXECUTION = {
     webPort: 31_037 + portOffset,
     workers: 1,
   },
+  catalogue: {
+    apiPort: null,
+    frontend: "production",
+    server: "mocked",
+    webPort: 31_038 + portOffset,
+    workers: 1,
+  },
 } as const satisfies Record<
   keyof typeof BROWSER_TEST_LANES,
   {
@@ -133,7 +140,8 @@ export const BROWSER_TEST_SCHEDULE = {
   mocked: [],
   "mocked-development": ["stateful-source"],
   "stateful-development": [],
-  "stateful-a": [],
+  "stateful-a": ["stateful-b"],
+  catalogue: [],
   "stateful-b": [],
   // Reuse completed worker slots; never overlap more than four browsers.
   "stateful-source": ["mocked"],
@@ -215,11 +223,12 @@ export function discoverBrowserSpecFiles(directory: string): string[] {
 export function validateMockedBrowserSpecs(e2eDirectory: string): void {
   const mocked = new Set<string>([
     // The catalogue uses the production server and rejects every unhandled API.
-    "ui-catalogue.visual.spec.ts",
+    ...BROWSER_TEST_LANES.catalogue,
     ...BROWSER_TEST_LANES.mocked,
     ...BROWSER_TEST_LANES["mocked-development"],
   ]);
   const productionServed = new Set<string>([
+    ...BROWSER_TEST_LANES.catalogue,
     ...BROWSER_TEST_LANES.mocked,
     ...BROWSER_TEST_LANES["mocked-development"],
     ...BROWSER_TEST_LANES["stateful-a"],

@@ -59,7 +59,7 @@ rejects results after a 24-second lookup budget.
 | Listed, existing prose documents                                                   | Public-data scan and formatting                                                                                                                                                                                                | Unchanged       |
 | Registered workspace TypeScript tests                                              | Public-data scan, formatting, project typechecks, typed lint and exact cases in edited files. Additions require matching inventory entries.                                                                                    | Unchanged       |
 | Existing browser specs or their existing image references only                     | Public-data scan, formatting, lane and coverage tests, typed lint and typecheck for changed specs, required web build and D1 setup, canonical browser cases for isolated mocks or complete affected stateful lanes             | Unchanged       |
-| Existing standalone catalogue views and styles only                                | Public-data scan, formatting, full lint and typechecks, guide and usage tests, web build, migration and seed, both catalogue specs on desktop and mobile                                                                       | Deploy          |
+| Existing standalone catalogue views and styles only                                | Public-data scan, formatting, full lint and typechecks, guide and usage tests, web build, both catalogue specs on desktop and mobile                                                                                           | Deploy          |
 | Reviewed isolated UI components                                                    | Full lint and typechecks, web and UI units, usage and catalogue contracts, web build and affected browser lanes on both platforms                                                                                              | Deploy          |
 | Reviewed API modules, optionally with web and test changes                         | Nine hosted jobs. Keep source, unit, Python, build, D1 replay, real steady-state cost and all browser checks. Omit the two PDF jobs and the independent populated upgrade job.                                                 | Deploy          |
 | Reviewed database or domain modules, including mixed API or web changes            | Ten hosted jobs. Also run populated upgrades and public-source history checks.                                                                                                                                                 | Deploy          |
@@ -125,21 +125,22 @@ successful completion.
 The full path starts twelve standard Ubuntu VMs after secret scanning. Four
 share the unit inventory, including a single owner for Python and strict
 preflight. The tooling host discovers new unit files and checks the unfiltered
-Playwright project list against the full registry. Five hosts own seven browser
-lanes. Catalogue and positions use separate desktop and mobile profiles. Sources
-retain desktop and mobile on the same profile to preserve the synthetic account
-history. Distribution tests have a separate database on the same host. Each
-worker has its own ports and mutable state. The mock host builds all workspaces
-and its servers reject database access. Other production hosts build the web
-workspace and check the entry budget. Development uses Vite. The source host
-runs the complete Wrangler CLI migration and scenario verification alongside
-source checks. All four stateful browser hosts replay the migrations in order on
-a single fresh local Wrangler binding per host. All five verify the closed
-fixture using Wrangler. The gate and each receipt consumer require identical
-schema and row digests, ignoring only the migration clock and whitespace in
-Wrangler's bookkeeping DDL. Two hosts run PDF verification, each with a separate
-rootless daemon and one-container limit. The timeout and orphan watchdog use a
-fresh daily build of the probe target. The other host retains the image build,
+Playwright project list against the full registry. Five hosts own eight browser
+lanes. Separate desktop and mobile hosts each run two API-isolated catalogue
+workers and one writer per cash and positions database. Sources retain desktop
+and mobile on the same profile to preserve the synthetic account history.
+Distribution tests have a separate database on the same host. Each lane has its
+own ports and mutable state. The mock host builds all workspaces and its servers
+reject database access. Other production hosts build the web workspace and check
+the entry budget. Development uses Vite. The source host runs the complete
+Wrangler CLI migration and scenario verification alongside source checks. All
+four stateful browser hosts replay the migrations in order on a single fresh
+local Wrangler binding per host. All five verify the closed fixture using
+Wrangler. The gate and each receipt consumer require identical schema and row
+digests, ignoring only the migration clock and whitespace in Wrangler's
+bookkeeping DDL. Two hosts run PDF verification, each with a separate rootless
+daemon and one-container limit. The timeout and orphan watchdog use a fresh
+daily build of the probe target. The other host retains the image build,
 Compose, live capture, scanner, reader, other kernel probes and caller races.
 Both proofs are mandatory. The early routing decision admits distributed scopes
 only on a verified baseline. The receipt consumers reconstruct the scope from

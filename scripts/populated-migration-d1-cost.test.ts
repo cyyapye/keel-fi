@@ -151,12 +151,11 @@ const receiptPath =
 let sourceDigest = "";
 const populatedMigrationFixture = populatedMigrationFixtures();
 
-let commonSchema:
-  Awaited<ReturnType<typeof preparePopulatedMigrationSeed>> | undefined;
+let commonSchema: ReturnType<typeof preparePopulatedMigrationSeed> | undefined;
 
 async function openOldSchema(fixture: PopulatedMigrationFixture) {
-  commonSchema ??= await preparePopulatedMigrationSeed(fixture, "schema");
-  return populatedMigrationDatabase(fixture, { seed: commonSchema });
+  commonSchema ??= preparePopulatedMigrationSeed(fixture, "schema");
+  return populatedMigrationDatabase(fixture, { seed: await commonSchema });
 }
 
 beforeAll(() => {
@@ -164,8 +163,8 @@ beforeAll(() => {
   sourceDigest = migrationSourceDigest();
 });
 
-afterAll(() => {
-  commonSchema?.close();
+afterAll(async () => {
+  (await commonSchema)?.close();
   if (
     ![12, 24].every((history) => completedRegressions.has(history)) ||
     JSON.stringify(
@@ -384,9 +383,13 @@ describe("populated OLD-schema D1 migration safety", () => {
     }, 120_000);
   }
 
-  for (const review of registry.cases) {
-    for (const history of review.histories) {
-      it(`certifies ${review.id} from populated ${review.frontier} at ${history} captures`, async () => {
+  // Each frontier owns a fresh D1 clone. A serial test between the two
+  // concurrent groups keeps growth comparisons behind all 12-capture proofs.
+  for (const index of [0, 1] as const) {
+    for (const review of registry.cases) {
+      const history = review.histories[index];
+      const test = review === registry.cases[0] ? it : it.concurrent;
+      test(`certifies ${review.id} from populated ${review.frontier} at ${history} captures`, async () => {
         if (
           review.id === "app-access-v1" ||
           review.id === "investment-history-v1" ||

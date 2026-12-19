@@ -1,3 +1,4 @@
+import { expectStableCapture } from "./stable-capture";
 import { expect, test, type Page } from "@playwright/test";
 import type { AlphaData } from "../packages/domain/src/index";
 import { formatCompactMoney, formatProbability } from "../apps/web/src/format";
@@ -226,10 +227,8 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
   // scroll again and round both edges independently, which can add a row on
   // fractional device scales. Keep the origin and size in one CSS pixel grid.
   await portfolioBase.scrollIntoViewIfNeeded();
-  await expect(portfolioBase).toBeVisible();
-  const captureStyle = await portfolioBase.evaluateHandle(async (base) => {
-    await document.fonts.ready;
-    await new Promise<void>((done) => requestAnimationFrame(() => done()));
+  await expectStableCapture(portfolioBase);
+  const captureStyle = await portfolioBase.evaluateHandle((base) => {
     const top = base.getBoundingClientRect().top + window.scrollY;
     const style = document.createElement("style");
     style.textContent = `.portfolio-outlook__base { transform: translateY(${Math.ceil(top) - top}px); }`;
@@ -247,6 +246,7 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
           height: Math.ceil(rect.height),
         };
       });
+    await expectStableCapture(portfolioBase);
     const clip = await measureCrop();
     await expect(page).toHaveScreenshot("overview-portfolio-base.png", {
       fullPage: true,

@@ -172,6 +172,9 @@ build:
 # Only our recursive make's scheduling flags are internal to these recipes.
 local-source:
 	$(MAKE) data-scan format-check lint-typecheck d1-migration-check
+ifdef KEEL_UI_REPORTS
+	@set -C; echo passed > "$(KEEL_UI_REPORTS)/lint"
+endif
 	$(MAKE) build
 
 local-units:
@@ -182,18 +185,14 @@ local-units:
 check:
 	$(MAKE) -j2 local-source local-units
 
-# One definition of the package checks. Material handoff retains native
-# reports from this same execution, never a second lint or unit run.
+# Standalone package checks. Material evidence uses the full native path below.
 .PHONY: source-check
 source-check:
 	$(PNPM) data:scan
 	$(PNPM) format:check
 	$(PNPM) lint
-ifdef KEEL_UI_REPORTS
-	@echo passed > "$(KEEL_UI_REPORTS)/lint"
-endif
 	$(PNPM) typecheck
-	$(PNPM) test $(if $(KEEL_UI_REPORTS),--allowOnly=false --passWithNoTests=false --reporter=default --reporter=json --reporter=./scripts/pilot-vitest-reporter.ts --outputFile="$(KEEL_UI_REPORTS)/vitest.json")
+	$(PNPM) test
 	$(PNPM) build
 
 .PHONY: d1-migration-check
@@ -269,10 +268,6 @@ provider-agent-run:
 		tokenfolio|sydecar) $(PNPM) provider:run -- --provider "$(PROVIDER)" --keel-url "$(KEEL_URL)" ;; \
 		*) echo "PROVIDER must be angellist, tokenfolio, or sydecar."; exit 2 ;; \
 	esac
-ifdef KEEL_UI_REPORTS
-e2e: export PLAYWRIGHT_JSON_OUTPUT_FILE := $(KEEL_UI_REPORTS)/playwright.json
-e2e: override E2E_ARGS := --reporter=list,json
-endif
 e2e:
 	$(MAKE) db-verify-e2e
 	KEEL_E2E_ISOLATED=1 KEEL_LOCAL_PERSIST_TO="$(E2E_PERSIST_TO)" $(PNPM) test:e2e $(E2E_ARGS)
@@ -322,12 +317,8 @@ local-pdf:
 	$(MAKE) pdf-sandbox-verify
 
 verify:
-ifdef KEEL_UI_REPORTS
-	$(MAKE) local-pdf pdf-sandbox-refresh-test ci-storage-test d1-migration-check source-check e2e
-else
 	$(MAKE) -j3 local-source local-units local-pdf
 	python3 -I scripts/pilot_native.py playwright
-endif
 
 feedback verify-plan verify-changed: export BASE ?= origin/main
 feedback:

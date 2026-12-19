@@ -1,5 +1,9 @@
+import {
+  clearSyntheticEndpoint,
+  syntheticChromeEndpoint,
+} from "./synthetic-chrome";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { chromium, expect, test, type BrowserContext } from "@playwright/test";
@@ -36,7 +40,7 @@ for (const [provider, persisted] of [
       const processes: ChildProcess[] = [];
       const browsers: Array<{ child: ChildProcess; endpoint: string }> = [];
       const start = async (interactive = false) => {
-        await rm(path.join(profile, "DevToolsActivePort"), { force: true });
+        await clearSyntheticEndpoint(profile);
         const headed =
           interactive &&
           process.platform === "linux" &&
@@ -58,31 +62,11 @@ for (const [provider, persisted] of [
           { env: environment, stdio: "ignore" },
         );
         processes.push(child);
-        let port = "";
-        await expect
-          .poll(
-            async () => {
-              if (child.exitCode !== null || child.signalCode !== null) {
-                throw new Error(
-                  "Synthetic Chrome exited before DevTools was ready.",
-                );
-              }
-              port = await readFile(
-                path.join(profile, "DevToolsActivePort"),
-                "utf8",
-              )
-                .then((text) => text.split("\n")[0] ?? "")
-                .catch(() => "");
-              return /^\d+$/u.test(port);
-            },
-            {
-              // Match ensureChrome's startup budget, including a cold profile.
-              timeout: 20_000,
-            },
-          )
-          .toBe(true);
-        const endpoint = `http://127.0.0.1:${port}`;
-        const browser = await chromium.connectOverCDP(endpoint, {
+        const { endpoint, socket } = await syntheticChromeEndpoint(
+          profile,
+          child,
+        );
+        const browser = await chromium.connectOverCDP(socket, {
           noDefaults: true,
         });
         browsers.push({ child, endpoint });

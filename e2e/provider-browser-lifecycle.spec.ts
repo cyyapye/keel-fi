@@ -1,5 +1,7 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import {
+  clearSyntheticEndpoint,
+  syntheticChromeEndpoint,
+} from "./synthetic-chrome";
 
 import { expect, test, type BrowserContext } from "@playwright/test";
 
@@ -23,6 +25,7 @@ test(
     let closed = false;
     const runtime = {
       connectContext: async () => {
+        await clearSyntheticEndpoint(profile);
         closed = false;
         ownedBrowser = await playwright.chromium.launchPersistentContext(
           profile,
@@ -34,14 +37,11 @@ test(
         ownedBrowser.once("close", () => {
           closed = true;
         });
-        const port = (
-          await readFile(path.join(profile, "DevToolsActivePort"), "utf8")
-        ).split("\n")[0];
+        const { socket } = await syntheticChromeEndpoint(profile);
         // Match the worker: disconnecting this CDP client alone leaves Chrome open.
-        const browser = await playwright.chromium.connectOverCDP(
-          `http://127.0.0.1:${port}`,
-          { noDefaults: true },
-        );
+        const browser = await playwright.chromium.connectOverCDP(socket, {
+          noDefaults: true,
+        });
         const context = browser.contexts()[0]!;
         await context.route(`${new URL(providerUrl).origin}/**`, (route) =>
           route.fulfill({ body: fixture, contentType: "text/html" }),

@@ -33,12 +33,12 @@ FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]}
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "97843e39a3fad720659f38c91eea01075d5f1d2b8cd2847e1a3655119bd2f81e"
-SERVER_PARTITION = "4425818533008ff3e31b9265ec1b19e704e3b39130fa49a41d916f05a74993f1"
+APP_PARTITION = "d553dbe2e420727ccef7025f9df0d1a71ec8d5c19383e07c474ad9617a47a888"
+SERVER_PARTITION = "71afa1ea9e3476db3fae779b8977553670d29ccf6935e0a1cb649feef66089d9"
 FEATURE_PARTITIONS = [
-    "c178292a0699337f00a8c5389e1e589fbac0d88fbad56c10d9ad0de8ece83fd6",
-    "243822fa502b32000eb82b7317f3988e25432702c959aa2e1d38583f1435bf11",
-    "f51d36062a8ae0e62f29867aa89d79a85065ba7eda9a7ae9a24ef81d8f626eee",
+    "cc9eb460d1be9918f88c737ccb004c15a41a21a07acc0bfec4107d1507685721",
+    "c1ad80733e555ece43cf2375a301bdeb779f615f0332dd71a95409c88137a3e8",
+    "cb07d49cbfbfd54e383676e25b163df070745ac772743f255cc5fed7def95339",
 ]
 MAX_SCOPED_BASES = 4
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
@@ -68,7 +68,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "aaf139d737b162be5583c1130118811bcde6b2c3b1238a550d850a6047724ce5"
+PARTITION = "a96120f93896d5839b6238f7e0cb8c2875eb6fe5b7de8a51a504314de80e094a"
 
 
 def require(condition, reason):
@@ -131,7 +131,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "3a4ab52b52786d7817f424895926d599a7c01f87d7485b441cda8013f0b36a99"
+CATALOGUE_PARTITION = "91a54cde50e6346d54f6d4f02b0996239fb51d3a1e5300719e373e0df12cbb47"
 
 
 def catalogue_partition(revision):
@@ -182,7 +182,7 @@ def browser_selection(paths, registry):
     for lane, names in owners.items():
         affected = [file for file in names if file in changed]
         if affected:
-            isolated = lane in ("mocked", "mocked-development") or affected == ["ui-catalogue.visual.spec.ts"]
+            isolated = lane in ("mocked", "mocked-development", "catalogue")
             result[lane] = affected if isolated else names
     return result
 

@@ -199,6 +199,12 @@ def check_groups(helper, source, groups):
                 task.result()
 
 
+def native_runner_seconds(groups):
+    # Concurrent flows on a single host occupy that host just once.
+    return sum((datetime.fromisoformat(e["finished_at"]) - datetime.fromisoformat(e["started_at"])).total_seconds()
+               for e in groups.values())
+
+
 def verify_window(groups, master, *, omitted=frozenset()):
     require(set(groups) == set(GROUPS) - omitted, "missing required group")
     limits = {f["id"]: f["timeout_seconds"] for f in master["verification"]["flows"]}
@@ -318,6 +324,8 @@ def main():
             print("receipt=" + prefix + TRANSPORT["encode_receipt"](packet), file=output)
     title = f"Scoped {scope['profile']} checks (omitted {', '.join(sorted(omitted))})" if scope else "All native checks"
     lines = [f"## {title} passed at `{master['project_revision']}` in {elapsed:.1f}s",
+             "", f"Native execution occupied {native_runner_seconds(groups):.1f} runner-seconds "
+             f"across {len(groups)} hosts, excluding setup and teardown.",
              "", "| Runner | Flow | Seconds |", "| --- | --- | ---: |"]
     for group, evidence in groups.items():
         lines.extend(f"| {group} | {r['id']} | {r['duration_seconds']:.1f} |" for r in evidence["results"])

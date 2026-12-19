@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { build } from "esbuild";
 import { z } from "zod";
-import { expect, it } from "vitest";
+import { afterAll, expect, it } from "vitest";
 import {
   populatedMigrationFixtures,
   populatedMigrationDatabase,
+  preparePopulatedMigrationSeed,
 } from "./test-support/populated-migration";
 import { measureD1 } from "./test-support/d1-cost";
 import {
@@ -83,12 +84,19 @@ async function capturePublicSource(
 }
 
 const fixture = populatedMigrationFixtures("0092");
+// Reuse only the closed empty schema, shared across both history sizes.
+// Each public-source probe loads its complete 0092 history into a fresh copy.
+let schema:
+  Awaited<ReturnType<typeof preparePopulatedMigrationSeed>> | undefined;
+afterAll(() => schema?.close());
 for (const history of [12, 24] as const) {
-  it(`reads 120 public source heads independently of ${history} observations and decisions per position`, async () => {
+  async function openHistory(replayWorker: string) {
     const stored = await fixture(history, "0092");
-    const runtime = await populatedMigrationDatabase(stored, {
-      replayWorker: await captureWorker,
-    });
+    schema ??= await preparePopulatedMigrationSeed(stored, "schema");
+    return populatedMigrationDatabase(stored, { seed: schema, replayWorker });
+  }
+  it(`reads 120 public source heads independently of ${history} observations and decisions per position`, async () => {
+    const runtime = await openHistory(await captureWorker);
     try {
       const db = runtime.database;
       const anchors = (
@@ -376,10 +384,7 @@ for (const history of [12, 24] as const) {
     }
   }, 120_000);
   it(`keeps current inventory reads bounded across ${history} presence transitions for 120 securities`, async () => {
-    const stored = await fixture(history, "0092");
-    const runtime = await populatedMigrationDatabase(stored, {
-      replayWorker: await inventoryWorker,
-    });
+    const runtime = await openHistory(await inventoryWorker);
     try {
       const measured = measureD1(runtime.database);
       const imports = new D1HoldingImportRepository(measured.database);

@@ -6,8 +6,8 @@ UNIT_GROUPS = ("units", "checks", "upgrades", "costs")
 DESKTOP = "chromium"
 MOBILE = "mobile-chromium"
 BROWSER_GROUPS = {
-    "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP},
-    "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE},
+    "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP, "catalogue": DESKTOP},
+    "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE, "catalogue": MOBILE},
     "development": {"stateful-development": None},
     # Mobile source captures depend on the earlier desktop account history.
     "sources": {"stateful-source": None, "stateful-carry": None},

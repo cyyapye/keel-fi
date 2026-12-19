@@ -24,8 +24,7 @@
     "cash-accounts.visual.spec.ts",
     "goals.visual.spec.ts",
     "observed-cash-flow.visual.spec.ts",
-    "plan-actual-monitoring.visual.spec.ts",
-    "ui-catalogue.visual.spec.ts"
+    "plan-actual-monitoring.visual.spec.ts"
   ],
   "stateful-b": [
     "app-access.spec.ts",
@@ -49,5 +48,6 @@
     "public-source-updates.spec.ts",
     "provider-session.spec.ts"
   ],
-  "stateful-carry": ["carry-distributions.spec.ts"]
+  "stateful-carry": ["carry-distributions.spec.ts"],
+  "catalogue": ["ui-catalogue.visual.spec.ts"]
 }

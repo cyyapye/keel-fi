@@ -1,5 +1,9 @@
+import {
+  clearSyntheticEndpoint,
+  syntheticChromeEndpoint,
+} from "./synthetic-chrome";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -123,7 +127,7 @@ async function fixture(
     seed = false,
     { rejectedPage = failTransport ? table + login : login } = {},
   ) => {
-    await rm(path.join(profile, "DevToolsActivePort"), { force: true });
+    await clearSyntheticEndpoint(profile);
     const child = spawn(
       chromium.executablePath(),
       [...controlledChromeArguments(profile, "linux"), "--no-sandbox"],
@@ -131,25 +135,9 @@ async function fixture(
     );
     const owned = { child, endpoint: "" };
     processes.push(owned);
-    let port = "";
-    await expect
-      .poll(
-        async () => {
-          if (child.exitCode !== null || child.signalCode !== null)
-            throw new Error("Synthetic Chrome exited before startup");
-          port = await readFile(
-            path.join(profile, "DevToolsActivePort"),
-            "utf8",
-          )
-            .then((text) => text.split("\n")[0] ?? "")
-            .catch(() => "");
-          return /^\d+$/u.test(port);
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
-    owned.endpoint = `http://127.0.0.1:${port}`;
-    const browser = await chromium.connectOverCDP(owned.endpoint, {
+    const { endpoint, socket } = await syntheticChromeEndpoint(profile, child);
+    owned.endpoint = endpoint;
+    const browser = await chromium.connectOverCDP(socket, {
       noDefaults: true,
     });
     const context = browser.contexts()[0]!;

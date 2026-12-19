@@ -1,3 +1,4 @@
+import { expectStableCapture } from "./stable-capture";
 import { resolve } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { HoldingImportPreviewSchema } from "../packages/domain/src/index";
@@ -52,11 +53,13 @@ async function expectSourceSnapshot(
   );
   const mask = await page.addStyleTag({ content: SOURCE_CAPTURE_STYLE });
   try {
+    await source.scrollIntoViewIfNeeded();
+    await expectStableCapture(source);
     if (hoveredAction) {
       // Establish the reference's hover after masking has settled the layout.
       // Otherwise the pointer's previous position can land outside the action.
-      await source.scrollIntoViewIfNeeded();
       await hoveredAction.hover();
+      await expectStableCapture(source);
     }
     await expect(source).toHaveScreenshot(name, { animations: "disabled" });
   } finally {

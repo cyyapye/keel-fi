@@ -3,10 +3,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import resource
 import runpy
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 native = runpy.run_path(str(ROOT / "scripts/pilot_native.py"))
@@ -20,7 +22,12 @@ def account(directory, inventory, mode):
     browser = json.loads((directory / "playwright.json").read_bytes())
     if unit["success"] is not True or browser["errors"]:
         raise ValueError("native runner reported errors")
-    if browser["config"]["metadata"]["screenshotMode"] != mode:
+    if (browser.get("kind") != "keel-browser-lanes" or
+            [lane["id"] for lane in browser["lanes"]] != list(native["BROWSER_LANES"])):
+        raise ValueError("missing or duplicate native browser lane")
+    if mode not in {"canonical", "functional"} or any(
+        lane["config"]["metadata"]["screenshotMode"] != mode for lane in browser["lanes"]
+    ):
         raise ValueError("unexpected renderer")
     for runner, report in (("vitest", unit), ("playwright", browser)):
         observed = native[runner + "_cases"](report)
@@ -44,7 +51,13 @@ def main():
     print("Reviewed inventory SHA256:", hashlib.sha256(inventory).hexdigest(), flush=True)
     mode = os.environ.get("KEEL_SCREENSHOT_MODE", "canonical" if os.environ.get("CI") else "functional")
     with tempfile.TemporaryDirectory(prefix="keel-ui-checks-") as work:
-        subprocess.run(["make", "verify"], check=True, cwd=ROOT, env={**os.environ, "KEEL_UI_REPORTS": work})
+        start = time.monotonic()
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        subprocess.run(["make", "verify"], check=True, cwd=ROOT,
+                       env={**os.environ, "KEEL_UI_REPORTS": str(Path(work).resolve())})
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        print(f"make verify elapsed seconds={time.monotonic() - start:.2f}, "
+              f"child CPU seconds={after.ru_utime - before.ru_utime + after.ru_stime - before.ru_stime:.2f}")
         account(Path(work), json.loads(inventory), mode)
 
 

@@ -1267,6 +1267,13 @@ export async function preserveMigrationFixtures(
       )
       .all()
   ).results;
+  const objectKey = (type: unknown, name: unknown) =>
+    JSON.stringify([type, name]);
+  const byName = new Map(
+    objects.map((row) => [objectKey(row.type, row.name), row]),
+  );
+  if (byName.size !== objects.length)
+    throw new Error("Ambiguous migration schema object");
   const verify = ({ fixture, exactObjects }: MigrationPreservationCheck) => {
     for (const table of fixture.tables) {
       const actual = byProjection.get(preservationProjection(table))!;
@@ -1277,16 +1284,13 @@ export async function preserveMigrationFixtures(
       ...fixture.objects,
       ...(runtimePlatformObjects.get(database) ?? []),
     ];
-    const changed = expectedObjects.find(
-      (old) =>
-        !objects.some(
-          (row) =>
-            row.type === old.type &&
-            row.name === old.name &&
-            (!exactObjects ||
-              normalizedSql(row.sql) === normalizedSql(old.sql)),
-        ),
-    );
+    const changed = expectedObjects.find((old) => {
+      const row = byName.get(objectKey(old.type, old.name));
+      return (
+        !row ||
+        (exactObjects && normalizedSql(row.sql) !== normalizedSql(old.sql))
+      );
+    });
     if (changed)
       throw new Error(
         `Migration lost or changed old schema object ${changed.type} ${changed.name}`,

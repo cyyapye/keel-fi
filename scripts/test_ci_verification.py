@@ -203,6 +203,21 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
 
 
 class ImpactTests(unittest.TestCase):
+    def test_timing_counts_parallel_jobs_once_and_rejects_incomplete_attempts(self):
+        report = runpy.run_path(str(Path(__file__).with_name("ci-run-timing.py")))["summarize"]
+        run = dict(id=3, run_attempt=2, head_sha="1" * 40, status="completed", conclusion="failure",
+                   run_started_at="2026-01-01T00:00:00Z", updated_at="2026-01-01T00:01:10Z")
+        job = dict(run_id=3, run_attempt=2, head_sha=run["head_sha"], status="completed", conclusion="success",
+                   started_at="2026-01-01T00:00:05Z", completed_at="2026-01-01T00:01:06Z")
+        jobs = [dict(job, id=1, name="a"), dict(job, id=2, name="b", conclusion="failure"),
+                dict(job, id=3, name="c", conclusion="skipped", started_at=None)]
+        result = report(run, dict(total_count=3, jobs=jobs))
+        self.assertEqual((result["elapsed_seconds"], result["runner_seconds"], result["rounded_job_minutes"]),
+                         (70, 122, 4))
+        for invalid in (jobs[:-1], [*jobs[:2], jobs[0]], [*jobs[:2], dict(jobs[2], run_attempt=1)]):
+            with self.assertRaises(ValueError):
+                report(run, dict(total_count=3, jobs=invalid))
+
     def test_parallel_gate_rejects_omissions_new_dependencies_and_combined_overruns(self):
         parallel = runpy.run_path(str(Path(__file__).with_name("ci-parallel.py")))
         config = parallel["check_maps"]()
@@ -233,6 +248,7 @@ class ImpactTests(unittest.TestCase):
                 decode(invalid, forwarded=True)
         check = parallel["verify_window"]
         self.assertEqual(check(groups, master), 60)
+        self.assertEqual(parallel["native_runner_seconds"](groups), 60 * len(groups))
         # Concurrent rechecks must never overwrite another group's input or
         # turn an individual rejection into a combined success.
         seen = {}
