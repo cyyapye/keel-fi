@@ -203,6 +203,25 @@ CHROMIUM_PACKAGES = (
 ROOTLESS_PACKAGES = ("uidmap", "dbus-user-session", "slirp4netns", "apparmor")
 
 
+def rootless_extras(version):
+    # Prepare the package source before refreshing indexes. Resolve extras
+    # against the preinstalled engine, never against the repository's latest.
+    extras = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "docker-ce-rootless-extras"],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
+    if (extras.returncode != 0 or extras.stdout.strip() != version
+            or not all(shutil.which(tool) for tool in ("dockerd-rootless-setuptool.sh", "rootlesskit"))):
+        run("sudo", "install", "-m", "0755", "-d", "/etc/apt/keyrings")
+        run("sudo", "curl", "--fail", "--silent", "--show-error", "--location",
+            "https://download.docker.com/linux/ubuntu/gpg", "-o", "/etc/apt/keyrings/keel-docker.asc")
+        run("sudo", "chmod", "0644", "/etc/apt/keyrings/keel-docker.asc")
+        write_system_file("/etc/apt/sources.list.d/keel-docker.sources",
+                          "Types: deb\nURIs: https://download.docker.com/linux/ubuntu\n"
+                          "Suites: noble\nComponents: stable\nArchitectures: amd64\n"
+                          "Signed-By: /etc/apt/keyrings/keel-docker.asc\n")
+        return (f"docker-ce-rootless-extras={version}",)
+    return ()
+
+
 def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True):
     # One apt transaction overlaps the frozen install and browser download.
     # No Docker service changes until both branches have completed.
@@ -210,9 +229,16 @@ def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True):
     packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ())
     with ThreadPoolExecutor(max_workers=1) as worker:
         tools = worker.submit(run, "make", target)
+        if rootless:
+            version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True)
+            packages += rootless_extras(version)
         if packages:
-            run("sudo", "apt-get", "update", "-qq")
+            run("sudo", "apt-get", "update", "-qq", "-o", "Acquire::Languages=none")
             run("sudo", "apt-get", "install", "-y", "--no-install-recommends", *packages)
+        if rootless:
+            for package in ("docker-ce", "docker-ce-rootless-extras"):
+                if run("dpkg-query", "-W", "-f=${Version}", package, capture=True) != version:
+                    raise ValueError("Docker and rootless extras must match the original engine version")
         tools.result()
     if browser:
         run("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run")
@@ -250,8 +276,10 @@ def main(*, tests_only=False):
             raise ValueError("unexpected test host")
         disable_rootful_docker()
         bootstrap_dependencies(
-            browser=group in browser_hosts or group in ("units", "checks"),
-            shell_only=group in ("units", "checks", "mocked", "positions", "catalogue"))
+            # Tooling discovers the full Playwright inventory with --list.
+            # Only the Python guard on the units host launches a browser.
+            browser=group in browser_hosts or group == "units",
+            shell_only=group in ("units", "mocked", "positions", "catalogue"))
         if group in plan["UNIT_GROUPS"]:
             cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
             with environment_file.open("a") as handle:
@@ -259,22 +287,6 @@ def main(*, tests_only=False):
         return
     deadlines = os.environ.get("GROUP") == "deadlines"
     bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines)
-    version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True)
-    extras = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "docker-ce-rootless-extras"],
-                            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
-    if (extras.returncode != 0 or extras.stdout.strip() != version
-            or not all(shutil.which(tool) for tool in ("dockerd-rootless-setuptool.sh", "rootlesskit"))):
-        run("sudo", "install", "-m", "0755", "-d", "/etc/apt/keyrings")
-        run("sudo", "curl", "--fail", "--silent", "--show-error", "--location",
-            "https://download.docker.com/linux/ubuntu/gpg", "-o", "/etc/apt/keyrings/keel-docker.asc")
-        run("sudo", "chmod", "0644", "/etc/apt/keyrings/keel-docker.asc")
-        write_system_file("/etc/apt/sources.list.d/keel-docker.sources",
-                          "Types: deb\nURIs: https://download.docker.com/linux/ubuntu\n"
-                          "Suites: noble\nComponents: stable\nArchitectures: amd64\n"
-                          "Signed-By: /etc/apt/keyrings/keel-docker.asc\n")
-        run("sudo", "apt-get", "update", "-qq")
-        run("sudo", "apt-get", "install", "-y", "--no-install-recommends",
-            f"docker-ce-rootless-extras={version}")
     if Path(shutil.which("rootlesskit") or "").resolve() != Path("/usr/bin/rootlesskit"):
         raise ValueError("Use the package-installed rootlesskit AppArmor path")
     apparmor = json.loads(run("sudo", "aa-status", "--json", capture=True))

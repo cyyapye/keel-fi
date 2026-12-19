@@ -34,13 +34,20 @@
     },
     {
       "id": "provider-document-runtime",
-      "description": "Prove real Chromium popup capture through production tsx, scanning and PDF extraction without an unrelated application server.",
-      "argv": ["make", "provider-document-runtime-verify"],
+      "description": "Prove real Chromium capture, clean scan and exact extraction of the 512-stream PDF.",
+      "argv": [
+        "node",
+        "--import",
+        "tsx",
+        "scripts/provider-document-runtime-verify.ts",
+        "--streams"
+      ],
       "timeout_seconds": 60,
       "sources": [
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
-        "scripts/ci-shards.py"
+        "scripts/ci-shards.py",
+        "scripts/test-support/scanner-documents.ts"
       ],
       "runtime": {
         "owner": "native-command",

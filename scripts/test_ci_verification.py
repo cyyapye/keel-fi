@@ -155,7 +155,9 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             (True, False, False, "bootstrap-ci"),
             (False, False, False, "bootstrap-workspace-ci"),
         ):
-            with self.subTest(target=target, rootless=rootless), patch.object(setup, "run") as install:
+            with (self.subTest(target=target, rootless=rootless),
+                  patch.object(setup, "run", return_value="5:28.0") as install,
+                  patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, ""))):
                 setup.bootstrap_dependencies(browser=browser, rootless=rootless, shell_only=shell)
                 install.assert_any_call("make", target)
                 commands = [call.args for call in install.call_args_list]
@@ -164,10 +166,19 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 if apt:
                     self.assertEqual("fonts-liberation" in apt[-1], browser)
                     self.assertEqual("uidmap" in apt[-1], rootless)
+                    self.assertEqual("docker-ce-rootless-extras=5:28.0" in apt[-1], rootless)
                 if browser:
                     self.assertEqual(commands[-1], ("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run"))
                 else:
                     self.assertFalse(any("playwright" in cmd for cmd in commands))
+
+        for changed in ("docker-ce", "docker-ce-rootless-extras"):
+            with (self.subTest(changed=changed), patch.object(setup, "rootless_extras", return_value=()),
+                  patch.object(setup, "run") as install):
+                versions = iter(["original", "new" if changed == "docker-ce" else "original", "new"])
+                install.side_effect = lambda *args, **kw: next(versions) if args[0] == "dpkg-query" else None
+                with self.assertRaisesRegex(ValueError, "engine version"):
+                    setup.bootstrap_dependencies(rootless=True)
 
     def test_preserves_subordinate_ranges_and_allocates_only_unused_ids(self):
         self.assertEqual(setup.subordinate_options("runner", 1001, "runner:100000:65536\n", "1001:200000:65536\n"), [])
@@ -270,6 +281,19 @@ class ImpactTests(unittest.TestCase):
         check = parallel["verify_window"]
         self.assertEqual(check(groups, master), 60)
         self.assertEqual(parallel["native_runner_seconds"](groups), 60 * len(groups))
+        # Browser builds cannot stand in for the API dry run and package
+        # builds. The document group also needs both clean-scan owners.
+        for host, flow in (("checks", "build-and-entry-budget"),
+                           ("pdf", "provider-document-runtime"), ("pdf", "pdf-sandbox-build")):
+            missing = [r for r in groups[host]["results"] if r["id"] != flow]
+            with self.subTest(missing=flow), self.assertRaisesRegex(ValueError, "flow membership"):
+                check({**groups, host: dict(groups[host], results=missing)}, master)
+        for owner in ("pdf-sandbox-build", "provider-document-runtime"):
+            broken = json.loads(json.dumps(mapping))
+            isolation = next(f for f in broken["flows"] if f["id"] == "pdf-isolation")
+            isolation["depends_on"].remove(owner)
+            with self.assertRaisesRegex(ValueError, "document probes"):
+                parallel["projection"](config, broken, "pdf")
         # Concurrent rechecks must never overwrite another group's input or
         # turn an individual rejection into a combined success.
         seen = {}
@@ -354,7 +378,14 @@ class ImpactTests(unittest.TestCase):
             self.assertCountEqual([case for entry in split.values() for case in entry[suite]], expected)
             for group in split:
                 projected = json.loads((ci.ROOT / f".tugling/ci/{group}-flows.json").read_bytes())
-                self.assertEqual(projected["flows"][-1]["argv"][-2:], ["--shard", group])
+                commands = {f["id"]: f["argv"] for f in projected["flows"]}
+                owner = parallel["UNIT" if suite == "vitest" else "BROWSER"]
+                self.assertEqual(commands[owner][-2:], ["--shard", group])
+                if group == "checks":
+                    self.assertEqual(commands["build-and-entry-budget"],
+                                     ["pnpm", "-r", "--filter", "!keel", "--filter", "!@keel/web", "build"])
+                elif suite == "playwright" and group != "development":
+                    self.assertEqual(commands["build-and-entry-budget"], ["pnpm", "--filter", "@keel/web", "build"])
         with self.assertRaisesRegex(ValueError, "unowned"):
             plan["browser_shards"](dict(fixture, playwright=[*cases, cases[0].replace("chromium", "new")]), lanes)
         with self.assertRaisesRegex(ValueError, "repeated browser file"):

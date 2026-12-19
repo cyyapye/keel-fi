@@ -1,11 +1,16 @@
 import { chromium } from "@playwright/test";
 import { providerAgreementCollector } from "../provider-legal-document-capture";
 import { syntheticAgreementPdf } from "./legal-documents";
+import { syntheticManyStreamPdf } from "./scanner-documents";
+import { z } from "zod";
 import type { ProviderLegalDocumentCapture } from "../../packages/domain/src/provider-legal-documents";
 
 // Invoked by the mandatory native boundary through the service tsx entrypoint.
 // Playwright's own test transpiler does not reproduce tsx's browser-callback
 // serialization, so an in-process fixture alone cannot cover this boundary.
+const args = z
+  .union([z.tuple([]), z.tuple([z.literal("--streams")])])
+  .parse(process.argv.slice(2));
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
@@ -29,7 +34,11 @@ try {
     renew: () => Promise.resolve(),
     download: () => {
       downloads += 1;
-      return Promise.resolve(new Response(syntheticAgreementPdf()));
+      return Promise.resolve(
+        new Response(
+          args.length ? syntheticManyStreamPdf(512) : syntheticAgreementPdf(),
+        ),
+      );
     },
     save: ({ capture }) => {
       captures.push(capture);

@@ -191,8 +191,20 @@ stateful browser hosts now reuse a local Wrangler binding for the ordered
 migration batches. The independent source host retains the full CLI replay and
 scenario assertions. Each host still gets a fresh D1 database. Compare their
 schema, rows and migration order in the combined receipt and all downstream
-checks. Only the mock host builds all workspaces. The three other production
-hosts build their own web assets and verify the same entry budget.
+checks. All production browser hosts build their own web assets and verify the
+same entry budget. The tooling host runs all other workspace builds. Its
+Playwright discovery needs the pinned package but never launches Chromium. The
+isolated mock host can therefore start both API-blocked suites as soon as the
+web build finishes, with two workers per suite and four slots in total.
+
+The hosted PDF group requires the scanner build to check a plain synthetic
+agreement before Chromium captures the 512-stream clean agreement. The parent
+checks the document size, independently generated SHA-256, scanner digest, clean
+verdict and exact issuer and page. The document probes retain plain extraction,
+the expansion limit, raw and last-stream malware detection, and kernel checks.
+Local and standalone checks keep both complete paths. Both PDF hosts provision
+Docker extras in the same apt transaction as their other prerequisites and
+verify both versions against the initial engine.
 
 The
 [first green twelve-runner run](https://github.com/cyyapye/keel-fi/actions/runs/50454572311)
