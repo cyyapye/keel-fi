@@ -1,6 +1,13 @@
 import { expect, test } from "./api-mocked-test";
 import { expectWatchUnreadEmpty } from "./ui-catalogue-controls";
 
+// The catalogue simulates a save locally. Run its real callback in the
+// browser, after any pending-state assertions, without waiting on wall time.
+const priceSaveMs = 600;
+test.beforeEach(async ({ page }) => {
+  await page.clock.install();
+});
+
 test("named IPO reviews start at the first close independently of Watch progress", async ({
   page,
 }) => {
@@ -43,6 +50,7 @@ test("named IPO reviews start at the first close independently of Watch progress
   await page.goBack();
   await expect(review).toBeVisible();
   await button("Follow CDR for 2 positions").click();
+  await page.clock.runFor(priceSaveMs);
   await expect(
     page.getByRole("heading", { name: "Holdings", exact: true }),
   ).toBeVisible();
@@ -56,6 +64,7 @@ test("named IPO reviews start at the first close independently of Watch progress
   await button("Preview first close").click();
   await link(/^Review valuation for Cedar Robotics$/).click();
   await button("Follow CDR for 2 positions").click();
+  await page.clock.runFor(priceSaveMs);
   await expect(button("Decisions (0)")).toBeVisible();
   await link(/^View Holdings$/).click();
   await button("Preview next trading day").click();
@@ -73,6 +82,7 @@ test("named IPO reviews start at the first close independently of Watch progress
     page.getByText("$50/share", { exact: false }).first(),
   ).toBeVisible();
   await button("Follow CDR for 2 positions").click();
+  await page.clock.runFor(priceSaveMs);
   await expect(button("Decisions (0)")).toBeVisible();
   await page.goto("/ui/#journeys/closing-price");
   await page.reload();
@@ -202,6 +212,7 @@ test("one exposure decision applies each close to both SPVs", async ({
     name: "Keep sources for 2 positions",
   });
   await keep.click();
+  await page.clock.runFor(priceSaveMs);
   await expect(company).toBeFocused();
   await expect(pendingReview).toHaveCount(0);
   await company.click();
@@ -218,6 +229,7 @@ test("one exposure decision applies each close to both SPVs", async ({
   await reopenReview.click();
   await choose("Follow CDR closes");
   await approve.click();
+  await page.clock.runFor(priceSaveMs);
   await expect(company).toHaveAttribute("aria-expanded", "true");
   await expect(grove).toContainText("$5K");
   await expect(summit).toContainText("$2.7K");
@@ -289,6 +301,7 @@ test("one exposure decision applies each close to both SPVs", async ({
     affected.getByRole("row", { name: /Total/ }).getByRole("cell"),
   ).toHaveText(["$8,008", "$6,700"]);
   await approve.click();
+  await page.clock.runFor(priceSaveMs);
   await expect(company).toContainText("$8K");
   await expect(exposure.getByText("$52/share · Jun 3, 2026")).toBeVisible();
   await expect(review).toHaveCount(0);
@@ -297,6 +310,7 @@ test("one exposure decision applies each close to both SPVs", async ({
   await page
     .getByRole("button", { name: "Restore sources for 2 positions" })
     .click();
+  await page.clock.runFor(priceSaveMs);
   await expect(company).toContainText("$6.7K");
   await expect(company).toContainText("1 estimate");
   await expect(pendingReview).toHaveCount(0);
@@ -306,6 +320,7 @@ test("one exposure decision applies each close to both SPVs", async ({
   await reopenReview.click();
   await choose("Follow CDR closes");
   await approve.click();
+  await page.clock.runFor(priceSaveMs);
   await expect(summit).toContainText("$2.7K");
   await expect(company).toContainText("$7.9K");
 });
@@ -452,6 +467,7 @@ test("an IPO filing is news and one Watch decision resolves both Holdings estima
       .getByRole("row"),
   ).toHaveCount(2);
   await button("Follow CDR for 2 positions").click();
+  await page.clock.runFor(priceSaveMs);
   await expect(button("Decisions (0)")).toHaveAttribute("aria-pressed", "true");
   await expect(
     watch.getByRole("heading", { name: "Decisions needed", level: 2 }),
@@ -577,6 +593,7 @@ test("GP marks respect the source selected for each position", async ({
   await page
     .getByRole("button", { name: "Save source for Summit SPV" })
     .click();
+  await page.clock.runFor(priceSaveMs);
   await expect(position("Summit SPV")).toContainText("$2.5K");
 });
 
@@ -642,12 +659,14 @@ test("choosing a GP proxy through Holdings prices only the unvalued SPV", async 
   await expect(preview).toContainText("20 shares × $45/share · May 29");
   await page.getByRole("button", { name: "Preview a failed save" }).click();
   await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await page.clock.runFor(priceSaveMs);
   await expect(page.getByRole("alert")).toContainText(
     "Couldn’t save the price source",
   );
   await expect(page.getByRole("alert")).toHaveCSS("font-weight", "500");
   await expect(source).toContainText("Summit SPV");
   await save.click();
+  await page.clock.runFor(priceSaveMs);
   await expect(vale).toContainText("$900");
   await expect(total.locator(".stat__label")).toHaveText("Total");
   await expect(total).toContainText("$7.6K");
@@ -664,6 +683,7 @@ test("choosing a GP proxy through Holdings prices only the unvalued SPV", async 
   await expect(preview).toContainText("$800");
   await expect(preview).toContainText("20 shares × $40/share · May 29");
   await save.click();
+  await page.clock.runFor(priceSaveMs);
   await expect(vale).toContainText("$800");
   await expect(company).toContainText("$7.5K");
 });
@@ -683,12 +703,14 @@ test("a bookmarked GP estimate review enters the same IPO decision and retries w
   await page.getByRole("option", { name: "Keep current sources" }).click();
   await page.getByRole("button", { name: "Preview a failed save" }).click();
   await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await page.clock.runFor(priceSaveMs);
   await expect(page.getByRole("alert")).toContainText("Couldn’t save");
   await expect(page.getByRole("alert")).toHaveCSS("font-weight", "500");
   await expect(selector).toContainText("Keep current sources");
   await page
     .getByRole("button", { name: "Keep sources for 2 positions" })
     .click();
+  await page.clock.runFor(priceSaveMs);
   await expect(page).toHaveURL(/#journeys\/closing-price$/u);
   const scenario = page.getByRole("combobox", { name: "Walkthrough scenario" });
   await expect(scenario).toContainText("IPO listing");

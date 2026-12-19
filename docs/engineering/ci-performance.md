@@ -181,14 +181,16 @@ ran the root and API checks in a second Node worker. All nine contexts and 746
 lint files passed. Source verification took 110.5 seconds, up from 106.1 in the
 [preceding ready run](https://github.com/cyyapye/keel-fi/actions/runs/50521195818).
 The concurrent CLI replay went from 49.1 to 75.9 seconds. The trial did not
-establish a hosted gain, so source checks retain a single compiler process.
+establish a hosted gain and was reverted.
 
 On the six non-PDF hosts that launch Chromium and both PDF hosts, the one signed
 apt index refresh starts after revision validation and overlaps Node setup.
 Installation requires a successful refresh with the same package sources and
-Docker version selection. Dedicated populated upgrade tests construct their own
-OLD frontiers. They omit the unrelated steady-state D1 seed and current-schema
-SQLite snapshot. The ordinary unit path still prepares both.
+Docker version selection on PDF hosts. The six non-PDF hosts can install their
+fixed libraries immediately after refresh in the same service. Dedicated
+populated upgrade tests construct their own OLD frontiers. They omit the
+unrelated steady-state D1 seed and current-schema SQLite snapshot. The ordinary
+unit path still prepares both.
 
 The [next full run](https://github.com/cyyapye/keel-fi/actions/runs/50524399980)
 used 1,563 runner-seconds and took 199 seconds. All case outcomes and 31 D1
@@ -198,6 +200,22 @@ ran source checks for 139.7 seconds alongside a 62.7-second canonical migration
 replay. The tooling host finished in 84 seconds including setup. Its third
 execution slot now owns that replay. All four browser database digests must
 still match the independent CLI result before the gate can pass.
+
+After that move,
+[full verification](https://github.com/cyyapye/keel-fi/actions/runs/50525230510)
+took 200 seconds and used 1,495 runner-seconds. Typed lint and compilation
+consumed 132.7 seconds on the dedicated quality host. The next trial groups web
+and UI projects together, API, database and the catalogue together, and all
+remaining projects with the root. Each group runs the full compiler and lint
+rules. The parent checks coverage before accepting the combined result. Compare
+complete workflow elapsed time and summed job seconds, since worker startup and
+GC can offset the benefit of overlap.
+
+Catalogue tests advance only synthetic JavaScript timers with Playwright's
+clock. In focused local runs, 38 desktop cases fell from 28.37 to 19.96 seconds
+and 12 pricing cases from 23.25 to 11.47 seconds. Combined process CPU rose from
+50.04 to 53.80 seconds. Hosted comparisons must still check both projects and
+the canonical screenshots.
 
 The
 [first twelve-runner attempt](https://github.com/cyyapye/keel-fi/actions/runs/50452882994)

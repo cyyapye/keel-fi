@@ -155,6 +155,9 @@ async function run(fixture: Fixture = {}) {
 function cli(cwd: string, args: string[] = []) {
   const result = spawnSync(process.execPath, [command, ...args], {
     cwd,
+    // The CLI exercises the isolated hosted workers. FixtureProcess checks
+    // in-process serial execution and stale program rejection separately.
+    env: { ...process.env, GITHUB_ACTIONS: "true", GROUP: "quality" },
     encoding: "utf8",
     timeout: 20_000,
     maxBuffer: 1024 * 1024,
@@ -191,6 +194,13 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
       const clean = cli(cwd);
       expect(clean.status, clean.output).toBe(0);
       expect(clean.output).toContain('"contexts":2');
+      writeFileSync(
+        join(cwd, "e2e/ui-catalogue/index.ts"),
+        "export const label: string = 1;\n",
+      );
+      const failure = cli(cwd);
+      expect(failure.status, failure.output).toBe(1);
+      expect(failure.output).toMatch(/index\.ts\(\d+,\d+\): error TS2322/u);
       const invalid = cli(cwd, ["--skip"]);
       expect(invalid.status, invalid.output).toBe(1);
       expect(invalid.output).toContain("Usage:");

@@ -390,6 +390,8 @@ def copy_browser_profiles(execution, base):
     remove_browser_profiles()
     BROWSER_RUNTIME.mkdir(mode=0o700)
     for lane in BROWSER_LANES:
+        if lane not in execution:
+            continue
         if execution[lane]["server"] == "stateful":
             shutil.copytree(base, BROWSER_RUNTIME / lane)
         else:
@@ -595,7 +597,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             for lane in required:
                 (BROWSER_RUNTIME / lane).mkdir(mode=0o700)
         else:
-            prepare_browser_profiles(execution, prepared=prepared)
+            prepare_browser_profiles({lane: execution[lane] for lane in required}, prepared=prepared)
         started = set(external)
         completed = set(external)
 

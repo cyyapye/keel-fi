@@ -5,6 +5,12 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import {
+  Worker,
+  isMainThread,
+  parentPort,
+  workerData,
+} from "node:worker_threads";
 
 const rootTypecheck =
   "tsc --noEmit -p tsconfig.json && pnpm -r --filter './apps/**' --filter './packages/**' run typecheck && tsc --noEmit -p e2e/ui-catalogue/tsconfig.json";
@@ -119,8 +125,36 @@ function compilerContexts(cwd) {
   );
 }
 
-async function performChecks(cwd) {
-  const expected = compilerContexts(cwd);
+// Assign whole compiler projects, including every typed rule. The React
+// checks alone occupy about as much time as several smaller projects.
+// The root group also owns every newly discovered workspace by default.
+function groupFor(directory) {
+  if (["apps/web", "packages/ui"].includes(directory)) return "react";
+  if (["apps/api", "packages/database", "e2e/ui-catalogue"].includes(directory))
+    return "data";
+  return "root";
+}
+
+function runWorker(cwd, expected, group) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL(import.meta.url), {
+      workerData: { cwd, expected, group },
+    });
+    let report;
+    worker.once("error", reject);
+    worker.once("messageerror", reject);
+    worker.on("message", (message) => {
+      if (report) reject(new Error("Duplicate compiler report"));
+      report = message;
+    });
+    worker.once("exit", (code) => {
+      if (code || !report) reject(new Error(`Incomplete checks for ${group}`));
+      else resolve(report);
+    });
+  });
+}
+
+async function lintProjects(cwd, expected, group) {
   const seen = new Set();
   const programs = new WeakSet();
   const diagnosticOutput = [];
@@ -220,6 +254,7 @@ async function performChecks(cwd) {
   const results = [];
   const seenFiles = new Set();
   for (const partition of partitions) {
+    if (group && groupFor(partition.directory) !== group) continue;
     const eslint = new ESLint({
       cwd,
       ignorePatterns: partition.ignorePatterns,
@@ -259,6 +294,41 @@ async function performChecks(cwd) {
       parser.clearCaches();
     }
   }
+  return { results, seen, diagnosticOutput, typeDiagnostics };
+}
+
+async function performChecks(cwd, parallel) {
+  const expected = compilerContexts(cwd);
+  // Only the dedicated hosted quality VM has the memory and CPU budget.
+  // Keep one process for local verification and the shared fallback host.
+  const groups = parallel
+    ? [
+        runWorker(cwd, expected, "react"),
+        runWorker(cwd, expected, "data"),
+        lintProjects(cwd, expected, "root"),
+      ]
+    : [lintProjects(cwd, expected)];
+  // Finish the local parser work before releasing the shared cache guard,
+  // even when a worker fails first.
+  const reports = (await Promise.allSettled(groups)).map((result) => {
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
+  });
+  const results = reports.flatMap((report) => report.results);
+  const contexts = reports.flatMap((report) => [...report.seen]);
+  const seen = new Set(contexts);
+  if (
+    new Set(results.map((r) => r.filePath)).size !== results.length ||
+    seen.size !== contexts.length ||
+    contexts.some((key) => !expected.has(key))
+  ) {
+    throw new Error("Duplicate or foreign compiler results");
+  }
+  const diagnosticOutput = reports.flatMap((report) => report.diagnosticOutput);
+  const typeDiagnostics = reports.reduce(
+    (sum, report) => sum + report.typeDiagnostics,
+    0,
+  );
   const formatter = await new ESLint({ cwd }).loadFormatter("stylish");
   const lintOutput = formatter.format(results);
   let output = lintOutput;
@@ -303,12 +373,12 @@ if (
 )
   throw new Error("Parser reset API differs");
 let running = false;
-export async function check(cwd = process.cwd()) {
+export async function check(cwd = process.cwd(), parallel = false) {
   if (running) throw new Error("Combined checks must run serially");
   running = true;
   try {
     parser.clearCaches();
-    return await performChecks(realpathSync(cwd));
+    return await performChecks(realpathSync(cwd), parallel);
   } catch (error) {
     return {
       status: 1,
@@ -327,7 +397,10 @@ export async function check(cwd = process.cwd()) {
 async function main() {
   if (process.argv.length !== 2)
     throw new Error("Usage: node scripts/lint-typecheck.mjs");
-  const result = await check();
+  const result = await check(
+    process.cwd(),
+    process.env.GITHUB_ACTIONS === "true" && process.env.GROUP === "quality",
+  );
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   process.exitCode = result.status;
@@ -335,8 +408,13 @@ async function main() {
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
-)
-  main().catch((error) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-  });
+) {
+  if (!isMainThread) {
+    const { cwd, expected, group } = workerData;
+    parentPort.postMessage(await lintProjects(cwd, expected, group));
+  } else
+    main().catch((error) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    });
+}

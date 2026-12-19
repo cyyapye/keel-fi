@@ -64,7 +64,9 @@ once per attempt. Each PDF group has a 300-second native budget, six-minute
 execution step and eight-minute job deadline including setup. The other groups
 retain 16-minute execution steps and 32-minute job deadlines. Both PDF hosts and
 the six other hosts that launch Chromium start their existing apt index refresh
-once as a transient systemd service. Its startup limit is 120 seconds. The
+once as a transient systemd service. On the six non-PDF hosts the service also
+runs the single dependency install after a successful refresh. PDF hosts install
+after rechecking the Docker version. The service limit remains 120 seconds. The
 dependency step waits for that exact operation and checks its result without
 polling or retrying. No package refresh runs outside verification. The receipts
 enforce the original 900-second combined execution span, 300-second browser

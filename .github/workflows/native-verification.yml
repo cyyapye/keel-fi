@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v14
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v15
 
 defaults:
   run:
@@ -72,7 +72,7 @@ jobs:
           persist-credentials: false
       - name: Assert exact event revision
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Refresh signed package indexes while preparing Node
+      - name: Prepare signed system packages while setting up Node
         if:
           contains(fromJSON('["units", "browsers", "positions", "development",
           "sources", "mocked", "pdf", "deadlines"]'), env.GROUP)

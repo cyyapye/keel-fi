@@ -858,6 +858,11 @@ class NativeAccountingTests(unittest.TestCase):
                 self.assertEqual((canonical / "seed.sqlite").read_text(), "canonical synthetic")
                 self.assertEqual((runtime / "stateful-b/v3/d1/seed.sqlite").read_text(), "base synthetic")
 
+                native.copy_browser_profiles({"stateful-b": execution["stateful-b"]}, canonical)
+                self.assertEqual(list(runtime.iterdir()), [runtime / "stateful-b"])
+                (runtime / "stateful-b/seed.sqlite").write_text("changed")
+                self.assertEqual((canonical / "seed.sqlite").read_text(), "canonical synthetic")
+
                 prepared_seed.mkdir()
                 (prepared_seed / "seed.sqlite").write_text("synthetic")
                 native.write_browser_seed_seal()
@@ -1492,8 +1497,8 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v14", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v14", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v15", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v15", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

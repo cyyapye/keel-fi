@@ -291,15 +291,17 @@ preinstalled rootful daemon and refuse a remaining rootful socket. The
 workspace, mock, both catalogue and PDF capture hosts install the pinned
 headless shell. Tooling uses Playwright discovery without browser installation.
 Browser hosts that launch provider Chrome install both Chromium builds. Browser
-and PDF VMs refresh the signed package indexes once during Node setup. The
-install step checks the result for its exact source selection, engine and extras
-requirement. A single apt transaction installs the reviewed libraries, fonts and
-any rootless prerequisites while the workspace installs. Both PDF hosts verify
-the engine and extras versions after installation. Playwright checks the
-resulting system dependencies with `install-deps chromium --dry-run`. A missing
-package fails verification. Only PDF hosts provision rootless Docker with a user
-systemd session and delegated cgroup-v2 controllers. Missing prerequisites fail
-the job. The helper never changes a developer or provider runtime registry.
+and PDF VMs refresh the signed package indexes once during Node setup. The six
+non-PDF browser hosts immediately install the reviewed libraries and fonts in
+the same service after a successful refresh. Both PDF hosts select rootless
+prerequisites again before installing them with the browser dependencies. The
+dependency step checks the result for its exact source selection, engine and
+extras requirement before running tests. Both PDF hosts verify the engine and
+extras versions after installation. Playwright checks the resulting system
+dependencies with `install-deps chromium --dry-run`. A missing package fails
+verification. Only PDF hosts provision rootless Docker with a user systemd
+session and delegated cgroup-v2 controllers. Missing prerequisites fail the job.
+The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -307,8 +309,15 @@ fresh image builds and real kernel isolation probes. The deployment job does not
 call the native setup helper or consume its Docker daemon. See the
 [PDF sandbox runbook](../../docs/deployment/pdf-sandbox.md).
 
+The dedicated quality host runs typed lint and compiler diagnostics across three
+groups of complete projects. Every project and file keeps a single owner. Local
+and single-host verification process the same projects serially. Stateful
+browser hosts copy the verified seed only for assigned lanes. The catalogue uses
+Playwright's clock for synthetic delays after exercising pending states. Real
+browser interactions and screenshot comparisons remain required.
+
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v14` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v15` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

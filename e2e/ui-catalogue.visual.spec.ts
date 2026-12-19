@@ -21,6 +21,14 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "./api-mocked-test";
 import { expectWatchUnreadEmpty } from "./ui-catalogue-controls";
 
+// Only advance the isolated walkthroughs' simulated responses. Keep the
+// controls, pending states, callbacks and subsequent assertions in Chromium.
+const importStepMs = 650;
+const goalSaveMs = 350;
+const reportDecisionMs = 350;
+const valuationSaveMs = 600;
+const baselineRefreshMs = 350;
+
 test("financial summaries keep their primary amount and supporting facts distinct", async ({
   page,
 }) => {
@@ -897,6 +905,7 @@ test("Journeys navigation and reverse links remain legible at narrow widths", as
 test("catalogue import keeps native choice, validation and failed-save selection", async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto("/ui/#compositions");
   const card = page.getByRole("region", {
     name: "Import table & file selection",
@@ -935,6 +944,7 @@ test("catalogue import keeps native choice, validation and failed-save selection
   });
   await expect(card.getByRole("status")).toContainText(name);
   await card.getByRole("button", { name: "Preview file", exact: true }).click();
+  await page.clock.runFor(importStepMs);
   const selection = card.getByRole("checkbox", {
     name: "Include Northstar SPV I, LLC",
   });
@@ -945,6 +955,7 @@ test("catalogue import keeps native choice, validation and failed-save selection
   await card
     .getByRole("button", { name: "Apply 1 update", exact: true })
     .click();
+  await page.clock.runFor(importStepMs);
   await expect(
     card.getByText("Updates were not saved. Selections kept."),
   ).toBeVisible();
@@ -959,6 +970,7 @@ test("catalogue import keeps native choice, validation and failed-save selection
   await card
     .getByRole("button", { name: "Retry 1 update", exact: true })
     .click();
+  await page.clock.runFor(importStepMs);
   await expect(
     card.getByText("Applied in preview", { exact: true }),
   ).toHaveCount(1);
@@ -1146,6 +1158,7 @@ test("catalogue missing-value summary stays compact and explicit when collapsed"
 test("catalogue inline details, source hierarchy and table alignment preserve behavior", async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto("/ui/#compositions");
   const records = page.getByRole("region", {
     name: "Record rows",
@@ -1195,6 +1208,7 @@ test("catalogue inline details, source hierarchy and table alignment preserve be
     .getByRole("button", { name: "Use sample CSV", exact: true })
     .click();
   await card.getByRole("button", { name: "Preview file", exact: true }).click();
+  await page.clock.runFor(importStepMs);
   await expect(card.locator('td[data-label="Jurisdiction"]').first()).toHaveCSS(
     "vertical-align",
     "middle",
@@ -1211,6 +1225,7 @@ test("catalogue inline details, source hierarchy and table alignment preserve be
   await card
     .getByRole("button", { name: "Apply 1 update", exact: true })
     .click();
+  await page.clock.runFor(importStepMs);
   await expect(
     card.getByText("Applied in preview", { exact: true }),
   ).toBeVisible();
@@ -1223,6 +1238,7 @@ test("catalogue inline details, source hierarchy and table alignment preserve be
 test("catalogue manual import defaults eligible only and resolves unknown attempts before reset", async ({
   page,
 }) => {
+  await page.clock.install();
   await page.addInitScript(() => {
     File.prototype.text = () =>
       Promise.reject(new Error("File contents must not be read"));
@@ -1255,6 +1271,7 @@ test("catalogue manual import defaults eligible only and resolves unknown attemp
   });
   await sample.click();
   await preview.click();
+  await page.clock.runFor(importStepMs);
   await expect(northstar).toBeChecked();
   await expect(meridian).toBeChecked();
   const apply = card.getByRole("button", {
@@ -1263,6 +1280,7 @@ test("catalogue manual import defaults eligible only and resolves unknown attemp
   });
   await expect(apply).toBeFocused();
   await page.keyboard.press("Enter");
+  await page.clock.runFor(importStepMs);
   await expect(
     card.getByText("Applied in preview", { exact: true }),
   ).toHaveCount(2);
@@ -1274,6 +1292,7 @@ test("catalogue manual import defaults eligible only and resolves unknown attemp
   await card.getByRole("button", { name: "Mixed", exact: true }).click();
   await sample.click();
   await preview.click();
+  await page.clock.runFor(importStepMs);
   await expect(northstar).toBeChecked();
   await expect(meridian).not.toBeChecked();
   await expect(meridian).toBeDisabled();
@@ -1304,7 +1323,9 @@ test("catalogue manual import defaults eligible only and resolves unknown attemp
     .click();
   await sample.click();
   await preview.click();
+  await page.clock.runFor(importStepMs);
   await apply.click();
+  await page.clock.runFor(importStepMs);
   const status = card.getByRole("button", {
     name: "Check status",
     exact: true,
@@ -1781,6 +1802,7 @@ test("equivalent single-destination rows retain native links and context-only ex
 test("planning simulation requires a note, preserves retry and receipt, and never auto-navigates or writes", async ({
   page,
 }) => {
+  await page.clock.install();
   const writes: string[] = [];
   page.on("request", (request) => {
     if (request.method() !== "GET") writes.push(request.url());
@@ -1821,6 +1843,7 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
   await expect(save).toBeEnabled();
   await page.getByRole("button", { name: "Fail next goal save: off" }).click();
   await save.click();
+  await page.clock.runFor(goalSaveMs);
   await expect(
     page.getByText("Couldn’t save this goal. Try again.", {
       exact: true,
@@ -1831,6 +1854,7 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
   );
   await save.focus();
   await page.keyboard.press("Enter");
+  await page.clock.runFor(goalSaveMs);
   await expect(
     page.getByText("Saved in this walkthrough. Forecast unchanged.", {
       exact: true,
@@ -1877,6 +1901,7 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
     .getByLabel("What changed", { exact: true })
     .fill("Shorter reserve");
   await save.click();
+  await page.clock.runFor(goalSaveMs);
   await expect(page.getByText("Version 3", { exact: true })).toBeVisible();
   await navigation
     .getByRole("link", { name: "Forecast History", exact: true })
@@ -2012,6 +2037,7 @@ test("journey thumbnails label proposals using the full journey before search", 
 test("Planning target meter preserves measured runway, saved readback and scenario spacing", async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto("/ui/#journeys/planning-goal");
   const target = page.getByLabel("Target · optional", { exact: true });
   const meter = page.getByRole("meter");
@@ -2054,6 +2080,7 @@ test("Planning target meter preserves measured runway, saved readback and scenar
     .fill("Demo runway");
   await page.getByLabel("What changed", { exact: true }).fill("Raise target");
   await page.getByRole("button", { name: "Save new version" }).click();
+  await page.clock.runFor(goalSaveMs);
   await expect(
     page.getByText("Saved in this walkthrough. Forecast unchanged.", {
       exact: true,
@@ -2274,6 +2301,7 @@ async function openMappedStatement(
 test("Watch opens the selected report and offers decisions for its claim", async ({
   page,
 }, testInfo) => {
+  await page.clock.install();
   const writes: string[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/"))
@@ -2582,10 +2610,12 @@ test("Watch opens the selected report and offers decisions for its claim", async
     report.getByRole("button", { name: "Ignoring…" }),
   ).toBeDisabled();
   await expect(apply).toBeDisabled();
+  await page.clock.runFor(reportDecisionMs);
   await expect(report.getByRole("alert")).toContainText("Couldn’t save");
   await expect(ignore).toBeFocused();
   await expect(proposal.getByText("1 pending", { exact: true })).toBeVisible();
   await ignore.click();
+  await page.clock.runFor(reportDecisionMs);
   const retained = report.getByRole("status", {
     name: "Ignored report for Northstar Robotics · Brokerage A",
   });
@@ -2607,6 +2637,7 @@ test("Watch opens the selected report and offers decisions for its claim", async
     report.getByRole("button", { name: "Applying…" }),
   ).toBeDisabled();
   await expect(ignore).toBeDisabled();
+  await page.clock.runFor(reportDecisionMs);
   await expect(report.getByRole("status")).toContainText(
     "Applied. Northstar Robotics · Brokerage A is now $20,000.00.",
   );
@@ -2774,6 +2805,7 @@ test("SPV journey reconciles carry, keeps edits local and resets the reviewed po
 test("reconciles fund attribution and a missing position value independently", async ({
   page,
 }, testInfo) => {
+  await page.clock.install();
   const requests: string[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/"))
@@ -2909,6 +2941,7 @@ test("reconciles fund attribution and a missing position value independently", a
   await capture("cost-evidence");
   const useCost = editor.getByRole("button", { name: "Use at cost" });
   await useCost.click();
+  await page.clock.runFor(valuationSaveMs);
   await expect(edit).toBeFocused();
   const cost = position.getByRole("group", { name: /Remaining value at cost/ });
   await expect(cost).toContainText("$18,000.00");
@@ -2931,11 +2964,13 @@ test("reconciles fund attribution and a missing position value independently", a
   await page.getByRole("button", { name: "Fail next save" }).click();
   await save.click();
   await expect(editor.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await page.clock.runFor(valuationSaveMs);
   await expect(editor).toContainText("Valuation could not be saved.");
   await expect(amount).toHaveValue("25000");
   await expect(cost).toContainText("$18,000.00");
   await capture("failed");
   await save.click();
+  await page.clock.runFor(valuationSaveMs);
   await expect(edit).toBeFocused();
   const reported = position.getByRole("group", {
     name: /Reported remaining value/,
@@ -2956,6 +2991,7 @@ test("reconciles fund attribution and a missing position value independently", a
   await expect(amount).toHaveValue("25000");
   await amount.fill("0");
   await save.click();
+  await page.clock.runFor(valuationSaveMs);
   await expect(edit).toBeFocused();
   await expect(reported).toContainText("$0.00");
   await back.click();
@@ -3063,6 +3099,7 @@ test("Cash history keeps the account and visible page through a failed read", as
 test("Planning baseline refreshes routine changes and preserves the selected overlap decision on retry", async ({
   page,
 }, testInfo) => {
+  await page.clock.install();
   const requests: string[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/"))
@@ -3087,20 +3124,24 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   );
   await page.goto("/ui/#journeys/baseline-refresh");
   await expect(page.getByText("Shipped", { exact: true })).toBeVisible();
+  await page.clock.runFor(baselineRefreshMs);
   await expect(finished).toContainText("$263,000.00");
   await expect(page.locator(".portfolio-baseline-review")).toHaveCount(0);
   await capture("routine");
   await choose("Interrupted price update");
+  await page.clock.runFor(baselineRefreshMs);
   const retry = page.getByRole("button", { name: "Retry automatic update" });
   await expect(retry).toBeVisible();
   await capture("refresh-error", page.locator(".portfolio-baseline--error"));
   await retry.press("Enter");
+  await page.clock.runFor(baselineRefreshMs);
   await expect(finished).toContainText("$263,000.00");
 
   await page
     .getByRole("link", { name: "Inspect a source that needs review" })
     .click();
   await expect(page).toHaveURL(/#journeys\/baseline-exceptions$/);
+  await page.clock.runFor(baselineRefreshMs);
   const queue = page.getByRole("region", {
     name: /sources? needs? your decision/,
   });
@@ -3122,6 +3163,7 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   await page.getByRole("button", { name: "Include account balance" }).click();
   await expect(finished).toContainText("$265,000.00");
   await choose("New report during review");
+  await page.clock.runFor(baselineRefreshMs);
   await adjustOverlappingCash(page);
   const selected = page.getByRole("region", { name: "Everyday Savings" });
   await capture("cash", selected);
@@ -3159,6 +3201,7 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   ).toBeVisible();
 
   await choose("Two NVIDIA (NVDA) records");
+  await page.clock.runFor(baselineRefreshMs);
   await queue
     .getByRole("button", { name: "Review NVIDIA common stock (NVDA)" })
     .click();

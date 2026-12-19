@@ -195,6 +195,21 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.assertRaisesRegex(ValueError, "workspace-only"):
                 setup.bootstrap_dependencies(browser=False, early_index=True)
 
+        # Execute the actual chained command against an unprivileged stand-in.
+        # A stale index must never lead to install, and install errors must
+        # reach the service manager even if Node setup succeeded.
+        with tempfile.TemporaryDirectory() as cwd, patch.object(setup, "run") as install:
+            apt = Path(cwd) / "apt-get"
+            apt.write_text('#!/bin/sh\necho "$1"\nif [ "$1" = "$FAIL" ]; then exit 17; fi\n')
+            apt.chmod(0o700)
+            setup.start_package_index()
+            command = install.call_args.args[-1].replace("/usr/bin/apt-get", "./apt-get")
+            for fail, expected in (("update", ["update"]), ("install", ["update", "install"]),
+                                   ("", ["update", "install"])):
+                probe = subprocess.run(["/bin/sh", "-ec", command], cwd=cwd, env={"FAIL": fail},
+                                       text=True, capture_output=True, timeout=5)
+                self.assertEqual((probe.returncode, probe.stdout.splitlines()), (17 if fail else 0, expected))
+
         # Only a refresh for the same engine and required extras may admit
         # installation. Never fetch the key a second time on the consumer.
         with (patch.object(setup, "run", return_value="5:28.0") as install,

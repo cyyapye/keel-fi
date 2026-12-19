@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import runpy
+import shlex
 import shutil
 import socket
 import stat
@@ -243,6 +244,7 @@ def apt_sources(*, docker, prepare=True):
 
 
 UPDATE_OPTIONS = ("-qq", "-o", "Acquire::Languages=none", "-o", "APT::Update::Error-Mode=any")
+INSTALL_OPTIONS = ("-y", "--no-install-recommends")
 
 
 def package_plan(rootless, *, prepare):
@@ -251,16 +253,22 @@ def package_plan(rootless, *, prepare):
     sources = apt_sources(docker=bool(extras), prepare=prepare)
     # Recompute the selection before installation. A different engine, extras
     # requirement or source list cannot consume the prior refresh.
-    selection = hashlib.sha256(json.dumps([version, extras, sources]).encode()).hexdigest()
+    early_packages = () if rootless else CHROMIUM_PACKAGES
+    selection = hashlib.sha256(json.dumps([version, extras, sources, early_packages]).encode()).hexdigest()
     return version, extras, sources, f"keel-index-{selection}.service"
 
 
 def start_package_index(*, rootless=False):
-    # Only refresh signed indexes. Install packages in the original step.
     _, _, sources, unit = package_plan(rootless, prepare=True)
+    command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
+    if not rootless:
+        # Only fixed Ubuntu paths, switches and package names enter the shell.
+        # Docker extras depend on a runtime version and stay on the PDF path.
+        install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CHROMIUM_PACKAGES)
+        command = ("/bin/sh", "-ec", shlex.join(command) + " && exec " + shlex.join(install))
     run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={unit}",
         "--property=Type=oneshot", "--property=RemainAfterExit=yes", "--property=TimeoutStartSec=120",
-        "/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
+        *command)
 
 
 def require_package_index(unit):
@@ -287,7 +295,8 @@ def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, ea
                 require_package_index(unit)
             else:
                 run("sudo", "apt-get", "update", *sources, *UPDATE_OPTIONS)
-            run("sudo", "apt-get", "install", *sources, "-y", "--no-install-recommends", *packages, *extras)
+            if rootless or not early_index:
+                run("sudo", "apt-get", "install", *sources, *INSTALL_OPTIONS, *packages, *extras)
             if rootless:
                 for package in ("docker-ce", "docker-ce-rootless-extras"):
                     if run("dpkg-query", "-W", "-f=${Version}", package, capture=True) != version:
@@ -297,10 +306,16 @@ def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, ea
         run("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run")
 
 
+ROOTFUL_SERVICES = ("docker.service", "docker.socket", "containerd.service")
+
+
 def disable_rootful_docker():
-    services = ("docker.service", "docker.socket", "containerd.service")
-    run("sudo", "systemctl", "mask", "--now", *services)
-    for service in services:
+    run("sudo", "systemctl", "mask", "--now", *ROOTFUL_SERVICES)
+    assert_rootful_docker_disabled()
+
+
+def assert_rootful_docker_disabled():
+    for service in ROOTFUL_SERVICES:
         if run("systemctl", "show", service, "-p", "ActiveState", "--value", capture=True) != "inactive":
             raise ValueError("A rootful container service remains active")
         if run("systemctl", "show", service, "-p", "UnitFileState", "--value", capture=True) != "masked":
@@ -346,6 +361,8 @@ def main(*, tests_only=False, start_index=False, parallel=False):
         rootless = group in ("pdf", "deadlines")
         if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked"):
             raise ValueError("Unexpected host for package refresh")
+        if not rootless:
+            disable_rootful_docker()
         start_package_index(rootless=rootless)
         return
     if tests_only:
@@ -354,13 +371,17 @@ def main(*, tests_only=False, start_index=False, parallel=False):
         browser_hosts = (*plan["BROWSER_GROUPS"], "web", "catalogue", "browser-tests", "feature")
         if group not in (*plan["UNIT_GROUPS"], *browser_hosts, "quality"):
             raise ValueError("unexpected test host")
-        disable_rootful_docker()
+        early_browser = parallel and (group in browser_hosts or group == "units")
+        if not early_browser:
+            disable_rootful_docker()
         bootstrap_dependencies(
             # Tooling discovers the full Playwright inventory with --list.
             # Only the Python guard on the units host launches a browser.
             browser=group in browser_hosts or group == "units",
-            early_index=parallel and (group in browser_hosts or group == "units"),
+            early_index=early_browser,
             shell_only=group in ("units", "mocked", "positions", "browsers", "catalogue"))
+        if early_browser:
+            assert_rootful_docker_disabled()
         if group in plan["UNIT_GROUPS"]:
             cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
             with environment_file.open("a") as handle:
