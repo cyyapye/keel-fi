@@ -405,7 +405,7 @@ class ImpactTests(unittest.TestCase):
         def classify(*paths):
             return impact.classify(dict.fromkeys(paths, "M"), "base", "head")[0]
         def fingerprint(_, owners=None):
-            return (impact.API_PARTITION if owners == impact.API else
+            return (impact.SERVER_PARTITION if owners == impact.API else
                     impact.APP_PARTITION if owners == impact.BACKEND else impact.PARTITION)
         with (patch.object(impact, "registered", return_value=registry),
               patch.object(impact, "partition", side_effect=fingerprint),

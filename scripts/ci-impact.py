@@ -32,8 +32,8 @@ FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]}
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "87287c831ba2d84710b451cc11bdd0e5efe678284dfa0e9437effcb60983a584"
-API_PARTITION = "7f211a064a029987b8e69c6f71197af80d4283c1de9657992a9dfe54c402cb45"
+APP_PARTITION = "b63b12a6b74f4fa040a5675a31fcf389dea78f270f41b78c8c99c9889f98b167"
+SERVER_PARTITION = "4950b3fac2337a87a21fbd428a2dce26d83f12fcc84089ab76c427c4ae6781b2"
 FEATURE_PARTITIONS = [
     "c178292a0699337f00a8c5389e1e589fbac0d88fbad56c10d9ad0de8ece83fd6",
     "243822fa502b32000eb82b7317f3988e25432702c959aa2e1d38583f1435bf11",
@@ -67,7 +67,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "3a4166722eec3b1507d86e8b4a4d06f66774150f6c24fcdb253320c096a75a19"
+PARTITION = "269434509d907893d3db0964383eb46896f2b58ca1c431a73f7d0f3ed66c2769"
 
 
 def require(condition, reason):
@@ -217,7 +217,7 @@ MIGRATION_INPUTS = ("packages/database/src/", "packages/domain/src/", "packages/
 def backend_profile(paths, revision):
     # Check paths as well as the tree pin. Local plans use the merge base's
     # tree while a worktree edit may already touch a migration input.
-    if not any(p.startswith(MIGRATION_INPUTS) for p in paths) and partition(revision, API) == API_PARTITION:
+    if not any(p.startswith(MIGRATION_INPUTS) for p in paths) and partition(revision, API) == SERVER_PARTITION:
         return "api"
     require(partition(revision, BACKEND) == APP_PARTITION, "server dependency review has changed")
     return "application"
