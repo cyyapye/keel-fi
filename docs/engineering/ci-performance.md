@@ -96,6 +96,28 @@ For a parallel run, use the unit job log with `--suite python --suite vitest`
 and the browser job log with `--suite playwright` when decoding case timings
 below. Use the same exact checkout SHA and workflow attempt for both.
 
+The
+[first complete three-runner result](https://github.com/cyyapye/keel-fi/actions/runs/50450479325)
+passed in 373 seconds from PR Checks start through the last named check. The
+[earlier single-runner PR attempt](https://github.com/cyyapye/keel-fi/actions/runs/50226347175/attempts/2)
+took 704 seconds. These were different revisions and hosts. Total occupied job
+time in PR Checks rose from 710 to 908 seconds. The separate project contract
+and post-merge deployment are outside those figures.
+
+| Group                       | Setup through job completion | Active execution | Longest command                |
+| --------------------------- | ---------------------------: | ---------------: | ------------------------------ |
+| Unit, integrity and D1 cost |                        292 s |            225 s | Main units and D1 cost, 182 s  |
+| Source, Compose and PDF     |                        238 s |            184 s | PDF isolation, 93 s            |
+| Build, seed and browsers    |                        321 s |            261 s | Canonical browser suite, 217 s |
+
+The failed
+[earlier run on this PR](https://github.com/cyyapye/keel-fi/actions/runs/50449015576)
+took 861 seconds. Its mobile plan monitoring screenshot was one pixel shorter
+after two stateful profiles were combined. Keeping plan and cash data isolated
+from position and baseline writes restored the original screenshot. No visual
+thresholds, expected images, retries or deadlines changed. Exclude this failed
+attempt from speed comparisons.
+
 ### Hosted limits and next measurements
 
 Before these changes,
@@ -107,7 +129,7 @@ hit the 300-second browser limit. A
 [previous protected deployment](https://github.com/cyyapye/keel-fi/actions/runs/49445209941/job/152209614173)
 took about 81 seconds after verification. Compare the next complete Linux runs
 by setup, unit/D1, browser span, active gate and deployment time. Include queue
-and receipt checks separately. No new hosted timing is established here.
+and receipt checks separately.
 
 The VM overlaps the locked workspace and Chromium downloads with the first
 package-index refresh. Both must succeed before system package changes.
