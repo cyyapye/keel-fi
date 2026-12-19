@@ -138,6 +138,19 @@ describe("post-merge preview deployment workflow", () => {
       expect(Object.keys(workflow.jobs).sort(), name).toEqual(
         hostedJobs[name]!.sort(),
       );
+      if (name === "ci.yml" || name === "post-merge.yml") {
+        expect(workflow.jobs["secret-scan"], name).toMatchObject({
+          steps: expect.arrayContaining([
+            expect.objectContaining({
+              uses: "gitleaks/gitleaks-action@v2",
+              env: expect.objectContaining({
+                HOME: "${{ runner.temp }}",
+                GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false",
+              }),
+            }),
+          ]),
+        });
+      }
       const triggers =
         typeof workflow.on === "string"
           ? [workflow.on]
@@ -203,11 +216,6 @@ describe("post-merge preview deployment workflow", () => {
     expect(postMergeWorkflow).not.toContain("runs-on: ubuntu-latest");
     expect(pullRequestWorkflow).not.toContain("playwright install --with-deps");
     expect(postMergeWorkflow).not.toContain("playwright install --with-deps");
-    expect(
-      [pullRequestWorkflow, postMergeWorkflow]
-        .join("\n")
-        .match(/HOME: \$\{\{ runner\.workspace \}\}/g),
-    ).toHaveLength(2);
   });
 
   it("preserves exact-SHA gates, safe ordering, and the no-seed boundary", async () => {
