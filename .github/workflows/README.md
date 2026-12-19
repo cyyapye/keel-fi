@@ -139,16 +139,21 @@ alongside source checks. All four stateful browser hosts replay the migrations
 in order on a single fresh local Wrangler binding per host. All five verify the
 closed fixture using Wrangler. The gate and each receipt consumer require
 identical schema and row digests, ignoring only the migration clock and
-whitespace in Wrangler's bookkeeping DDL. Two hosts run PDF verification, each
-with a separate rootless daemon and one-container limit. The timeout and orphan
-watchdog use a fresh daily build of the probe target. The other host retains the
-image build, Compose, live capture, scanner, reader, other kernel probes and
-caller races. The build preflight scans the plain agreement. Chromium captures
-and verifies the exact 512-stream clean PDF. Document isolation retains the
-plain reader, malware, expansion and late-stream checks. Both hosts are
-mandatory. The early routing decision admits distributed scopes only on a
-verified baseline. The receipt consumers reconstruct the scope from the
-checked-out merge. A missing baseline selects the complete gate.
+whitespace in Wrangler's bookkeeping DDL. Two hosts run PDF verification. The
+deadline host copies one freshly built probe by image ID to a second rootless
+daemon on that disposable VM. The 30-second caller timeout and 32-second orphan
+watchdog run concurrently with separate sockets, data roots, admission locks and
+one-container limits. Both engines and both cleanup paths must pass. Each PDF
+group has 300 seconds of native execution and eight minutes including
+provisioning. A failure requires a fresh complete attempt, since receipts cannot
+cross attempts. The other host retains the image build, Compose, live capture,
+scanner, reader, other kernel probes and caller races. The build preflight scans
+the plain agreement. Chromium captures and verifies the exact 512-stream clean
+PDF. Document isolation retains the plain reader, malware, expansion and
+late-stream checks. Both hosts are mandatory. The early routing decision admits
+distributed scopes only on a verified baseline. The receipt consumers
+reconstruct the scope from the checked-out merge. A missing baseline selects the
+complete gate.
 
 Each VM runs the pinned Tugling checker with a distinct committed configuration.
 [The verifier](../../scripts/ci-parallel.py) compares every command and
@@ -302,7 +307,7 @@ call the native setup helper or consume its Docker daemon. See the
 [PDF sandbox runbook](../../docs/deployment/pdf-sandbox.md).
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v11` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v12` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

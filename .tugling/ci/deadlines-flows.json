@@ -3,7 +3,7 @@
   "flows": [
     {
       "id": "pdf-isolation",
-      "description": "Exercise the real reader timeout and independent orphan watchdog.",
+      "description": "Run the real timeout and orphan watchdog on independent rootless engines.",
       "argv": [
         "node",
         "--import",
@@ -20,7 +20,7 @@
       ],
       "runtime": {
         "owner": "native-command",
-        "launch": "Build the daily probe target on a second isolated rootless engine.",
+        "launch": "Build the daily probe once and verify its exact image on two isolated rootless sockets.",
         "health": "Require the production timeout, independent watchdog, kernel attestation and cleanup.",
         "cleanup": "The independent owner removes its exact container and proves absence before releasing capacity; caller death cannot bypass cleanup. Dirty ownership refuses admission; no shared daemon or image cleanup."
       },

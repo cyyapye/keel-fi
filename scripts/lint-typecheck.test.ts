@@ -155,6 +155,9 @@ async function run(fixture: Fixture = {}) {
 function cli(cwd: string, args: string[] = []) {
   const result = spawnSync(process.execPath, [command, ...args], {
     cwd,
+    // Exercise the hosted split on a clean workspace and a failing root.
+    // The in-process fixture session below exercises the serial path.
+    env: { ...process.env, GITHUB_ACTIONS: "true", GROUP: "quality" },
     encoding: "utf8",
     timeout: 20_000,
     maxBuffer: 1024 * 1024,

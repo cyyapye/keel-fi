@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v11
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v12
 
 defaults:
   run:
@@ -124,7 +124,8 @@ jobs:
           JS
       - name: Execute the pinned native group
         id: proof
-        timeout-minutes: 16
+        timeout-minutes:
+          ${{ (env.GROUP == 'pdf' || env.GROUP == 'deadlines') && 6 || 16 }}
         run: |
           set -euo pipefail
           mkdir -p .tugling/local
@@ -132,6 +133,11 @@ jobs:
           resource_sampler_pid=$!
           trap 'kill "$resource_sampler_pid" 2>/dev/null || true; wait "$resource_sampler_pid" 2>/dev/null || true' EXIT
           python3 -I scripts/ci-parallel.py "$GROUP"
+      - name: Stop the independent timeout engine
+        if:
+          always() && env.GROUP == 'deadlines' && steps.proof.outcome !=
+          'skipped'
+        run: systemctl --user stop keel-timeout.service
       - name: Package group diagnostics within the shared cap
         id: diagnostics
         if: always()
@@ -188,7 +194,7 @@ jobs:
     name: PDF timeout and orphan watchdog
     if: inputs.parallel && inputs.application == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 32
+    timeout-minutes: 8
     env:
       GROUP: deadlines
     outputs:
@@ -265,7 +271,7 @@ jobs:
     name: Compose and live PDF isolation
     if: inputs.parallel && inputs.application == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 32
+    timeout-minutes: 8
     env:
       GROUP: pdf
     outputs:

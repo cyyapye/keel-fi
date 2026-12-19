@@ -222,6 +222,22 @@ def rootless_extras(version):
     return ()
 
 
+def apt_sources(*, docker):
+    # GitHub images include unrelated tool repositories. Preserve the entire
+    # signed Ubuntu source (including security updates) and, when necessary,
+    # the signed Docker source. Leave other indexes untouched for the runner.
+    ubuntu = Path("/etc/apt/sources.list.d/ubuntu.sources")
+    if not ubuntu.is_file():
+        return ()  # Older images use the default sources.list.
+    parts = "-"
+    if docker:
+        parts = "/etc/apt/keel-ci.list.d"
+        run("sudo", "install", "-d", "-m", "0755", parts)
+        run("sudo", "install", "-m", "0644", "/etc/apt/sources.list.d/keel-docker.sources", parts)
+    return ("-o", f"Dir::Etc::SourceList={ubuntu}", "-o", f"Dir::Etc::SourceParts={parts}",
+            "-o", "APT::Get::List-Cleanup=false")
+
+
 def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True):
     # One apt transaction overlaps the frozen install and browser download.
     # No Docker service changes until both branches have completed.
@@ -229,12 +245,16 @@ def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True):
     packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ())
     with ThreadPoolExecutor(max_workers=1) as worker:
         tools = worker.submit(run, "make", target)
+        extras = ()
         if rootless:
             version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True)
-            packages += rootless_extras(version)
+            extras = rootless_extras(version)
+            packages += extras
         if packages:
-            run("sudo", "apt-get", "update", "-qq", "-o", "Acquire::Languages=none")
-            run("sudo", "apt-get", "install", "-y", "--no-install-recommends", *packages)
+            sources = apt_sources(docker=bool(extras))
+            run("sudo", "apt-get", "update", *sources, "-qq", "-o", "Acquire::Languages=none",
+                "-o", "APT::Update::Error-Mode=any")
+            run("sudo", "apt-get", "install", *sources, "-y", "--no-install-recommends", *packages)
         if rootless:
             for package in ("docker-ce", "docker-ce-rootless-extras"):
                 if run("dpkg-query", "-W", "-f=${Version}", package, capture=True) != version:
@@ -258,6 +278,26 @@ def disable_rootful_docker():
         raise ValueError("Rootful Docker socket remains available")
 
 
+def start_timeout_engine(runtime, uid):
+    # The orphan must outlive its caller. Run the other timeout on a separate
+    # engine with a distinct admission lock, cgroup, state and private socket.
+    # Only a disposable deadlines VM receives this second synthetic runtime.
+    state = runtime / "keel-timeout"
+    state.mkdir(mode=0o700)
+    data = Path.home() / ".local/share/keel-timeout"
+    data.mkdir(mode=0o700)
+    endpoint = state / "docker.sock"
+    run("systemd-run", "--user", "--unit=keel-timeout.service",
+        "--property=Type=notify", "--property=NotifyAccess=all", "--property=Delegate=yes",
+        "--property=TimeoutStartSec=30", "--property=RuntimeMaxSec=420",
+        f"--setenv=DOCKERD_ROOTLESS_ROOTLESSKIT_STATE_DIR={state}/rootlesskit",
+        "/usr/bin/dockerd-rootless.sh", f"--host=unix://{endpoint}", f"--data-root={data}",
+        f"--exec-root={state}/exec", f"--pidfile={state}/docker.pid",
+        "--bridge=none", "--iptables=false", "--ip-masq=false", "--ip-forward=false")
+    if not stat.S_ISSOCK(endpoint.lstat().st_mode) or endpoint.stat().st_uid != uid:
+        raise ValueError("Invalid timeout Docker socket")
+
+
 def main(*, tests_only=False):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
@@ -279,7 +319,7 @@ def main(*, tests_only=False):
             # Tooling discovers the full Playwright inventory with --list.
             # Only the Python guard on the units host launches a browser.
             browser=group in browser_hosts or group == "units",
-            shell_only=group in ("units", "mocked", "positions", "catalogue"))
+            shell_only=group in ("units", "mocked", "positions", "browsers", "catalogue"))
         if group in plan["UNIT_GROUPS"]:
             cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
             with environment_file.open("a") as handle:
@@ -319,6 +359,8 @@ def main(*, tests_only=False):
     socket = runtime / "docker.sock"
     if not socket.is_socket() or socket.stat().st_uid != uid:
         raise ValueError("Rootless Docker socket is missing or has the wrong owner")
+    if deadlines:
+        start_timeout_engine(runtime, uid)
     os.environ["KEEL_PDF_SANDBOX_SOCKET"] = str(socket)
     os.environ["DOCKER_HOST"] = f"unix://{socket}"
     run("node", "--import", "tsx", "--input-type=module", "-e",

@@ -281,6 +281,10 @@ class ImpactTests(unittest.TestCase):
         check = parallel["verify_window"]
         self.assertEqual(check(groups, master), 60)
         self.assertEqual(parallel["native_runner_seconds"](groups), 60 * len(groups))
+        for name in ("pdf", "deadlines"):
+            late = dict(groups[name], finished_at="2026-02-01T00:05:01+00:00")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "PDF group deadline"):
+                check({**groups, name: late}, master)
         # Browser builds cannot stand in for the API dry run and package
         # builds. The document group also needs both clean-scan owners.
         for host, flow in (("checks", "build-and-entry-budget"),

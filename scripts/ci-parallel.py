@@ -43,6 +43,7 @@ RESOURCE_EDGES = {(name, PREFLIGHT) for name in (
     ("pdf-isolation", "source-quality")
 }
 PREFIX = "parallel-v2."
+PDF_GROUP_LIMIT = 300
 
 
 def require(condition, reason):
@@ -58,6 +59,10 @@ def projection(config, mapping, group):
     master = config["project"]["verification"]
     path = f".tugling/ci/{group}-flows.json"
     project = dict(config["project"], verification=path)
+    if group in ("pdf", "deadlines"):
+        # Pinned coordinator terminates the flow process groups before the
+        # Actions step and runner deadlines. Rechecked on every consumer.
+        project["verification_budget_seconds"] = PDF_GROUP_LIMIT
     ids = GROUPS[group]
     flows = []
     for flow in mapping["flows"]:
@@ -125,9 +130,9 @@ def projection(config, mapping, group):
             data["argv"] = ["node", "--import", "tsx", "scripts/pdf-sandbox-verify.ts", flag]
             data["sources"].append("scripts/pdf-sandbox-verify.ts")
             if group == "deadlines":
-                data["description"] = "Exercise the real reader timeout and independent orphan watchdog."
+                data["description"] = "Run the real timeout and orphan watchdog on independent rootless engines."
                 data["runtime"] = dict(flow["runtime"],
-                    launch="Build the daily probe target on a second isolated rootless engine.",
+                    launch="Build the daily probe once and verify its exact image on two isolated rootless sockets.",
                     health="Require the production timeout, independent watchdog, kernel attestation and cleanup.")
             else:
                 data["description"] = "Exercise caller death, scanner, extraction and kernel boundaries."
@@ -229,6 +234,10 @@ def verify_window(groups, master, *, omitted=frozenset()):
     require(set(groups) == set(GROUPS) - omitted, "missing required group")
     limits = {f["id"]: f["timeout_seconds"] for f in master["verification"]["flows"]}
     for name, evidence in groups.items():
+        if name in ("pdf", "deadlines"):
+            duration = (datetime.fromisoformat(evidence["finished_at"]) -
+                        datetime.fromisoformat(evidence["started_at"])).total_seconds()
+            require(0 < duration <= PDF_GROUP_LIMIT, "PDF group deadline exceeded")
         require(evidence["requested_flows"] == list(GROUPS[name])
                 and [row["id"] for row in evidence["results"]] == list(GROUPS[name])
                 and all(row["duration_seconds"] <= limits[row["id"]] for row in evidence["results"]),

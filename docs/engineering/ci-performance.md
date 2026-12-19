@@ -168,10 +168,17 @@ unit and browser case has one owner. Browser hosts prepare only their required
 builds and synthetic databases locally to avoid sharing mutable state or reusing
 prior runs. In return for lower contention, this increases aggregate runner
 time. The complete browser deadline covers the earliest shard start through the
-last shard's cleanup including any skew. Each of the two PDF hosts enforces the
-same one-container admission rule. The 30-second caller timeout and 32-second
-independent watchdog run on one engine while the other handles document and
-kernel checks. Local and fallback verification keep all probes on one daemon.
+last shard's cleanup including any skew. The document host owns a single
+rootless daemon. The deadline host runs the 30-second caller timeout and
+32-second independent watchdog on distinct rootless engines, with one admitted
+container per engine. Local and fallback verification keep all probes on one
+daemon.
+
+On the dedicated source host, one Node worker checks the root and API partitions
+while the main thread checks the other compiler contexts. Each owns its parser
+cache and applies the same compiler and ESLint options. The combined report
+rejects duplicate files and missing or repeated contexts. Local verification and
+scoped hosts retain the serial path.
 
 The
 [first twelve-runner attempt](https://github.com/cyyapye/keel-fi/actions/runs/50452882994)
