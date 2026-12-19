@@ -188,7 +188,8 @@ class ImpactTests(unittest.TestCase):
         mapping = json.loads((ci.ROOT / config["project"]["verification"]).read_bytes())
         master = dict(verification=mapping, verification_budget_seconds=900)
         groups = {name: dict(requested_flows=list(ids),
-                             results=[dict(id=f, duration_seconds=10) for f in ids],
+                             results=[dict(id=f, duration_seconds=10, started_offset_seconds=0,
+                                           finished_offset_seconds=10) for f in ids],
                              started_at="2026-02-01T00:00:00+00:00", finished_at="2026-02-01T00:01:00+00:00")
                   for name, ids in parallel["GROUPS"].items()}
         check = parallel["verify_window"]
@@ -200,6 +201,11 @@ class ImpactTests(unittest.TestCase):
                 check({**groups, "browsers": {**groups["browsers"], field: value}}, master)
         with self.assertRaisesRegex(ValueError, "missing"):
             check({"units": groups["units"]}, master)
+        # Two individually fast jobs can still overrun the browser deadline.
+        with self.assertRaisesRegex(ValueError, "combined browser"):
+            check({**groups, "positions": {**groups["positions"],
+                   "started_at": "2026-02-01T00:05:00+00:00",
+                   "finished_at": "2026-02-01T00:06:00+00:00"}}, master)
         groups["browsers"]["results"][-1]["duration_seconds"] = 300.1
         with self.assertRaisesRegex(ValueError, "deadline"):
             check(groups, master)
@@ -209,7 +215,27 @@ class ImpactTests(unittest.TestCase):
         diagnostics = runpy.run_path(str(Path(__file__).with_name("ci-diagnostics.py")))
         for status, limit in diagnostics["LIMITS"].items():
             total = sum(diagnostics["diagnostic_limit"](status, g) for g in groups)
-            self.assertLessEqual(total + 2 * 65536, limit)
+            self.assertLessEqual(total + (len(groups) - 1) * 65536, limit)
+
+        native = runpy.run_path(str(ci.ROOT / "scripts/pilot_native.py"))
+        plan = parallel["SHARDS"]
+        registry = json.loads(native["INVENTORY"].read_bytes())
+        units = plan["unit_shards"](registry, native["STRICT_VITEST_FILES"])
+        lanes = {lane: [lane + ".spec.ts"] for lane in native["BROWSER_LANES"]}
+        cases = ["e2e/" + names[0] + " :: chromium :: test" for names in lanes.values()]
+        fixture = dict(playwright=cases, exclusions=[])
+        browsers = plan["browser_shards"](fixture, lanes)
+        for suite, split, expected in [("vitest", units, registry["vitest"]), ("playwright", browsers, cases)]:
+            self.assertCountEqual([case for entry in split.values() for case in entry[suite]], expected)
+            for group in split:
+                projected = json.loads((ci.ROOT / f".tugling/ci/{group}-flows.json").read_bytes())
+                self.assertEqual(projected["flows"][-1]["argv"][-2:], ["--shard", group])
+        with self.assertRaisesRegex(ValueError, "repeated browser file"):
+            plan["browser_shards"](fixture, {**lanes, "stateful-b": lanes["stateful-a"]})
+        with self.assertRaisesRegex(ValueError, "missing owner"):
+            plan["browser_shards"](dict(fixture, playwright=cases[:-1]), lanes)
+        with self.assertRaisesRegex(ValueError, "omitted"):
+            plan["browser_shards"](fixture, dict(list(lanes.items())[:-1]))
 
     def test_eligibility_requires_a_successful_full_base_and_exact_diff(self):
         base = "a" * 40

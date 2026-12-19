@@ -83,18 +83,26 @@ repeated loopback compression. The deployed build is unchanged.
 
 ### Parallel hosted execution
 
-The [full gate](../../.github/workflows/README.md#full-native-execution) splits
-the existing eleven commands across three hosts. The unit and browser checks can
-now overlap on separate VMs. The source and PDF host still proves actual
-Chromium extraction and kernel isolation. Independent starts avoid copying a
-database, build or browser profile between runners. Every group has its own
-required receipt from the original pinned checker. The final measurement
-includes startup, grouping and validation overhead. Compare complete workflows
-at matching coverage and count the extra runner time separately.
+The [full gate](../../.github/workflows/README.md#full-native-execution)
+projects eleven native commands onto twelve disposable Ubuntu runners. Every
+unit and browser case has one owner. Browser hosts repeat the build and
+synthetic migration prerequisite locally to avoid sharing mutable state or
+reusing prior runs. In return for lower contention, this increases aggregate
+runner time. The complete browser deadline covers the earliest shard start
+through the last shard's cleanup including any skew. PDF extraction and kernel
+probes still use one isolated rootless daemon.
 
-For a parallel run, use the unit job log with `--suite python --suite vitest`
-and the browser job log with `--suite playwright` when decoding case timings
-below. Use the same exact checkout SHA and workflow attempt for both.
+For a distributed run, pass the complete attempt log to the case timing decoder.
+Each shard records consecutive ranges in the exact revision's ordered registry.
+The decoder rejects missing and duplicate entries across jobs.
+
+The
+[last three-runner run](https://github.com/cyyapye/keel-fi/actions/runs/50451149246)
+took 389 seconds and occupied 987 runner-seconds. Main unit verification took
+252 seconds, browser workflows 227 seconds, source checks 120 seconds and PDF
+isolation 102 seconds. The previous measurements below describe earlier runs.
+The requested 60 seconds includes setup, secret scanning and receipt checks.
+Deployment time is separate on PRs and counts toward the main push target.
 
 The
 [first complete three-runner result](https://github.com/cyyapye/keel-fi/actions/runs/50450479325)

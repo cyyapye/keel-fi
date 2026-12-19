@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "flows": [
+    {
+      "id": "migration-and-seed",
+      "description": "Replay all migrations and verify canonical synthetic scenario invariants in owned local D1.",
+      "argv": ["python3", "-I", "scripts/pilot_native.py", "migration-seed"],
+      "timeout_seconds": 300,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
+      "runtime": {
+        "owner": "native-command",
+        "launch": "The native seed runner resets the default synthetic scenario and replays every migration. After the base synthetic seed closes, it exports an isolated browser copy before applying default-only additions and checking all canonical invariants. It then verifies the browser binding/readback and seals all source inputs and persisted bytes.",
+        "health": "Scenario readback assertions check migrations, seeds and relationships.",
+        "cleanup": "Wrangler exits; disposable synthetic state remains under ignored .keel-local."
+      },
+      "depends_on": []
+    },
+    {
+      "id": "browser-fixture-preparation",
+      "description": "Validate the sealed isolated D1 fixture produced by the canonical migration gate.",
+      "argv": ["python3", "-I", "scripts/pilot_native.py", "browser-fixture"],
+      "timeout_seconds": 300,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
+      "runtime": {
+        "owner": "native-command",
+        "launch": "The native command exclusively acquires the Playwright lease and validates the closed browser fixture already produced by the successful canonical migration gate. It performs no duplicate reset or migration pass.",
+        "health": "A source-input digest and complete prepared-tree digest seal the verified fixture; the browser consumer rejects missing, stale, mutated or symlinked state without rebuilding it.",
+        "cleanup": "Failure leaves no valid seal. The prepared browser command consumes the exact owned seed after cloning, while a later preparation safely replaces an unconsumed owned seed."
+      },
+      "depends_on": ["migration-and-seed"]
+    },
+    {
+      "id": "build-and-entry-budget",
+      "description": "Build every workspace and enforce the native 100 KiB initial JavaScript gzip budget and lazy application boundary.",
+      "argv": ["make", "build"],
+      "timeout_seconds": 300,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
+      "runtime": null,
+      "depends_on": []
+    },
+    {
+      "id": "browser-workflows",
+      "description": "Run and account for the development partition of browser-workflows.",
+      "argv": [
+        "python3",
+        "-I",
+        "scripts/pilot_native.py",
+        "playwright-prepared",
+        "--shard",
+        "development"
+      ],
+      "timeout_seconds": 300,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
+      "runtime": {
+        "owner": "native-command",
+        "launch": "Run the committed shard with its own disposable runtime and isolated synthetic state.",
+        "health": "Match every assigned case to the registry and reviewed platform exclusions.",
+        "cleanup": "Owned lane process groups are terminated on completion, failure or cancellation before profile removal. Per-suite leases prevent duplicate report and runtime writers."
+      },
+      "depends_on": ["browser-fixture-preparation", "build-and-entry-budget"]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "development",
+      "description": "Run every assigned native flow for the complete gate.",
+      "sources": [".tugling/pilot-verification.json"],
+      "flows": [
+        "migration-and-seed",
+        "browser-fixture-preparation",
+        "build-and-entry-budget",
+        "browser-workflows"
+      ]
+    }
+  ],
+  "execution": {
+    "max_parallel": 3
+  }
+}

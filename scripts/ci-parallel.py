@@ -2,7 +2,7 @@
 """Run and independently verify disjoint required Tugling groups on separate VMs."""
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -13,20 +13,29 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 PILOT = runpy.run_path(str(ROOT / "scripts/tugling-pilot.py"))
 TRANSPORT = runpy.run_path(str(ROOT / "scripts/ci-verification.py"))
-GROUPS = {
-    "units": ("gate-and-artifact-integrity", "native-unit-and-cost"),
-    "quality": ("source-quality", "compose-configuration", "pdf-sandbox-build",
-                "provider-document-runtime", "pdf-isolation"),
-    "browsers": ("migration-and-seed", "browser-fixture-preparation",
-                 "build-and-entry-budget", "browser-workflows"),
-}
-# These edges bound contention on a single VM. Keep every data dependency,
-# including the one-use Vitest proof, inside one pinned scheduler.
+SHARDS = runpy.run_path(str(ROOT / "scripts/ci-shards.py"))
+UNIT_GROUPS = SHARDS["UNIT_GROUPS"]
+BROWSER_GROUPS = SHARDS["BROWSER_GROUPS"]
 PREFLIGHT = "gate-and-artifact-integrity"
-RESOURCE_EDGES = {(name, PREFLIGHT) for group in ("quality", "browsers") for name in GROUPS[group]} | {
-    ("browser-workflows", name) for name in ("source-quality", "native-unit-and-cost", "provider-document-runtime")
+UNIT = "native-unit-and-cost"
+BROWSER = "browser-workflows"
+BROWSER_SETUP = ("migration-and-seed", "browser-fixture-preparation", "build-and-entry-budget")
+GROUPS = {
+    "units": (PREFLIGHT, UNIT),
+    **{name: (UNIT,) for name in UNIT_GROUPS if name != "units"},
+    **{name: (*BROWSER_SETUP, BROWSER) for name in BROWSER_GROUPS},
+    "quality": ("source-quality",),
+    "pdf": ("compose-configuration", "pdf-sandbox-build", "provider-document-runtime", "pdf-isolation"),
 }
-PREFIX = "parallel-v1."
+# Only resource barriers can cross VMs. The strict cases and their one-use
+# proof remain together. Every other unit shard has independent seed setup.
+RESOURCE_EDGES = {(name, PREFLIGHT) for name in (
+    "source-quality", "compose-configuration", "pdf-sandbox-build", "provider-document-runtime",
+    "pdf-isolation", "migration-and-seed", "build-and-entry-budget", UNIT
+)} | {(BROWSER, name) for name in ("source-quality", UNIT, "provider-document-runtime")} | {
+    ("pdf-isolation", "source-quality")
+}
+PREFIX = "parallel-v2."
 
 
 def require(condition, reason):
@@ -53,7 +62,18 @@ def projection(config, mapping, group):
             require(parent in ids or (name, parent) in RESOURCE_EDGES, "new cross-VM dependency")
         # The original inventory, sources and requirements are validated again
         # from the master map on both producers and consumers.
-        flows.append(dict(flow, sources=[master, "scripts/ci-parallel.py"], depends_on=local))
+        data = dict(flow, sources=[master, "scripts/ci-parallel.py", "scripts/ci-shards.py"], depends_on=local)
+        if name in (UNIT, BROWSER):
+            original = "vitest-main" if name == UNIT else "playwright-prepared"
+            require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", original],
+                    "review changes to the partitioned runner")
+            runner = "vitest" if name == UNIT and group != "units" else original
+            data["argv"] = [*flow["argv"][:-1], runner, "--shard", group]
+            data["description"] = f"Run and account for the {group} partition of {name}."
+            data["runtime"] = dict(flow["runtime"],
+                launch="Run the committed shard with its own disposable runtime and isolated synthetic state.",
+                health="Match every assigned case to the registry and reviewed platform exclusions.")
+        flows.append(data)
     require([f["id"] for f in flows] == list(ids), "missing or reordered native flow")
     rule = dict(id=group, description="Run every assigned native flow for the complete gate.",
                 sources=[master], flows=list(ids))
@@ -65,8 +85,12 @@ def check_maps(sync=False):
     config = json.loads((ROOT / PILOT["CONFIG"]).read_bytes())
     mapping = json.loads((ROOT / config["project"]["verification"]).read_bytes())
     assigned = [name for ids in GROUPS.values() for name in ids]
-    require(len(set(assigned)) == len(assigned) == len(mapping["flows"])
-            and set(assigned) == {f["id"] for f in mapping["flows"]}, "incomplete native partition")
+    expected = [f["id"] for f in mapping["flows"]]
+    require(tuple(GROUPS) == SHARDS["GROUP_NAMES"] and len(expected) == len(set(expected))
+            and set(assigned) == set(expected) and all(
+                assigned.count(name) == (len(UNIT_GROUPS) if name == UNIT else
+                                         len(BROWSER_GROUPS) if name in (*BROWSER_SETUP, BROWSER) else 1)
+                for name in expected), "incomplete native partition")
     for group in GROUPS:
         for path, data in projection(config, mapping, group).items():
             actual = ROOT / path
@@ -121,6 +145,16 @@ def verify_window(groups, master):
                 and [row["id"] for row in evidence["results"]] == list(GROUPS[name])
                 and all(row["duration_seconds"] <= limits[row["id"]] for row in evidence["results"]),
                 "wrong flow membership or command deadline exceeded")
+    # Include skew between VMs in the original browser wall-clock budget.
+    windows = []
+    for group in BROWSER_GROUPS:
+        evidence = groups[group]
+        row = next(r for r in evidence["results"] if r["id"] == BROWSER)
+        origin = datetime.fromisoformat(evidence["started_at"])
+        windows.append((origin + timedelta(seconds=row["started_offset_seconds"]),
+                        origin + timedelta(seconds=row["finished_offset_seconds"])))
+    span = (max(end for _, end in windows) - min(start for start, _ in windows)).total_seconds()
+    require(0 < span <= limits[BROWSER], "combined browser deadline exceeded")
     start = min(datetime.fromisoformat(e["started_at"]) for e in groups.values())
     end = max(datetime.fromisoformat(e["finished_at"]) for e in groups.values())
     elapsed = (end - start).total_seconds()
@@ -158,7 +192,10 @@ def main():
         run(mode, helper, source)
         return
     if mode == "publish":
-        groups = {g: TRANSPORT["decode_receipt"](os.environ[g.upper() + "_RECEIPT"]) for g in GROUPS}
+        jobs = json.loads(os.environ["NATIVE_JOBS"])
+        require(set(jobs) == set(GROUPS) and all(job["result"] == "success" for job in jobs.values()),
+                "all required runner jobs must succeed")
+        groups = {g: TRANSPORT["decode_receipt"](jobs[g]["outputs"]["receipt"]) for g in GROUPS}
     else:
         receipt = os.environ["NATIVE_RECEIPT"]
         require(receipt.startswith(PREFIX), "wrong receipt kind")

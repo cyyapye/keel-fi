@@ -30,7 +30,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v8
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v9
 
 defaults:
   run:
@@ -38,7 +38,7 @@ defaults:
 
 jobs:
   units:
-    name: Unit, integrity and D1 cost
+    name: Integrity, Python and workspace units
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
@@ -71,15 +71,17 @@ jobs:
           cache: pnpm
           cache-dependency-path: keel/pnpm-lock.yaml
       - name: Prepare the isolated PDF runtime
-        if: env.GROUP == 'quality'
+        if: env.GROUP == 'pdf'
         timeout-minutes: 15
         run: python3 -I scripts/ci-disposable-linux.py
       - name: Prepare locked test dependencies
-        if: env.GROUP != 'quality'
+        if: env.GROUP != 'pdf'
         timeout-minutes: 15
         run: python3 -I scripts/ci-disposable-linux.py --tests-only
       - name: Check dedicated CI browser ports before expensive verification
-        if: env.GROUP == 'browsers'
+        if:
+          contains(fromJSON('["browsers", "positions", "development", "sources",
+          "mocked"]'), env.GROUP)
         run: |
           node --import tsx --input-type=module <<'JS'
           import { readFileSync } from "node:fs";
@@ -131,19 +133,52 @@ jobs:
             native-${{ env.GROUP }}-${{ github.sha }}-${{ github.run_attempt }}
           path: .tugling/local/ci-upload/diagnostics.zip
 
-  quality:
-    name: Source, Compose and PDF isolation
+  checks:
+    name: Tooling and integration checks
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
-      GROUP: quality
+      GROUP: checks
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  upgrades:
+    name: Populated D1 upgrades
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: upgrades
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  costs:
+    name: D1 cost and scale
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: costs
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  metering:
+    name: D1 source and provider metering
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: metering
     outputs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
 
   browsers:
-    name: Build, synthetic seed and canonical browsers
+    name: Plan, cash and catalogue
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
@@ -153,8 +188,88 @@ jobs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
 
+  positions:
+    name: Positions and access
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: positions
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  development:
+    name: Recovery and provider sessions
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: development
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  sources:
+    name: Sources and distributions
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: sources
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  mocked:
+    name: Isolated mock browsers
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: mocked
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  quality:
+    name: Source quality
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: quality
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  pdf:
+    name: Compose and live PDF isolation
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: pdf
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
   required:
-    needs: [units, quality, browsers]
+    needs:
+      [
+        units,
+        checks,
+        upgrades,
+        costs,
+        metering,
+        browsers,
+        positions,
+        development,
+        sources,
+        mocked,
+        quality,
+        pdf,
+      ]
     if: ${{ !cancelled() }}
     name:
       ${{ inputs.layout_plan == '' && 'Complete native gate' || 'Layout draft
@@ -311,16 +426,10 @@ jobs:
         id: receipt
         env:
           PARALLEL: ${{ inputs.parallel }}
-          UNITS_RESULT: ${{ needs.units.result }}
-          QUALITY_RESULT: ${{ needs.quality.result }}
-          BROWSERS_RESULT: ${{ needs.browsers.result }}
-          UNITS_RECEIPT: ${{ needs.units.outputs.receipt }}
-          QUALITY_RECEIPT: ${{ needs.quality.outputs.receipt }}
-          BROWSERS_RECEIPT: ${{ needs.browsers.outputs.receipt }}
+          NATIVE_JOBS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
           if [[ "$PARALLEL" == true ]]; then
-            test "$UNITS_RESULT/$QUALITY_RESULT/$BROWSERS_RESULT" = success/success/success
             python3 -I scripts/ci-parallel.py publish
           else
             python3 -I scripts/ci-verification.py publish
@@ -335,7 +444,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$PROFILE" in
-            parallel) [[ "$COMPLETE" == parallel-v1.* && -z "$SCOPED" ]] ;;
+            parallel) [[ "$COMPLETE" == parallel-v2.* && -z "$SCOPED" ]] ;;
             full) [[ -n "$COMPLETE" && -z "$SCOPED" ]] ;;
             docs|tests|web) [[ -z "$COMPLETE" && "$SCOPED" == impact-v1.* ]] ;;
             *) exit 1 ;;

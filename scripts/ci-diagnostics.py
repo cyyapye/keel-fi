@@ -8,10 +8,12 @@ import math
 import os
 from pathlib import Path
 import re
+import runpy
 import stat
 import zipfile
 import zlib
 
+GROUPS = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["GROUP_NAMES"]
 MIB = 1024 * 1024
 LIMITS = {"success": MIB, "failure": 12 * MIB, "cancelled": 12 * MIB}
 REPORTS = (
@@ -259,13 +261,11 @@ def regular_file(root, path):
 def diagnostic_limit(status, group):
     if group is None:
         return LIMITS[status]
-    # Reserve two additional 64 KiB outer ZIP allowances. Keep the same
-    # aggregate envelope even if only one group fails or is cancelled.
-    if group in ("quality", "units"):
-        return (160 if group == "quality" else 288) * 1024
-    if group == "browsers":
-        return LIMITS[status] - (160 + 288 + 128) * 1024
-    raise ValueError("unknown diagnostic group")
+    if group not in GROUPS:
+        raise ValueError("unknown diagnostic group")
+    # Reserve one extra 64 KiB outer ZIP per additional job, including
+    # mixed outcomes. Successful groups may log omissions for large reports.
+    return (LIMITS[status] - (len(GROUPS) - 1) * 65536) // len(GROUPS)
 
 
 def prepare(root, status, group=None):
@@ -360,7 +360,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--status", choices=LIMITS, required=True)
-    parser.add_argument("--group", choices=("quality", "units", "browsers"))
+    parser.add_argument("--group", choices=GROUPS)
     args = parser.parse_args()
     output = prepare(args.root, args.status, args.group)
     print(json.dumps({"path": str(output), "bytes": output.stat().st_size,

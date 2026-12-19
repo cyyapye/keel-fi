@@ -13,64 +13,13 @@
         "d1-migration-check"
       ],
       "timeout_seconds": 600,
-      "sources": [".tugling/pilot-verification.json", "scripts/ci-parallel.py"],
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
       "runtime": null,
       "depends_on": []
-    },
-    {
-      "id": "compose-configuration",
-      "description": "Validate the existing isolated synthetic development stack configuration.",
-      "argv": ["docker", "compose", "config", "--quiet"],
-      "timeout_seconds": 30,
-      "sources": [".tugling/pilot-verification.json", "scripts/ci-parallel.py"],
-      "runtime": null,
-      "depends_on": []
-    },
-    {
-      "id": "pdf-sandbox-build",
-      "description": "Build the daily-refreshed isolated PDF reader, adversarial probe and malware scanner images on the provisioned rootless daemon.",
-      "argv": ["make", "pdf-sandbox-build"],
-      "timeout_seconds": 1200,
-      "sources": [".tugling/pilot-verification.json", "scripts/ci-parallel.py"],
-      "runtime": {
-        "owner": "native-command",
-        "launch": "The native command builds immutable reader, probe and scanner targets on the provisioned rootless socket, retaining the daily security-package and malware-signature refresh.",
-        "health": "Rootless engine policy, immutable image digests and a clean synthetic scanner preflight must pass before owner-only runtime configurations are atomically replaced.",
-        "cleanup": "The builder removes its bounded temporary iid files; the immutable images and owner-only digest configurations remain for dependent verification flows."
-      },
-      "depends_on": []
-    },
-    {
-      "id": "provider-document-runtime",
-      "description": "Prove real Chromium popup capture through production tsx, scanning and PDF extraction without an unrelated application server.",
-      "argv": ["make", "provider-document-runtime-verify"],
-      "timeout_seconds": 60,
-      "sources": [".tugling/pilot-verification.json", "scripts/ci-parallel.py"],
-      "runtime": {
-        "owner": "native-command",
-        "launch": "The existing isolated Chromium fixture runs as a real tsx child with its unchanged 50-second deadline and 128 KiB output cap. Production collector defaults retain the real scanner and reader.",
-        "health": "Zod validates the complete capture; exact request/download counts, one capture/document and the original legal-name/page assertions must pass.",
-        "cleanup": "The child closes Chromium in finally; the native owner enforces the outer deadline and descendant cleanup. This flow completes before the remaining PDF probes or any UI workers sharing this VM start."
-      },
-      "depends_on": ["pdf-sandbox-build"]
-    },
-    {
-      "id": "pdf-isolation",
-      "description": "Run real synthetic reader, scanner and adversarial isolation probes, including resource exhaustion and owned-container removal.",
-      "argv": ["make", "pdf-sandbox-verify"],
-      "timeout_seconds": 600,
-      "sources": [".tugling/pilot-verification.json", "scripts/ci-parallel.py"],
-      "runtime": {
-        "owner": "native-command",
-        "launch": "Source checks complete before scanner isolation starts. The verifier shares one cross-process capacity owner per daemon across its scanner/reader and kernel-probe sequences, with unchanged container limits and explicit caller-death/contending-reader proof.",
-        "health": "Inspect plus kernel handshake and synthetic reader/scanner probes establish the runtime policy.",
-        "cleanup": "The independent owner removes its exact container and proves absence before releasing capacity; caller death cannot bypass cleanup. Dirty ownership refuses admission; no shared daemon or image cleanup."
-      },
-      "depends_on": [
-        "pdf-sandbox-build",
-        "provider-document-runtime",
-        "source-quality"
-      ]
     }
   ],
   "requirements": [
@@ -78,13 +27,7 @@
       "id": "quality",
       "description": "Run every assigned native flow for the complete gate.",
       "sources": [".tugling/pilot-verification.json"],
-      "flows": [
-        "source-quality",
-        "compose-configuration",
-        "pdf-sandbox-build",
-        "provider-document-runtime",
-        "pdf-isolation"
-      ]
+      "flows": ["source-quality"]
     }
   ],
   "execution": {

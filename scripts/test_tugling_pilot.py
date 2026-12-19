@@ -1405,6 +1405,12 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
         self.assertEqual(decode(["some native output", "2026-08-07T00:00:00Z " + line]),
                          [("python", "slow", "passed", 2500), ("python", "fast", "passed", 1),
                           ("python", "excluded", "excluded", None)])
+        parts = [native.timing_line("python", part, registry, *identity, "linux", shard="split")
+                 for part in [records[:1], records[1:]]]
+        self.assertEqual(decode(parts), decode([line]))
+        for incomplete in [parts[:1], parts + parts[:1], parts + [line]]:
+            with self.assertRaises(ValueError):
+                decode(incomplete)
         for invalid in ([("fast", "passed", 0)], [*records, records[0]],
                         [("slow", "passed", None), *records[1:]],
                         [("slow", "passed", float("nan")), *records[1:]],
@@ -1440,8 +1446,8 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v8", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v8", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v9", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v9", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

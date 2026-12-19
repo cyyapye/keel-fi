@@ -19,7 +19,7 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v8"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v9"
 SCOPES = ("docs", "tests", "web")
 WEB_DOCS = {"docs/engineering/ui-style-debt.md", "docs/product/ui-library.md",
             "docs/product/ui-and-copy.md"}
@@ -41,7 +41,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "7f9bf8cbc99e1ab79a48489b3b8ea3d7b9de976687a530c58fb9848b63c0b40e"
+PARTITION = "1bdbcb06081ffcf2b6d2433773a5bbae6372682c4e12335ea9cc00b3c9ede4b1"
 
 
 def require(condition, reason):

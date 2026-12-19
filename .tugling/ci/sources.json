@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "tugling": {
+    "repository": "https://github.com/cyyapye/tugling",
+    "channel": "pinned",
+    "revision": "2c4f93263e4d99ad4b8a0cb32093161b45264be4",
+    "version": "0.11.0"
+  },
+  "project": {
+    "adapter": "AGENTS.md",
+    "instructions": ["AGENTS.md", "apps/web/AGENTS.md"],
+    "canonical_verify": ["make", "pilot-verify"],
+    "ci_workflow": ".github/workflows/ci.yml",
+    "dogfood_case": ".tugling/dogfood.json",
+    "verification": ".tugling/ci/sources-flows.json",
+    "receipt_retention": {
+      "max_age_seconds": 604800,
+      "max_files": 64,
+      "max_bytes": 16777216
+    },
+    "verification_budget_seconds": 900
+  },
+  "learning": {
+    "mode": "local",
+    "local_path": ".tugling/local/corrections.jsonl"
+  }
+}

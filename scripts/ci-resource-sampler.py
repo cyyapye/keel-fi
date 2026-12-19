@@ -93,15 +93,18 @@ class FlowSampler:
     @classmethod
     def from_environment(cls):
         repo = Path(__file__).resolve().parent.parent
-        mapping = json.loads(read_bytes(repo / ".tugling/pilot-verification.json", 131072))
+        group = os.environ.get("GROUP")
+        if group and not re.fullmatch(r"[a-z]{1,24}", group):
+            raise ValueError("invalid sampler group")
+        config = f".tugling/ci/{group}.json" if group else ".tugling/pilot.json"
+        plan = f".tugling/ci/{group}-flows.json" if group else ".tugling/pilot-verification.json"
+        mapping = json.loads(read_bytes(repo / plan, 131072))
         flows = mapping["flows"]
         if not isinstance(flows, list) or not 1 <= len(flows) <= 32:
             raise ValueError("invalid bounded flow map")
         by_id = {flow["id"]: flow["argv"] for flow in flows}
         if len(by_id) != len(flows):
             raise ValueError("duplicate flow names")
-        group = os.environ.get("GROUP")
-        config = f".tugling/ci/{group}.json" if group in ("units", "quality", "browsers") else ".tugling/pilot.json"
         return cls(repo, Path(os.environ["TUGLING_PILOT_SOURCE"]), by_id, config=config)
 
     def collect(self):

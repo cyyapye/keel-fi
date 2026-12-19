@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import runpy
 import shutil
 import socket
 import stat
@@ -221,20 +222,22 @@ def main(*, tests_only=False):
         raise ValueError("Native setup requires cgroup v2")
     user = run("id", "-un", capture=True)
     if tests_only:
-        # Only the PDF and Compose owner provisions a rootless engine.
-        # No test process on these hosts may use the preinstalled daemon.
+        plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
         group = os.environ.get("GROUP")
-        if group not in ("units", "browsers"):
-            raise ValueError("Test-only setup requires a unit or browser host")
+        if group not in (*plan["UNIT_GROUPS"], *plan["BROWSER_GROUPS"], "quality"):
+            raise ValueError("unexpected test host")
         disable_rootful_docker()
-        bootstrap_dependencies(shell_only=group == "units")
-        run("pnpm", "exec", "playwright", "install-deps", "chromium")
-        if group == "units":
+        if group in plan["BROWSER_GROUPS"] or group in ("units", "checks"):
+            bootstrap_dependencies(shell_only=group in plan["UNIT_GROUPS"])
+            run("pnpm", "exec", "playwright", "install-deps", "chromium")
+        else:
+            run("make", "bootstrap-workspace-ci")
+        if group in plan["UNIT_GROUPS"]:
             cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
             with environment_file.open("a") as handle:
                 print(f"{NODE_CACHE_VARIABLE}={cache}", file=handle)
         return
-    bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "quality")
+    bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf")
     run("sudo", "apt-get", "install", "-y", "--no-install-recommends",
         "uidmap", "dbus-user-session", "slirp4netns", "apparmor")
     version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True)

@@ -27,14 +27,14 @@ their implicit SARIF artifact uploads are disabled.
 
 ## Diagnostic contents
 
-A three-VM gate divides the existing diagnostics allowance between units (288
-KiB), source and PDF checks (160 KiB), and browsers (the remaining allowance
-after reserving another 128 KiB for two extra outer ZIPs). Thus a successful run
-still reserves at most 1 MiB plus one 64 KiB allowance in aggregate. A failed or
-cancelled run still reserves at most 12 MiB plus that allowance, including mixed
-outcomes. All three use bounded uploads with the original retention periods.
-There is one combined required receipt. Job outputs transport the individual
-proofs without intermediate uploads.
+Twelve hosted jobs share the existing aggregate diagnostic limit. Reserve eleven
+extra 64 KiB outer ZIP allowances, then divide the remaining payload equally by
+twelve, rounding down. The aggregate still fits within 1 MiB plus one outer ZIP
+allowance on success and 12 MiB plus one allowance on failure or cancellation,
+including mixed outcomes. Large reports can be omitted from the diagnostic ZIP.
+Every test report is validated before packaging. The bounded upload and
+retention rules remain unchanged. Job outputs carry all twelve proofs into one
+combined required receipt.
 
 `scripts/ci-diagnostics.py` creates one ZIP in the owned
 `.tugling/local/ci-upload/diagnostics.zip` location. Exact native reports,

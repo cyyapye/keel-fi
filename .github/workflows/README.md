@@ -73,23 +73,24 @@ copies, server/browser startup, tests, reporting and teardown. The optional
 isolated browser timing step has the same five-minute cap and rejects a late
 successful completion.
 
-When the full suite is required, GitHub can start three disposable Ubuntu VMs
-after secret scanning. One owns preflight, Python, units and D1 costs. One owns
-source checks, Compose and the entire rootless PDF lifecycle. One builds the
-workspaces, replays migrations, seals the synthetic seed and runs the canonical
-browsers. The early routing decision can only request complete coverage. Changes
+The full path starts twelve standard Ubuntu VMs after secret scanning. Five
+share the unit inventory, including a single owner for Python and strict
+preflight. One of the five keeps native test discovery enabled to catch new
+files outside the registry. Five more own the six browser lanes. Each browser
+host builds and seals a fresh synthetic database and runs at most two isolated
+workers. Source checks and the complete rootless PDF lifecycle run on separate
+hosts. The early routing decision can only request complete coverage. Changes
 that might qualify for a smaller scope still need independent admission. A
 missing baseline falls back to a complete single-VM run.
 
-Each VM runs the unchanged pinned Tugling required checker on its assigned
-commands. [The verifier](../../scripts/ci-parallel.py) checks the group plans
-against the full map, including exact membership, command lines, limits and data
-dependencies. Only contention constraints between separate machines are removed.
-The complete gate and each named PR check validate all three full group receipts
-for the current project, revision, workflow and attempt. Missing or failed jobs,
-mixed attempts and a span over 900 seconds from the earliest start through the
-latest finish fail verification. The single-VM pilot keeps the source and unit
-barriers before browser startup.
+Each VM runs the pinned Tugling checker with a distinct committed configuration.
+[The verifier](../../scripts/ci-parallel.py) compares every command and
+dependency with the master plan and the
+[case owners](../../scripts/ci-shards.py). The complete gate and each named PR
+check revalidate all twelve receipts. A missing or failed job, another revision
+or attempt, a combined browser span over 300 seconds or a native span over 900
+seconds blocks release. The standalone pilot retains all single-VM barriers and
+complete inventory checks.
 
 After a reviewed verification map change, regenerate the committed group plans
 with `python3 -I scripts/ci-parallel.py sync` followed by
@@ -212,16 +213,15 @@ Native verification receives no preview secrets.
 
 `scripts/ci-disposable-linux.py` prepares only the native verification and
 manual pilot VMs. It rejects other runner environments, operating systems,
-architectures and root execution before provisioning. All three hosts mask the
-preinstalled rootful daemon and refuse a remaining rootful socket. The unit host
-runs a live browser guard and the PDF host runs live capture. Both use
-`make bootstrap-shell-ci` for the pinned Chromium headless shell. The browser
-host needs both Chromium builds for provider restarts, so it runs
-`make bootstrap-ci`. Each host overlaps its downloads with the first apt index
-refresh. Both must succeed before any system package installation. Only PDF
-hosts provision rootless Docker with a user systemd session and delegated
-cgroup-v2 controllers. Missing prerequisites fail the job. The helper never
-changes a developer or provider runtime registry.
+architectures and root execution before provisioning. All hosts mask the
+preinstalled rootful daemon and refuse a remaining rootful socket. The
+workspace, tooling and PDF hosts install the pinned Chromium headless shell.
+Browser hosts install both Chromium builds for provider restarts. Other hosts
+install only the locked workspace. Hosts that install browsers overlap these
+downloads with the first apt index refresh. Both must succeed before any system
+package installation. Only PDF hosts provision rootless Docker with a user
+systemd session and delegated cgroup-v2 controllers. Missing prerequisites fail
+the job. The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -230,7 +230,7 @@ call the native setup helper or consume its Docker daemon. See the
 [PDF sandbox runbook](../../docs/deployment/pdf-sandbox.md).
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v8` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v9` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Registered cases, canonical screenshot baselines and receipt checks
 remain unchanged. A local workflow test does not establish hosted compatibility.

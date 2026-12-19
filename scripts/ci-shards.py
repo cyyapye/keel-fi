@@ -1,0 +1,67 @@
+"""Deterministic owners for disposable hosted jobs. No test result cache."""
+
+from collections import Counter
+
+UNIT_GROUPS = ("units", "checks", "upgrades", "costs", "metering")
+BROWSER_GROUPS = {
+    "browsers": ("stateful-a",),
+    "positions": ("stateful-b",),
+    "development": ("stateful-development",),
+    "sources": ("stateful-source",),
+    "mocked": ("mocked", "mocked-development"),
+}
+GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, "quality", "pdf")
+
+
+def unit_owner(path, strict):
+    if path in strict or not path.startswith("scripts/"):
+        return "units"
+    if path == "scripts/populated-migration-d1-cost.test.ts":
+        return "upgrades"
+    # Spread the largest independent real-D1 workloads over two machines.
+    if path in {
+        "scripts/public-source-reviews-d1-cost.test.ts",
+        "scripts/provider-agent-d1-cost.test.ts",
+        "scripts/automatic-investment-review-d1-cost.test.ts",
+        "scripts/price-proxy-d1-cost.test.ts",
+    }:
+        return "metering"
+    return "costs" if path.endswith("-cost.test.ts") else "checks"
+
+
+def partition(inventory, suite, owners, groups):
+    cases = inventory[suite]
+    if len(cases) != len(set(cases)) or set(owners.values()) != set(groups):
+        raise ValueError("duplicate cases or empty hosted shard")
+    result = {group: [] for group in groups}
+    for name in cases:
+        path, sep, title = name.partition(" :: ")
+        if path not in owners or not sep or not title:
+            raise ValueError(f"unowned {suite} case: {name}")
+        result[owners[path]].append(name)
+    return {group: {suite: names, "exclusions": [e for e in inventory["exclusions"]
+                                                if e["runner"] == suite and e["id"] in names]}
+            for group, names in result.items()}
+
+
+def unit_shards(inventory, strict):
+    paths = {case.partition(" :: ")[0] for case in inventory["vitest"]}
+    if not set(strict) <= paths:
+        raise ValueError("missing preflight owner")
+    return partition(inventory, "vitest", {p: unit_owner(p, strict) for p in paths}, UNIT_GROUPS)
+
+
+def browser_shards(inventory, lanes):
+    if Counter(lane for group in BROWSER_GROUPS.values() for lane in group) != Counter(lanes.keys()):
+        raise ValueError("omitted or repeated browser lane")
+    owners = {}
+    for group, selected in BROWSER_GROUPS.items():
+        for lane in selected:
+            for file in lanes[lane]:
+                path = "e2e/" + file
+                if path in owners:
+                    raise ValueError("repeated browser file")
+                owners[path] = group
+    if set(owners) != {case.partition(" :: ")[0] for case in inventory["playwright"]}:
+        raise ValueError("browser file without registered cases or missing owner")
+    return partition(inventory, "playwright", owners, BROWSER_GROUPS)
