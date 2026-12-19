@@ -213,6 +213,24 @@ class ImpactTests(unittest.TestCase):
                                            finished_offset_seconds=10) for f in ids],
                              started_at="2026-02-01T00:00:00+00:00", finished_at="2026-02-01T00:01:00+00:00")
                   for name, ids in parallel["GROUPS"].items()}
+        # All PR consumers receive the same untrusted workflow-call context.
+        # A skipped coordinator is only valid on this route, never on release.
+        decode = parallel["group_receipts"]
+        jobs = {k: dict(result="success", outputs={"receipt": ci.encode_receipt(v)})
+                for k, v in groups.items()}
+        forwarded = dict(jobs, required=dict(result="skipped"))
+        self.assertEqual(decode(jobs, forwarded=False), groups)
+        self.assertEqual(decode(forwarded, forwarded=True), groups)
+        with self.assertRaises(ValueError):
+            decode(forwarded, forwarded=False)
+        for invalid in ({k: v for k, v in forwarded.items() if k != "pdf"},
+                        dict(forwarded, required=dict(result="success")),
+                        dict(forwarded, extra=jobs["pdf"]),
+                        dict(forwarded, pdf=dict(jobs["pdf"], result="skipped")),
+                        dict(forwarded, pdf=dict(jobs["pdf"], result="failure")),
+                        dict(forwarded, pdf=dict(result="success", outputs={"receipt": ""}))):
+            with self.assertRaises(ValueError):
+                decode(invalid, forwarded=True)
         check = parallel["verify_window"]
         self.assertEqual(check(groups, master), 60)
         # Concurrent rechecks must never overwrite another group's input or

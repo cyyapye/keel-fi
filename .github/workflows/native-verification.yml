@@ -7,11 +7,20 @@ on:
         description: Run all required groups on separate disposable VMs.
         type: boolean
         default: false
+      forward_groups:
+        description:
+          Pass group results directly to the four independent PR checks.
+        type: boolean
+        default: false
       layout_plan:
         description: Verified partial plan from the draft PR selector.
         type: string
         default: ""
     outputs:
+      groups:
+        description: Unverified runner outputs from this parallel PR attempt
+        value:
+          ${{ inputs.parallel && inputs.forward_groups && toJSON(jobs) || '' }}
       receipt:
         description: Validated full or scoped receipt for this attempt
         value:
@@ -270,7 +279,7 @@ jobs:
         quality,
         pdf,
       ]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !(inputs.parallel && inputs.forward_groups) }}
     name:
       ${{ inputs.layout_plan == '' && 'Complete native gate' || 'Layout draft
       native checks' }}

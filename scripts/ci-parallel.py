@@ -252,9 +252,20 @@ def run(group, helper, source):
         print("receipt=" + TRANSPORT["encode_receipt"](receipt), file=output)
 
 
+def group_receipts(jobs, *, forwarded):
+    # A reusable workflow exposes its jobs context, including the skipped
+    # single-host coordinator. The release coordinator sees only its needs.
+    if forwarded and "required" in jobs:
+        require(jobs["required"]["result"] == "skipped", "unexpected coordinator result")
+        jobs = {key: job for key, job in jobs.items() if key != "required"}
+    require(set(jobs) == set(GROUPS) and all(job["result"] == "success" for job in jobs.values()),
+            "all required runner jobs must succeed")
+    return {g: TRANSPORT["decode_receipt"](jobs[g]["outputs"]["receipt"]) for g in GROUPS}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("sync", "validate", "publish", "check", *GROUPS))
+    parser.add_argument("mode", choices=("sync", "validate", "publish", "publish-pr", "check", *GROUPS))
     mode = parser.parse_args().mode
     config = check_maps(mode == "sync")
     if mode == "sync":
@@ -268,11 +279,9 @@ def main():
         require(os.environ["KEEL_SCREENSHOT_MODE"] == "canonical", "canonical renderer required")
         run(mode, helper, source)
         return
-    if mode == "publish":
-        jobs = json.loads(os.environ["NATIVE_JOBS"])
-        require(set(jobs) == set(GROUPS) and all(job["result"] == "success" for job in jobs.values()),
-                "all required runner jobs must succeed")
-        receipts = {g: TRANSPORT["decode_receipt"](jobs[g]["outputs"]["receipt"]) for g in GROUPS}
+    publishing = mode in ("publish", "publish-pr")
+    if publishing:
+        receipts = group_receipts(json.loads(os.environ["NATIVE_JOBS"]), forwarded=mode == "publish-pr")
     else:
         receipt = os.environ["NATIVE_RECEIPT"]
         require(receipt.startswith(PREFIX), "wrong receipt kind")
@@ -281,7 +290,7 @@ def main():
     verify_databases(receipts)
     check_groups(helper, source, groups)
     elapsed = verify_window(groups, master)
-    if mode == "publish":
+    if publishing:
         TRANSPORT["write_receipt"](receipts)
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("receipt=" + PREFIX + TRANSPORT["encode_receipt"](receipts), file=output)

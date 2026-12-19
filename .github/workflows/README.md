@@ -24,11 +24,15 @@ allowance.
 
 ## Pull request checks
 
-Every PR and merge group runs the secret scan. On the full path,
-`native-verification.yml` runs once at the exact event SHA. Quality, D1
-migration and synthetic seed, and Critical browser flows each validate the
-complete receipt from that attempt. A failed or cancelled native run cannot
-supply that receipt. The separate Tugling candidate workflow runs on manual
+Every PR and merge group runs the secret scan. On the full parallel path,
+`native-verification.yml` runs once at the exact event SHA. The complete gate,
+Quality, D1 migration and synthetic seed, and Critical browser flows receive the
+same twelve job results directly. Each independently validates the pinned
+proofs, deadlines and matching databases. Only the complete gate can upload the
+combined PR receipt. Single-host and scoped executions pass their receipt to
+those same four checks. Post-merge verification still assembles the receipt
+before making any delivery decision. A failed or cancelled native run cannot
+supply a passing receipt. The separate Tugling candidate workflow runs on manual
 dispatch. See [CI performance](../../docs/engineering/ci-performance.md).
 
 ### Change-based verification

@@ -3,13 +3,21 @@ description:
   Validate full or scoped evidence from this workflow attempt without rerunning
   native suites.
 inputs:
+  parallel:
+    description: Whether the secret scan selected all twelve groups
+    required: true
+  groups:
+    description: Raw job results for independent validation on a parallel PR
+    required: false
+    default: ""
   baseline:
     description: Full deployed base attempt from the independent selection step
     required: false
     default: ""
   receipt:
-    description: Validated receipt output from the native job in this attempt
-    required: true
+    description: Single-host full or scoped receipt from this attempt
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -24,16 +32,24 @@ runs:
       shell: bash
       working-directory: keel
       env:
+        PARALLEL: ${{ inputs.parallel }}
+        NATIVE_JOBS: ${{ inputs.groups }}
         BASELINE: ${{ inputs.baseline }}
         NATIVE_RECEIPT: ${{ inputs.receipt }}
         TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
         TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10
       run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        if [[ "$PARALLEL" == true ]]; then
+          test -z "$BASELINE$NATIVE_RECEIPT"
+          python3 -I scripts/ci-parallel.py publish-pr
+          exit 0
+        fi
+        test "$PARALLEL" = false
+        test -z "$NATIVE_JOBS"
         if [[ "$NATIVE_RECEIPT" == impact-v1.* ]]; then
           python3 -I scripts/ci-impact.py check
-        elif [[ "$NATIVE_RECEIPT" == parallel-v2.* ]]; then
-          test -z "$BASELINE"
-          python3 -I scripts/ci-parallel.py check
         else
           test -z "$BASELINE"
           python3 -I scripts/ci-verification.py check

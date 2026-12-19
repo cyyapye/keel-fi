@@ -89,6 +89,7 @@ describe("post-merge preview deployment workflow", () => {
     const hostedJobs: Record<string, string[]> = {
       "ci.yml": [
         "native",
+        "complete",
         "quality",
         "migrations",
         "browser",
@@ -138,6 +139,70 @@ describe("post-merge preview deployment workflow", () => {
       expect(Object.keys(workflow.jobs).sort(), name).toEqual(
         hostedJobs[name]!.sort(),
       );
+      if (name === "ci.yml") {
+        for (const [key, label] of Object.entries({
+          complete: "Complete native pilot gate / Complete native gate",
+          quality: "Quality",
+          migrations: "D1 migration and synthetic seed",
+          browser: "Critical browser flows",
+        })) {
+          // Resolve aliases so changing one consumer cannot bypass a check.
+          const job = workflow.jobs[key];
+          const { steps } = z
+            .object({ steps: z.array(z.unknown()) })
+            .parse(job);
+          const uploads = steps.filter(
+            (step) =>
+              z
+                .object({
+                  uses: z.literal(
+                    "./keel/.github/actions/upload-bounded-artifact",
+                  ),
+                })
+                .safeParse(step).success,
+          );
+          expect(uploads).toMatchObject(
+            key === "complete"
+              ? [
+                  {
+                    if: "needs.secret-scan.outputs.parallel == 'true'",
+                    with: {
+                      kind: "receipt",
+                      path: ".tugling/local/verification/required.json",
+                    },
+                  },
+                ]
+              : [],
+          );
+          expect(job).toMatchObject({
+            name: label,
+            needs: ["secret-scan", "native"],
+            if: "!cancelled() && (needs.secret-scan.result != 'success' || needs.secret-scan.outputs.plan == '')",
+          });
+          expect(steps.slice(0, 3)).toMatchObject([
+            {
+              env: {
+                SCAN_RESULT: "${{ needs.secret-scan.result }}",
+                NATIVE_RESULT: "${{ needs.native.result }}",
+              },
+              run: 'test "$SCAN_RESULT" = success && test "$NATIVE_RESULT" = success',
+            },
+            {
+              uses: "actions/checkout@v5",
+              with: { ref: "${{ github.sha }}", "persist-credentials": false },
+            },
+            {
+              uses: "./keel/.github/actions/verify-native-receipt",
+              with: {
+                parallel: "${{ needs.secret-scan.outputs.parallel == 'true' }}",
+                groups: "${{ needs.native.outputs.groups }}",
+                receipt: "${{ needs.native.outputs.receipt }}",
+                baseline: "${{ needs.native.outputs.baseline }}",
+              },
+            },
+          ]);
+        }
+      }
       if (name === "ci.yml" || name === "post-merge.yml") {
         expect(workflow.jobs["secret-scan"], name).toMatchObject({
           steps: expect.arrayContaining([

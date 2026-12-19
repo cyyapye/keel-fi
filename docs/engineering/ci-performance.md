@@ -170,6 +170,23 @@ still allowed Playwright to round the element edges in separate measurements.
 Capture the full measured dimensions in one document clip and assert stable
 bounds. Keep the original reference, pixel tolerances and rejection of retries.
 
+The
+[run before test pruning](https://github.com/cyyapye/keel-fi/actions/runs/50456509996)
+passed in 237 seconds. The
+[pruned run](https://github.com/cyyapye/keel-fi/actions/runs/50460540439) passed
+in 236 seconds. The changed browser cases took 17.5 aggregate seconds, down from
+25.6. Setup across twelve jobs took 392 runner-seconds, down from 516. Occupied
+time across all PR Checks jobs increased from 1,712 to 1,753 runner-seconds. The
+change in elapsed time is within the variation observed between hosts. All 31
+logged D1 measurements matched. The Overview crop now waits for the upstream
+portfolio snapshot to finish loading before measuring its position.
+
+The latter run spent 36 seconds after the last group finished. On parallel PRs
+the four protected consumers now verify the raw job results concurrently. Each
+requires a complete set of successful jobs and validates all twelve pinned
+proofs before writing its own combined receipt. Only the complete gate retains
+the bounded upload. No earlier attempt can supply a missing job.
+
 For a distributed run, pass the complete attempt log to the case timing decoder.
 Each shard records consecutive ranges in the exact revision's ordered registry.
 The decoder rejects missing and duplicate entries across jobs.
