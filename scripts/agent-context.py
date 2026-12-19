@@ -340,7 +340,7 @@ class Sources:
             )
 
 
-def discover(topic, root=ROOT, *, task=False, description=""):
+def discover(topic, root=ROOT, *, task=False, description="", unrelated=False):
     words = topic.split()
     scopes = (
         list(dict.fromkeys(words))
@@ -350,6 +350,13 @@ def discover(topic, root=ROOT, *, task=False, description=""):
     # A model may suggest a scope, but cannot discard alternatives found locally.
     if description:
         scopes = list(dict.fromkeys([*scopes, *candidates(description)]))
+    if unrelated:
+        if not scopes:
+            print("Unrelated to Keel. No repository discovery or checks required.")
+            return 0
+        print(
+            "The suggested unrelated label conflicts with local routes. Clarify scope before acting."
+        )
     if not scopes or (not task and topic not in OWNERS):
         print("Possible topics:", ", ".join(scopes) or "none")
         print(
@@ -404,7 +411,7 @@ def discover(topic, root=ROOT, *, task=False, description=""):
     print(
         "Runtime/migration publication requires make verify (unfiltered) and exact-revision CI."
     )
-    return 2 if len(scopes) > 1 else 0
+    return 2 if unrelated or len(scopes) > 1 else 0
 
 
 if __name__ == "__main__":

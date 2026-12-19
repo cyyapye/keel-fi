@@ -119,8 +119,7 @@ def classify(server, task, on_usage=None):
 
 def render(route, task, discover):
     if route == "N":
-        print("Unrelated to Keel. No repository discovery or checks required.")
-        return 0
+        return discover(task, task=True, unrelated=True)
     if route == "A":
         print(
             "Ambiguous or overlapping scopes. Clarify the intended change before choosing."

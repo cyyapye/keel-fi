@@ -165,13 +165,19 @@ class AssistedDiscovery(unittest.TestCase):
             renderer.assert_called_once_with("holdings migration", task=True)
 
     def test_single_label_cannot_override_local_ambiguity(self):
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            code = self.client["render"]("M", "holdings migration", discover)
-        self.assertEqual(code, 2)
-        self.assertIn("Which scope", output.getvalue())
-        self.assertIn("InvestmentHoldings.tsx:", output.getvalue())
-        self.assertIn("d1-migration-safety.ts:", output.getvalue())
+        for route in ("M", "N"):
+            with self.subTest(route=route):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    code = self.client["render"](route, "holdings migration", discover)
+                self.assertEqual(code, 2)
+                self.assertIn("Which scope", output.getvalue())
+                self.assertIn("InvestmentHoldings.tsx:", output.getvalue())
+                self.assertIn("d1-migration-safety.ts:", output.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                self.client["render"]("N", "Picnic newsletter", discover), 0
+            )
 
     def test_classifier_requires_a_fresh_read_only_thread(self):
         for changes in (
