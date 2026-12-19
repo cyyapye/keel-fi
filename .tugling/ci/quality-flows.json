@@ -50,7 +50,7 @@
         "owner": "native-command",
         "launch": "The existing isolated Chromium fixture runs as a real tsx child with its unchanged 50-second deadline and 128 KiB output cap. Production collector defaults retain the real scanner and reader.",
         "health": "Zod validates the complete capture; exact request/download counts, one capture/document and the original legal-name/page assertions must pass.",
-        "cleanup": "The child closes Chromium in finally; the native owner enforces the outer deadline and descendant cleanup. This flow completes before either the four-worker UI suite or the remaining PDF probes start."
+        "cleanup": "The child closes Chromium in finally; the native owner enforces the outer deadline and descendant cleanup. This flow completes before the remaining PDF probes or any UI workers sharing this VM start."
       },
       "depends_on": ["pdf-sandbox-build"]
     },
