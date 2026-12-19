@@ -48,6 +48,16 @@ the GitHub workflow inventory check for jobs and schedules.
   `EXPLAIN QUERY PLAN` for correlated full scans. Progressive rendering does not
   excuse an inefficient server read.
 
+## Focused discovery
+
+For owners, tests and cited safeguards, start with
+`python3 -I scripts/agent-context.py TOPIC`. Use `holdings` for investment UI,
+`migration` for D1 schema upgrades or `provider-ingestion` for private holding
+imports. Use `--task "synthetic description"` for tentative matches. Resolve
+ambiguity and stale references against the sources. Apply all matching
+instructions below. The separate `scripts/astra-discovery.py` client consumes
+signed-in model quota and requires explicit permission and synthetic input.
+
 ## Apply guidance by task
 
 - D1 migrations, maintenance, costs, quota admission or recurring producers

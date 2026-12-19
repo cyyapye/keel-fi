@@ -300,8 +300,11 @@ extras requirement before running tests. Both PDF hosts verify the engine and
 extras versions after installation. Playwright checks the resulting system
 dependencies with `install-deps chromium --dry-run`. A missing package fails
 verification. Only PDF hosts provision rootless Docker with a user systemd
-session and delegated cgroup-v2 controllers. Missing prerequisites fail the job.
-The helper never changes a developer or provider runtime registry.
+session and delegated cgroup-v2 controllers. On the dedicated capture VM, Docker
+startup requires the frozen workspace and verified system packages. It can
+overlap the headless Chromium download and dependency check. Both branches must
+succeed before the job exposes the socket to verification. Missing prerequisites
+fail the job. The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -317,7 +320,7 @@ Playwright's clock for synthetic delays after exercising pending states. Real
 browser interactions and screenshot comparisons remain required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v16` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v17` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

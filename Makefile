@@ -178,6 +178,7 @@ endif
 	$(MAKE) build
 
 local-units:
+	python3 -I scripts/test_agent_context.py
 	$(MAKE) pdf-sandbox-refresh-test
 	$(MAKE) ci-storage-test
 	env -u MAKEFLAGS -u MFLAGS python3 -I scripts/pilot_native.py vitest

@@ -9,6 +9,7 @@ import sqlite3
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -171,6 +172,47 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     self.assertEqual(commands[-1], ("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run"))
                 else:
                     self.assertFalse(any("playwright" in cmd for cmd in commands))
+
+        # Neither the browser nor the daemon can admit capture by itself.
+        # A failed package install must keep Docker off.
+        for failure in ("workspace", "packages", "download", "dependencies", "engine", None):
+            started = threading.Event()
+            ready = set()
+
+            def complete(step):
+                if failure == step:
+                    raise RuntimeError(step)
+                ready.add(step)
+
+            def install_tools(*args, env=None):
+                if args[0] == "make":
+                    complete("workspace")
+                elif "install-deps" in args:
+                    self.assertTrue({"download", "packages"} <= ready)
+                    complete("dependencies")
+                else:
+                    self.assertIn("workspace", ready)
+                    if failure != "packages":
+                        self.assertTrue(started.wait(5))
+                    complete("download")
+
+            def engine(*args):
+                self.assertTrue({"packages", "workspace"} <= ready)
+                started.set()
+                complete("engine")
+                return "verified"
+
+            with (self.subTest(failure=failure), patch.object(setup, "run", side_effect=install_tools),
+                  patch.object(setup, "install_system_packages", side_effect=lambda **kwargs: complete("packages")),
+                  patch.object(setup, "prepare_rootless_engine", side_effect=engine)):
+                if failure:
+                    with self.assertRaisesRegex(RuntimeError, failure):
+                        setup.prepare_capture_runtime("synthetic", 1001)
+                    if failure in ("workspace", "packages"):
+                        self.assertFalse(started.is_set())
+                else:
+                    self.assertEqual(setup.prepare_capture_runtime("synthetic", 1001), "verified")
+                    self.assertIn("dependencies", ready)
 
         for changed in ("docker-ce", "docker-ce-rootless-extras"):
             with (self.subTest(changed=changed), patch.object(setup, "rootless_extras", return_value=()),

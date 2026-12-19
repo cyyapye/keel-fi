@@ -234,6 +234,17 @@ share basis. Each profile still has a single writer. Both hosted projects still
 run each applicable case and compare their original canonical screenshots.
 
 The
+[rebalanced run](https://github.com/cyyapye/keel-fi/actions/runs/50534491236)
+finished in 174 seconds and used 1,442 runner-seconds. Recovery fell from 155 to
+103 seconds. The isolated mock job grew from 89 to 104 seconds. All original
+outcomes matched and 14 additional Python tests from main passed. The capture
+host spent 53 seconds in setup and 82 seconds in verification. Its headless
+download can start after workspace installation, its dependency check after
+system installation, and rootless startup after both installations. The receipt
+still requires the download, dependency check, engine validation, live capture
+and isolation proofs.
+
+The
 [first twelve-runner attempt](https://github.com/cyyapye/keel-fi/actions/runs/50452882994)
 failed in 331 seconds. One Overview crop changed height by a pixel and only
 passed on retry. Measure the crop after scrolling and font readiness. Original

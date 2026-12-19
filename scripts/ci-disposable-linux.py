@@ -144,8 +144,8 @@ def subordinate_options(user, uid, subuid, subgid):
     return [part for flag in missing for part in (flag, f"{start}-{start + 65535}")]
 
 
-def run(*argv, contents=None, capture=False):
-    result = subprocess.run(argv, input=contents, text=True, check=True, timeout=600,
+def run(*argv, contents=None, capture=False, env=None):
+    result = subprocess.run(argv, input=contents, text=True, check=True, timeout=600, env=env,
                             stdout=subprocess.PIPE if capture else None)
     return result.stdout.strip() if capture else None
 
@@ -286,27 +286,31 @@ def require_package_index(unit):
     run("sudo", "systemctl", "stop", unit)
 
 
+def install_system_packages(*, rootless, browser, early_index):
+    packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ())
+    if packages:
+        version, extras, sources, unit = package_plan(rootless, prepare=not early_index)
+        if early_index:
+            require_package_index(unit)
+        else:
+            run("sudo", "apt-get", "update", *sources, *UPDATE_OPTIONS)
+        if rootless or not early_index:
+            run("sudo", "apt-get", "install", *sources, *INSTALL_OPTIONS, *packages, *extras)
+        if rootless:
+            for package in ("docker-ce", "docker-ce-rootless-extras"):
+                if run("dpkg-query", "-W", "-f=${Version}", package, capture=True) != version:
+                    raise ValueError("Docker and rootless extras must match the original engine version")
+
+
 def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, early_index=False):
     # One apt transaction overlaps the frozen install and browser download.
     # No Docker service changes until both branches have completed.
     if early_index and not (rootless or browser):
         raise ValueError("No package refresh for workspace-only setup")
     target = ("bootstrap-shell-ci" if shell_only else "bootstrap-ci") if browser else "bootstrap-workspace-ci"
-    packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ())
     with ThreadPoolExecutor(max_workers=1) as worker:
         tools = worker.submit(run, "make", target)
-        if packages:
-            version, extras, sources, unit = package_plan(rootless, prepare=not early_index)
-            if early_index:
-                require_package_index(unit)
-            else:
-                run("sudo", "apt-get", "update", *sources, *UPDATE_OPTIONS)
-            if rootless or not early_index:
-                run("sudo", "apt-get", "install", *sources, *INSTALL_OPTIONS, *packages, *extras)
-            if rootless:
-                for package in ("docker-ce", "docker-ce-rootless-extras"):
-                    if run("dpkg-query", "-W", "-f=${Version}", package, capture=True) != version:
-                        raise ValueError("Docker and rootless extras must match the original engine version")
+        install_system_packages(rootless=rootless, browser=browser, early_index=early_index)
         tools.result()
     if browser:
         run("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run")
@@ -352,6 +356,64 @@ def start_timeout_engine(runtime, uid):
         raise ValueError("Invalid timeout Docker socket")
 
 
+def prepare_rootless_engine(user, uid):
+    if Path(shutil.which("rootlesskit") or "").resolve() != Path("/usr/bin/rootlesskit"):
+        raise ValueError("Use the package-installed rootlesskit AppArmor path")
+    apparmor = json.loads(run("sudo", "aa-status", "--json", capture=True))
+    if not any(name in apparmor.get("profiles", {}) for name in ("rootlesskit", "/usr/bin/rootlesskit")):
+        raise ValueError("The packaged rootlesskit AppArmor allowance is not loaded")
+    options = subordinate_options(user, uid, Path("/etc/subuid").read_text(), Path("/etc/subgid").read_text())
+    if options:
+        run("sudo", "usermod", *options, user)
+    assert_worker_outside_manager("/proc", os.getpid(), uid)
+    delegation = f"/etc/systemd/system/user@{uid}.service.d"
+    run("sudo", "install", "-d", "-m", "0755", delegation)
+    write_system_file(delegation + "/keel-ci.conf", "[Service]\nDelegate=cpu cpuset io memory pids\n")
+    run("sudo", "systemctl", "daemon-reload")
+    run("sudo", "loginctl", "enable-linger", user)
+    run("sudo", "systemctl", "restart", f"user@{uid}.service")
+    runtime = Path(f"/run/user/{uid}")
+    if runtime.stat().st_uid != uid or not (runtime / "bus").is_socket():
+        raise ValueError("A real user systemd session is required")
+    os.environ["XDG_RUNTIME_DIR"] = str(runtime)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime}/bus"
+    run("systemctl", "--user", "start", "dbus.service")
+    control_group = run("systemctl", "show", f"user@{uid}.service", "-p", "ControlGroup", "--value", capture=True)
+    controllers = (Path("/sys/fs/cgroup") / control_group.lstrip("/") / "cgroup.controllers").read_text().split()
+    if not {"cpu", "memory", "pids"}.issubset(controllers):
+        raise ValueError("Required user cgroup controllers are not delegated")
+    disable_rootful_docker()
+    run("dockerd-rootless-setuptool.sh", "check")
+    run("dockerd-rootless-setuptool.sh", "install")
+    run("systemctl", "--user", "start", "docker.service")
+    socket = runtime / "docker.sock"
+    if not socket.is_socket() or socket.stat().st_uid != uid:
+        raise ValueError("Rootless Docker socket is missing or has the wrong owner")
+    return runtime, controllers, socket
+
+
+def prepare_capture_browser(packages, env):
+    # The download only needs the frozen workspace. Playwright's dry-run also
+    # needs the final Ubuntu package set. Keep Docker's environment separate.
+    run("pnpm", "exec", "playwright", "install", "--only-shell", "chromium", env=env)
+    packages.result()
+    run("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run", env=env)
+
+
+def prepare_capture_runtime(user, uid):
+    # Only the dedicated PDF capture VM needs both Chromium and a daemon.
+    # Start Docker after both installs and the engine version checks. Join the
+    # browser before publishing any socket, environment or verification input.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        packages = pool.submit(install_system_packages, rootless=True, browser=True, early_index=True)
+        run("make", "bootstrap-workspace-ci")
+        browser = pool.submit(prepare_capture_browser, packages, os.environ.copy())
+        packages.result()
+        engine = prepare_rootless_engine(user, uid)
+        browser.result()
+        return engine
+
+
 def main(*, tests_only=False, start_index=False, parallel=False):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
@@ -394,40 +456,12 @@ def main(*, tests_only=False, start_index=False, parallel=False):
                 print(f"{NODE_CACHE_VARIABLE}={cache}", file=handle)
         return
     deadlines = os.environ.get("GROUP") == "deadlines"
-    bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines,
-                           early_index=parallel)
-    if Path(shutil.which("rootlesskit") or "").resolve() != Path("/usr/bin/rootlesskit"):
-        raise ValueError("Use the package-installed rootlesskit AppArmor path")
-    apparmor = json.loads(run("sudo", "aa-status", "--json", capture=True))
-    if not any(name in apparmor.get("profiles", {}) for name in ("rootlesskit", "/usr/bin/rootlesskit")):
-        raise ValueError("The packaged rootlesskit AppArmor allowance is not loaded")
-    options = subordinate_options(user, uid, Path("/etc/subuid").read_text(), Path("/etc/subgid").read_text())
-    if options:
-        run("sudo", "usermod", *options, user)
-    assert_worker_outside_manager("/proc", os.getpid(), uid)
-    delegation = f"/etc/systemd/system/user@{uid}.service.d"
-    run("sudo", "install", "-d", "-m", "0755", delegation)
-    write_system_file(delegation + "/keel-ci.conf", "[Service]\nDelegate=cpu cpuset io memory pids\n")
-    run("sudo", "systemctl", "daemon-reload")
-    run("sudo", "loginctl", "enable-linger", user)
-    run("sudo", "systemctl", "restart", f"user@{uid}.service")
-    runtime = Path(f"/run/user/{uid}")
-    if runtime.stat().st_uid != uid or not (runtime / "bus").is_socket():
-        raise ValueError("A real user systemd session is required")
-    os.environ["XDG_RUNTIME_DIR"] = str(runtime)
-    os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime}/bus"
-    run("systemctl", "--user", "start", "dbus.service")
-    control_group = run("systemctl", "show", f"user@{uid}.service", "-p", "ControlGroup", "--value", capture=True)
-    controllers = (Path("/sys/fs/cgroup") / control_group.lstrip("/") / "cgroup.controllers").read_text().split()
-    if not {"cpu", "memory", "pids"}.issubset(controllers):
-        raise ValueError("Required user cgroup controllers are not delegated")
-    disable_rootful_docker()
-    run("dockerd-rootless-setuptool.sh", "check")
-    run("dockerd-rootless-setuptool.sh", "install")
-    run("systemctl", "--user", "start", "docker.service")
-    socket = runtime / "docker.sock"
-    if not socket.is_socket() or socket.stat().st_uid != uid:
-        raise ValueError("Rootless Docker socket is missing or has the wrong owner")
+    if parallel and os.environ.get("GROUP") == "pdf":
+        runtime, controllers, socket = prepare_capture_runtime(user, uid)
+    else:
+        bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines,
+                               early_index=parallel)
+        runtime, controllers, socket = prepare_rootless_engine(user, uid)
     if deadlines:
         start_timeout_engine(runtime, uid)
     os.environ["KEEL_PDF_SANDBOX_SOCKET"] = str(socket)
