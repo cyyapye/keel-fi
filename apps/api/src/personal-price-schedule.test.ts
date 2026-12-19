@@ -16,6 +16,7 @@ import {
 } from "@keel/database/personal-daily-closes";
 import {
   priceWindowKey,
+  completedPriceDate,
   DailyPriceReceiptSchema,
   personalPriceTargetKey,
   DailyPriceCaptureSchema,
@@ -523,9 +524,57 @@ it("admits one preview price refresh per day and continues both approved positio
         ],
       }).success,
     ).toBe(false);
+    const tick = (at: string) => {
+      vi.setSystemTime(new Date(at));
+      return collect(env, "30 0,1 * * 2-6");
+    };
+    const baseline = provider.mock.calls.length;
+    quotes["2026-12-14"] = { "4. close": "66.30" };
+    await tick("2026-12-15T00:30:00Z");
+    expect(provider).toHaveBeenCalledTimes(baseline);
+    await Promise.all([
+      tick("2026-12-15T01:30:00Z"),
+      tick("2026-12-15T01:30:00Z"),
+    ]);
+    expect(receipt("recovery")).toMatchObject({
+      status: "updated",
+      latestSession: "2026-12-14",
+      providerRequests: 4,
+    });
+    day("2026-12-15");
+    await collect();
+    expect(receipt("collect")).toMatchObject({
+      status: "current",
+      providerRequests: 0,
+    });
+    expect(provider).toHaveBeenCalledTimes(baseline + 4);
+    quotes["2026-12-15"] = { "4. close": "67.30" };
+    outage = true;
+    await expect(tick("2026-12-16T01:30:00Z")).rejects.toThrow(
+      "provider_history",
+    );
+    await tick("2026-12-16T01:30:00Z");
+    outage = false;
+    day("2026-12-16");
+    await collect();
+    expect(receipt("collect")).toMatchObject({
+      status: "updated",
+      latestSession: "2026-12-15",
+    });
+    expect(provider).toHaveBeenCalledTimes(baseline + 10);
   } finally {
     vi.unstubAllGlobals();
     vi.useRealTimers();
     fixture.sqlite.close();
+  }
+});
+
+it("admits same-day Massive prices only from 20:15 Eastern, leaving replay closed", () => {
+  for (const time of ["2026-07-08T00:15:00Z", "2026-12-08T01:15:00Z"]) {
+    const at = new Date(time);
+    const date = time.slice(0, 8) + "07";
+    expect(completedPriceDate(new Date(+at - 1), "Massive")(date)).toBe(false);
+    expect(completedPriceDate(at, "Massive")(date)).toBe(true);
+    expect(completedPriceDate(at, "Alpha Vantage")(date)).toBe(false);
   }
 });

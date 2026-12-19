@@ -195,7 +195,9 @@ describe("preview deployment configuration", () => {
           },
         ],
       },
-      triggers: { crons: [PLAID_INVESTMENTS_DAILY_SYNC_CRON] },
+      triggers: {
+        crons: [PLAID_INVESTMENTS_DAILY_SYNC_CRON, "30 0,1 * * 2-6"],
+      },
     });
     expect(webConfig).toMatchObject({
       name: "keel-preview-web",

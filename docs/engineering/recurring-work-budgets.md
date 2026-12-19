@@ -1240,15 +1240,31 @@ startup and at 10:00 UTC. It requests up to 100 daily bars and split history,
 with a 1.2-second pause and at most one 30–50 second randomized burst retry. The
 maximum is three requests per local profile per UTC day.
 
-The personal Preview API Worker's 13:00 UTC cron uses Massive Stocks Basic. The
-Worker requests the dated ticker identity, then the unadjusted regular session
-close, then splits and a bounded unadjusted daily-bar history. The identity must
-match the reviewed issuer, ticker, US exchange and USD common stock. The dated
-close is recorded before the split check. An empty listing also needs its
-first-session close, which costs one additional request when the dates differ.
-The ceiling is four requests and 48 seconds of provider time per pull, each
-limited to 12 seconds and 96 KiB. HTTP errors, including 429, spend the slot
-with no provider retry. Split coverage must connect the new session to the
+The Preview API Worker targets 20:30 Eastern on trading days, 15 minutes after
+[Massive Stocks Basic publication](https://massive.com/knowledge-base/article/on-the-free-basic-plan-when-can-i-pull-the-previous-trading-days-data).
+The UTC trigger `30 0,1 * * 2-6` covers both offsets. Only the tick scheduled
+for 20:30 Eastern on an exchange session proceeds. The other returns before
+storage or network work. The daily 13:00 UTC trigger checks the previous session
+and catches up after a missed or failed evening run. Both compare the verified
+D1 head, so a pending observation still needs verification.
+
+At most two extra Worker invocations per UTC day use the existing evening
+recovery slot, shared with operators. Across both slots the uncontested idle or
+outage path costs at most four R2 heads, six conditional puts and two indexed D1
+target lookups. Current heads cost zero provider calls and zero D1 writes.
+Outages after observation can still record up to two observations. A useful day
+normally needs one ingestion. Two admitted attempts can each incur the ingestion
+costs below, within the existing two-slot maximum. There are no new queues,
+browser checks, retries or deployment jobs.
+
+The Worker requests the dated ticker identity, then the unadjusted regular
+session close, then splits and a bounded unadjusted daily-bar history. The
+identity must match the reviewed issuer, ticker, US exchange and USD common
+stock. The dated close is recorded before the split check. An empty listing also
+needs its first-session close, which costs one additional request when the dates
+differ. The ceiling is five requests and 60 seconds of provider time per pull,
+each limited to 12 seconds and 96 KiB. HTTP errors, including 429, spend the
+slot with no provider retry. Split coverage must connect the new session to the
 previously verified share basis within the plan's two-year history. A split or
 coverage gap holds the valuation at the last verified close. Disabled feeds
 spend zero provider calls.
@@ -1293,9 +1309,10 @@ ID, UTC request time and exact expected session. The Worker checks the current
 target, revision and preceding Eastern-date session before admission. These
 values bind the operator's request independently of previous cron receipts. Once
 the Eastern date has rolled over the pull shares the regular cron's slot.
-Between UTC and Eastern midnight it can catch up the preceding session once in
-`personal-market/massive-daily-recovery`. The regular slot remains available for
-the newer session the following morning. Each spent or uncertain slot is final.
+Between UTC and Eastern midnight it can catch up the preceding session if the
+evening cron has not already claimed `personal-market/massive-daily-recovery`.
+The regular slot remains available for the newer session the following morning.
+Each spent or uncertain slot is final.
 
 One queue lookup and one push start the operation. A pull has the same R2,
 provider, duration and D1 budgets as the cron. The queue permits three retries
