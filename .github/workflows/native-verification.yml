@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v12
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v13
 
 defaults:
   run:
@@ -72,6 +72,11 @@ jobs:
           persist-credentials: false
       - name: Assert exact event revision
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Refresh browser package indexes while preparing Node
+        if:
+          contains(fromJSON('["units", "browsers", "positions", "development",
+          "sources", "mocked"]'), env.GROUP)
+        run: python3 -I scripts/ci-disposable-linux.py --start-index
       - uses: actions/checkout@v5
         with:
           repository: cyyapye/tugling
@@ -95,7 +100,7 @@ jobs:
       - name: Prepare locked test dependencies
         if: env.GROUP != 'pdf' && env.GROUP != 'deadlines'
         timeout-minutes: 15
-        run: python3 -I scripts/ci-disposable-linux.py --tests-only
+        run: python3 -I scripts/ci-disposable-linux.py --tests-only --parallel
       - name: Check dedicated CI browser ports before expensive verification
         if:
           contains(fromJSON('["browsers", "positions", "development", "sources",

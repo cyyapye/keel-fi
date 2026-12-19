@@ -180,6 +180,21 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 with self.assertRaisesRegex(ValueError, "engine version"):
                     setup.bootstrap_dependencies(rootless=True)
 
+        # A failed background refresh may have left old indexes on disk.
+        # Installation must neither consume them nor start a second refresh.
+        with patch.object(setup, "run") as install:
+            def reject_index(*args):
+                if args[:2] == ("sudo", "systemd-run") and "--wait" in args:
+                    raise subprocess.CalledProcessError(1, args)
+            install.side_effect = reject_index
+            setup.start_browser_index()
+            with self.assertRaises(subprocess.CalledProcessError):
+                setup.bootstrap_dependencies(early_index=True)
+            self.assertFalse(any("install" in call.args or call.args[:2] == ("sudo", "apt-get")
+                                 for call in install.call_args_list))
+            with self.assertRaisesRegex(ValueError, "dedicated browser"):
+                setup.bootstrap_dependencies(rootless=True, early_index=True)
+
     def test_preserves_subordinate_ranges_and_allocates_only_unused_ids(self):
         self.assertEqual(setup.subordinate_options("runner", 1001, "runner:100000:65536\n", "1001:200000:65536\n"), [])
         self.assertEqual(setup.subordinate_options("runner", 1001, "other:100000:65536\n", "other:165536:65536\n"),

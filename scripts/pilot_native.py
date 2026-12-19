@@ -1133,7 +1133,14 @@ def run_vitest(runner, inventory, *, shard=None):
             elif partitioned:
                 command.extend(f"--exclude={file}" for file in STRICT_VITEST_FILES)
             with provider_day_scratch() as provider_scratch:
-                subprocess.run(["node", "--import", "tsx", "scripts/prepare-d1-cost-seed.ts", seed],
+                prepare = ["node", "--import", "tsx", "scripts/prepare-d1-cost-seed.ts", seed]
+                if shard == "upgrades":
+                    # Both suites start from their own OLD frontiers. Leave
+                    # KEEL_TEST_D1_SEED pointing at an unsealed directory so
+                    # any new steady-state consumer fails instead of rebuilding.
+                    env.pop("KEEL_TEST_SQLITE_SNAPSHOT_ROOT")
+                    prepare.append("--upgrades")
+                subprocess.run(prepare,
                                cwd=ROOT, check=True, env=env)
                 unavailable_pdf = Path(seed) / "pdf-runtime-unavailable.json"
                 if unavailable_pdf.exists() or unavailable_pdf.is_symlink():

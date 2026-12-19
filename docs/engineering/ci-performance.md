@@ -174,11 +174,19 @@ rootless daemon. The deadline host runs the 30-second caller timeout and
 container per engine. Local and fallback verification keep all probes on one
 daemon.
 
-On the dedicated source host, one Node worker checks the root and API partitions
-while the main thread checks the other compiler contexts. Each owns its parser
-cache and applies the same compiler and ESLint options. The combined report
-rejects duplicate files and missing or repeated contexts. Local verification and
-scoped hosts retain the serial path.
+The
+[parallel compiler trial](https://github.com/cyyapye/keel-fi/actions/runs/50523201840)
+ran the root and API checks in a second Node worker. All nine contexts and 746
+lint files passed. Source verification took 110.5 seconds, up from 106.1 in the
+[preceding ready run](https://github.com/cyyapye/keel-fi/actions/runs/50521195818).
+The concurrent CLI replay went from 49.1 to 75.9 seconds. The trial did not
+establish a hosted gain, so source checks retain a single compiler process.
+
+On the six non-PDF hosts that launch Chromium, the one signed apt index refresh
+starts after revision validation and overlaps Node setup. Installation requires
+a successful refresh. Dedicated populated upgrade tests construct their own OLD
+frontiers. They omit the unrelated steady-state D1 seed and current-schema
+SQLite snapshot. The ordinary unit path still prepares both.
 
 The
 [first twelve-runner attempt](https://github.com/cyyapye/keel-fi/actions/runs/50452882994)

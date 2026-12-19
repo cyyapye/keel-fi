@@ -5,12 +5,6 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import {
-  Worker,
-  isMainThread,
-  parentPort,
-  workerData,
-} from "node:worker_threads";
 
 const rootTypecheck =
   "tsc --noEmit -p tsconfig.json && pnpm -r --filter './apps/**' --filter './packages/**' run typecheck && tsc --noEmit -p e2e/ui-catalogue/tsconfig.json";
@@ -125,28 +119,8 @@ function compilerContexts(cwd) {
   );
 }
 
-// The root program includes scripts and e2e. Its parser cache must never
-// overlap a clearCaches() in one of the separate workspace contexts.
-function checkRoot(cwd) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL(import.meta.url), {
-      workerData: { cwd },
-    });
-    let report;
-    worker.once("error", reject);
-    worker.on("message", (result) => {
-      if (report) reject(new Error("Duplicate root check result"));
-      report = result;
-    });
-    worker.once("exit", (code) => {
-      if (code !== 0 || !report)
-        reject(new Error(`Incomplete root checks (exit ${code})`));
-      else resolve(report);
-    });
-  });
-}
-
-async function lintPartitions(cwd, expected, selection) {
+async function performChecks(cwd) {
+  const expected = compilerContexts(cwd);
   const seen = new Set();
   const programs = new WeakSet();
   const diagnosticOutput = [];
@@ -246,8 +220,6 @@ async function lintPartitions(cwd, expected, selection) {
   const results = [];
   const seenFiles = new Set();
   for (const partition of partitions) {
-    const withRoot = [".", "apps/api"].includes(partition.directory);
-    if (selection !== "all" && (selection === "root") !== withRoot) continue;
     const eslint = new ESLint({
       cwd,
       ignorePatterns: partition.ignorePatterns,
@@ -287,33 +259,6 @@ async function lintPartitions(cwd, expected, selection) {
       parser.clearCaches();
     }
   }
-  return { results, seen, diagnosticOutput, typeDiagnostics };
-}
-
-async function performChecks(cwd, parallel) {
-  const expected = compilerContexts(cwd);
-  const reports = parallel
-    ? await Promise.all([
-        lintPartitions(cwd, expected, "workspaces"),
-        checkRoot(cwd),
-      ])
-    : [await lintPartitions(cwd, expected, "all")];
-  const results = reports.flatMap((report) => report.results);
-  const files = new Set(results.map((result) => result.filePath));
-  const contexts = reports.flatMap((report) => [...report.seen]);
-  const seen = new Set(contexts);
-  if (
-    files.size !== results.length ||
-    seen.size !== contexts.length ||
-    contexts.some((key) => !expected.has(key))
-  ) {
-    throw new Error("Overlapping or foreign lint results");
-  }
-  const diagnosticOutput = reports.flatMap((report) => report.diagnosticOutput);
-  const typeDiagnostics = reports.reduce(
-    (n, report) => n + report.typeDiagnostics,
-    0,
-  );
   const formatter = await new ESLint({ cwd }).loadFormatter("stylish");
   const lintOutput = formatter.format(results);
   let output = lintOutput;
@@ -358,12 +303,12 @@ if (
 )
   throw new Error("Parser reset API differs");
 let running = false;
-export async function check(cwd = process.cwd(), parallel = false) {
+export async function check(cwd = process.cwd()) {
   if (running) throw new Error("Combined checks must run serially");
   running = true;
   try {
     parser.clearCaches();
-    return await performChecks(realpathSync(cwd), parallel);
+    return await performChecks(realpathSync(cwd));
   } catch (error) {
     return {
       status: 1,
@@ -382,23 +327,12 @@ export async function check(cwd = process.cwd(), parallel = false) {
 async function main() {
   if (process.argv.length !== 2)
     throw new Error("Usage: node scripts/lint-typecheck.mjs");
-  const result = await check(
-    process.cwd(),
-    process.env.GITHUB_ACTIONS === "true" && process.env.GROUP === "quality",
-  );
+  const result = await check();
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   process.exitCode = result.status;
 }
 if (
-  !isMainThread &&
-  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
-) {
-  const { cwd } = workerData;
-  parentPort.postMessage(
-    await lintPartitions(cwd, compilerContexts(cwd), "root"),
-  );
-} else if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 )

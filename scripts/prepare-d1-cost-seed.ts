@@ -1,9 +1,16 @@
-import { prepareCostDatabaseSeed } from "./test-support/d1-cost";
-import { preparePopulatedMigrationFixtureStore } from "./test-support/populated-migration";
 const root = process.argv[2];
-if (!root || process.argv.length !== 3)
+const upgrades = process.argv.length === 4 && process.argv[3] === "--upgrades";
+if (!root || (!upgrades && process.argv.length !== 3))
   throw new Error("Pass one owned empty D1 seed directory");
-await prepareCostDatabaseSeed(root);
 const fixtures = process.env.KEEL_TEST_POPULATED_MIGRATION_FIXTURES;
-if (fixtures !== undefined)
+if (upgrades && !fixtures)
+  throw new Error("Missing populated upgrade fixtures");
+if (!upgrades) {
+  const { prepareCostDatabaseSeed } = await import("./test-support/d1-cost");
+  await prepareCostDatabaseSeed(root);
+}
+if (fixtures !== undefined) {
+  const { preparePopulatedMigrationFixtureStore } =
+    await import("./test-support/populated-migration");
   await preparePopulatedMigrationFixtureStore(fixtures);
+}

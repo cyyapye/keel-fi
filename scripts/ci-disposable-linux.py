@@ -238,9 +238,32 @@ def apt_sources(*, docker):
             "-o", "APT::Get::List-Cleanup=false")
 
 
-def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True):
+INDEX_UNIT = "keel-browser-index.service"
+UPDATE_OPTIONS = ("-qq", "-o", "Acquire::Languages=none", "-o", "APT::Update::Error-Mode=any")
+
+
+def start_browser_index():
+    # Only refresh signed indexes. Package installation stays in the original
+    # step, after rootful Docker is masked and its socket checked.
+    run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={INDEX_UNIT}",
+        "--property=Type=oneshot", "--property=RemainAfterExit=yes", "--property=TimeoutStartSec=120",
+        "/usr/bin/apt-get", "update", *apt_sources(docker=False), *UPDATE_OPTIONS)
+
+
+def require_browser_index():
+    # After orders the check behind a pending refresh without starting it
+    # again. Only a successful oneshot remains active. Missing, failing and
+    # timed-out jobs all fail closed, even if apt has old lists on disk.
+    run("sudo", "systemd-run", "--quiet", "--wait", "--collect", f"--property=After={INDEX_UNIT}",
+        "/usr/bin/systemctl", "is-active", "--quiet", INDEX_UNIT)
+    run("sudo", "systemctl", "stop", INDEX_UNIT)
+
+
+def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, early_index=False):
     # One apt transaction overlaps the frozen install and browser download.
     # No Docker service changes until both branches have completed.
+    if early_index and (rootless or not browser):
+        raise ValueError("Only dedicated browser setup can use an early apt refresh")
     target = ("bootstrap-shell-ci" if shell_only else "bootstrap-ci") if browser else "bootstrap-workspace-ci"
     packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ())
     with ThreadPoolExecutor(max_workers=1) as worker:
@@ -252,8 +275,10 @@ def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True):
             packages += extras
         if packages:
             sources = apt_sources(docker=bool(extras))
-            run("sudo", "apt-get", "update", *sources, "-qq", "-o", "Acquire::Languages=none",
-                "-o", "APT::Update::Error-Mode=any")
+            if early_index:
+                require_browser_index()
+            else:
+                run("sudo", "apt-get", "update", *sources, *UPDATE_OPTIONS)
             run("sudo", "apt-get", "install", *sources, "-y", "--no-install-recommends", *packages)
         if rootless:
             for package in ("docker-ce", "docker-ce-rootless-extras"):
@@ -298,7 +323,7 @@ def start_timeout_engine(runtime, uid):
         raise ValueError("Invalid timeout Docker socket")
 
 
-def main(*, tests_only=False):
+def main(*, tests_only=False, start_index=False, parallel=False):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
     require_hosted_vm(os.environ, platform.system(), platform.machine(), release, uid)
@@ -308,6 +333,11 @@ def main(*, tests_only=False):
     if run("stat", "-fc", "%T", "/sys/fs/cgroup", capture=True) != "cgroup2fs":
         raise ValueError("Native setup requires cgroup v2")
     user = run("id", "-un", capture=True)
+    if start_index:
+        if os.environ.get("GROUP") not in ("units", "browsers", "positions", "sources", "development", "mocked"):
+            raise ValueError("Unexpected host for browser dependencies")
+        start_browser_index()
+        return
     if tests_only:
         plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
         group = os.environ.get("GROUP")
@@ -319,6 +349,7 @@ def main(*, tests_only=False):
             # Tooling discovers the full Playwright inventory with --list.
             # Only the Python guard on the units host launches a browser.
             browser=group in browser_hosts or group == "units",
+            early_index=parallel and (group in browser_hosts or group == "units"),
             shell_only=group in ("units", "mocked", "positions", "browsers", "catalogue"))
         if group in plan["UNIT_GROUPS"]:
             cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
@@ -381,4 +412,6 @@ def main(*, tests_only=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--tests-only", action="store_true")
-    main(tests_only=parser.parse_args().tests_only)
+    parser.add_argument("--start-index", action="store_true")
+    parser.add_argument("--parallel", action="store_true")
+    main(**vars(parser.parse_args()))
