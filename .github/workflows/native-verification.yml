@@ -233,7 +233,7 @@ jobs:
     steps: *native-steps
 
   quality:
-    name: Source quality
+    name: Source quality and canonical migration replay
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32

@@ -1187,7 +1187,7 @@ def main():
         plan = load_module("ci-shards")
         expected = ("playwright-prepared" if args.shard in plan.BROWSER_GROUPS else
                     "vitest-main" if args.shard == "units" else "vitest" if args.shard in plan.UNIT_GROUPS else None)
-        seed = args.runner == "migration-seed" and args.shard in (*plan.FAST_SEED, "development")
+        seed = args.runner == "migration-seed" and args.shard in (*plan.FAST_SEED, plan.CLI_SEED)
         if ((args.runner != expected and not seed) or os.environ.get("GROUP") != args.shard
                 or os.environ.get("GITHUB_ACTIONS") != "true" or sys.platform != "linux"
                 or os.environ.get("KEEL_SCREENSHOT_MODE") != "canonical"):

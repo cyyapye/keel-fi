@@ -3,7 +3,7 @@
   "flows": [
     {
       "id": "migration-and-seed",
-      "description": "Replay all migrations and verify canonical synthetic scenario invariants in owned local D1.",
+      "description": "Replay each local D1 migration and the synthetic browser seed on one binding.",
       "argv": [
         "python3",
         "-I",
@@ -22,8 +22,8 @@
       ],
       "runtime": {
         "owner": "native-command",
-        "launch": "The native seed runner resets the default synthetic scenario and replays every migration. After the base synthetic seed closes, it exports an isolated browser copy before applying default-only additions and checking all canonical invariants. It then verifies the browser binding/readback and seals all source inputs and persisted bytes.",
-        "health": "Scenario readback assertions check migrations, seeds and relationships.",
+        "launch": "Run each ordered SQL batch on a fresh local Wrangler binding, close it and verify readback.",
+        "health": "Require a sealed seed and matching schema and rows from the separate full CLI replay.",
         "cleanup": "Wrangler exits; disposable synthetic state remains under ignored .keel-local."
       },
       "depends_on": []

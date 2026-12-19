@@ -107,13 +107,13 @@ source history a source screenshot differed by one pixel in height. The Watch
 example also missed a simulated save error. Keep the two source projects on one
 profile and assert the failure control is armed before testing the error.
 
-Three production browser hosts spent 45–65 seconds each on the CLI replay. They
-now reuse a local Wrangler binding for the ordered migration batches. The
-independent development host retains the full CLI replay and scenario
-assertions. Each host still gets a fresh D1 database. Compare their schema, rows
-and migration order in the combined receipt and all downstream checks. Only the
-mock host builds all workspaces. The three other production hosts build their
-own web assets and verify the same entry budget.
+Three production browser hosts spent 45–65 seconds each on the CLI replay. All
+stateful browser hosts now reuse a local Wrangler binding for the ordered
+migration batches. The independent source host retains the full CLI replay and
+scenario assertions. Each host still gets a fresh D1 database. Compare their
+schema, rows and migration order in the combined receipt and all downstream
+checks. Only the mock host builds all workspaces. The three other production
+hosts build their own web assets and verify the same entry budget.
 
 The
 [first green twelve-runner run](https://github.com/cyyapye/keel-fi/actions/runs/50454572311)
@@ -125,6 +125,16 @@ profiles on the same host, with desktop and mobile history preserved within each
 profile. The two D1 suites using populated migration fixtures now share one
 store per run. Generate the 12- and 24-capture histories independently and join
 both generators before cleanup or publication.
+
+The
+[next complete run](https://github.com/cyyapye/keel-fi/actions/runs/50455297468)
+took 270 seconds and occupied 1,816 runner-seconds. The source and distribution
+tests fell to 74.0 seconds. The two D1 jobs used 191.1 seconds of combined
+execution time, down from 233.8. All 31 logged migration and public-source
+measurements matched. The longest path shifted to development, with 51.6 seconds
+of CLI replay before 103.6 seconds of browser work. The CLI replay now runs
+alongside source checks and each consumer verifies its twelve proofs on three
+workers. These observations include machine variability.
 
 For a distributed run, pass the complete attempt log to the case timing decoder.
 Each shard records consecutive ranges in the exact revision's ordered registry.

@@ -41,7 +41,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "e5b325e81b928a9b416883e3132e0f07a9298390a408c198ca580a7dfd851031"
+PARTITION = "7600a28641fbdec0d730c2c6b795e8e91a711daab22d587a2a803150ba3df3f5"
 
 
 def require(condition, reason):

@@ -2,6 +2,7 @@
 """Run and independently verify disjoint required Tugling groups on separate VMs."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 import json
 import os
@@ -10,6 +11,7 @@ import re
 import runpy
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PILOT = runpy.run_path(str(ROOT / "scripts/tugling-pilot.py"))
@@ -27,7 +29,7 @@ GROUPS = {
     **{name: (*BROWSER_SETUP, BROWSER) for name in BROWSER_GROUPS},
     "mocked": ("build-and-entry-budget", BROWSER),
     "development": ("migration-and-seed", "browser-fixture-preparation", BROWSER),
-    "quality": ("source-quality",),
+    "quality": ("source-quality", "migration-and-seed"),
     "pdf": ("compose-configuration", "pdf-sandbox-build", "provider-document-runtime", "pdf-isolation"),
     "deadlines": ("pdf-isolation",),
 }
@@ -127,6 +129,7 @@ def check_maps(sync=False):
             and set(assigned) == set(expected) and all(
                 assigned.count(name) == (len(UNIT_GROUPS) if name == UNIT else
                                          len(BROWSER_GROUPS) if name == BROWSER else
+                                         len(SHARDS["FAST_SEED"]) + 1 if name == "migration-and-seed" else
                                          len(BROWSER_GROUPS) - 1 if name in BROWSER_SETUP else
                                          2 if name == "pdf-isolation" else 1)
                 for name in expected), "incomplete native partition")
@@ -166,14 +169,34 @@ def command(helper, source, group, mode, receipt=None):
     return args
 
 
-def check_group(helper, source, group, evidence):
+def check_group(helper, source, group, evidence, directory=None):
     # Always re-run the original pinned required checker on the recipient VM.
-    TRANSPORT["write_receipt"](evidence)
-    args = command(helper, source, group, "evidence", TRANSPORT["RECEIPT"])
+    if directory is None:
+        TRANSPORT["write_receipt"](evidence)
+        relative = TRANSPORT["RECEIPT"]
+    else:
+        path = directory / f"{group}.json"
+        with path.open("x") as stream:
+            json.dump(evidence, stream, allow_nan=False)
+        relative = path.relative_to(ROOT).as_posix()
+    args = command(helper, source, group, "evidence", relative)
     report = json.loads(subprocess.check_output(args, cwd=ROOT))
     proof = report["flow_verification"]
     require(report["status"] == "PASS" and proof["state"] == "REQUIRED_PASS"
             and proof["evidence"] == evidence, "invalid required group receipt")
+
+
+def check_groups(helper, source, groups):
+    # Each checker reads one private input. Join every child before removing
+    # the inputs, including when a subprocess rejects its proof.
+    parent = (ROOT / TRANSPORT["RECEIPT"]).parent
+    require(parent.resolve() == parent, "unsafe receipt directory")
+    parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory(dir=parent, prefix="checks-") as directory:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            pending = [pool.submit(check_group, helper, source, g, groups[g], Path(directory)) for g in GROUPS]
+            for task in pending:
+                task.result()
 
 
 def verify_window(groups, master):
@@ -202,11 +225,12 @@ def verify_window(groups, master):
 
 
 def verify_databases(receipts):
-    seeds = {"development", *SHARDS["FAST_SEED"]}
-    require("development" not in SHARDS["FAST_SEED"] and seeds == {
+    canonical = SHARDS["CLI_SEED"]
+    seeds = {canonical, *SHARDS["FAST_SEED"]}
+    require(canonical == "quality" and set(SHARDS["FAST_SEED"]) == set(BROWSER_GROUPS) - {"mocked"} and seeds == {
         group for group, flows in GROUPS.items() if "migration-and-seed" in flows
     }, "missing canonical migration owner")
-    reference = receipts["development"].get("database")
+    reference = receipts[canonical].get("database")
     require(isinstance(reference, str) and re.fullmatch(r"[0-9a-f]{64}", reference)
             and all(receipts[group].get("database") == reference for group in seeds),
             "browser databases disagree with the canonical CLI replay")
@@ -255,8 +279,7 @@ def main():
         receipts = TRANSPORT["decode_receipt"](receipt[len(PREFIX):])
     groups = {name: data["evidence"] for name, data in receipts.items()}
     verify_databases(receipts)
-    for name in GROUPS:
-        check_group(helper, source, name, groups[name])
+    check_groups(helper, source, groups)
     elapsed = verify_window(groups, master)
     if mode == "publish":
         TRANSPORT["write_receipt"](receipts)

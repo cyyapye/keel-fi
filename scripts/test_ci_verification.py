@@ -195,6 +195,24 @@ class ImpactTests(unittest.TestCase):
                   for name, ids in parallel["GROUPS"].items()}
         check = parallel["verify_window"]
         self.assertEqual(check(groups, master), 60)
+        # Concurrent rechecks must never overwrite another group's input or
+        # turn an individual rejection into a combined success.
+        seen = {}
+        def inspect(args, *, cwd):
+            name = Path(args[args.index("--config") + 1]).stem
+            path = cwd / args[-1]
+            seen[name] = path
+            data = json.loads(path.read_bytes())
+            self.assertEqual(data, groups[name])
+            return json.dumps({"status": "PASS", "flow_verification": {
+                "state": "REQUIRED_PASS" if name != "quality" else "REQUIRED_FAIL", "evidence": data,
+            }})
+        with patch.object(subprocess, "check_output", side_effect=inspect):
+            with self.assertRaisesRegex(ValueError, "invalid required group"):
+                parallel["check_groups"]("helper", "source", groups)
+        self.assertEqual(set(seen), set(groups))
+        self.assertEqual(len(set(seen.values())), len(groups))
+        self.assertFalse(any(path.exists() for path in seen.values()))
         for field, value in (("finished_at", "2026-02-01T00:15:01+00:00"),
                              ("results", groups["browsers"]["results"][:-1]),
                              ("requested_flows", groups["units"]["requested_flows"])):
@@ -235,7 +253,7 @@ class ImpactTests(unittest.TestCase):
                     INSERT INTO sample VALUES('original');
                 """)
                 digest = native["browser_database_digest"]
-                receipts = {name: {"database": digest(root)} for name in (*plan["FAST_SEED"], "development")}
+                receipts = {name: {"database": digest(root)} for name in (*plan["FAST_SEED"], "quality")}
                 connection.executescript("UPDATE d1_migrations SET applied_at = 'later';")
                 receipts["browsers"]["database"] = digest(root)
                 parallel["verify_databases"](receipts)

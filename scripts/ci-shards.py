@@ -13,7 +13,8 @@ BROWSER_GROUPS = {
     "sources": {"stateful-source": None, "stateful-carry": None},
     "mocked": {"mocked": None, "mocked-development": None},
 }
-FAST_SEED = ("browsers", "positions", "sources")
+FAST_SEED = ("browsers", "positions", "sources", "development")
+CLI_SEED = "quality"
 GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, "quality", "pdf", "deadlines")
 
 

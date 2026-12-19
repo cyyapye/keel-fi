@@ -82,28 +82,28 @@ retain desktop and mobile on the same profile to preserve the synthetic account
 history. Distribution tests have a separate database on the same host. Each
 worker has its own ports and mutable state. The mock host builds all workspaces
 and its servers reject database access. Other production hosts build the web
-workspace and check the entry budget. Development uses Vite and runs the
-complete Wrangler CLI migration and scenario verification. Three other hosts
-replay the migrations in order on a single fresh local Wrangler binding per
-host. All four verify the closed fixture using Wrangler. The gate and each
-receipt consumer require identical schema and row digests, ignoring only the
-migration clock and whitespace in Wrangler's bookkeeping DDL. One host runs
-source checks. Two run PDF verification, each with a separate rootless daemon
-and one-container limit. The timeout and orphan watchdog use a fresh daily build
-of the probe target. The other host retains the image build, Compose, live
-capture, scanner, reader, other kernel probes and caller races. Both proofs are
-mandatory. The early routing decision can only request complete coverage.
-Changes that might qualify for a smaller scope still need independent admission.
-A missing baseline falls back to a complete single-VM run.
+workspace and check the entry budget. Development uses Vite. The source host
+runs the complete Wrangler CLI migration and scenario verification alongside
+source checks. All four stateful browser hosts replay the migrations in order on
+a single fresh local Wrangler binding per host. All five verify the closed
+fixture using Wrangler. The gate and each receipt consumer require identical
+schema and row digests, ignoring only the migration clock and whitespace in
+Wrangler's bookkeeping DDL. Two hosts run PDF verification, each with a separate
+rootless daemon and one-container limit. The timeout and orphan watchdog use a
+fresh daily build of the probe target. The other host retains the image build,
+Compose, live capture, scanner, reader, other kernel probes and caller races.
+Both proofs are mandatory. The early routing decision can only request complete
+coverage. Changes that might qualify for a smaller scope still need independent
+admission. A missing baseline falls back to a complete single-VM run.
 
 Each VM runs the pinned Tugling checker with a distinct committed configuration.
 [The verifier](../../scripts/ci-parallel.py) compares every command and
 dependency with the master plan and the
 [case owners](../../scripts/ci-shards.py). The complete gate and each named PR
-check revalidate all twelve receipts. A missing or failed job, another revision
-or attempt, a combined browser span over 300 seconds or a native span over 900
-seconds blocks release. The standalone pilot retains all single-VM barriers and
-complete inventory checks.
+check revalidate all twelve receipts on private input files, up to three at a
+time. A missing or failed job, another revision or attempt, a combined browser
+span over 300 seconds or a native span over 900 seconds blocks release. The
+standalone pilot retains all single-VM barriers and complete inventory checks.
 
 After a reviewed verification map change, regenerate the committed group plans
 with `python3 -I scripts/ci-parallel.py sync` followed by
