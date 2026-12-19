@@ -81,6 +81,21 @@ upgrade records matched exactly, including row counts and preservation evidence.
 Test-only Vite preview also serves built assets and the catalogue without
 repeated loopback compression. The deployed build is unchanged.
 
+### Parallel hosted execution
+
+The [full gate](../../.github/workflows/README.md#full-native-execution) splits
+the existing eleven commands across three hosts. The unit and browser checks can
+now overlap on separate VMs. The source and PDF host still proves actual
+Chromium extraction and kernel isolation. Independent starts avoid copying a
+database, build or browser profile between runners. Every group has its own
+required receipt from the original pinned checker. The final measurement
+includes startup, grouping and validation overhead. Compare complete workflows
+at matching coverage and count the extra runner time separately.
+
+For a parallel run, use the unit job log with `--suite python --suite vitest`
+and the browser job log with `--suite playwright` when decoding case timings
+below. Use the same exact checkout SHA and workflow attempt for both.
+
 ### Hosted limits and next measurements
 
 Before these changes,

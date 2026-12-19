@@ -67,6 +67,7 @@
         "scripts/tugling-pilot.py",
         "scripts/ci-verification.py",
         "scripts/ci-impact.py",
+        "scripts/ci-parallel.py",
         "scripts/test_ci_verification.py",
         "scripts/ci-draft-plan.py",
         "scripts/ci-draft-checks.py",

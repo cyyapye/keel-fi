@@ -61,7 +61,7 @@ reconstructs the selected scope from the checkout and event, checks the
 independent base attempt and compares revision, tree, current run, attempt, case
 identities and deadlines. A branch update requires fresh execution. A failed
 scoped check fails the job. It never promotes draft feedback or manufactures a
-complete native receipt. No new cache, job or artifact class is introduced.
+complete native receipt.
 
 ### Full native execution
 
@@ -73,9 +73,28 @@ copies, server/browser startup, tests, reporting and teardown. The optional
 isolated browser timing step has the same five-minute cap and rejects a late
 successful completion.
 
-Browser execution waits for source checks and unit/D1 verification to finish so
-these heavy phases do not compete for the runner's memory and CPU. All remain
-required within the complete gate's 900-second active budget.
+When the full suite is required, GitHub can start three disposable Ubuntu VMs
+after secret scanning. One owns preflight, Python, units and D1 costs. One owns
+source checks, Compose and the entire rootless PDF lifecycle. One builds the
+workspaces, replays migrations, seals the synthetic seed and runs the canonical
+browsers. The early routing decision can only request complete coverage. Changes
+that might qualify for a smaller scope still need independent admission. A
+missing baseline falls back to a complete single-VM run.
+
+Each VM runs the unchanged pinned Tugling required checker on its assigned
+commands. [The verifier](../../scripts/ci-parallel.py) checks the group plans
+against the full map, including exact membership, command lines, limits and data
+dependencies. Only contention constraints between separate machines are removed.
+The complete gate and each named PR check validate all three full group receipts
+for the current project, revision, workflow and attempt. Missing or failed jobs,
+mixed attempts and a span over 900 seconds from the earliest start through the
+latest finish fail verification. The single-VM pilot keeps the source and unit
+barriers before browser startup.
+
+After a reviewed verification map change, regenerate the committed group plans
+with `python3 -I scripts/ci-parallel.py sync` followed by
+`node_modules/.bin/prettier --write .tugling/ci`. Check each diff before
+committing. A new flow or dependency between machines requires explicit review.
 
 The standard public runner passed the complete workload before removal of the
 private CI bridge. The limits are 900 seconds for the native gate, 600 seconds
@@ -192,14 +211,15 @@ Verification and protected deployment run in separate jobs and separate VMs.
 Native verification receives no preview secrets.
 
 `scripts/ci-disposable-linux.py` prepares only the native verification and
-manual pilot VMs. It rejects other runner environments, operating systems,
-architectures, and root execution before provisioning. It runs
-`make bootstrap-ci` alongside the first apt index refresh. Both must succeed
-before any system package installation. It installs Chromium system
-dependencies, starts a user systemd session with delegated cgroup-v2
-controllers, and prepares rootless Docker. It masks the preinstalled rootful
-daemon and refuses a remaining rootful socket. Missing prerequisites fail the
-job. The helper never changes a developer or provider runtime registry.
+manual pilot VMs. The test-only mode masks the rootful daemon and installs the
+locked workspace and Chromium without provisioning a PDF runtime. It rejects
+other runner environments, operating systems, architectures, and root execution
+before provisioning. It runs `make bootstrap-ci` alongside the first apt index
+refresh. Both must succeed before any system package installation. It installs
+Chromium system dependencies, starts a user systemd session with delegated
+cgroup-v2 controllers, and prepares rootless Docker. It masks the preinstalled
+rootful daemon and refuses a remaining rootful socket. Missing prerequisites
+fail the job. The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns

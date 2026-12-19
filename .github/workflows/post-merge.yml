@@ -17,9 +17,13 @@ jobs:
       - secret-scan
       - tugling-contract
     uses: ./.github/workflows/native-verification.yml
+    with:
+      parallel: ${{ needs.secret-scan.outputs.parallel == 'true' }}
 
   secret-scan:
     name: Secret scan
+    outputs:
+      parallel: ${{ steps.partition.outputs.parallel }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -33,6 +37,21 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
           HOME: ${{ runner.workspace }}
+      - name: Schedule independent runners for complete verification
+        id: partition
+        env:
+          BASE_SHA:
+            ${{ github.event.pull_request.base.sha || github.event.before }}
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v8
+        run: |
+          set -euo pipefail
+          if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
+             git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- \
+               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py; then
+            python3 -I scripts/ci-impact.py partition
+          else
+            echo 'parallel=true' >> "$GITHUB_OUTPUT"
+          fi
 
   tugling-contract:
     name: Tugling project contract

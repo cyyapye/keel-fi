@@ -41,7 +41,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "669614a7705173e4e0e00924fa36c7df0055cdbba984902d4b46aa1f03bfed71"
+PARTITION = "d4adb4d1662a1048649f8fa860bb9229fb16c36eb52f221424df3027b1bbbade"
 
 
 def require(condition, reason):
@@ -312,8 +312,20 @@ def execute(plan):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("select", "run", "check"))
+    parser.add_argument("mode", choices=("partition", "select", "run", "check"))
     args = parser.parse_args()
+    if args.mode == "partition":
+        # This early hint only authorizes MORE work. Native admission still
+        # independently requires a verified baseline before narrowing scope.
+        try:
+            context(os.environ)
+            parallel = False
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError,
+                RecursionError, subprocess.SubprocessError):
+            parallel = True
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("parallel=" + str(parallel).lower(), file=output)
+        return
     if args.mode == "select":
         profile, baseline = select(os.environ)
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:

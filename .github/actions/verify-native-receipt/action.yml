@@ -31,6 +31,9 @@ runs:
       run: |
         if [[ "$NATIVE_RECEIPT" == impact-v1.* ]]; then
           python3 -I scripts/ci-impact.py check
+        elif [[ "$NATIVE_RECEIPT" == parallel-v1.* ]]; then
+          test -z "$BASELINE"
+          python3 -I scripts/ci-parallel.py check
         else
           test -z "$BASELINE"
           python3 -I scripts/ci-verification.py check

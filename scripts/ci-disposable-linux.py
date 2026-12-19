@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import argparse
 import errno
 import json
 import os
@@ -195,7 +196,21 @@ def bootstrap_dependencies():
         tools.result()
 
 
-def main():
+def disable_rootful_docker():
+    services = ("docker.service", "docker.socket", "containerd.service")
+    run("sudo", "systemctl", "mask", "--now", *services)
+    for service in services:
+        if run("systemctl", "show", service, "-p", "ActiveState", "--value", capture=True) != "inactive":
+            raise ValueError("A rootful container service remains active")
+        if run("systemctl", "show", service, "-p", "UnitFileState", "--value", capture=True) != "masked":
+            raise ValueError("A rootful container service is not masked")
+    if closed_rootful_socket("/run/docker.sock", 0):
+        run("sudo", "rm", "--", "/run/docker.sock")
+    if os.path.lexists("/run/docker.sock"):
+        raise ValueError("Rootful Docker socket remains available")
+
+
+def main(*, tests_only=False):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
     require_hosted_vm(os.environ, platform.system(), platform.machine(), release, uid)
@@ -205,6 +220,17 @@ def main():
     if run("stat", "-fc", "%T", "/sys/fs/cgroup", capture=True) != "cgroup2fs":
         raise ValueError("Native setup requires cgroup v2")
     user = run("id", "-un", capture=True)
+    if tests_only:
+        # Only the PDF and Compose owner provisions a rootless engine.
+        # No test process on these hosts may use the preinstalled daemon.
+        disable_rootful_docker()
+        run("make", "bootstrap-ci")
+        run("pnpm", "exec", "playwright", "install-deps", "chromium")
+        if os.environ.get("GROUP") == "units":
+            cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
+            with environment_file.open("a") as handle:
+                print(f"{NODE_CACHE_VARIABLE}={cache}", file=handle)
+        return
     bootstrap_dependencies()
     run("sudo", "apt-get", "install", "-y", "--no-install-recommends",
         "uidmap", "dbus-user-session", "slirp4netns", "apparmor")
@@ -249,17 +275,7 @@ def main():
     controllers = (Path("/sys/fs/cgroup") / control_group.lstrip("/") / "cgroup.controllers").read_text().split()
     if not {"cpu", "memory", "pids"}.issubset(controllers):
         raise ValueError("Required user cgroup controllers are not delegated")
-    services = ("docker.service", "docker.socket", "containerd.service")
-    run("sudo", "systemctl", "mask", "--now", *services)
-    for service in services:
-        if run("systemctl", "show", service, "-p", "ActiveState", "--value", capture=True) != "inactive":
-            raise ValueError("A rootful container service remains active")
-        if run("systemctl", "show", service, "-p", "UnitFileState", "--value", capture=True) != "masked":
-            raise ValueError("A rootful container service is not masked")
-    if closed_rootful_socket("/run/docker.sock", 0):
-        run("sudo", "rm", "--", "/run/docker.sock")
-    if os.path.lexists("/run/docker.sock"):
-        raise ValueError("Rootful Docker socket remains available")
+    disable_rootful_docker()
     run("dockerd-rootless-setuptool.sh", "check")
     run("dockerd-rootless-setuptool.sh", "install")
     run("systemctl", "--user", "start", "docker.service")
@@ -285,4 +301,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tests-only", action="store_true")
+    main(tests_only=parser.parse_args().tests_only)

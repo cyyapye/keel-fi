@@ -133,8 +133,9 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.subTest(system=system, machine=machine, version=version, uid=uid), self.assertRaises(ValueError):
                 setup.require_hosted_vm(environment, system, machine, {**release, "VERSION_ID": version}, uid)
         with patch.dict(os.environ, {}, clear=True), patch.object(setup, "run") as provision:
-            with self.assertRaises(ValueError):
-                setup.main()
+            for tests_only in (False, True):
+                with self.assertRaises(ValueError):
+                    setup.main(tests_only=tests_only)
             provision.assert_not_called()
         # A successful package-index refresh cannot hide a failed browser
         # download, and a successful workspace install cannot hide stale apt.
@@ -181,6 +182,35 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
 
 
 class ImpactTests(unittest.TestCase):
+    def test_parallel_gate_rejects_omissions_new_dependencies_and_combined_overruns(self):
+        parallel = runpy.run_path(str(Path(__file__).with_name("ci-parallel.py")))
+        config = parallel["check_maps"]()
+        mapping = json.loads((ci.ROOT / config["project"]["verification"]).read_bytes())
+        master = dict(verification=mapping, verification_budget_seconds=900)
+        groups = {name: dict(requested_flows=list(ids),
+                             results=[dict(id=f, duration_seconds=10) for f in ids],
+                             started_at="2026-02-01T00:00:00+00:00", finished_at="2026-02-01T00:01:00+00:00")
+                  for name, ids in parallel["GROUPS"].items()}
+        check = parallel["verify_window"]
+        self.assertEqual(check(groups, master), 60)
+        for field, value in (("finished_at", "2026-02-01T00:15:01+00:00"),
+                             ("results", groups["browsers"]["results"][:-1]),
+                             ("requested_flows", groups["units"]["requested_flows"])):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check({**groups, "browsers": {**groups["browsers"], field: value}}, master)
+        with self.assertRaisesRegex(ValueError, "missing"):
+            check({"units": groups["units"]}, master)
+        groups["browsers"]["results"][-1]["duration_seconds"] = 300.1
+        with self.assertRaisesRegex(ValueError, "deadline"):
+            check(groups, master)
+        next(f for f in mapping["flows"] if f["id"] == "browser-workflows")["depends_on"].append("pdf-isolation")
+        with self.assertRaisesRegex(ValueError, "cross-VM"):
+            parallel["projection"](config, mapping, "browsers")
+        diagnostics = runpy.run_path(str(Path(__file__).with_name("ci-diagnostics.py")))
+        for status, limit in diagnostics["LIMITS"].items():
+            total = sum(diagnostics["diagnostic_limit"](status, g) for g in groups)
+            self.assertLessEqual(total + 2 * 65536, limit)
+
     def test_eligibility_requires_a_successful_full_base_and_exact_diff(self):
         base = "a" * 40
         run = dict(id=77, run_attempt=2, head_sha=base, head_branch="main", event="push",

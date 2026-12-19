@@ -97,7 +97,7 @@ describe("post-merge preview deployment workflow", () => {
         "draft-layout",
       ],
       "linux-test-cleanup.yml": ["lifecycle"],
-      "native-verification.yml": ["required"],
+      "native-verification.yml": ["units", "quality", "browsers", "required"],
       "post-merge.yml": [
         "verify",
         "secret-scan",
