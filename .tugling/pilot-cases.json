@@ -1798,7 +1798,8 @@
     "scripts/watchdog-removal.test.ts :: independent watchdog lifecycle proof > rejects an explicit removal failure even if exit has not arrived yet",
     "scripts/watchdog-removal.test.ts :: independent watchdog lifecycle proof > rejects an incomplete response stream without waiting for a timeout",
     "scripts/watchdog-removal.test.ts :: independent watchdog lifecycle proof > rejects mismatched removal status",
-    "scripts/watchdog-removal.test.ts :: independent watchdog lifecycle proof > requires a killed exit, not a successful early return"
+    "scripts/watchdog-removal.test.ts :: independent watchdog lifecycle proof > requires a killed exit, not a successful early return",
+    "scripts/watchdog-removal.test.ts :: independent watchdog lifecycle proof > requires the same live worker before and after killing its attached caller"
   ],
   "playwright": [
     "e2e/agreement-security.visual.spec.ts :: mobile-chromium :: offers a targeted retry for legacy and incomplete checks, and explains a busy source",

@@ -2,7 +2,10 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import type { RequestOptions } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { observeWatchdogLifecycle } from "./test-support/watchdog-removal";
+import {
+  abandonRunningProbe,
+  observeWatchdogLifecycle,
+} from "./test-support/watchdog-removal";
 import { describeSandboxProofFailure } from "./test-support/sandbox-proof-diagnostics";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
@@ -239,6 +242,64 @@ describe("independent watchdog lifecycle proof", () => {
     await expect(run.outcome).resolves.toContain("orphan-exit-registration");
     expect(run.start).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("requires the same live worker before and after killing its attached caller", async () => {
+    const id = "1".repeat(64);
+    const state = {
+      Status: "running",
+      Running: true,
+      Paused: false,
+      Restarting: false,
+      Dead: false,
+      OOMKilled: false,
+      Pid: 42,
+      StartedAt: "2026-01-01T00:00:00Z",
+    };
+    const live = { Id: id, Name: "/synthetic", RestartCount: 0, State: state };
+    async function probe(before: unknown, after: unknown, killed = true) {
+      const order: string[] = [];
+      const inspect = (args: string[]) => {
+        expect(args).toEqual(["inspect", "--type", "container", id]);
+        const record = order.length === 0 ? before : after;
+        order.push("inspect");
+        return Promise.resolve({
+          code: 0,
+          ready: true,
+          output: JSON.stringify([record]),
+        });
+      };
+      const run = abandonRunningProbe(inspect, "synthetic", id, {
+        kill: () => {
+          order.push("kill");
+          return killed;
+        },
+        finished: Promise.resolve(),
+      });
+      const failure = await run.catch(describeSandboxProofFailure);
+      expect(order).toEqual(
+        before === live && killed
+          ? ["inspect", "kill", "inspect"]
+          : ["inspect", "kill"],
+      );
+      return failure;
+    }
+    await expect(probe(live, live)).resolves.toBeUndefined();
+    await expect(probe(null, live)).resolves.toContain("orphan-started");
+    await expect(probe(live, live, false)).resolves.toContain(
+      "orphan-caller-killed",
+    );
+    for (const changed of [
+      { ...live, Id: "2".repeat(64) },
+      { ...live, RestartCount: 1 },
+      { ...live, State: { ...state, Running: false } },
+      { ...live, State: { ...state, Pid: 43 } },
+      { ...live, State: { ...state, StartedAt: "2026-01-01T00:00:01Z" } },
+    ]) {
+      await expect(probe(live, changed)).resolves.toContain(
+        "orphan-survives-caller",
+      );
+    }
   });
 
   it("requires a killed exit, not a successful early return", async () => {

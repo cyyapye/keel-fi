@@ -24,7 +24,10 @@ import {
 import { syntheticAgreementPdf } from "./test-support/legal-documents";
 import { startOrphanProbe } from "./test-support/pdf-orphan-client";
 import { describeSandboxProofFailure } from "./test-support/sandbox-proof-diagnostics";
-import { observeWatchdogLifecycle } from "./test-support/watchdog-removal";
+import {
+  abandonRunningProbe,
+  observeWatchdogLifecycle,
+} from "./test-support/watchdog-removal";
 import { syntheticManyStreamPdf } from "./test-support/scanner-documents";
 
 // The deadline host uses the exact probe target and the same daily build
@@ -415,13 +418,13 @@ async function main() {
           await orphanOwner.creationSettled();
           const inspection = await command(["inspect", orphan]);
           assert.equal(inspection.code, 0, "orphan-inspection-query");
-          assertSandboxContainer(
-            z
-              .array(z.unknown())
-              .length(1)
-              .parse(JSON.parse(inspection.output))[0],
-            probe.image,
-          );
+          const [created] = z
+            .tuple([z.unknown()])
+            .parse(JSON.parse(inspection.output));
+          assertSandboxContainer(created, probe.image);
+          const { Id } = z
+            .object({ Id: z.string().regex(/^[a-f0-9]{64}$/u) })
+            .parse(created);
           const orphanStarted = performance.now();
           const lifecycle = await observeWatchdogLifecycle(
             config.socket,
@@ -432,21 +435,7 @@ async function main() {
                 temporary,
                 orphan,
               );
-              attached.kill();
-              await attached.finished;
-              const alive = await command([
-                "ps",
-                "--filter",
-                `name=^/${orphan}$`,
-                "--format",
-                "{{.State}}",
-              ]);
-              assert.equal(alive.code, 0, "orphan-alive-query");
-              assert.equal(
-                alive.output.trim(),
-                "running",
-                "orphan-survives-caller",
-              );
+              await abandonRunningProbe(command, orphan, Id, attached);
             },
           );
           console.log(
