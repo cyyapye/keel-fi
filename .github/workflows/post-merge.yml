@@ -59,7 +59,9 @@ jobs:
 
   deploy-preview:
     name: Deploy exact SHA to preview
-    if: github.ref == 'refs/heads/main'
+    if:
+      github.ref == 'refs/heads/main' && needs.verify.outputs.delivery !=
+      'unchanged'
     needs:
       - verify
       - secret-scan
@@ -89,7 +91,10 @@ jobs:
           fetch-depth: 1
           ref: ${{ github.sha }}
       - name: Confirm exact main SHA
+        env:
+          DELIVERY: ${{ needs.verify.outputs.delivery }}
         run: |
+          test "$DELIVERY" = deploy
           test "$GITHUB_REF" = "refs/heads/main"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Configure private runner paths
@@ -153,7 +158,7 @@ jobs:
           KEEL_PREVIEW_QUEUE_DLQ: ${{ secrets.KEEL_PREVIEW_QUEUE_DLQ }}
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
           KEEL_PREVIEW_WEB_WORKER: ${{ secrets.KEEL_PREVIEW_WEB_WORKER }}
-        run: pnpm tsx scripts/preview-deployment-config.ts
+        run: node --import tsx scripts/preview-deployment-config.ts
       - name: Export and encrypt D1 before migration
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -191,7 +196,7 @@ jobs:
           cmp --silent \
             "$KEEL_PREVIEW_BACKUP_PLAINTEXT_PATH" \
             "$KEEL_PREVIEW_BACKUP_VERIFY_PATH"
-          pnpm tsx scripts/preview-deployment-evidence.ts backup
+          node --import tsx scripts/preview-deployment-evidence.ts backup
           cleanup_plaintext
           trap - EXIT
       - name: Retain encrypted pre-migration D1 backup
@@ -199,17 +204,17 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
-        run: pnpm tsx scripts/preview-deployment-storage.ts backup
+        run: node --import tsx scripts/preview-deployment-storage.ts backup
       - name: Apply forward-only D1 migrations
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_D1_NAME: ${{ secrets.KEEL_PREVIEW_D1_NAME }}
         run: |
-          pnpm exec wrangler d1 migrations apply "$KEEL_PREVIEW_D1_NAME" \
+          node_modules/.bin/wrangler d1 migrations apply "$KEEL_PREVIEW_D1_NAME" \
             --remote \
             --config apps/api/wrangler.preview.jsonc
-          pnpm exec wrangler d1 migrations list "$KEEL_PREVIEW_D1_NAME" \
+          node_modules/.bin/wrangler d1 migrations list "$KEEL_PREVIEW_D1_NAME" \
             --remote \
             --config apps/api/wrangler.preview.jsonc
       - name: Deploy private API Worker
@@ -242,8 +247,8 @@ jobs:
             rm -f -- "$RUNNER_TEMP/keel-preview-api-secrets.json"
           }
           trap cleanup_api_secrets EXIT
-          pnpm tsx scripts/preview-deployment-config.ts api-secrets
-          pnpm exec wrangler deploy \
+          node --import tsx scripts/preview-deployment-config.ts api-secrets
+          node_modules/.bin/wrangler deploy \
             --config apps/api/wrangler.preview.jsonc \
             --secrets-file "$RUNNER_TEMP/keel-preview-api-secrets.json" \
             --strict \
@@ -258,7 +263,7 @@ jobs:
           WRANGLER_OUTPUT_FILE_PATH: ${{ env.KEEL_WEB_WRANGLER_OUTPUT_PATH }}
         run: |
           pnpm --filter @keel/web build
-          pnpm exec wrangler deploy \
+          node_modules/.bin/wrangler deploy \
             --config apps/web/wrangler.preview.jsonc \
             --strict \
             --tag "$GITHUB_SHA" \
@@ -268,7 +273,7 @@ jobs:
         env:
           KEEL_PREVIEW_API_WORKER: ${{ secrets.KEEL_PREVIEW_API_WORKER }}
           KEEL_PREVIEW_WEB_WORKER: ${{ secrets.KEEL_PREVIEW_WEB_WORKER }}
-        run: pnpm tsx scripts/preview-deployment-evidence.ts versions
+        run: node --import tsx scripts/preview-deployment-evidence.ts versions
       - name: Run protected post-deploy smokes
         env:
           KEEL_API_VERSION_ID: ${{ steps.versions.outputs.api_version_id }}
@@ -279,18 +284,18 @@ jobs:
           KEEL_PREVIEW_DEPLOYMENT_SMOKE_TOKEN:
             ${{ secrets.KEEL_PREVIEW_DEPLOYMENT_SMOKE_TOKEN }}
           KEEL_WEB_VERSION_ID: ${{ steps.versions.outputs.web_version_id }}
-        run: pnpm tsx scripts/preview-deployment-smoke.ts
+        run: node --import tsx scripts/preview-deployment-smoke.ts
       - name: Record exact deployment evidence
         env:
           KEEL_PREVIEW_API_WORKER: ${{ secrets.KEEL_PREVIEW_API_WORKER }}
           KEEL_PREVIEW_WEB_WORKER: ${{ secrets.KEEL_PREVIEW_WEB_WORKER }}
-        run: pnpm tsx scripts/preview-deployment-evidence.ts release
+        run: node --import tsx scripts/preview-deployment-evidence.ts release
       - name: Retain preview release evidence
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
-        run: pnpm tsx scripts/preview-deployment-storage.ts release
+        run: node --import tsx scripts/preview-deployment-storage.ts release
       - name: Remove private runner files
         if: always()
         run: |

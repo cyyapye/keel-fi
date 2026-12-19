@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import errno
 import json
 import os
@@ -185,6 +186,15 @@ def closed_rootful_socket(path, owner_uid):
     raise ValueError("Rootful Docker socket is still accepting connections")
 
 
+def bootstrap_dependencies():
+    # The index download is independent of the locked workspace and browser
+    # downloads. Join both before installing or replacing any system packages.
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        tools = worker.submit(run, "make", "bootstrap-ci")
+        run("sudo", "apt-get", "update", "-qq")
+        tools.result()
+
+
 def main():
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
@@ -195,7 +205,7 @@ def main():
     if run("stat", "-fc", "%T", "/sys/fs/cgroup", capture=True) != "cgroup2fs":
         raise ValueError("Native setup requires cgroup v2")
     user = run("id", "-un", capture=True)
-    run("sudo", "apt-get", "update", "-qq")
+    bootstrap_dependencies()
     run("sudo", "apt-get", "install", "-y", "--no-install-recommends",
         "uidmap", "dbus-user-session", "slirp4netns", "apparmor")
     version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True)

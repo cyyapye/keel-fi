@@ -215,7 +215,13 @@ describe("post-merge preview deployment workflow", () => {
     expect(deployment).toContain(
       'echo "KEEL_API_WRANGLER_OUTPUT_PATH=$RUNNER_TEMP/keel-api-deploy.jsonl"',
     );
-    expect(jobConfiguration).toContain("if: github.ref == 'refs/heads/main'");
+    expect(jobConfiguration.replace(/\s+/gu, " ")).toContain(
+      "if: github.ref == 'refs/heads/main' && needs.verify.outputs.delivery != 'unchanged'",
+    );
+    expect(deployment.indexOf('test "$DELIVERY" = deploy')).toBeGreaterThan(0);
+    expect(deployment.indexOf('test "$DELIVERY" = deploy')).toBeLessThan(
+      deployment.indexOf("secrets."),
+    );
     expect(deployment).not.toContain("KEEL_PAUSE_ARTIFACT_UPLOADS");
     expect(deployment).not.toContain("upload-bounded-artifact");
     expect(deployment).not.toMatch(/db:seed|seed:local|synthetic\.sql/);

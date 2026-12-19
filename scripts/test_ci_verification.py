@@ -19,6 +19,10 @@ setup_spec = importlib.util.spec_from_file_location("ci_disposable", Path(__file
 setup = importlib.util.module_from_spec(setup_spec)
 setup_spec.loader.exec_module(setup)
 
+impact_spec = importlib.util.spec_from_file_location("ci_impact", Path(__file__).with_name("ci-impact.py"))
+impact = importlib.util.module_from_spec(impact_spec)
+impact_spec.loader.exec_module(impact)
+
 
 class DisposableSetupTests(unittest.TestCase):
     def test_hosted_cache_owns_distinct_bounded_phases_without_local_opt_in(self):
@@ -132,6 +136,16 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.assertRaises(ValueError):
                 setup.main()
             provision.assert_not_called()
+        # A successful package-index refresh cannot hide a failed browser
+        # download, and a successful workspace install cannot hide stale apt.
+        for failing in ("make", "sudo"):
+            def fail_one(command, *args):
+                if command == failing:
+                    raise subprocess.CalledProcessError(1, command)
+
+            with self.subTest(failing=failing), patch.object(setup, "run", side_effect=fail_one):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    setup.bootstrap_dependencies()
 
     def test_preserves_subordinate_ranges_and_allocates_only_unused_ids(self):
         self.assertEqual(setup.subordinate_options("runner", 1001, "runner:100000:65536\n", "1001:200000:65536\n"), [])
@@ -164,6 +178,65 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             (proc / "9/status").write_text("PPid:\t10\n")
             with self.assertRaisesRegex(ValueError, "ancestry"):
                 setup.assert_worker_outside_manager(proc, 10, 1001)
+
+
+class ImpactTests(unittest.TestCase):
+    def test_eligibility_requires_a_successful_full_base_and_exact_diff(self):
+        base = "a" * 40
+        run = dict(id=77, run_attempt=2, head_sha=base, head_branch="main", event="push",
+                   path=".github/workflows/post-merge.yml", conclusion="success")
+        step = dict(name="Validate and publish the complete receipt", conclusion="success")
+        job = dict(run_id=77, run_attempt=2, head_sha=base, conclusion="success")
+        native = dict(job, name="Exact merged commit / Complete native gate", steps=[step])
+        deploy = dict(job, name="Deploy exact SHA to preview")
+        for expected, jobs in (
+            ("docs", [native, deploy]),
+            ("full", [native, dict(deploy, conclusion="skipped")]),
+            ("full", [dict(native, steps=[dict(step, conclusion="skipped")]), deploy]),
+            ("full", [dict(native, run_attempt=1), deploy]),
+            ("full", [dict(native, head_sha="b" * 40), deploy]),
+            ("full", []),
+        ):
+            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}]),
+                  patch.object(impact, "context", return_value=dict(profile="docs", base=base))):
+                self.assertEqual(impact.select({})[0], expected)
+        doc = "docs/engineering/ci-performance.md"
+        test = "packages/domain/src/position-value.test.ts"
+        original = dict(vitest=[test + " :: values"], playwright=[], exclusions=[])
+        with patch.object(impact, "registered", return_value=original):
+            self.assertEqual(impact.classify({doc: "M"}, base, "other")[0], "docs")
+            self.assertEqual(impact.classify({doc: "M", test: "M"}, base, "other"), ("tests", [test]))
+            for path in ("packages/database/migrations/0102_change.sql", "apps/api/src/auth.ts",
+                         "scripts/ci-impact.py", "packages/domain/src/position-value.ts", "pnpm-lock.yaml",
+                         "packages/domain/src/unregistered.test.ts"):
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    impact.classify({test: "M", path: "M"}, base, "other")
+
+    def test_scope_cannot_hide_a_missing_case_or_reuse_a_receipt(self):
+        spec = "e2e/overview-links.visual.spec.ts"
+        case = spec + " :: chromium :: overview"
+        old = dict(vitest=[f + " :: synthetic" for f in impact.WEB_CONSUMERS],
+                   playwright=[case], exclusions=[])
+        added = dict(old, playwright=[case, spec + " :: chromium :: new"])
+        changes = {"apps/web/src/App.tsx": "M", spec: "M", impact.REGISTRY: "M"}
+        with patch.object(impact, "partition", return_value=impact.PARTITION):
+            for bad in [dict(old, playwright=[]), dict(old, exclusions=[case]),
+                        dict(old, vitest=old["vitest"] + ["other.ts :: extra"])]:
+                with patch.object(impact, "registered", side_effect=[bad, old]), self.assertRaises(ValueError):
+                    impact.classify(changes, "base", "head")
+            with patch.object(impact, "registered", side_effect=[added, old]):
+                profile, files = impact.classify(changes, "base", "head")
+        self.assertEqual(profile, "web")
+        self.assertIn("scripts/cash-request-d1-cost.test.ts", files)
+        plan = dict(profile=profile, tests=files, revision="b" * 40, attempt="2", run="81")
+        with patch.object(impact, "registered", return_value=added):
+            receipt = dict(impact.manifest(plan, "77/2"), elapsed_ms=400000, browser_ms=300000)
+            impact.validate(receipt, plan, "77/2")
+            for field, changed in (("browser_ms", 300001), ("elapsed_ms", 900001), ("attempt", "1"),
+                                   ("revision", "a" * 40), ("baseline", "77/1"), ("tests", []), ("browser_ids", "omitted"),
+                                   ("profile", "docs"), ("unit_count", 0)):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    impact.validate({**receipt, field: changed}, plan, "77/2")
 
 
 class ReceiptTransportTests(unittest.TestCase):
@@ -232,6 +305,9 @@ class DraftSelectionTests(unittest.TestCase):
         selector = importlib.util.module_from_spec(selector_spec)
         selector_spec.loader.exec_module(selector)
         owner = "packages/database/src/exposures.test.ts"
+        module = "packages/domain/src/position-value.ts"
+        sibling = "packages/domain/src/position-value.test.ts"
+        consumer = "packages/domain/src/position-economics.test.ts"
         doc = "docs/engineering/ci-performance.md"
         stylesheet = "apps/web/src/startup.css"
         shared_stylesheet = "packages/ui/src/styles.css"
@@ -264,6 +340,9 @@ class DraftSelectionTests(unittest.TestCase):
 
             git("init", "-q", "-b", "base")
             change(owner, "original synthetic case")
+            change(module, "original implementation")
+            change(sibling, "original sibling")
+            change(consumer, "original consumer")
             change(doc, "original synthetic notes")
             change(stylesheet, "html { color: black; }")
             change(shared_stylesheet, ".button { color: black; }")
@@ -272,8 +351,9 @@ class DraftSelectionTests(unittest.TestCase):
                 target = root / name
                 target.parent.mkdir(exist_ok=True, parents=True)
                 target.write_bytes(original_png)
-            change(".tugling/pilot-cases.json",
-                   json.dumps({"schema_version": 1, "vitest": [owner + " :: synthetic"]}))
+            change(".tugling/pilot-cases.json", json.dumps({
+                "schema_version": 1, "vitest": [p + " :: synthetic" for p in (owner, sibling, consumer)],
+            }))
             initial = commit()
             git("switch", "-qc", "topic")
             change(doc, "updated notes")
@@ -299,6 +379,53 @@ class DraftSelectionTests(unittest.TestCase):
             previous = os.getcwd()
             try:
                 os.chdir(root)
+                # Staged test and unstaged implementation changes need their union.
+                change(sibling, "edited sibling")
+                git("add", sibling)
+                self.assertEqual(selector.local_plan(base)["test_files"], [sibling])
+                change(module, "edited implementation")
+                local = selector.local_plan(base)
+                self.assertEqual((local["profile"], local["test_files"]), ("modules", [consumer, sibling]))
+                change(sibling, "original sibling")
+                self.assertEqual(selector.local_plan(base)["profile"], "full")
+                change(sibling, "edited sibling")
+                change(module, "edited again")
+                self.assertNotEqual(local["input_digest"], selector.local_plan(base)["input_digest"])
+                change("unregistered.ts", "new dependency")
+                self.assertEqual(selector.local_plan(base)["profile"], "full")
+                feedback = selector.feedback_plan(base)
+                self.assertEqual(feedback["test_files"], [sibling])
+                self.assertEqual(feedback["unmatched"], ["unregistered.ts"])
+                self.assertNotIn(feedback["profile"], checks["PROFILES"])
+                (root / "unregistered.ts").unlink()
+                git("restore", "--source=HEAD", "--staged", "--worktree", sibling, module)
+                change(module, "changed on a branch")
+                module_head = commit()
+                self.assertEqual(impact.checked_inputs(base, module_head), {module: "M"})
+                self.assertEqual(impact.checked_inputs(initial, docs_head), {doc: "M"})
+                with self.assertRaisesRegex(ValueError, "single fast-forward"):
+                    impact.checked_inputs(initial, test_head)
+                clean_merge = git("commit-tree", git("write-tree"), "-p", base, "-p", module_head,
+                                  "-m", "synthetic PR merge")
+                self.assertEqual(impact.checked_inputs(base, clean_merge, module_head), {module: "M"})
+                self.assertEqual(impact.checked_inputs(base, clean_merge), {module: "M"})
+                different = git("commit-tree", git("rev-parse", base + "^{tree}"),
+                                "-p", base, "-p", module_head, "-m", "substituted tree")
+                with self.assertRaisesRegex(ValueError, "effective merge"):
+                    impact.checked_inputs(base, different, module_head)
+                with self.assertRaisesRegex(ValueError, "effective merge"):
+                    impact.checked_inputs(base, different)
+                self.assertEqual(selector.plan(base, module_head)["test_files"], [consumer, sibling])
+                self.assertEqual(selector.local_plan(base)["profile"], "modules")
+                change(".tugling/pilot-cases.json", json.dumps({"schema_version": 1, "vitest": []}))
+                without_owner = commit()
+                self.assertEqual(selector.plan(base, without_owner)["profile"], "full")
+                change(module, "no test owner")
+                self.assertEqual(selector.plan(without_owner, commit())["profile"], "full")
+                change(sibling, "unregistered test")
+                self.assertEqual(selector.local_plan("HEAD")["profile"], "full")
+                git("restore", "--", sibling)
+                git("switch", "-q", "--detach", base)
                 result = selector.plan(base, test_head)
                 self.assertEqual((result["profile"], result["merge_base"], result["changed_count"],
                                   result["test_files"]), ("test-files", initial, 2, [owner]))

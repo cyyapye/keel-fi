@@ -46,10 +46,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: keel
+          fetch-depth:
+            ${{ startsWith(needs.native.outputs.receipt, 'impact-v1.') && '0' ||
+            '1' }}
           persist-credentials: false
       - uses: ./keel/.github/actions/verify-native-receipt
         with:
           receipt: ${{ needs.native.outputs.receipt }}
+          baseline: ${{ needs.native.outputs.baseline }}
 
   migrations:
     name: D1 migration and synthetic seed
@@ -68,10 +72,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: keel
+          fetch-depth:
+            ${{ startsWith(needs.native.outputs.receipt, 'impact-v1.') && '0' ||
+            '1' }}
           persist-credentials: false
       - uses: ./keel/.github/actions/verify-native-receipt
         with:
           receipt: ${{ needs.native.outputs.receipt }}
+          baseline: ${{ needs.native.outputs.baseline }}
 
   browser:
     name: Critical browser flows
@@ -90,10 +98,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: keel
+          fetch-depth:
+            ${{ startsWith(needs.native.outputs.receipt, 'impact-v1.') && '0' ||
+            '1' }}
           persist-credentials: false
       - uses: ./keel/.github/actions/verify-native-receipt
         with:
           receipt: ${{ needs.native.outputs.receipt }}
+          baseline: ${{ needs.native.outputs.baseline }}
 
   secret-scan:
     name: Secret scan
@@ -138,7 +150,7 @@ jobs:
           plan=$(jq -ces 'select(length == 1) | .[0] | select(.schema_version == 1 and (.reason | test("^[a-z-]{1,64}$")))' <<< "$raw") || full "invalid decision"
           profile=$(jq -r '.profile' <<< "$plan")
           if [[ "$profile" == full ]]; then full "$(jq -r '.reason' <<< "$plan")"; fi
-          [[ "$profile" == docs || "$profile" == test-files || "$profile" == layout ]] || full "unknown profile"
+          [[ "$profile" == docs || "$profile" == test-files || "$profile" == modules || "$profile" == layout ]] || full "unknown profile"
           jq -e --arg base "$BASE_SHA" --arg head "$HEAD_SHA" '
             .base == $base and .head == $head and (.merge_base | test("^[a-f0-9]{40}$"))
             and (.test_files | type == "array") and (.changed_count | type == "number" and . >= 1)

@@ -6,12 +6,111 @@ quota-owner tests are deferred with that implementation. The current registered
 inventory and required receipt define executable coverage for the CI-only
 branch.
 
-Each ordinary workflow executes the complete native suite once for its exact
-revision. The full requirement map, individual case accounting, expected
-platform exclusions, native assertions and no-flaky-success policy remain
-authoritative. PR merge candidates and merged commits require separate
-execution. Named receipt checks are validation of the native producer, not
-independent test runs.
+Ready PRs and merged revisions use
+[change-based verification](../../.github/workflows/README.md#change-based-verification).
+Merge groups always run the complete native suite. PR merge candidates and
+merged commits require separate execution. Named checks validate the current
+producer's receipt. Selected cases retain the same native assertions, explicit
+platform exclusions and rejection of flaky successes.
+
+## Fast feedback and full verification
+
+Both local change commands compare the current tree with the merge base of
+`origin/main`. Use `BASE=HEAD` for uncommitted work or `BASE=<revision>` for
+another baseline. Neither produces a merge or deployment receipt.
+
+| Command               | Scope                                                                                                                                                                                                                                                                                                |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make feedback`       | For mixed edits, scan public data, check formatting of supported changes, run typed lint on changed TypeScript and run edited Vitest files plus same-name sibling tests. Lists changes without a direct test. Omits project typechecks, indirect tests, builds, Python, browser and live PDF checks. |
+| `make verify-changed` | For [listed documents, modules and registered workspace tests](../../scripts/ci-draft-plan.py), run the selected checks, including affected TypeScript projects and the whole owning unit suite for module edits. Otherwise run `make verify`.                                                       |
+| `make verify`         | Overlap source checks and builds, unit/D1 tests and live PDF verification. Then run the complete browser inventory in isolated lanes.                                                                                                                                                                |
+
+Same-repository drafts to `main` use the
+[base revision's policy](../../.github/workflows/README.md). The topic and
+effective merge must agree. New files, registry edits and unknown paths still
+require full verification. All 50 first-parent changes ending at `e60b1f9a`
+would have selected full verification as complete diffs. Use `make feedback` for
+early results on changes of that size. Never use a partial result for a release.
+
+### Hosted verification by change
+
+The
+[successful second attempt for PR #422](https://github.com/cyyapye/keel-fi/actions/runs/50325766993/attempts/2)
+took 803 seconds from attempt start to completion. The secret scan took 18
+seconds, the native job 660 seconds and deployment 83 seconds. Queue and handoff
+time contribute to the total. A 100-fold speedup would allow 8.03 seconds for
+everything, less than the secret scan in this sample.
+
+Local replays of the hosted checks on synthetic Git revisions took 0.36 seconds
+for a listed document and 1.81 seconds for a nine-case test edit with
+dependencies already installed. The web route selected 269 unit cases and all
+309 browser cases, including reviewed platform exclusions. GitHub setup,
+canonical rendering and actual release duration must be measured on Actions.
+
+The web selection pins the files outside the reviewed UI boundary. After changes
+there, review the omitted tests and their transitive dependencies before
+updating `WEB_CONSUMERS` and `PARTITION` in `scripts/ci-impact.py`. Inspect the
+candidate tree with
+`python3 -I -c 'import runpy; print(runpy.run_path("scripts/ci-impact.py")["partition"]("HEAD"))'`.
+An outdated partition requires full checks. Do not refresh the fingerprint
+automatically. Manual dispatch remains the full verification and redeployment
+path.
+
+### Local observations
+
+On macOS with installed dependencies, single synthetic edits took 0.51 seconds
+for a document, 1.82 seconds for a nine-case domain test file, 4.32 seconds for
+a domain module (225 cases), and 6.39 seconds for a web test file (eight cases).
+Replaying the 57-file diff of `e60b1f9a` through `make feedback` took 15.84
+seconds including 155 cases in 11 files. Expensive directly edited tests still
+run in full.
+
+The original full local run took 945.53 seconds. The parallel run took 315.06
+seconds with the same 1,796 unit/D1 and 294 functional browser passes, one unit
+exclusion and 15 browser exclusions. Browser execution spanned 167.96 seconds.
+These are single observations with other local work in progress. The integrated
+rerun on top of `d4101b54` took 302.27 seconds, with a 171.38-second browser
+span. A single run cannot establish a percentile or canonical Linux screenshot
+results.
+
+The populated migration suite now clones a sealed, empty D1 schema through
+`0088` within the current run. Each upgrade still builds its own OLD frontier,
+inserts its synthetic history and measures real D1 execution. A focused 27-case
+comparison took 67.39 and 60.04 seconds, respectively. The baseline and all 12
+upgrade records matched exactly, including row counts and preservation evidence.
+Test-only Vite preview also serves built assets and the catalogue without
+repeated loopback compression. The deployed build is unchanged.
+
+### Hosted limits and next measurements
+
+Before these changes,
+[PR #421's successful native job](https://github.com/cyyapye/keel-fi/actions/runs/50226347175/job/154911129494)
+spent about 81 seconds on setup and 573 seconds in verification. Browser work
+took 237 seconds after 336 seconds of prerequisites. The
+[merged revision](https://github.com/cyyapye/keel-fi/actions/runs/50230412608/job/154918953960)
+hit the 300-second browser limit. A
+[previous protected deployment](https://github.com/cyyapye/keel-fi/actions/runs/49445209941/job/152209614173)
+took about 81 seconds after verification. Compare the next complete Linux runs
+by setup, unit/D1, browser span, active gate and deployment time. Include queue
+and receipt checks separately. No new hosted timing is established here.
+
+The VM overlaps the locked workspace and Chromium downloads with the first
+package-index refresh. Both must succeed before system package changes.
+Deployment starts the installed tools directly where possible and retains the
+encrypted backup, migration readback, exact versions and protected smokes.
+
+- A Bun switch would need parity for Node SQLite, workerd, test reporting and
+  the PDF process boundary. A Rust rewrite would still need real D1 and browser
+  execution. Neither has a measured end-to-end benefit here.
+- [Flashwright](https://github.com/xcodebeast/flashwright) changes browser reuse
+  and waiting behavior. A trial would need to demonstrate equivalent context
+  isolation, failure detection, traces and canonical screenshots.
+- [Sharding across runners](https://playwright.dev/docs/test-sharding) would
+  need independent seeded profiles and a verifier that binds every shard to the
+  same revision and attempt. Preserve the complete inventory and storage budget.
+  Reuse setup within a run, never prior test results.
+- Retire a case only after identifying the cheaper check that catches the same
+  failure. Keep real billing, authentication, browser and kernel evidence.
 
 ## Temporary private CI bridge
 
@@ -452,15 +551,15 @@ repository methods, accepted decisions and link records. The test still meters
 every positive, history, empty and unrelated-household read against real D1,
 with the same 120-position scale, row budgets and query-plan assertions.
 
-Browser verification produces six reports with at most four active workers.
-Three stateful partitions and one mocked partition start together. The first
-mocked partition releases its slot to the isolated production source-update
-partition. The development stateful partition releases its slot to the remaining
-mocked holdings and agreement-security checks. This separates the real source
-fixture from the longer general production partition while retaining every case
-and the complete 300-second deadline. At most four stateful API processes can
-overlap; neither mocked partition starts an API. The other partitions can finish
-independently.
+Browser verification produces six reports with at most four active workers. Two
+stateful partitions, the mocked catalogue and the first mocked partition start
+together. The first mocked partition releases its slot to the isolated
+production source-update partition. The development stateful partition releases
+its slot to the remaining mocked holdings and pricing checks. This separates the
+real source fixture from the longer general production partition while retaining
+every case and the complete 300-second deadline. At most three stateful API
+processes can overlap. No mocked partition starts an API. The other partitions
+can finish independently.
 
 A November 8 Linux x64 canonical replay accounted for all 178 cases: 163 passed,
 15 existing exclusions, zero unexpected or flaky results. Its merged browser
@@ -474,26 +573,26 @@ exclusions on each platform. Each retired case and its remaining coverage are
 recorded in [test performance coverage](test-performance-coverage.md).
 
 The manual-holding visual tests and UI catalogue use the fail-closed API-mocked
-fixture inside production stateful-a. API mocking belongs to each test's
-fixture, independently of its lane's server. The fixture blocks service workers
-and rejects unhandled API reads and writes. Each stateful partition receives a
-separate copy of the verified, closed synthetic seed and owns distinct API/web
-ports. Neither mocked lane starts an API server. The legal-entity suite uses the
-built frontend and bundles the actual collection search module for its browser
-timing check. The development stateful lane owns the recovery, navigation and
-Watch development behavior. Its provider cases use controlled browser profiles
-or provider pages, and the reconnect interstitial still reaches the local API.
-Missing production JS or CSS fails startup. Each retained visual comparison uses
-its existing platform reference. Each lane owns its dependency cache and output.
-Development readiness validates the initial module graph; stateful readiness
-also checks the actual holdings projection through the web proxy. A simpler
-health endpoint cannot hide a cold first read.
+fixture on separate production preview servers. API mocking belongs to each
+test's fixture, independently of its lane's server. The fixture blocks service
+workers and rejects unhandled API reads and writes. Each stateful partition
+receives a separate copy of the verified, closed synthetic seed and owns
+distinct API/web ports. The legal-entity suite uses the built frontend and
+bundles the actual collection search module for its browser timing check. The
+development stateful lane owns the recovery, navigation and Watch development
+behavior. Its provider cases use controlled browser profiles or provider pages,
+and the reconnect interstitial still reaches the local API. Missing production
+JS or CSS fails startup. Each retained visual comparison uses its existing
+platform reference. Each lane owns its dependency cache and output. Development
+readiness validates the initial module graph; stateful readiness also checks the
+actual holdings projection through the web proxy. A simpler health endpoint
+cannot hide a cold first read.
 
 The migration flow runs every migration and the base synthetic seed, then copies
 its closed D1 tree into a dedicated allowlisted browser path before applying
 default-scenario additions and checking all canonical invariants. It verifies
 the browser binding/readback and seals both source inputs and complete fixture
-contents. The required browser command only accepts that seal, clones four
+contents. The required browser command only accepts that seal, clones three
 profiles and consumes the seed; it never falls back to a reset on the browser
 critical path. The standalone `pilot_native.py playwright` command retains its
 reset-and-verify behavior and uses a separate seed path. All commands share the
@@ -777,8 +876,8 @@ The prior two-worker budget failure started native work 153.8 seconds later and
 had not yet included the rename timing hint. Full unchanged membership and a
 complete successful receipt remain the acceptance criteria for this schedule.
 
-Native CI uses loopback web ports 31031–31035 and API ports 32032, 32033 and
-32035, outside local development ranges and OVH's Linux ephemeral range
+Native CI uses loopback web ports 31031–31036 and API ports 32033, 32035 and
+32036, outside local development ranges and the usual Linux ephemeral range
 (32768-60999). A preflight checks port availability and the live kernel range
 before expensive verification. This avoids automatic outbound-port allocation
 colliding with browser startup after the unit suite; it does not reserve ports

@@ -9,8 +9,15 @@ on:
         default: ""
     outputs:
       receipt:
-        description: Complete validated native receipt for this attempt
-        value: ${{ jobs.required.outputs.receipt }}
+        description: Validated full or scoped receipt for this attempt
+        value:
+          ${{ jobs.required.outputs.receipt || jobs.required.outputs.scoped }}
+      baseline:
+        description: Successful complete base attempt selected before any tests
+        value: ${{ jobs.required.outputs.baseline }}
+      delivery:
+        description: Whether the verified revision requires deployment
+        value: ${{ jobs.required.outputs.delivery }}
 
 permissions:
   contents: read
@@ -25,6 +32,9 @@ jobs:
     timeout-minutes: 65
     outputs:
       receipt: ${{ steps.receipt.outputs.receipt }}
+      scoped: ${{ steps.scoped.outputs.receipt }}
+      baseline: ${{ steps.scope.outputs.baseline }}
+      delivery: ${{ steps.delivery.outputs.decision }}
     defaults:
       run:
         working-directory: keel
@@ -37,12 +47,27 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: keel
-          fetch-depth: ${{ inputs.layout_plan == '' && 1 || 0 }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Assert exact event revision
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Determine required verification from the event base
+        id: scope
+        env:
+          BASE_SHA:
+            ${{ github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
+             git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- \
+               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py; then
+            python3 -I scripts/ci-impact.py select
+          else
+            echo 'profile=full' >> "$GITHUB_OUTPUT"
+          fi
       - name: Verify the layout draft event and trusted base policy
         if: inputs.layout_plan != ''
         env:
@@ -60,6 +85,7 @@ jobs:
           test "$(git --no-replace-objects show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA"
           git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- scripts/ci-draft-plan.py scripts/ci-draft-checks.py scripts/tugling-pilot.py
       - uses: actions/checkout@v5
+        if: steps.scope.outputs.profile == 'full'
         with:
           repository: cyyapye/tugling
           ref: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
@@ -75,11 +101,28 @@ jobs:
           node-version: 22.13.0
           cache: pnpm
           cache-dependency-path: keel/pnpm-lock.yaml
-      - run: make bootstrap-ci
-      - name: Prepare disposable native runtime
+      - name: Install only the dependencies for selected checks
+        if: steps.scope.outputs.profile != 'full'
+        env:
+          PROFILE: ${{ steps.scope.outputs.profile }}
+        run: |
+          node scripts/check-toolchain.mjs
+          if [[ "$PROFILE" == docs ]]; then
+            pnpm --filter keel install --frozen-lockfile --ignore-scripts
+          else
+            pnpm install --frozen-lockfile
+          fi
+      - name: Install Chromium for canonical web coverage
+        if: steps.scope.outputs.profile == 'web'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Prepare locked dependencies, Chromium and disposable runtime
+        if: steps.scope.outputs.profile == 'full'
         timeout-minutes: 15
         run: python3 -I scripts/ci-disposable-linux.py
       - name: Check dedicated CI browser ports before expensive verification
+        if:
+          steps.scope.outputs.profile == 'full' || steps.scope.outputs.profile
+          == 'web'
         run: |
           node --import tsx --input-type=module <<'JS'
           import { readFileSync } from "node:fs";
@@ -110,8 +153,16 @@ jobs:
           test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
           git --no-replace-objects diff --quiet --no-ext-diff HEAD --
           printf '%s\n' "$DRAFT_PLAN" | python3 -I scripts/ci-draft-checks.py --layout-plan-stdin
+      - name: Verify the selected scope and record exact coverage
+        if: inputs.layout_plan == '' && steps.scope.outputs.profile != 'full'
+        id: scoped
+        timeout-minutes: 16
+        env:
+          PROFILE: ${{ steps.scope.outputs.profile }}
+          BASELINE: ${{ steps.scope.outputs.baseline }}
+        run: python3 -I scripts/ci-impact.py run
       - name: Execute each required native suite once
-        if: inputs.layout_plan == ''
+        if: inputs.layout_plan == '' && steps.scope.outputs.profile == 'full'
         run: |
           mkdir -p .tugling/local
           python3 scripts/ci-resource-sampler.py > .tugling/local/ci-resources.jsonl &
@@ -119,11 +170,30 @@ jobs:
           trap 'kill "$resource_sampler_pid" 2>/dev/null || true; wait "$resource_sampler_pid" 2>/dev/null || true' EXIT
           make pilot-verify > .tugling/local/pilot-required.json
       - name: Validate and publish the complete receipt
-        if: inputs.layout_plan == ''
+        if: inputs.layout_plan == '' && steps.scope.outputs.profile == 'full'
         id: receipt
         run: python3 -I scripts/ci-verification.py publish
-      - uses: ./keel/.github/actions/upload-bounded-artifact
+      - name: Require the matching receipt before deciding delivery
+        id: delivery
         if: inputs.layout_plan == ''
+        env:
+          PROFILE: ${{ steps.scope.outputs.profile }}
+          COMPLETE: ${{ steps.receipt.outputs.receipt }}
+          SCOPED: ${{ steps.scoped.outputs.receipt }}
+        run: |
+          set -euo pipefail
+          case "$PROFILE" in
+            full) [[ -n "$COMPLETE" && -z "$SCOPED" ]] ;;
+            docs|tests|web) [[ -z "$COMPLETE" && "$SCOPED" == impact-v1.* ]] ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$PROFILE" == docs || "$PROFILE" == tests ]]; then
+            echo 'decision=unchanged' >> "$GITHUB_OUTPUT"
+          else
+            echo 'decision=deploy' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: ./keel/.github/actions/upload-bounded-artifact
+        if: inputs.layout_plan == '' && steps.scope.outputs.profile == 'full'
         with:
           paused: ${{ vars.KEEL_PAUSE_ARTIFACT_UPLOADS || 'false' }}
           kind: receipt

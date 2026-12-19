@@ -43,6 +43,16 @@ export function browserTestReadinessPlugin(): Plugin {
   return {
     name: "keel-browser-test-readiness",
     apply: "serve",
+    configurePreviewServer(server) {
+      // Every fresh context fetches the same built JS and inline catalogue.
+      // Avoid recompressing them on loopback. Keep Vite's file serving and
+      // leave all proxied API requests and responses untouched.
+      server.middlewares.use((request, _response, next) => {
+        if (request.url?.startsWith("/assets/") || request.url === "/ui/")
+          request.headers["accept-encoding"] = "identity";
+        next();
+      });
+    },
     configureServer(server) {
       let warmup: Promise<void> | undefined;
       let apiReadiness: Promise<boolean> | undefined;

@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { resolveDevPorts } from "./dev-ports";
 
 const ScreenshotModeSchema = z.enum(["functional", "canonical"]);
 export type ScreenshotMode = z.infer<typeof ScreenshotModeSchema>;
@@ -58,6 +59,7 @@ export const BROWSER_TEST_LANES = {
   ],
   "mocked-development": [
     "investment-holdings.visual.spec.ts",
+    "manual-holdings.visual.spec.ts",
     "ui-catalogue-pricing.visual.spec.ts",
   ],
   "stateful-development": [
@@ -68,16 +70,14 @@ export const BROWSER_TEST_LANES = {
     "provider-reconnect-access.spec.ts",
     "sydecar-session-renewal.spec.ts",
   ],
-  "stateful-a": [
+  catalogue: ["ui-catalogue.visual.spec.ts"],
+  "stateful-b": [
+    "app-access.spec.ts",
     "cash-accounts.visual.spec.ts",
+    "cash-holdings.visual.spec.ts",
     "goals.visual.spec.ts",
     "observed-cash-flow.visual.spec.ts",
     "plan-actual-monitoring.visual.spec.ts",
-    "ui-catalogue.visual.spec.ts",
-  ],
-  "stateful-b": [
-    "app-access.spec.ts",
-    "cash-holdings.visual.spec.ts",
     "legal-name-resolution.visual.spec.ts",
     "purchase-details.visual.spec.ts",
     "share-basis.spec.ts",
@@ -95,7 +95,6 @@ export const BROWSER_TEST_LANES = {
   "stateful-source": [
     "agreement-security.visual.spec.ts",
     "carry-distributions.spec.ts",
-    "manual-holdings.visual.spec.ts",
     "public-source-updates.spec.ts",
     "provider-session.spec.ts",
   ],
@@ -109,47 +108,54 @@ const DEVELOPMENT_ONLY_STATEFUL_SPECS = [
   "portfolio-watch.visual.spec.ts",
 ] as const;
 
+// CI already owns a disposable VM. Give concurrent local checkouts distinct
+// blocks inside the native runner's checked 31000–32767 range. The launcher
+// still probes every port and fails before starting a server on collision.
+const portOffset = process.env.CI
+  ? 0
+  : (resolveDevPorts({ env: {}, linkedWorktree: true }).webPort % 120) * 6;
+
 export const BROWSER_TEST_EXECUTION = {
   mocked: {
     apiPort: null,
     frontend: "production",
     server: "mocked",
-    webPort: 31_031,
+    webPort: 31_031 + portOffset,
     workers: 1,
   },
   "mocked-development": {
     apiPort: null,
     frontend: "production",
     server: "mocked",
-    webPort: 31_034,
+    webPort: 31_034 + portOffset,
     workers: 1,
   },
   "stateful-development": {
-    apiPort: 32_035,
+    apiPort: 32_035 + portOffset,
     frontend: "development",
     server: "stateful",
-    webPort: 31_035,
+    webPort: 31_035 + portOffset,
     workers: 1,
   },
-  "stateful-a": {
-    apiPort: 32_032,
+  catalogue: {
+    apiPort: null,
     frontend: "production",
-    server: "stateful",
-    webPort: 31_032,
+    server: "mocked",
+    webPort: 31_032 + portOffset,
     workers: 1,
   },
   "stateful-b": {
-    apiPort: 32_033,
+    apiPort: 32_033 + portOffset,
     frontend: "production",
     server: "stateful",
-    webPort: 31_033,
+    webPort: 31_033 + portOffset,
     workers: 1,
   },
   "stateful-source": {
-    apiPort: 32_036,
+    apiPort: 32_036 + portOffset,
     frontend: "production",
     server: "stateful",
-    webPort: 31_036,
+    webPort: 31_036 + portOffset,
     workers: 1,
   },
 } as const satisfies Record<
@@ -167,7 +173,7 @@ export const BROWSER_TEST_SCHEDULE = {
   mocked: [],
   "mocked-development": ["stateful-development"],
   "stateful-development": [],
-  "stateful-a": [],
+  catalogue: [],
   "stateful-b": [],
   // Reuse completed worker slots; never overlap more than four browsers.
   "stateful-source": ["mocked"],
@@ -247,15 +253,14 @@ export function discoverBrowserSpecFiles(directory: string): string[] {
 
 export function validateMockedBrowserSpecs(e2eDirectory: string): void {
   const mocked = new Set<string>([
-    // The catalogue uses the production server and rejects every unhandled API.
-    "ui-catalogue.visual.spec.ts",
+    ...BROWSER_TEST_LANES.catalogue,
     ...BROWSER_TEST_LANES.mocked,
     ...BROWSER_TEST_LANES["mocked-development"],
   ]);
   const productionServed = new Set<string>([
     ...BROWSER_TEST_LANES.mocked,
     ...BROWSER_TEST_LANES["mocked-development"],
-    ...BROWSER_TEST_LANES["stateful-a"],
+    ...BROWSER_TEST_LANES.catalogue,
     ...BROWSER_TEST_LANES["stateful-b"],
     ...BROWSER_TEST_LANES["stateful-source"],
   ]);

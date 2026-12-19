@@ -31,6 +31,40 @@ complete receipt from that attempt. A failed or cancelled native run cannot
 supply that receipt. The separate Tugling candidate workflow runs on manual
 dispatch. See [CI performance](../../docs/engineering/ci-performance.md).
 
+### Change-based verification
+
+Ready same-repository PRs based on current `main` and direct children of the
+previous `main` can use [scoped verification](../../scripts/ci-impact.py). For a
+two-parent merge, the first parent must be the previous main commit. The merge
+tree must exactly match the topic. The selector checks that the immediate base
+passed a complete native run and deployed successfully in the same GitHub
+attempt. It makes at most two read-only Actions API calls, each limited to eight
+seconds. Missing or ambiguous history, a failed or pending deployment, a prior
+scoped run, an API failure, merge groups, manual dispatch and changes outside
+the reviewed boundaries use full verification.
+
+| Change                                                                 | Required work                                                                                                                                                                                                                  | Preview on main |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| Listed, existing prose documents                                       | Public-data scan and formatting                                                                                                                                                                                                | Unchanged       |
+| Registered workspace TypeScript tests                                  | Public-data scan, formatting, project typechecks, typed lint and exact cases in edited files. Additions require matching inventory entries.                                                                                    | Unchanged       |
+| Web application, UI library and catalogue within the reviewed boundary | Public-data scan, formatting, full lint and typechecks, web and shared UI tests, reviewed cross-project consumers including real D1 costs, workspace builds, migration replay and synthetic seed, every canonical browser case | Deploy          |
+| All other changes                                                      | Complete native suite                                                                                                                                                                                                          | Deploy          |
+
+The web route keeps the 300-second browser limit. It omits the isolated PDF
+environment and unrelated server checks only when the reviewed source
+fingerprint still matches. The catalogue reads TSX test files, so these never
+use the test-only route. A changed worker entry point, changed exclusions,
+removed cases or new unregistered tests prevent a scoped pass.
+
+The full and scoped receipts have distinct formats. Each named PR check
+reconstructs the selected scope from the checkout and event, checks the
+independent base attempt and compares revision, tree, current run, attempt, case
+identities and deadlines. A branch update requires fresh execution. A failed
+scoped check fails the job. It never promotes draft feedback or manufactures a
+complete native receipt. No new cache, job or artifact class is introduced.
+
+### Full native execution
+
 The complete required browser flow has a 300-second elapsed budget. Its launcher
 times out and cleans up an overrun; receipt publication and validation also
 reject a late success. Quality, D1, browser checks and preview cannot pass with
@@ -71,17 +105,20 @@ no required receipt. It cannot pass named PR checks or authorize deployment. The
 three manual diagnostic modes are mutually exclusive. Confirm fresh included
 compute headroom before dispatch; a push to a ready PR also starts full CI.
 
-A same-repository draft targeting `main` can take a shorter path when its only
-changes are edits to seven reviewed documents, four registered Vitest files,
-three web stylesheets and their reviewed visual checks, or a combination of
-those edits. The policy must already exist on the event base. Both the full PR
-diff and the merge tree GitHub will test must qualify. Missing history, a policy
-change or an unfamiliar path selects the full gate.
+A same-repository draft targeting `main` can take a shorter path for existing
+documents, registered workspace tests and specific TypeScript modules in the
+[selection policy](../../scripts/ci-draft-plan.py). The policy must already
+exist on the event base. Both the cumulative PR diff and the effective merge
+diff must qualify with the same paths and test scope. Missing history, a policy
+or registry change, a new file, or an unfamiliar path selects the full gate.
 
-Selected documentation drafts run the public-data scan and formatting checks. A
-test-file edit also runs repository-wide lint and type checks, then executes
-every registered case in each edited test file with one worker. The job logs the
-merge SHA and the selected cases.
+Selected drafts scan all public data and format-check changed files. TypeScript
+edits also run typed lint on changed files and typecheck their owning projects.
+A test edit runs every registered case in that file. An eligible implementation
+edit requires a registered sibling test and runs the owning workspace's entire
+registered unit suite with one worker. The job checks case identities and
+reports the merge SHA, files and counts. These partial checks defer other
+workspaces, builds, browser and integration coverage to the full gate.
 
 Editing `apps/web/src/startup.css`, `apps/web/src/styles.css` or
 `packages/ui/src/styles.css` selects the native graph on the same runner with
@@ -90,8 +127,8 @@ and, when that spec changes, its existing desktop and mobile goal overview
 references. Only the late embedded antivirus marker probe is omitted. Browser
 coverage, the real 512-stream clean scan, raw antivirus detection, expanded-size
 limit and sandbox isolation checks still run. The job reports a partial draft
-result. Marking a PR ready, updating a ready PR, or entering a merge group runs
-the full gate. Preview deployment requires its own full receipt for the merged
+result. Marking a PR ready starts fresh required verification. Merge groups run
+the full gate. Preview deployment requires fresh evidence for the merged
 revision.
 
 The
@@ -117,7 +154,7 @@ requests, current GitHub Actions checks, and resolved review conversations.
 These protections also apply to administrators. Force pushes and branch deletion
 are disabled. Formal GitHub approval count is zero so the sole owner can merge a
 verified PR. The independent pre-merge review remains required. `post-merge.yml`
-repeats the pinned contract, full native gate, and secret scan as hard
+repeats the pinned contract, required native checks, and secret scan as hard
 deployment dependencies for the exact merged commit.
 
 Every Monday, and on manual dispatch, the workflow also checks Tugling's
@@ -156,8 +193,10 @@ Native verification receives no preview secrets.
 
 `scripts/ci-disposable-linux.py` prepares only the native verification and
 manual pilot VMs. It rejects other runner environments, operating systems,
-architectures, and root execution before provisioning. It installs Chromium
-system dependencies, starts a user systemd session with delegated cgroup-v2
+architectures, and root execution before provisioning. It runs
+`make bootstrap-ci` alongside the first apt index refresh. Both must succeed
+before any system package installation. It installs Chromium system
+dependencies, starts a user systemd session with delegated cgroup-v2
 controllers, and prepares rootless Docker. It masks the preinstalled rootful
 daemon and refuses a remaining rootful socket. Missing prerequisites fail the
 job. The helper never changes a developer or provider runtime registry.
@@ -181,13 +220,15 @@ throughout preparation until its privacy review and publication approval are
 complete. Follow the
 [private CI migration procedure](../../docs/deployment/disposable-ci.md).
 
-`post-merge.yml` runs the complete native required gate, the exact pinned
-Tugling project contract, and a full-history secret scan on the exact commit
-pushed to `main`. The small secret-scan and Tugling contract jobs run before
-native verification, so they cannot queue behind another long native run after
-verification finishes. After all three jobs pass, it automatically deploys that
-same SHA to the protected Cloudflare preview. A manual dispatch deploys only
-when it targets `main`.
+`post-merge.yml` runs the selected native checks, the exact pinned Tugling
+project contract, and a full-history secret scan on the exact commit pushed to
+`main`. The small secret-scan and Tugling contract jobs run before native
+verification, so they cannot queue behind another long native run after
+verification finishes. After all three jobs pass, a deployable change publishes
+that same SHA to the protected Cloudflare preview. A verified docs-only or
+test-only push leaves the running versions unchanged. A missing delivery
+decision fails before credential use. Manual dispatch on `main` always runs the
+complete gate and deploys.
 
 The preview deployment is serialized and fail-closed. It exports, encrypts and
 round-trip verifies D1, then stores the encrypted export and manifest privately
