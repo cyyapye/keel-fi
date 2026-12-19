@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
 
 const root = resolve(import.meta.dirname, "..");
 const command = resolve(root, "scripts/lint-typecheck.mjs");
@@ -36,7 +36,9 @@ async function closeSession() {
   session = undefined;
   await owned?.close();
 }
-afterEach(closeSession);
+// Every request loads a fresh program and clears parser state. Keep only
+// the module imports warm across the distinct temporary workspaces.
+afterAll(closeSession);
 
 const typecheck = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
   .scripts.typecheck as string;
@@ -206,17 +208,14 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
       expect(invalid.output).toContain("Usage:");
     },
   );
-  await withFixture(
-    {
-      source: "export const value: string = 1;\n",
-      options: { lib: ["ES2023", "DOM"] },
-    },
-    (cwd) => {
-      const bad = cli(cwd);
-      expect(bad.status, bad.output).toBe(1);
-      expect(bad.output).toMatch(/(?:^|\n)main\.ts\(\d+,\d+\): error TS2322:/u);
-    },
-  );
+  // The CLI above must fail for a worker-only error. Check the root-only
+  // diagnostic in the serial path used by local verification as well.
+  const bad = await run({
+    source: "export const value: string = 1;\n",
+    options: { lib: ["ES2023", "DOM"] },
+  });
+  expect(bad.status, bad.output).toBe(1);
+  expect(bad.output).toMatch(/(?:^|\n)main\.ts\(\d+,\d+\): error TS2322:/u);
   for (const [fixture, failure] of [
     [
       {

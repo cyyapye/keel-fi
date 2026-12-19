@@ -124,7 +124,8 @@ successful completion.
 
 The full path starts twelve standard Ubuntu VMs after secret scanning. Four
 share the unit inventory, including a single owner for Python and strict
-preflight. The tooling host discovers new unit files and checks the unfiltered
+preflight. The workspace unit host runs the compiler fixtures separately from
+Wrangler. The tooling host discovers new unit files and checks the unfiltered
 Playwright project list against the full registry. Five hosts own eight browser
 lanes. Separate desktop and mobile hosts each run two API-isolated catalogue
 workers and one writer per cash and positions database. Sources retain desktop
@@ -320,7 +321,7 @@ Playwright's clock for synthetic delays after exercising pending states. Real
 browser interactions and screenshot comparisons remain required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v17` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v18` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

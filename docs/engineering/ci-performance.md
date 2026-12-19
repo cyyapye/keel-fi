@@ -245,6 +245,18 @@ still requires the download, dependency check, engine validation, live capture
 and isolation proofs.
 
 The
+[integrated run](https://github.com/cyyapye/keel-fi/actions/runs/50535241668)
+took 179 seconds and 1,390 runner-seconds. All 2,202 outcomes and 31 D1
+measurements matched the
+[main baseline](https://github.com/cyyapye/keel-fi/actions/runs/50532874114).
+Tooling finished last. Its unit command ran for 116.6 seconds alongside 112.2
+seconds of migration replay and 56.5 seconds of builds. The compiler regression
+file alone used 54.3 seconds. It now runs with the workspace units, reusing the
+fixture process across temporary workspaces with a parser reset per request. The
+CLI must fail on a worker-only error. Serial checks still cover root-only
+diagnostics and same-timestamp changes to compiler inputs.
+
+The
 [first twelve-runner attempt](https://github.com/cyyapye/keel-fi/actions/runs/50452882994)
 failed in 331 seconds. One Overview crop changed height by a pixel and only
 passed on retry. Measure the crop after scrolling and font readiness. Original
