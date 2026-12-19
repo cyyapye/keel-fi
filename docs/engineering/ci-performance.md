@@ -103,8 +103,8 @@ setup took 135 seconds, including Node provisioning, downloads and installation.
 The
 [second attempt](https://github.com/cyyapye/keel-fi/actions/runs/50453706746)
 failed after 279 seconds. The Overview crop passed. With fresh mobile-only
-source history a source screenshot differed by one pixel in height. The Watch
-example also missed a simulated save error. Keep the two source projects on one
+source history a source screenshot differed by one pixel in height. The failure
+interrupted the adjacent Watch example. Keep the two source projects on one
 profile and assert the failure control is armed before testing the error.
 
 Three production browser hosts spent 45–65 seconds each on the CLI replay. All
@@ -135,6 +135,12 @@ measurements matched. The longest path shifted to development, with 51.6 seconds
 of CLI replay before 103.6 seconds of browser work. The CLI replay now runs
 alongside source checks and each consumer verifies its twelve proofs on three
 workers. These observations include machine variability.
+
+The [next attempt](https://github.com/cyyapye/keel-fi/actions/runs/50455980197)
+rejected another flaky Overview capture on mobile. Aligning the origin alone
+still allowed Playwright to round the element edges in separate measurements.
+Capture the full measured dimensions in one document clip and assert stable
+bounds. Keep the original reference, pixel tolerances and rejection of retries.
 
 For a distributed run, pass the complete attempt log to the case timing decoder.
 Each shard records consecutive ranges in the exact revision's ordered registry.

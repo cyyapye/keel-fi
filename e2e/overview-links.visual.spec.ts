@@ -216,9 +216,11 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
       ),
     ).toBeLessThanOrEqual(1);
   }
-  // The chart above can place this crop at a fractional CSS pixel. Align only
-  // the capture origin so equivalent layouts do not gain a blank pixel row.
+  // Measure the whole element in document coordinates. Locator screenshots
+  // scroll again and round both edges independently, which can add a row on
+  // fractional device scales. Keep the origin and size in one CSS pixel grid.
   await portfolioBase.scrollIntoViewIfNeeded();
+  await expect(portfolioBase).toBeVisible();
   const captureStyle = await portfolioBase.evaluateHandle(async (base) => {
     await document.fonts.ready;
     await new Promise<void>((done) => requestAnimationFrame(() => done()));
@@ -229,15 +231,26 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
     return style;
   });
   try {
-    await expect(portfolioBase).toHaveScreenshot(
-      "overview-portfolio-base.png",
-      {
-        animations: "disabled",
-        caret: "hide",
-        maxDiffPixelRatio: 0.025,
-        threshold: 0.25,
-      },
-    );
+    const measureCrop = () =>
+      portfolioBase.evaluate((base) => {
+        const rect = base.getBoundingClientRect();
+        return {
+          x: Math.round(rect.left + window.scrollX),
+          y: Math.round(rect.top + window.scrollY),
+          width: Math.ceil(rect.width),
+          height: Math.ceil(rect.height),
+        };
+      });
+    const clip = await measureCrop();
+    await expect(page).toHaveScreenshot("overview-portfolio-base.png", {
+      fullPage: true,
+      clip,
+      animations: "disabled",
+      caret: "hide",
+      maxDiffPixelRatio: 0.025,
+      threshold: 0.25,
+    });
+    expect(await measureCrop()).toEqual(clip);
   } finally {
     await captureStyle.evaluate((element) => {
       element.parentNode?.removeChild(element);
