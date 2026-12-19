@@ -18,6 +18,7 @@ import {
   runSandbox,
   sandboxCreateArgs,
   type SandboxCommand,
+  type PdfSandboxConfig,
   sandboxConfigPath,
   scanDocumentInSandbox,
 } from "./pdf-sandbox";
@@ -43,6 +44,7 @@ async function buildDeadlineProbe() {
     assert.equal(info.code, 0);
     assertSandboxEngine(JSON.parse(info.output));
     const iid = join(directory, "probe.id");
+    console.log("Building the daily PDF deadline probe");
     const image = await command(
       [
         "build",
@@ -65,6 +67,72 @@ async function buildDeadlineProbe() {
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+}
+
+// Copy only this run's immutable probe. The host does not publish images or
+// share Docker state. Both engines must independently enforce the full policy.
+async function verifyConcurrentTimeout(
+  probe: PdfSandboxConfig,
+  directory: string,
+  source: SandboxCommand,
+) {
+  const socket = `/run/user/${process.getuid!()}/keel-timeout/docker.sock`;
+  const destination = dockerCommand(socket, directory);
+  const identity = async (engine: SandboxCommand) => {
+    const info = await engine(["info", "--format", "{{json .}}"]);
+    assert.equal(info.code, 0);
+    const parsed: unknown = JSON.parse(info.output);
+    assertSandboxEngine(parsed);
+    return z
+      .object({
+        ID: z.string().min(1),
+        DockerRootDir: z.string().min(1),
+      })
+      .parse(parsed);
+  };
+  const original = await identity(source);
+  const separate = await identity(destination);
+  assert.notEqual(original.ID, separate.ID);
+  assert.notEqual(original.DockerRootDir, separate.DockerRootDir);
+  const archive = join(directory, "probe.tar");
+  const limit = { timeoutMs: 30_000 };
+  console.log("Transferring the daily probe to the independent timeout engine");
+  try {
+    assert.equal(
+      (await source(["image", "save", "-o", archive, probe.image], limit)).code,
+      0,
+    );
+    assert.equal(
+      (await destination(["image", "load", "-q", "-i", archive], limit)).code,
+      0,
+    );
+  } finally {
+    await rm(archive, { force: true });
+  }
+  // runSandbox uses --pull=never and verifies the created container's
+  // image digest, ownership, kernel handshake and limits on this engine.
+  await assert.rejects(
+    runSandbox(
+      { ...probe, socket },
+      Buffer.from('{"mode":"timeout"}'),
+      destination,
+    ),
+    {
+      message: "limit_reached",
+      diagnostic: { stage: "execute", reason: "execution_timeout" },
+    },
+  );
+  const remaining = await destination([
+    "ps",
+    "--all",
+    "--filter",
+    "label=keel.pdf-sandbox=1",
+    "--format",
+    "{{.ID}}",
+  ]);
+  assert.equal(remaining.code, 0);
+  assert.equal(remaining.output.trim(), "");
+  console.log("PASS: timeout limit terminates the sandbox and cleans up");
 }
 
 // Mandatory real-runtime proof, separate from mocked unit tests. Never skip or
@@ -220,7 +288,8 @@ async function main() {
     // even after failure so their finally blocks finish before shared cleanup.
     const verification = await Promise.allSettled([
       (async () => {
-        if (deadlines) return;
+        if (deadlines)
+          return verifyConcurrentTimeout(probe, temporary, command);
         // Standard inert antivirus test string, never a live malware sample. It
         // exists only in memory in this synthetic proof and never reaches R2.
         const eicar = Buffer.from(
@@ -373,7 +442,7 @@ async function main() {
           console.log("PASS: process limit enforced by the kernel");
         }
         const limits = deadlines
-          ? ["timeout"]
+          ? []
           : documents
             ? ["memory", "output"]
             : ["memory", "output", "timeout"];

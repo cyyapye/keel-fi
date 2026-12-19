@@ -19,7 +19,7 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v11"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v18"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {"api": {"pdf", "deadlines", "upgrades"}, "application": {"pdf", "deadlines"}}
@@ -33,12 +33,12 @@ FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]}
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "22cba8973b3049a01ecb192e273af10e6995f3077fc766bd022ca8a67440c0e0"
-SERVER_PARTITION = "0e4b40ac67b2fecf69e4de74276484a2d08bb4080133590946daa58edaa0f151"
+APP_PARTITION = "5a57a781b393b0cc05fb4808a520a0af32a2116fa09baee8c70e3936eea7aaba"
+SERVER_PARTITION = "b314c348e96dc673dac30d1789ad2c0514321c18bda918e1d47f4e7e9699fd95"
 FEATURE_PARTITIONS = [
-    "cc9eb460d1be9918f88c737ccb004c15a41a21a07acc0bfec4107d1507685721",
-    "c1ad80733e555ece43cf2375a301bdeb779f615f0332dd71a95409c88137a3e8",
-    "cb07d49cbfbfd54e383676e25b163df070745ac772743f255cc5fed7def95339",
+    "953cedb385eae754f7b103ed7805f4023862b4798835c9408f5b779bb93480da",
+    "2b324c754372d8caa2847170d92084e9e4b2e55c5748059e5d5337fd40fea2c7",
+    "c878704baf1b7f623899ef136bb5d98bc7461da9ba26357f53f1a30e3c47e4b5",
 ]
 MAX_SCOPED_BASES = 4
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
@@ -68,7 +68,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "87482c77b90d6662d25419c90667b17dcf9342fe6b99f79eab36e72077cda3a4"
+PARTITION = "eeb4063f02a3082141022f60d63aa23fe437e5f0e66aa81fe9f220f0b75e9bb0"
 
 
 def require(condition, reason):
@@ -131,7 +131,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "91a54cde50e6346d54f6d4f02b0996239fb51d3a1e5300719e373e0df12cbb47"
+CATALOGUE_PARTITION = "d46ffffb8133bf9b8077d12e99f436ee3a1845e076318280471524e34adc37e9"
 
 
 def catalogue_partition(revision):

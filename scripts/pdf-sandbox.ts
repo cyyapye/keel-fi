@@ -295,6 +295,11 @@ export function dockerCommand(
         )[args[0] ?? ""] ?? "engine";
       const stop = (error: PdfSandboxError) => {
         failure ??= error;
+        // A build plugin can inherit the CLI's stdout. Node waits for that
+        // descriptor before emitting close, even after the CLI has exited.
+        // Discard failed output but still reap the actual client before cleanup.
+        child.stdin.destroy();
+        child.stdout.destroy();
         child.kill("SIGKILL");
       };
       const ownerLost = () =>

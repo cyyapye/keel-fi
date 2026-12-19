@@ -224,11 +224,12 @@ across multiple scenarios. The larger fixture dominates record families and the
 admitted envelope; this is not a claim that mutable current-state rows are
 literal subsets.
 
-The five browser lanes and four-browser admission limit remain. The lane named
-`mocked-development` retains its historical identifier and scheduling but now
-serves production assets. Moving its entire spec into one early serial lane was
-rejected because the measured case work would overload that lane. The
-development stateful lane still verifies development-only behavior.
+The eight browser lanes share four local worker slots. The lane named
+`mocked-development` serves production assets with application API traffic
+blocked by default. It runs the synthetic provider portfolio contracts with
+holdings and pricing after the development slot is free. The carry tests wait
+for both catalogue and development teardown so at most three local API processes
+overlap. Development-only behavior stays on the development server.
 
 ## Why other expensive tests remain
 

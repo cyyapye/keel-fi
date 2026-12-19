@@ -19,11 +19,12 @@ Run `python3 -I scripts/ci-run-timing.py <run-id> [<run-id>...]` with
 authenticated GitHub CLI access. Compare completed attempts with the same scope,
 inventory and outcomes. The report uses the latest attempt's start and update
 timestamps for elapsed seconds. It sums individual job durations across all
-hosts, including setup, cleanup, gate and failed jobs. Skipped jobs contribute
-zero. Rounding each job up to a minute gives a planning estimate, not a billing
-statement. The gate also reports native runner-seconds from the validated
-execution windows. This counts overlapping work on one VM once and excludes
-setup and cleanup.
+hosts, including setup, cleanup, gate and failed jobs. Skipped jobs and
+cancelled jobs with explicit null runner identity and no steps contribute zero.
+Assigned cancelled jobs count for their actual duration. Rounding each job up to
+a minute gives a planning estimate, not a billing statement. The gate also
+reports native runner-seconds from the validated execution windows. This counts
+overlapping work on one VM once and excludes setup and cleanup.
 
 For material UI evidence, `make ui-evidence-checks` now uses the same parallel
 path as `make verify`. Its log includes elapsed time and CPU seconds consumed by
@@ -168,10 +169,92 @@ unit and browser case has one owner. Browser hosts prepare only their required
 builds and synthetic databases locally to avoid sharing mutable state or reusing
 prior runs. In return for lower contention, this increases aggregate runner
 time. The complete browser deadline covers the earliest shard start through the
-last shard's cleanup including any skew. Each of the two PDF hosts enforces the
-same one-container admission rule. The 30-second caller timeout and 32-second
-independent watchdog run on one engine while the other handles document and
-kernel checks. Local and fallback verification keep all probes on one daemon.
+last shard's cleanup including any skew. The document host owns a single
+rootless daemon. The deadline host runs the 30-second caller timeout and
+32-second independent watchdog on distinct rootless engines, with one admitted
+container per engine. Local and fallback verification keep all probes on one
+daemon.
+
+The
+[parallel compiler trial](https://github.com/cyyapye/keel-fi/actions/runs/50523201840)
+ran the root and API checks in a second Node worker. All nine contexts and 746
+lint files passed. Source verification took 110.5 seconds, up from 106.1 in the
+[preceding ready run](https://github.com/cyyapye/keel-fi/actions/runs/50521195818).
+The concurrent CLI replay went from 49.1 to 75.9 seconds. The trial did not
+establish a hosted gain and was reverted.
+
+On the six non-PDF hosts that launch Chromium and both PDF hosts, the one signed
+apt index refresh starts after revision validation and overlaps Node setup.
+Installation requires a successful refresh with the same package sources and
+Docker version selection on PDF hosts. The six non-PDF hosts can install their
+fixed libraries immediately after refresh in the same service. Dedicated
+populated upgrade tests construct their own OLD frontiers. They omit the
+unrelated steady-state D1 seed and current-schema SQLite snapshot. The ordinary
+unit path still prepares both.
+
+The [next full run](https://github.com/cyyapye/keel-fi/actions/runs/50524399980)
+used 1,563 runner-seconds and took 199 seconds. All case outcomes and 31 D1
+measurements matched the ready run. The real PDF deadline proof fell from 84.7
+to 52.6 seconds. Setup across the twelve hosts took 428 seconds. The last job
+ran source checks for 139.7 seconds alongside a 62.7-second canonical migration
+replay. The tooling host finished in 84 seconds including setup. Its third
+execution slot now owns that replay. All four browser database digests must
+still match the independent CLI result before the gate can pass.
+
+After that move,
+[full verification](https://github.com/cyyapye/keel-fi/actions/runs/50525230510)
+took 200 seconds and used 1,495 runner-seconds. Typed lint and compilation
+consumed 132.7 seconds on the dedicated quality host. The next trial groups web
+and UI projects together, API, database and the catalogue together, and all
+remaining projects with the root. Each group runs the full compiler and lint
+rules. The parent checks coverage before accepting the combined result. Compare
+complete workflow elapsed time and summed job seconds, since worker startup and
+GC can offset the benefit of overlap.
+
+Catalogue tests advance only synthetic JavaScript timers with Playwright's
+clock. In focused local runs, 38 desktop cases fell from 28.37 to 19.96 seconds
+and 12 pricing cases from 23.25 to 11.47 seconds. Combined process CPU rose from
+50.04 to 53.80 seconds. Hosted comparisons must still check both projects and
+the canonical screenshots.
+
+The
+[three-group trial](https://github.com/cyyapye/keel-fi/actions/runs/50533547739)
+passed in 204 seconds with 1,483 runner-seconds. The compiler and typed lint
+took 65.9 seconds. Pricing and catalogue case durations summed to 191.6 seconds,
+down from 238.6. Overall browser work still rose from 376.2 to 394.6 seconds
+across the five hosts. All 2,188 outcomes and 31 D1 readings matched.
+
+Recovery and provider sessions finished last. Synthetic provider portfolio tests
+used 36.4 seconds of that host's single worker. They now run with the
+API-blocked holdings and pricing files. Real browser restarts keep their
+dedicated profiles. The two production D1 profiles shared by each desktop and
+mobile host used 16.9 and 140.6 seconds of case time across projects. The
+shorter profile now takes app access, provider lifecycle, provider documents and
+share basis. Each profile still has a single writer. Both hosted projects still
+run each applicable case and compare their original canonical screenshots.
+
+The
+[rebalanced run](https://github.com/cyyapye/keel-fi/actions/runs/50534491236)
+finished in 174 seconds and used 1,442 runner-seconds. Recovery fell from 155 to
+103 seconds. The isolated mock job grew from 89 to 104 seconds. All original
+outcomes matched and 14 additional Python tests from main passed. The capture
+host spent 53 seconds in setup and 82 seconds in verification. Its headless
+download can start after workspace installation, its dependency check after
+system installation, and rootless startup after both installations. The receipt
+still requires the download, dependency check, engine validation, live capture
+and isolation proofs.
+
+The
+[integrated run](https://github.com/cyyapye/keel-fi/actions/runs/50535241668)
+took 179 seconds and 1,390 runner-seconds. All 2,202 outcomes and 31 D1
+measurements matched the
+[main baseline](https://github.com/cyyapye/keel-fi/actions/runs/50532874114).
+Tooling finished last. Its unit command ran for 116.6 seconds alongside 112.2
+seconds of migration replay and 56.5 seconds of builds. The compiler regression
+file alone used 54.3 seconds. It now runs with the workspace units, reusing the
+fixture process across temporary workspaces with a parser reset per request. The
+CLI must fail on a worker-only error. Serial checks still cover root-only
+diagnostics and same-timestamp changes to compiler inputs.
 
 The
 [first twelve-runner attempt](https://github.com/cyyapye/keel-fi/actions/runs/50452882994)
@@ -188,7 +271,7 @@ profile and assert the failure control is armed before testing the error.
 
 Three production browser hosts spent 45–65 seconds each on the CLI replay. All
 stateful browser hosts now reuse a local Wrangler binding for the ordered
-migration batches. The independent source host retains the full CLI replay and
+migration batches. The independent tooling host retains the full CLI replay and
 scenario assertions. Each host still gets a fresh D1 database. Compare their
 schema, rows and migration order in the combined receipt and all downstream
 checks. All production browser hosts build their own web assets and verify the
@@ -297,10 +380,12 @@ took about 81 seconds after verification. Compare the next complete Linux runs
 by setup, unit/D1, browser span, active gate and deployment time. Include queue
 and receipt checks separately.
 
-The VM overlaps the locked workspace and Chromium downloads with the first
-package-index refresh. Both must succeed before system package changes.
-Deployment starts the installed tools directly where possible and retains the
-encrypted backup, migration readback, exact versions and protected smokes.
+The VM overlaps workspace and Chromium setup with signed package provisioning.
+It omits AppStream and command suggestions from the index download. It checks
+Ubuntu package sources, including security updates, and requires both setup
+paths to succeed before verification. Deployment starts the installed tools
+directly where possible and retains the encrypted backup, migration readback,
+exact versions and protected smokes.
 
 - A Bun switch would need parity for Node SQLite, workerd, test reporting and
   the PDF process boundary. A Rust rewrite would still need real D1 and browser

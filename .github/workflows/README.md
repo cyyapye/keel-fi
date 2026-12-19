@@ -124,7 +124,8 @@ successful completion.
 
 The full path starts twelve standard Ubuntu VMs after secret scanning. Four
 share the unit inventory, including a single owner for Python and strict
-preflight. The tooling host discovers new unit files and checks the unfiltered
+preflight. The workspace unit host runs the compiler fixtures separately from
+Wrangler. The tooling host discovers new unit files and checks the unfiltered
 Playwright project list against the full registry. Five hosts own eight browser
 lanes. Separate desktop and mobile hosts each run two API-isolated catalogue
 workers and one writer per cash and positions database. Sources retain desktop
@@ -133,22 +134,27 @@ Distribution tests have a separate database on the same host. Each lane has its
 own ports and mutable state. The mock host runs two workers per API-blocked
 suite and rejects database access. All production browser hosts build only the
 web workspace and check the entry budget. The tooling host runs non-web builds
-and the API deployment dry run alongside its tests. Development uses Vite. The
-source host runs the complete Wrangler CLI migration and scenario verification
-alongside source checks. All four stateful browser hosts replay the migrations
-in order on a single fresh local Wrangler binding per host. All five verify the
-closed fixture using Wrangler. The gate and each receipt consumer require
-identical schema and row digests, ignoring only the migration clock and
-whitespace in Wrangler's bookkeeping DDL. Two hosts run PDF verification, each
-with a separate rootless daemon and one-container limit. The timeout and orphan
-watchdog use a fresh daily build of the probe target. The other host retains the
-image build, Compose, live capture, scanner, reader, other kernel probes and
-caller races. The build preflight scans the plain agreement. Chromium captures
-and verifies the exact 512-stream clean PDF. Document isolation retains the
-plain reader, malware, expansion and late-stream checks. Both hosts are
-mandatory. The early routing decision admits distributed scopes only on a
-verified baseline. The receipt consumers reconstruct the scope from the
-checked-out merge. A missing baseline selects the complete gate.
+and the API deployment dry run alongside its tests and the complete Wrangler CLI
+migration and scenario verification. Development uses Vite. The source host owns
+the full compiler, lint, formatting, data and migration policy checks. All four
+stateful browser hosts replay the migrations in order on a single fresh local
+Wrangler binding per host. All five verify the closed fixture using Wrangler.
+The gate and each receipt consumer require identical schema and row digests,
+ignoring only the migration clock and whitespace in Wrangler's bookkeeping DDL.
+Two hosts run PDF verification. The deadline host copies one freshly built probe
+by image ID to a second rootless daemon on that disposable VM. The 30-second
+caller timeout and 32-second orphan watchdog run concurrently with separate
+sockets, data roots, admission locks and one-container limits. Both engines and
+both cleanup paths must pass. Each PDF group has 300 seconds of native execution
+and eight minutes including provisioning. A failure requires a fresh complete
+attempt, since receipts cannot cross attempts. The other host retains the image
+build, Compose, live capture, scanner, reader, other kernel probes and caller
+races. The build preflight scans the plain agreement. Chromium captures and
+verifies the exact 512-stream clean PDF. Document isolation retains the plain
+reader, malware, expansion and late-stream checks. Both hosts are mandatory. The
+early routing decision admits distributed scopes only on a verified baseline.
+The receipt consumers reconstruct the scope from the checked-out merge. A
+missing baseline selects the complete gate.
 
 Each VM runs the pinned Tugling checker with a distinct committed configuration.
 [The verifier](../../scripts/ci-parallel.py) compares every command and
@@ -283,17 +289,23 @@ Native verification receives no preview secrets.
 manual pilot VMs. It rejects other runner environments, operating systems,
 architectures and root execution before provisioning. All hosts mask the
 preinstalled rootful daemon and refuse a remaining rootful socket. The
-workspace, mock, mobile catalogue and PDF capture hosts install the pinned
+workspace, mock, both catalogue and PDF capture hosts install the pinned
 headless shell. Tooling uses Playwright discovery without browser installation.
 Browser hosts that launch provider Chrome install both Chromium builds. Browser
-VMs overlap the locked workspace and browser downloads with a single apt
-transaction for the reviewed Ubuntu Chromium libraries, fonts and any rootless
-prerequisites, including version-matched Docker extras. Both PDF hosts verify
-the engine and extras versions after installation. Playwright checks the
-resulting system dependencies with `install-deps chromium --dry-run`. A missing
-package fails verification. Only PDF hosts provision rootless Docker with a user
-systemd session and delegated cgroup-v2 controllers. Missing prerequisites fail
-the job. The helper never changes a developer or provider runtime registry.
+and PDF VMs refresh the signed package indexes once during Node setup. The six
+non-PDF browser hosts immediately install the reviewed libraries and fonts in
+the same service after a successful refresh. Both PDF hosts select rootless
+prerequisites again before installing them with the browser dependencies. The
+dependency step checks the result for its exact source selection, engine and
+extras requirement before running tests. Both PDF hosts verify the engine and
+extras versions after installation. Playwright checks the resulting system
+dependencies with `install-deps chromium --dry-run`. A missing package fails
+verification. Only PDF hosts provision rootless Docker with a user systemd
+session and delegated cgroup-v2 controllers. On the dedicated capture VM, Docker
+startup requires the frozen workspace and verified system packages. It can
+overlap the headless Chromium download and dependency check. Both branches must
+succeed before the job exposes the socket to verification. Missing prerequisites
+fail the job. The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -301,8 +313,15 @@ fresh image builds and real kernel isolation probes. The deployment job does not
 call the native setup helper or consume its Docker daemon. See the
 [PDF sandbox runbook](../../docs/deployment/pdf-sandbox.md).
 
+The dedicated quality host runs typed lint and compiler diagnostics across three
+groups of complete projects. Every project and file keeps a single owner. Local
+and single-host verification process the same projects serially. Stateful
+browser hosts copy the verified seed only for assigned lanes. The catalogue uses
+Playwright's clock for synthetic delays after exercising pending states. Real
+browser interactions and screenshot comparisons remain required.
+
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v11` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v18` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

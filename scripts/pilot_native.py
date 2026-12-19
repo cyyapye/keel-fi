@@ -147,13 +147,13 @@ def validate_browser_execution(lanes, execution, schedule):
 
     expected_schedule = {
         "mocked": [],
-        "mocked-development": ["stateful-source"],
+        "mocked-development": ["stateful-development"],
         "stateful-development": [],
         "stateful-a": ["stateful-b"],
         "catalogue": [],
         "stateful-b": [],
         "stateful-source": ["mocked"],
-        "stateful-carry": ["stateful-development"],
+        "stateful-carry": ["catalogue", "stateful-development"],
     }
     if schedule != expected_schedule:
         raise ValueError("browser lane dependencies differ from the reviewed four-slot schedule")
@@ -390,6 +390,8 @@ def copy_browser_profiles(execution, base):
     remove_browser_profiles()
     BROWSER_RUNTIME.mkdir(mode=0o700)
     for lane in BROWSER_LANES:
+        if lane not in execution:
+            continue
         if execution[lane]["server"] == "stateful":
             shutil.copytree(base, BROWSER_RUNTIME / lane)
         else:
@@ -595,7 +597,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             for lane in required:
                 (BROWSER_RUNTIME / lane).mkdir(mode=0o700)
         else:
-            prepare_browser_profiles(execution, prepared=prepared)
+            prepare_browser_profiles({lane: execution[lane] for lane in required}, prepared=prepared)
         started = set(external)
         completed = set(external)
 
@@ -1133,7 +1135,14 @@ def run_vitest(runner, inventory, *, shard=None):
             elif partitioned:
                 command.extend(f"--exclude={file}" for file in STRICT_VITEST_FILES)
             with provider_day_scratch() as provider_scratch:
-                subprocess.run(["node", "--import", "tsx", "scripts/prepare-d1-cost-seed.ts", seed],
+                prepare = ["node", "--import", "tsx", "scripts/prepare-d1-cost-seed.ts", seed]
+                if shard == "upgrades":
+                    # Both suites start from their own OLD frontiers. Leave
+                    # KEEL_TEST_D1_SEED pointing at an unsealed directory so
+                    # any new steady-state consumer fails instead of rebuilding.
+                    env.pop("KEEL_TEST_SQLITE_SNAPSHOT_ROOT")
+                    prepare.append("--upgrades")
+                subprocess.run(prepare,
                                cwd=ROOT, check=True, env=env)
                 unavailable_pdf = Path(seed) / "pdf-runtime-unavailable.json"
                 if unavailable_pdf.exists() or unavailable_pdf.is_symlink():

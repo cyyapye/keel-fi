@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
 
 const root = resolve(import.meta.dirname, "..");
 const command = resolve(root, "scripts/lint-typecheck.mjs");
@@ -36,7 +36,9 @@ async function closeSession() {
   session = undefined;
   await owned?.close();
 }
-afterEach(closeSession);
+// Every request loads a fresh program and clears parser state. Keep only
+// the module imports warm across the distinct temporary workspaces.
+afterAll(closeSession);
 
 const typecheck = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
   .scripts.typecheck as string;
@@ -155,6 +157,9 @@ async function run(fixture: Fixture = {}) {
 function cli(cwd: string, args: string[] = []) {
   const result = spawnSync(process.execPath, [command, ...args], {
     cwd,
+    // The CLI exercises the isolated hosted workers. FixtureProcess checks
+    // in-process serial execution and stale program rejection separately.
+    env: { ...process.env, GITHUB_ACTIONS: "true", GROUP: "quality" },
     encoding: "utf8",
     timeout: 20_000,
     maxBuffer: 1024 * 1024,
@@ -191,22 +196,26 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
       const clean = cli(cwd);
       expect(clean.status, clean.output).toBe(0);
       expect(clean.output).toContain('"contexts":2');
+      writeFileSync(
+        join(cwd, "e2e/ui-catalogue/index.ts"),
+        "export const label: string = 1;\n",
+      );
+      const failure = cli(cwd);
+      expect(failure.status, failure.output).toBe(1);
+      expect(failure.output).toMatch(/index\.ts\(\d+,\d+\): error TS2322/u);
       const invalid = cli(cwd, ["--skip"]);
       expect(invalid.status, invalid.output).toBe(1);
       expect(invalid.output).toContain("Usage:");
     },
   );
-  await withFixture(
-    {
-      source: "export const value: string = 1;\n",
-      options: { lib: ["ES2023", "DOM"] },
-    },
-    (cwd) => {
-      const bad = cli(cwd);
-      expect(bad.status, bad.output).toBe(1);
-      expect(bad.output).toMatch(/(?:^|\n)main\.ts\(\d+,\d+\): error TS2322:/u);
-    },
-  );
+  // The CLI above must fail for a worker-only error. Check the root-only
+  // diagnostic in the serial path used by local verification as well.
+  const bad = await run({
+    source: "export const value: string = 1;\n",
+    options: { lib: ["ES2023", "DOM"] },
+  });
+  expect(bad.status, bad.output).toBe(1);
+  expect(bad.output).toMatch(/(?:^|\n)main\.ts\(\d+,\d+\): error TS2322:/u);
   for (const [fixture, failure] of [
     [
       {

@@ -27,7 +27,11 @@ def summarize(run, listing):
         if (job["run_id"] != run["id"] or job["run_attempt"] != run["run_attempt"]
                 or job["head_sha"] != run["head_sha"] or job["status"] != "completed"):
             raise ValueError("wrong or pending job attempt")
-        if job["conclusion"] == "skipped":
+        # GitHub can finish a cancelled workflow before creating its downstream
+        # job records. Count zero only for explicit unassigned, step-free jobs.
+        if job["conclusion"] == "skipped" or (
+                job["conclusion"] == "cancelled" and job.get("runner_id", 0) is None
+                and job.get("runner_name", "") is None and job.get("steps") == []):
             continue
         elapsed = seconds(job["started_at"], job["completed_at"])
         active.append(dict(name=job["name"], seconds=elapsed, conclusion=job["conclusion"]))

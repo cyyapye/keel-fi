@@ -156,7 +156,7 @@ lint:
 
 lint-typecheck:
 	$(PNPM) lint:css
-	node --v8-pool-size=1 --max-old-space-size=4096 scripts/lint-typecheck.mjs
+	node --v8-pool-size=1 --max-old-space-size=4096 --max-semi-space-size=48 scripts/lint-typecheck.mjs
 
 typecheck:
 	$(PNPM) typecheck
