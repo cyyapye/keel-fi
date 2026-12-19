@@ -8,6 +8,8 @@ import {
   type PersonalPriceMessage,
   ProviderDailyCaptureSchema,
   easternTradingDate,
+  easternClock,
+  massiveEveningCron,
   priceWindowKey,
   massiveRequestWindowMs,
   personalPriceTargetKey,
@@ -138,7 +140,8 @@ export async function refreshPreviewDailyPrices(
   controller: Pick<ScheduledController, "cron" | "scheduledTime">,
   env: Env,
 ) {
-  if (controller.cron !== PLAID_INVESTMENTS_DAILY_SYNC_CRON) return;
+  const evening = controller.cron === massiveEveningCron;
+  if (!evening && controller.cron !== PLAID_INVESTMENTS_DAILY_SYNC_CRON) return;
   const config = previewFeed(env);
   if (!config) return;
   const now = new Date(),
@@ -148,6 +151,21 @@ export async function refreshPreviewDailyPrices(
     new Date(controller.scheduledTime).toISOString().slice(0, 10) !== day
   )
     return;
+  if (evening) {
+    // Cloudflare schedules UTC. Only one of the two ticks is 20:30 Eastern.
+    const scheduled = new Date(controller.scheduledTime);
+    const session = easternTradingDate(scheduled);
+    if (
+      easternClock(scheduled) !== "20:30" ||
+      easternTradingDate(now) !== session ||
+      isUsEquitySession(session) === false
+    )
+      return;
+    if (!isUsEquitySession(session))
+      throw new Error("Unknown trading calendar.");
+    await collectPreviewPrices(env, config, now, undefined, session);
+    return;
+  }
   await collectPreviewPrices(env, config, now);
 }
 
@@ -156,15 +174,16 @@ async function collectPreviewPrices(
   config: Feed,
   now: Date,
   recovery?: Recovery,
+  eveningSession?: string,
 ) {
   const day = now.toISOString().slice(0, 10);
   const easternDay = easternTradingDate(now);
-  const expectedSession = previousUsEquitySession(easternDay);
+  const expectedSession = eveningSession ?? previousUsEquitySession(easternDay);
   if (recovery && recovery.expectedSession !== expectedSession) return;
-  // Before Eastern midnight a pull targets the preceding session. Preserve the
-  // morning cron's slot for the session that becomes eligible at midnight.
+  // Scheduled evening and operator recovery share one slot. Preserve morning catch-up.
   const eveningCatchUp =
-    recovery && easternTradingDate(new Date(recovery.requestedAt)) !== day;
+    eveningSession ||
+    (recovery && easternTradingDate(new Date(recovery.requestedAt)) !== day);
   const key = priceWindowKey(eveningCatchUp ? "recovery" : "collect");
   const prior = await env.DOCUMENTS.head(key);
   if (prior && (!prior.customMetadata?.day || prior.customMetadata.day >= day))
@@ -234,76 +253,83 @@ async function collectPreviewPrices(
       stage = "expected_session";
       throw new Error("No eligible session.");
     }
-    const { prices, backfillFailure } = await fetchMassiveDailyClose(
-      listing,
-      apiKey,
-      expectedSession,
-      current.latest,
-      now,
-      () => providerRequests++,
-      async (newest) => {
-        stage = "record_observation";
-        await registerListing(env, config, current);
-        await recordObservedDailyClose(
-          env.DB,
-          config.exposureId,
-          listing,
-          config.basisKey,
-          newest,
-          now.toISOString(),
-          "Massive",
-        );
-        observedSession = newest.date;
-        stage = "provider_history";
-      },
-    );
-    stage = "capture_validation";
-    const capture = ProviderDailyCaptureSchema.parse({
-      instrument: personalInstrument(listing),
-      observedAt: now.toISOString(),
-      prices,
-    });
-    if (
-      !current.latest &&
-      !capture.prices.some((p) => p.date === listing.firstSession)
-    )
-      throw new Error("Missing first session.");
-    stage = "record_closes";
-    const stored = await storeCapture(
-      env,
-      config,
-      current,
-      capture,
-      false,
-      "Massive",
-    );
-    // The connector sorts these split-safe bars by session. D1 appends history
-    // from firstSession onward and keeps the newest accepted head.
-    const newest = stored.latest;
-    if (newest && (!latestSession || newest > latestSession))
-      latestSession = newest;
-    stage = "freshness";
-    if (!expectedSession) failure = "unknown_calendar";
-    else if (stored.invalidSession) failure = "invalid_session";
-    else if (newest !== expectedSession || latestSession !== expectedSession)
-      failure = "missing_session";
-    if (failure) {
-      body = receipt("unavailable", stage, {
-        reason: failure,
-        expectedSession,
-        providerSession: newest,
+    if (!recovery && latestSession === expectedSession) {
+      body = receipt("current", "complete", {
         latestSession,
-        observedSession,
         providerRequests,
       });
     } else {
-      body = receipt(stored.changed ? "updated" : "current", "complete", {
+      const { prices, backfillFailure } = await fetchMassiveDailyClose(
+        listing,
+        apiKey,
         expectedSession,
-        latestSession,
-        observedSession,
-        providerRequests,
-        backfillFailure,
+        current.latest,
+        now,
+        () => providerRequests++,
+        async (newest) => {
+          stage = "record_observation";
+          await registerListing(env, config, current);
+          await recordObservedDailyClose(
+            env.DB,
+            config.exposureId,
+            listing,
+            config.basisKey,
+            newest,
+            now.toISOString(),
+            "Massive",
+          );
+          observedSession = newest.date;
+          stage = "provider_history";
+        },
+      );
+      stage = "capture_validation";
+      const capture = ProviderDailyCaptureSchema.parse({
+        instrument: personalInstrument(listing),
+        observedAt: now.toISOString(),
+        prices,
       });
+      if (
+        !current.latest &&
+        !capture.prices.some((p) => p.date === listing.firstSession)
+      )
+        throw new Error("Missing first session.");
+      stage = "record_closes";
+      const stored = await storeCapture(
+        env,
+        config,
+        current,
+        capture,
+        false,
+        "Massive",
+      );
+      // The connector sorts these split-safe bars by session. D1 appends history
+      // from firstSession onward and keeps the newest accepted head.
+      const newest = stored.latest;
+      if (newest && (!latestSession || newest > latestSession))
+        latestSession = newest;
+      stage = "freshness";
+      if (!expectedSession) failure = "unknown_calendar";
+      else if (stored.invalidSession) failure = "invalid_session";
+      else if (newest !== expectedSession || latestSession !== expectedSession)
+        failure = "missing_session";
+      if (failure) {
+        body = receipt("unavailable", stage, {
+          reason: failure,
+          expectedSession,
+          providerSession: newest,
+          latestSession,
+          observedSession,
+          providerRequests,
+        });
+      } else {
+        body = receipt(stored.changed ? "updated" : "current", "complete", {
+          expectedSession,
+          latestSession,
+          observedSession,
+          providerRequests,
+          backfillFailure,
+        });
+      }
     }
   } catch (error) {
     failure =

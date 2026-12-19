@@ -226,18 +226,19 @@ For a fresh walkthrough, start with `KEEL_PERSONAL_REPLAY_FIRST=1`. Holdings and
 Portfolio Watch show one exposure decision on the first observed session. After
 the choice, the app imports the remaining available sessions from the same
 provider response. Later refreshes follow the ordinary schedule. The walkthrough
-and daily feed use the same persistent valuation and GP records. The existing
-13:00 UTC Cloudflare Cron Trigger collects the configured instrument and records
-the latest completed regular-session Massive close in Preview D1 before checking
-splits. Holdings can display that dated observation independently. Only verified
-pre-split history advances the SPV valuation price. A confirmed split requires a
-reconciled share basis before those estimates can advance past it. The Worker
-claims its private Massive R2 daily slot before it contacts the provider. The
-protected Preview environment retains its confirmed target in
-`KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED`. Deployment replaces the legacy
-credential with `KEEL_PREVIEW_MASSIVE_API_KEY` and installs the resulting
-`MASSIVE_PERSONAL_FEED` Worker secret. A configured target requires a Massive
-key at deployment preflight. Each daily run uses the
+and daily feed use the same persistent valuation and GP records. Preview
+collects at 20:30 Eastern on trading days and checks again daily at 13:00 UTC.
+If the verified head already covers the expected session, the Worker skips
+Massive. Otherwise it records the latest completed regular-session Massive close
+in Preview D1 before checking splits. Holdings can display that dated
+observation independently. Only verified pre-split history advances the SPV
+valuation price. A confirmed split requires a reconciled share basis before
+those estimates can advance past it. The Worker claims its private Massive R2
+daily slot before it contacts the provider. The protected Preview environment
+retains its confirmed target in `KEEL_PREVIEW_ALPHA_VANTAGE_PERSONAL_FEED`.
+Deployment replaces the legacy credential with `KEEL_PREVIEW_MASSIVE_API_KEY`
+and installs the resulting `MASSIVE_PERSONAL_FEED` Worker secret. A configured
+target requires a Massive key at deployment preflight. Each daily run uses the
 [dated ticker overview](https://massive.com/docs/rest/stocks/tickers/ticker-overview),
 [unadjusted daily ticker summary](https://massive.com/docs/rest/stocks/aggregates/daily-ticker-summary)
 and

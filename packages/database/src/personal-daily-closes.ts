@@ -7,7 +7,7 @@ import {
   dailyCloseProvider,
   DailyPriceSchema,
   ObservedDailyCloseSchema,
-  easternTradingDate,
+  completedPriceDate,
   type PersonalListing,
   type DailyPrice,
 } from "@keel/domain/market-close";
@@ -46,10 +46,10 @@ export async function recordPersonalDailyCloses(
   }));
   const instrument = personalInstrument(listing);
   const timestamp = new Date(z.iso.datetime().parse(observedAt)).toISOString();
-  const easternToday = easternTradingDate(new Date(timestamp));
+  const completed = completedPriceDate(new Date(timestamp), provider);
   if (
     Date.parse(timestamp) > Date.now() ||
-    rows.some((r) => r.date >= easternToday) ||
+    rows.some((r) => !completed(r.date)) ||
     new Set(rows.map((r) => r.date)).size !== rows.length
   )
     throw new Error("Expected unique completed daily prices.");
@@ -115,7 +115,7 @@ export async function recordObservedDailyClose(
   const timestamp = new Date(z.iso.datetime().parse(observedAt)).toISOString();
   if (
     Date.parse(timestamp) > Date.now() ||
-    date >= easternTradingDate(new Date(timestamp))
+    !completedPriceDate(new Date(timestamp), provider)(date)
   )
     throw new Error("Expected a completed price observation.");
   await db
