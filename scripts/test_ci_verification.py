@@ -396,6 +396,85 @@ class ImpactTests(unittest.TestCase):
                 impact.browser_selection([isolated], dict(registry, playwright=[
                     c for c in registry["playwright"] if not c.startswith(isolated)]))
 
+    def test_only_reviewed_consumers_can_omit_pdf_or_upgrade_proofs(self):
+        registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
+        api = "apps/api/src/public-company-search.ts"
+        database = "packages/database/src/cash-accounts.ts"
+        view = "apps/web/src/Obligations.tsx"
+        parallel = runpy.run_path(str(Path(__file__).with_name("ci-parallel.py")))
+        def classify(*paths):
+            return impact.classify(dict.fromkeys(paths, "M"), "base", "head")[0]
+        def fingerprint(_, owners=None):
+            return (impact.API_PARTITION if owners == impact.API else
+                    impact.APP_PARTITION if owners == impact.BACKEND else impact.PARTITION)
+        with (patch.object(impact, "registered", return_value=registry),
+              patch.object(impact, "partition", side_effect=fingerprint),
+              patch.object(impact, "feature_partition", return_value=impact.FEATURE_PARTITIONS[0])):
+            self.assertEqual(classify(api), "api")
+            self.assertEqual(classify(api, "packages/database/src/cash-accounts.test.ts"), "application")
+            self.assertEqual(classify(api, database, view), "application")
+            self.assertEqual(classify(view), "feature")
+            self.assertEqual(classify(view, "apps/web/src/App.tsx"), "web")
+            coverage = impact.coverage(dict(profile="feature", revision="head", changes=[view], tests=[]))[1]
+            self.assertIn("e2e/obligations.visual.spec.ts", {c.split(" :: ")[0] for c in coverage})
+            self.assertFalse(any("company-names.visual.spec.ts" in c for c in coverage))
+            with patch.object(impact, "feature_partition", return_value="new importer"):
+                self.assertEqual(classify(view), "web")
+            for path in ("scripts/pdf-sandbox/probe.py", "scripts/pdf-sandbox-owner.py",
+                         "scripts/provider-legal-document-capture.ts", "scripts/subscription-issuer.ts",
+                         "packages/domain/src/agreement-economics.ts", "packages/database/src/schema.ts",
+                         "apps/api/src/auth.ts", "apps/api/src/provider-legal-documents.ts",
+                         "apps/api/src/index.ts", "packages/database/migrations/0102_new.sql",
+                         "scripts/ci-owners.json", "apps/api/src/unknown.ts", "pnpm-lock.yaml"):
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    classify(api, path)
+            with patch.object(impact, "partition", return_value="drift"), self.assertRaises(ValueError):
+                classify(api)
+        for profile, omitted in (("api", {"pdf", "deadlines", "upgrades"}),
+                                 ("application", {"pdf", "deadlines"})):
+            self.assertEqual(impact.DISTRIBUTED[profile], omitted)
+            jobs = {name: dict(result="skipped", outputs={}) if name in omitted else
+                    dict(result="success", outputs={"receipt": ci.encode_receipt({"group": name})})
+                    for name in parallel["GROUPS"]}
+            verify = parallel["group_receipts"]
+            self.assertEqual(set(verify(jobs, forwarded=False, omitted=omitted)), set(jobs) - omitted)
+            with self.assertRaises(ValueError):
+                verify(jobs, forwarded=False)
+            for key in jobs:
+                broken = dict(jobs, **{key: dict(jobs[key], result="failure" if key in omitted else "skipped")})
+                with self.subTest(profile=profile, group=key), self.assertRaises(ValueError):
+                    verify(broken, forwarded=True, omitted=omitted)
+
+    def test_scoped_bases_require_unbroken_ancestry_and_successful_delivery(self):
+        head, previous, anchor = ("a" * 40, "b" * 40, "c" * 40)
+        def evidence(rev, ident, step, deployment):
+            run = dict(id=ident, run_attempt=1, head_sha=rev, head_branch="main", event="push",
+                       path=".github/workflows/post-merge.yml", conclusion="success")
+            job = dict(run_id=ident, run_attempt=1, head_sha=rev)
+            native = dict(job, name="Exact merged commit / Complete native gate", conclusion="success",
+                          steps=[dict(name=step, conclusion="success"),
+                                 dict(name="Require the matching receipt before deciding delivery", conclusion="success")])
+            deploy = dict(job, name="Deploy exact SHA to preview", conclusion=deployment)
+            return [dict(workflow_runs=[run]), dict(jobs=[native, deploy])]
+        full = evidence(anchor, 71, "Validate and publish the complete receipt", "success")
+        docs = evidence(head, 73, "Verify the selected scope and record exact coverage", "skipped")
+        api = evidence(previous, 72, "Validate the application scope and publish its receipt", "success")
+        def verify(responses):
+            with (patch.object(impact, "api", side_effect=responses),
+                  patch.object(impact, "value", side_effect=[previous, anchor]),
+                  patch.object(impact, "checked_inputs", return_value={}),
+                  patch.object(impact, "classify", side_effect=[("docs", []), ("api", [])])):
+                return impact.verified_base(head)
+        self.assertEqual(verify(docs + api + full), "73/1")
+        for invalid in [api + full, docs + full,
+                        docs + evidence(previous, 72, "Validate the application scope and publish its receipt", "skipped"),
+                        docs + evidence(previous, 72, "Verify the selected scope and record exact coverage", "success"),
+                        docs + api + evidence(anchor, 71, "Validate and publish the complete receipt", "failure")]:
+            with self.assertRaises(ValueError):
+                verify(invalid)
+        with patch.object(impact, "MAX_SCOPED_BASES", 1), self.assertRaises(ValueError):
+            verify(docs + api + full)
+
     def test_scope_cannot_hide_a_missing_case_or_reuse_a_receipt(self):
         spec = "e2e/overview-links.visual.spec.ts"
         case = spec + " :: chromium :: overview"

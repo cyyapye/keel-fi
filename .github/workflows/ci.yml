@@ -31,6 +31,8 @@ jobs:
     with:
       forward_groups: true
       parallel: ${{ needs.secret-scan.outputs.parallel == 'true' }}
+      application: ${{ needs.secret-scan.outputs.application }}
+      anchor: ${{ needs.secret-scan.outputs.anchor }}
 
   quality:
     name: Quality
@@ -53,13 +55,16 @@ jobs:
           ref: ${{ github.sha }}
           path: keel
           fetch-depth:
-            ${{ startsWith(needs.native.outputs.receipt, 'impact-v1.') && '0' ||
+            ${{ (needs.secret-scan.outputs.application != '' ||
+            startsWith(needs.native.outputs.receipt, 'impact-v1.')) && '0' ||
             '1' }}
           persist-credentials: false
       - &validate-receipt
         uses: ./keel/.github/actions/verify-native-receipt
         with:
           parallel: ${{ needs.secret-scan.outputs.parallel == 'true' }}
+          application: ${{ needs.secret-scan.outputs.application }}
+          anchor: ${{ needs.secret-scan.outputs.anchor }}
           groups: ${{ needs.native.outputs.groups }}
           receipt: ${{ needs.native.outputs.receipt }}
           baseline: ${{ needs.native.outputs.baseline }}
@@ -134,6 +139,8 @@ jobs:
     name: Secret scan
     outputs:
       parallel: ${{ steps.partition.outputs.parallel }}
+      application: ${{ steps.partition.outputs.application }}
+      anchor: ${{ steps.partition.outputs.anchor }}
       plan: >-
         ${{ steps.draft.outcome == 'success' && steps.draft.outputs.selected ==
         'true' && steps.draft.outputs.plan || '' }}
@@ -152,14 +159,16 @@ jobs:
       - name: Schedule independent runners for complete verification
         id: partition
         env:
+          GH_TOKEN: ${{ github.token }}
           BASE_SHA:
-            ${{ github.event.pull_request.base.sha || github.event.before }}
+            ${{ github.event.pull_request.base.sha ||
+            github.event.merge_group.base_sha || github.event.before }}
           TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10
         run: |
           set -euo pipefail
           if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
              git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- \
-               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py; then
+               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py scripts/ci-owners.json scripts/browser-test-files.json; then
             python3 -I scripts/ci-impact.py partition
           else
             echo 'parallel=true' >> "$GITHUB_OUTPUT"
@@ -175,6 +184,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PARALLEL: ${{ steps.partition.outputs.parallel }}
         run: |
           set -euo pipefail
           full() { printf 'Draft verification will run in full (%s).\n' "$1" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
@@ -188,6 +198,7 @@ jobs:
           [[ ${#raw} -le 4096 ]] || full "invalid decision"
           plan=$(jq -ces 'select(length == 1) | .[0] | select(.schema_version == 1 and (.reason | test("^[a-z-]{1,64}$")))' <<< "$raw") || full "invalid decision"
           profile=$(jq -r '.profile' <<< "$plan")
+          if [[ "$profile" == layout && "$PARALLEL" == false ]]; then exit 0; fi
           if [[ "$profile" == full ]]; then full "$(jq -r '.reason' <<< "$plan")"; fi
           [[ "$profile" == docs || "$profile" == test-files || "$profile" == modules || "$profile" == layout ]] || full "unknown profile"
           jq -e --arg base "$BASE_SHA" --arg head "$HEAD_SHA" '

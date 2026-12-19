@@ -20,11 +20,30 @@ TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
 ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v10"
-SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue")
+SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
+# These profiles have their own distributed evidence, never an impact-v1 or full receipt.
+DISTRIBUTED = {"api": {"pdf", "deadlines", "upgrades"}, "application": {"pdf", "deadlines"}}
+NO_DEPLOY = {"docs", "tests", "browser-tests"}
+OWNERS = json.loads((SCRIPTS / "ci-owners.json").read_bytes())
+API = {"apps/api/src/" + item + ".ts" for item in OWNERS["api"]}
+DATABASE = {"packages/database/src/" + item + ".ts" for item in OWNERS["database"]}
+BACKEND = API | DATABASE
+FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
+             ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
+# The hash pins every unreviewed importer and the code which defines these scopes.
+# New graph edges require review. See the dependency audit in the workflow tests.
+APP_PARTITION = "87287c831ba2d84710b451cc11bdd0e5efe678284dfa0e9437effcb60983a584"
+API_PARTITION = "7f211a064a029987b8e69c6f71197af80d4283c1de9657992a9dfe54c402cb45"
+FEATURE_PARTITIONS = [
+    "c178292a0699337f00a8c5389e1e589fbac0d88fbad56c10d9ad0de8ece83fd6",
+    "243822fa502b32000eb82b7317f3988e25432702c959aa2e1d38583f1435bf11",
+    "f51d36062a8ae0e62f29867aa89d79a85065ba7eda9a7ae9a24ef81d8f626eee",
+]
+MAX_SCOPED_BASES = 4
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
 CATALOGUE_SPECS = ["e2e/ui-catalogue.visual.spec.ts", "e2e/ui-catalogue-pricing.visual.spec.ts"]
 CATALOGUE_CHECKS = sorted(f"scripts/{name}.test.ts" for name in (
-    "browser-test-lanes", "eslint-keel-ui", "journey-spec", "lint-ui-css",
+    "browser-test-lanes", "ci-owners", "eslint-keel-ui", "journey-spec", "lint-ui-css",
     "shared-ui-usage", "test-layering", "ui-guide"))
 BROWSER_SPEC = re.compile(r"e2e/([\w.-]+\.spec\.ts)(?:-snapshots/[\w.-]+\.png)?", re.ASCII)
 BROWSER_CHECKS = ["scripts/browser-test-lanes.test.ts", "scripts/test-layering.test.ts"]
@@ -42,13 +61,13 @@ WEB_CONSUMERS = {
     *(f"packages/database/src/{name}.test.ts" for name in (
         "cash-accounts", "gp-reported-totals", "position-links", "price-proxies")),
     *(f"scripts/{name}.test.ts" for name in (
-        "automatic-investment-review-d1-cost", "browser-test-lanes", "cash-request-d1-cost", "eslint-keel-ui",
+        "automatic-investment-review-d1-cost", "browser-test-lanes", "cash-request-d1-cost", "ci-owners", "eslint-keel-ui",
         "journey-spec", "keel-session-check", "lint-ui-css", "portfolio-watch-activity",
         "position-link-suggestion", "preview-deployment-smoke", "provider-agent-d1-cost",
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "b7bae732dc332a158148d1a6ecb81b522ad3aea5e063b708082bf5754495858c"
+PARTITION = "3a4166722eec3b1507d86e8b4a4d06f66774150f6c24fcdb253320c096a75a19"
 
 
 def require(condition, reason):
@@ -96,11 +115,14 @@ def checked_inputs(base, revision, topic=None):
     return changes
 
 
-def partition(revision):
+def partition(revision, owners=frozenset()):
     # Pin the code outside the browser boundary, including test support and
     # toolchain configuration. No path-only guess for indirect dependencies.
     tree = git("ls-tree", "-r", "-z", revision).decode().split("\0")
     return digest([entry for entry in tree if entry and
+                   entry.split("\t", 1)[1] not in owners and
+                   not (owners and DRAFT["TEST_PATH"].fullmatch(entry.split("\t", 1)[1]) and
+                        (owners != API or not entry.split("\t", 1)[1].startswith(MIGRATION_INPUTS))) and
                    not entry.split("\t", 1)[1].startswith((*WEB_ROOTS, "e2e/", "docs/")) and
                    entry.split("\t", 1)[1] not in (REGISTRY, "scripts/ci-impact.py", "scripts/journey-spec.test.ts")])
 
@@ -169,6 +191,38 @@ def selected_cases(selection, registry):
     return [case for case in registry["playwright"] if case.partition(" :: ")[0] in files]
 
 
+def feature_partition(revision, components):
+    tree = git("ls-tree", "-r", "-z", revision, "--", "apps/web/src", "packages/ui/src", "e2e")
+    return digest([entry for entry in tree.decode().split("\0")
+                   if entry and entry.split("\t", 1)[1] not in components])
+
+
+def feature_specs(paths):
+    for components, specs in FEATURES:
+        if paths and set(paths) <= components:
+            return specs
+    raise ValueError("unreviewed component changes")
+
+
+def scope_specs(plan):
+    if plan["profile"] == "feature":
+        return feature_specs(plan["changes"])
+    return CATALOGUE_SPECS if plan["profile"] == "catalogue" else plan["changes"]
+
+
+# The migration source digest also reads tests under these trees.
+MIGRATION_INPUTS = ("packages/database/src/", "packages/domain/src/", "packages/connectors/src/")
+
+
+def backend_profile(paths, revision):
+    # Check paths as well as the tree pin. Local plans use the merge base's
+    # tree while a worktree edit may already touch a migration input.
+    if not any(p.startswith(MIGRATION_INPUTS) for p in paths) and partition(revision, API) == API_PARTITION:
+        return "api"
+    require(partition(revision, BACKEND) == APP_PARTITION, "server dependency review has changed")
+    return "application"
+
+
 def classify(changes, base, revision):
     paths = set(changes)
     require(paths, "empty diff")
@@ -183,12 +237,29 @@ def classify(changes, base, revision):
         if REGISTRY in paths:
             tests.add("scripts/test-layering.test.ts")
         return "tests", sorted(tests)
-    require(all(WEB_PATH.fullmatch(p) or p in WEB_DOCS or p == REGISTRY for p in paths)
-            and any(WEB_PATH.fullmatch(p) for p in paths), "unowned files")
+    owned = paths & BACKEND
+    require(all(WEB_PATH.fullmatch(p) or p in WEB_DOCS or p == REGISTRY or p in owned
+                or (owned and p in tests) for p in paths)
+            and (owned or any(WEB_PATH.fullmatch(p) for p in paths)), "unowned files")
     require(not paths & {"apps/web/src/worker.ts", "e2e/ui-catalogue/tsconfig.json"}
             and not any(p.endswith(".d.ts") for p in paths), "worker or declarations changed")
-    require(partition(revision) == PARTITION, "web dependency review has changed")
+    if owned:
+        require(all(changes[p] == "M" for p in owned), "new backend owner")
+        # Newly registered test cases are checked by the same pinned unit hosts.
+        require(tests <= checked_inventory(base, revision, paths), "unregistered mixed unit suite")
+        return backend_profile(paths, revision), []
+    if partition(revision) != PARTITION:
+        # A previously reviewed server change can introduce new consumers of
+        # the web modules. Preserve the complete application suite in that case.
+        require(tests <= checked_inventory(base, revision, paths), "unregistered mixed unit suite")
+        return backend_profile(paths, revision), []
     files = checked_inventory(base, revision, paths)
+    for (components, specs), expected in zip(FEATURES, FEATURE_PARTITIONS, strict=True):
+        if (paths <= components and all(changes[p] == "M" for p in paths)
+                and feature_partition(revision, components) == expected):
+            browser_selection(specs, registered(revision))
+            require(set(CATALOGUE_CHECKS) <= files, "missing feature checks")
+            return "feature", sorted(set(CATALOGUE_CHECKS) | {p for p in files if p.startswith(WEB_ROOTS)})
     if all(changes[p] == "M" and BROWSER_SPEC.fullmatch(p) for p in paths):
         browser_selection(paths, registered(revision))
         require(set(BROWSER_CHECKS) <= files, "missing browser checks")
@@ -213,10 +284,17 @@ def context(env):
     topic = None
     if env["GITHUB_EVENT_NAME"] == "pull_request":
         pr = event["pull_request"]
-        require(pr["draft"] is False and pr["base"]["ref"] == "main"
+        require(type(pr["draft"]) is bool and pr["base"]["ref"] == "main"
                 and pr["head"]["repo"]["full_name"] == pr["base"]["repo"]["full_name"] == env["GITHUB_REPOSITORY"],
-                "not a ready same-repository PR")
+                "not a same-repository PR")
         base, topic = pr["base"]["sha"], pr["head"]["sha"]
+    elif env["GITHUB_EVENT_NAME"] == "merge_group":
+        group = event["merge_group"]
+        require(event["action"] == "checks_requested" and group["base_ref"] == "refs/heads/main"
+                and env["GITHUB_REF"] == group["head_ref"]
+                and group["head_ref"].startswith("refs/heads/gh-readonly-queue/main/")
+                and group["head_sha"] == revision, "unverified merge group")
+        base = group["base_sha"]
     else:
         require(env["GITHUB_EVENT_NAME"] == "push" and env["GITHUB_REF"] == "refs/heads/main"
                 and event["after"] == revision and event["forced"] is False, "not a normal main push")
@@ -240,28 +318,49 @@ def api(path):
 
 
 def verified_base(base):
-    # A failed or pending deployment must never be hidden by an unrelated push.
-    # Require an actual complete run, stopping chains of selective verifications.
-    runs = api("workflows/post-merge.yml/runs?branch=main&event=push&per_page=1&head_sha=" + base)
-    run = runs["workflow_runs"][0]
-    run_id, attempt = run["id"], run["run_attempt"]
-    require(type(run_id) is int and type(attempt) is int and run_id > 0 and attempt > 0
-            and run["head_sha"] == base and run["head_branch"] == "main" and run["event"] == "push"
-            and run["path"] == ".github/workflows/post-merge.yml" and run["conclusion"] == "success",
-            "base did not pass")
-    jobs = api(f"runs/{run_id}/attempts/{attempt}/jobs")["jobs"]
-    passed = {job["name"]: job for job in jobs if job["conclusion"] == "success"
-              and job["head_sha"] == base and job["run_attempt"] == attempt and job["run_id"] == run_id}
-    native = passed["Exact merged commit / Complete native gate"]
-    require("Deploy exact SHA to preview" in passed and any(
-        s["name"] == "Validate and publish the complete receipt" and s["conclusion"] == "success"
-        for s in native["steps"]), "no complete deployed base")
-    return f"{run_id}/{attempt}"
+    # Walk first parents only. A green scoped run is usable only with its
+    # exact diff, successful delivery decision and a complete deployed anchor.
+    immediate = None
+    deadline = time.monotonic() + 24
+    for depth in range(MAX_SCOPED_BASES + 1):
+        require(time.monotonic() < deadline, "base lookup budget exceeded")
+        runs = api("workflows/post-merge.yml/runs?branch=main&event=push&per_page=1&head_sha=" + base)
+        run = runs["workflow_runs"][0]
+        run_id, attempt = run["id"], run["run_attempt"]
+        require(type(run_id) is int and type(attempt) is int and run_id > 0 and attempt > 0
+                and run["head_sha"] == base and run["head_branch"] == "main" and run["event"] == "push"
+                and run["path"] == ".github/workflows/post-merge.yml" and run["conclusion"] == "success",
+                "base did not pass")
+        immediate = immediate or f"{run_id}/{attempt}"
+        jobs = api(f"runs/{run_id}/attempts/{attempt}/jobs")["jobs"]
+        require(time.monotonic() < deadline and len({j["name"] for j in jobs}) == len(jobs)
+                and all(j["head_sha"] == base and j["run_attempt"] == attempt and j["run_id"] == run_id
+                        for j in jobs), "ambiguous base attempt")
+        by_name = {j["name"]: j for j in jobs}
+        native = by_name["Exact merged commit / Complete native gate"]
+        deploy = by_name["Deploy exact SHA to preview"]["conclusion"]
+        require(native["conclusion"] == "success", "native verification failed")
+        steps = {s["name"] for s in native["steps"] if s["conclusion"] == "success"}
+        if "Validate and publish the complete receipt" in steps:
+            require(deploy == "success", "full base was not deployed")
+            return immediate
+        require(depth < MAX_SCOPED_BASES and "Require the matching receipt before deciding delivery" in steps,
+                "no complete deployed anchor")
+        parent = value("rev-parse", base + "^1")
+        profile, _ = classify(checked_inputs(parent, base), parent, base)
+        verified = ("Validate the application scope and publish its receipt" if profile in DISTRIBUTED
+                    else "Verify the selected scope and record exact coverage")
+        require(verified in steps and deploy == ("skipped" if profile in NO_DEPLOY else "success"),
+                "incorrect scoped verification or missing deployment")
+        base = parent
+    raise ValueError("no complete deployed anchor")
 
 
-def select(env):
+def select(env, *, schedule=False):
     try:
         plan = context(env)
+        if schedule and plan["profile"] not in DISTRIBUTED:
+            return plan["profile"], ""
         baseline = verified_base(plan["base"])
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError,
             RecursionError, subprocess.SubprocessError):
@@ -274,8 +373,8 @@ def coverage(plan):
     selected = set(plan["tests"])
     units = [i for i in registry["vitest"] if i.split(" :: ")[0] in selected]
     browsers = registry["playwright"] if plan["profile"] == "web" else []
-    if plan["profile"] in ("browser-tests", "catalogue"):
-        paths = CATALOGUE_SPECS if plan["profile"] == "catalogue" else plan["changes"]
+    if plan["profile"] in ("browser-tests", "catalogue", "feature"):
+        paths = scope_specs(plan)
         browsers = selected_cases(browser_selection(paths, registry), registry)
     return units, browsers
 
@@ -295,7 +394,7 @@ def validate(evidence, plan, baseline):
     require(type(elapsed) is int and 0 < elapsed <= 900_000, "verification deadline")
     browser = evidence["browser_ms"]
     require(type(browser) is int and (0 < browser <= min(300_000, elapsed)
-            if plan["profile"] in ("web", "browser-tests", "catalogue") else browser == 0), "browser deadline")
+            if plan["profile"] in ("web", "browser-tests", "catalogue", "feature") else browser == 0), "browser deadline")
     require(digest(evidence) == digest(dict(expected, elapsed_ms=elapsed, browser_ms=browser)),
             "scope, revision, attempt or coverage mismatch")
 
@@ -400,11 +499,10 @@ def execute(plan, *, canonical=True):
         require(test(tests) == expected, "wrong test inventory")
         return 0
 
-    if plan["profile"] in ("browser-tests", "catalogue"):
+    if plan["profile"] in ("browser-tests", "catalogue", "feature"):
         require(test(tests) == expected, "wrong browser checks")
-        catalogue = plan["profile"] == "catalogue"
-        paths = CATALOGUE_SPECS if catalogue else plan["changes"]
-        return verify_browser_edits(paths, registered(plan["revision"]), canonical=canonical, catalogue=catalogue)
+        return verify_browser_edits(scope_specs(plan), registered(plan["revision"]), canonical=canonical,
+                                    catalogue=plan["profile"] in ("catalogue", "feature"))
 
     require(plan["profile"] == "web", "unknown verification profile")
     strict = set(native["STRICT_VITEST_FILES"])
@@ -434,19 +532,18 @@ def main():
         return
     require(not args.paths, "unexpected path arguments")
     if args.mode == "partition":
-        # This early hint only authorizes MORE work. Native admission still
-        # independently requires a verified baseline before narrowing scope.
-        try:
-            context(os.environ)
-            parallel = False
-        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError,
-                RecursionError, subprocess.SubprocessError):
-            parallel = True
+        profile, baseline = select(os.environ, schedule=True)
+        parallel = profile == "full" or profile in DISTRIBUTED
+        omitted = sorted(DISTRIBUTED.get(profile, set()))
+        print(f"Verification route {profile}. Omitted parallel groups {omitted}.")
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("parallel=" + str(parallel).lower(), file=output)
+            if profile in DISTRIBUTED:
+                print(f"application={profile}\nanchor={baseline}", file=output)
         return
     if args.mode == "select":
         profile, baseline = select(os.environ)
+        require(profile not in DISTRIBUTED, "missing distributed verification")
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print(f"profile={profile}\nbaseline={baseline}", file=output)
         print("Verification scope:", profile)
@@ -470,7 +567,7 @@ def main():
         validate(evidence, plan, os.environ["BASELINE"])
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
         print(f"## Verified {plan['profile']} changes at `{plan['revision']}`\n\n"
-              f"Base `{plan['base']}` passed full deployment in {evidence['baseline']}. "
+              f"Base `{plan['base']}` has a verified deployment chain via {evidence['baseline']}. "
               f"Checked {len(plan['changes'])} files, {evidence['unit_count']} unit cases "
               f"and {evidence['browser_count']} browser cases in {evidence['elapsed_ms']} ms. "
               "This is a scoped result.\n", file=output)

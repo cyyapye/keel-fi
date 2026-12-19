@@ -194,13 +194,13 @@ def check_groups(helper, source, groups):
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(dir=parent, prefix="checks-") as directory:
         with ThreadPoolExecutor(max_workers=3) as pool:
-            pending = [pool.submit(check_group, helper, source, g, groups[g], Path(directory)) for g in GROUPS]
+            pending = [pool.submit(check_group, helper, source, g, groups[g], Path(directory)) for g in groups]
             for task in pending:
                 task.result()
 
 
-def verify_window(groups, master):
-    require(set(groups) == set(GROUPS), "missing required group")
+def verify_window(groups, master, *, omitted=frozenset()):
+    require(set(groups) == set(GROUPS) - omitted, "missing required group")
     limits = {f["id"]: f["timeout_seconds"] for f in master["verification"]["flows"]}
     for name, evidence in groups.items():
         require(evidence["requested_flows"] == list(GROUPS[name])
@@ -252,15 +252,28 @@ def run(group, helper, source):
         print("receipt=" + TRANSPORT["encode_receipt"](receipt), file=output)
 
 
-def group_receipts(jobs, *, forwarded):
+def group_receipts(jobs, *, forwarded, omitted=frozenset()):
     # A reusable workflow exposes its jobs context, including the skipped
     # single-host coordinator. The release coordinator sees only its needs.
     if forwarded and "required" in jobs:
         require(jobs["required"]["result"] == "skipped", "unexpected coordinator result")
         jobs = {key: job for key, job in jobs.items() if key != "required"}
-    require(set(jobs) == set(GROUPS) and all(job["result"] == "success" for job in jobs.values()),
-            "all required runner jobs must succeed")
-    return {g: TRANSPORT["decode_receipt"](jobs[g]["outputs"]["receipt"]) for g in GROUPS}
+    require(set(jobs) == set(GROUPS) and all(
+        job["result"] == ("skipped" if name in omitted else "success")
+        and (name not in omitted or not job.get("outputs", {}).get("receipt"))
+        for name, job in jobs.items()), "unexpected runner result or skipped group")
+    return {g: TRANSPORT["decode_receipt"](jobs[g]["outputs"]["receipt"]) for g in GROUPS if g not in omitted}
+
+
+def application_scope(env):
+    impact = runpy.run_path(str(ROOT / "scripts/ci-impact.py"))
+    plan = impact["context"](env)
+    profile = env["APPLICATION"]
+    require(profile in impact["DISTRIBUTED"] and profile == plan["profile"]
+            and re.fullmatch(r"[1-9][0-9]{0,19}/[1-9][0-9]{0,19}", env["ANCHOR"]),
+            "unverified application scope")
+    omitted = impact["DISTRIBUTED"][profile]
+    return dict(plan, baseline=env["ANCHOR"], omitted=sorted(omitted)), omitted
 
 
 def main():
@@ -280,8 +293,15 @@ def main():
         run(mode, helper, source)
         return
     publishing = mode in ("publish", "publish-pr")
+    scope = None
+    omitted = frozenset()
     if publishing:
-        receipts = group_receipts(json.loads(os.environ["NATIVE_JOBS"]), forwarded=mode == "publish-pr")
+        if os.environ.get("APPLICATION"):
+            scope, omitted = application_scope(os.environ)
+        else:
+            require(not os.environ.get("ANCHOR"), "unexpected scoped baseline")
+        receipts = group_receipts(json.loads(os.environ["NATIVE_JOBS"]), forwarded=mode == "publish-pr",
+                                  omitted=omitted)
     else:
         receipt = os.environ["NATIVE_RECEIPT"]
         require(receipt.startswith(PREFIX), "wrong receipt kind")
@@ -289,12 +309,15 @@ def main():
     groups = {name: data["evidence"] for name, data in receipts.items()}
     verify_databases(receipts)
     check_groups(helper, source, groups)
-    elapsed = verify_window(groups, master)
+    elapsed = verify_window(groups, master, omitted=omitted)
     if publishing:
-        TRANSPORT["write_receipt"](receipts)
+        packet = dict(scope=scope, receipts=receipts) if scope else receipts
+        prefix = "application-v1." if scope else PREFIX
+        TRANSPORT["write_receipt"](packet)
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-            print("receipt=" + PREFIX + TRANSPORT["encode_receipt"](receipts), file=output)
-    lines = [f"## All native checks passed at `{master['project_revision']}` in {elapsed:.1f}s",
+            print("receipt=" + prefix + TRANSPORT["encode_receipt"](packet), file=output)
+    title = f"Scoped {scope['profile']} checks (omitted {', '.join(sorted(omitted))})" if scope else "All native checks"
+    lines = [f"## {title} passed at `{master['project_revision']}` in {elapsed:.1f}s",
              "", "| Runner | Flow | Seconds |", "| --- | --- | ---: |"]
     for group, evidence in groups.items():
         lines.extend(f"| {group} | {r['id']} | {r['duration_seconds']:.1f} |" for r in evidence["results"])

@@ -118,7 +118,8 @@ def reviewed_changes(raw, *, local=False):
             return count, {}, "unsupported-change"
         name = path.decode("utf-8")
         browser_input = local and re.fullmatch(
-            r"e2e/(?:[\w.-]+\.spec\.ts|ui-catalogue/[\w-]+\.(?:tsx|css))", name, re.ASCII)
+            r"(?:e2e/(?:[\w.-]+\.spec\.ts|ui-catalogue/[\w-]+\.(?:tsx|css))"
+            r"|(?:apps/(?:api|web)|packages/(?:database|ui))/src/[\w./-]+\.(?:tsx?|css))", name, re.ASCII)
         if name in files or (not browser_input and name not in REVIEWED_FILES and not TEST_PATH.fullmatch(name)):
             return count, {}, "outside-reviewed-owners"
         files[name] = match.groups()
@@ -269,7 +270,7 @@ def local_plan(base):
         diff = ("diff", "--raw", "--abbrev=40", "-z", "--no-ext-diff", "--no-textconv",
                 "--no-renames", "--no-relative", "--ignore-submodules=none")
         _, files, reason = reviewed_changes(git(*diff, ancestor, "--"), local=True)
-        if reason or files.keys() & (LAYOUT_FILES | LAYOUT_COMPANIONS):
+        if reason or files.keys() & OVERVIEW_REFERENCES:
             return dict(profile="full", reason=reason or "layout")
         # An unstaged revert can hide an unrelated staged change in the net
         # worktree diff. Never describe checks of different bytes as staged proof.
@@ -285,12 +286,14 @@ def local_plan(base):
             if "\0" in data.decode("utf-8"):
                 raise ValueError("binary input")
             digest.update(hashlib.sha256(data).digest())
-        if any(name.startswith("e2e/") for name in files):
+        if files.keys() & LAYOUT_FILES or any(
+                (name not in REVIEWED_FILES and not TEST_PATH.fullmatch(name)) or name.startswith("e2e/")
+                for name in files):
             impact = runpy.run_path(str(Path(__file__).with_name("ci-impact.py")))
             # Existing files only. The index and worktree checks above
             # exclude changes to the registry, harness and shared code.
             profile, tests = impact["classify"](dict.fromkeys(files, "M"), ancestor, ancestor)
-            if profile not in ("browser-tests", "catalogue"):
+            if profile not in ("browser-tests", "catalogue", "feature", "web", "api", "application"):
                 return dict(profile="full", reason="unreviewed-browser-owners")
             return dict(profile=profile, changed_files=sorted(files), test_files=tests,
                         merge_base=ancestor, input_digest=digest.hexdigest())

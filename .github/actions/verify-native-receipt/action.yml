@@ -4,14 +4,21 @@ description:
   native suites.
 inputs:
   parallel:
-    description: Whether the secret scan selected all twelve groups
+    description: Whether the secret scan selected distributed verification
+    required: true
+  application:
+    description:
+      Distributed application scope selected by the trusted base policy
+    required: true
+  anchor:
+    description: Exact successful base attempt checked before scheduling
     required: true
   groups:
     description: Raw job results for independent validation on a parallel PR
     required: false
     default: ""
   baseline:
-    description: Full deployed base attempt from the independent selection step
+    description: Verified base attempt from the independent selection step
     required: false
     default: ""
   receipt:
@@ -33,6 +40,8 @@ runs:
       working-directory: keel
       env:
         PARALLEL: ${{ inputs.parallel }}
+        APPLICATION: ${{ inputs.application }}
+        ANCHOR: ${{ inputs.anchor }}
         NATIVE_JOBS: ${{ inputs.groups }}
         BASELINE: ${{ inputs.baseline }}
         NATIVE_RECEIPT: ${{ inputs.receipt }}
@@ -47,7 +56,7 @@ runs:
           exit 0
         fi
         test "$PARALLEL" = false
-        test -z "$NATIVE_JOBS"
+        test -z "$NATIVE_JOBS$APPLICATION$ANCHOR"
         if [[ "$NATIVE_RECEIPT" == impact-v1.* ]]; then
           python3 -I scripts/ci-impact.py check
         else

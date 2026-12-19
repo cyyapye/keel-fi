@@ -37,15 +37,22 @@ dispatch. See [CI performance](../../docs/engineering/ci-performance.md).
 
 ### Change-based verification
 
-Ready same-repository PRs based on current `main` and direct children of the
-previous `main` can use [scoped verification](../../scripts/ci-impact.py). For a
-two-parent merge, the first parent must be the previous main commit. The merge
-tree must exactly match the topic. The selector checks that the immediate base
-passed a complete native run and deployed successfully in the same GitHub
-attempt. It makes at most two read-only Actions API calls, each limited to eight
-seconds. Missing or ambiguous history, a failed or pending deployment, a prior
-scoped run, an API failure, merge groups, manual dispatch and changes outside
-the reviewed boundaries use full verification.
+The [selector](../../scripts/ci-impact.py) checks the entire diff against the
+event base. A same-repository PR must include the current main revision. Its
+merge tree must equal the topic tree. A normal main push or a main merge queue
+candidate must have the expected event SHA and a single direct parent or a
+two-parent merge with the previous main as first parent and the topic tree
+unchanged. Forced pushes, manual releases, ambiguous history and unsupported
+diffs require the complete gate. A secret scan still runs on every PR.
+
+A scoped run needs a successful main deployment as its anchor. The selector can
+walk up to four already verified scoped main commits back to a full one. At
+every step it checks the exact SHA, run, attempt, successful verification step,
+expected delivery outcome and first-parent diff. Only the three no-deployment
+profiles below may have skipped deployment. A missing, pending or failed run, an
+API error, an older anchor or a changed policy forces full verification. Each
+lookup uses two read-only requests with eight-second timeouts. The selector
+rejects results after a 24-second lookup budget.
 
 | Change                                                                             | Required work                                                                                                                                                                                                                  | Preview on main |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
@@ -53,8 +60,42 @@ the reviewed boundaries use full verification.
 | Registered workspace TypeScript tests                                              | Public-data scan, formatting, project typechecks, typed lint and exact cases in edited files. Additions require matching inventory entries.                                                                                    | Unchanged       |
 | Existing browser specs or their existing image references only                     | Public-data scan, formatting, lane and coverage tests, typed lint and typecheck for changed specs, required web build and D1 setup, canonical browser cases for isolated mocks or complete affected stateful lanes             | Unchanged       |
 | Existing standalone catalogue views and styles only                                | Public-data scan, formatting, full lint and typechecks, guide and usage tests, web build, migration and seed, both catalogue specs on desktop and mobile                                                                       | Deploy          |
+| Reviewed isolated UI components                                                    | Full lint and typechecks, web and UI units, usage and catalogue contracts, web build and affected browser lanes on both platforms                                                                                              | Deploy          |
+| Reviewed API modules, optionally with web and test changes                         | Nine hosted jobs. Keep source, unit, Python, build, D1 replay, real steady-state cost and all browser checks. Omit the two PDF jobs and the independent populated upgrade job.                                                 | Deploy          |
+| Reviewed database modules, including mixed API or web changes                      | Ten hosted jobs. Also run populated upgrades and public-source history checks.                                                                                                                                                 | Deploy          |
 | Other web application, UI library and catalogue edits within the reviewed boundary | Public-data scan, formatting, full lint and typechecks, web and shared UI tests, reviewed cross-project consumers including real D1 costs, workspace builds, migration replay and synthetic seed, every canonical browser case | Deploy          |
 | All other changes                                                                  | Complete native suite                                                                                                                                                                                                          | Deploy          |
+
+#### Expensive checks
+
+- **Live PDF** includes the scanner and reader builds, Chromium capture, kernel
+  isolation, caller timeout and orphan watchdog. Both PDF hosts run together on
+  full verification. Changing the sandbox, extraction, capture, agreement
+  schemas, transitive dependencies, fixtures, Docker configuration, toolchain,
+  lockfile or verification policy always selects full verification. An unknown
+  dependency also selects full verification. The PDF host owns Compose
+  configuration, which can only be skipped with unchanged inputs.
+- **Populated D1 upgrades** run for every migration and every reviewed database
+  implementation change. API edits mixed with database, domain or connector
+  tests also keep this job because the migration source digest reads those
+  directories. API-only work can skip it when the database and both historical
+  worker inputs are pinned. The synthetic seed, real D1 cost tests and schema
+  and row comparisons still run on that path.
+- **Browser coverage** follows the
+  [component and server owners](../../scripts/ci-owners.json) and the
+  [browser lanes](../../scripts/browser-test-files.json). The isolated component
+  path covers Obligations, Company Names and Portfolio Watch. A changed importer
+  or shared surface broadens coverage. Preserve the full affected stateful lane,
+  including prior writes, and both browser projects.
+
+The [dependency audit](../../scripts/ci-owners.test.ts) bundles the real PDF
+entry points and populated upgrade workers to check transitive imports.
+Fingerprints bind inputs outside each reviewed area. Re-review runtime imports,
+indirect file reads, subprocesses, entry points and browser consumers before
+changing those fingerprints. Never regenerate them automatically. The
+distributed scoped gate requires exactly the expected successful and skipped
+jobs. Its `application-v1` receipt records the selected scope and base attempt
+and cannot act as a complete anchor.
 
 The web route keeps the 300-second browser limit. It omits the isolated PDF
 environment and unrelated server checks only when the reviewed source
@@ -98,9 +139,9 @@ Wrangler's bookkeeping DDL. Two hosts run PDF verification, each with a separate
 rootless daemon and one-container limit. The timeout and orphan watchdog use a
 fresh daily build of the probe target. The other host retains the image build,
 Compose, live capture, scanner, reader, other kernel probes and caller races.
-Both proofs are mandatory. The early routing decision can only request complete
-coverage. Changes that might qualify for a smaller scope still need independent
-admission. A missing baseline falls back to a complete single-VM run.
+Both proofs are mandatory. The early routing decision admits distributed scopes
+only on a verified baseline. The receipt consumers reconstruct the scope from
+the checked-out merge. A missing baseline selects the complete gate.
 
 Each VM runs the pinned Tugling checker with a distinct committed configuration.
 [The verifier](../../scripts/ci-parallel.py) compares every command and
@@ -142,14 +183,15 @@ complete gate's case deadlines. The complete unit inventory must still pass.
 This partial diagnostic excludes competing source, build and PDF flows and emits
 no required receipt. It cannot pass named PR checks or authorize deployment. The
 three manual diagnostic modes are mutually exclusive. Confirm fresh included
-compute headroom before dispatch; a push to a ready PR also starts full CI.
+compute headroom before dispatch. A push to a ready PR starts fresh
+verification.
 
 A same-repository draft targeting `main` can take a shorter path for existing
 documents, registered workspace tests and specific TypeScript modules in the
 [selection policy](../../scripts/ci-draft-plan.py). The policy must already
 exist on the event base. Both the cumulative PR diff and the effective merge
-diff must qualify with the same paths and test scope. Missing history, a policy
-or registry change, a new file, or an unfamiliar path selects the full gate.
+diff must qualify with the same paths and test scope. Other drafts use the
+change-based selection above, with the complete gate as fallback.
 
 Selected drafts scan all public data and format-check changed files. TypeScript
 edits also run typed lint on changed files and typecheck their owning projects.
@@ -159,16 +201,16 @@ registered unit suite with one worker. The job checks case identities and
 reports the merge SHA, files and counts. These partial checks defer other
 workspaces, builds, browser and integration coverage to the full gate.
 
-Editing `apps/web/src/startup.css`, `apps/web/src/styles.css` or
-`packages/ui/src/styles.css` selects the native graph on the same runner with
-the same time budget. A stylesheet edit can include the Overview visual spec
-and, when that spec changes, its existing desktop and mobile goal overview
-references. Only the late embedded antivirus marker probe is omitted. Browser
-coverage, the real 512-stream clean scan, raw antivirus detection, expanded-size
-limit and sandbox isolation checks still run. The job reports a partial draft
-result. Marking a PR ready starts fresh required verification. Merge groups run
-the full gate. Preview deployment requires fresh evidence for the merged
-revision.
+When the reviewed web path is unavailable, editing `apps/web/src/startup.css`,
+`apps/web/src/styles.css` or `packages/ui/src/styles.css` selects the native
+graph on the same runner with the same time budget. A stylesheet edit can
+include the Overview visual spec and, when that spec changes, its existing
+desktop and mobile goal overview references. Only the late embedded antivirus
+marker probe is omitted. Browser coverage, the real 512-stream clean scan, raw
+antivirus detection, expanded-size limit and sandbox isolation checks still run.
+The job reports a partial draft result. Marking a PR ready starts fresh required
+verification. Merge groups require their own checked revision. Preview
+deployment requires fresh evidence for the merged revision.
 
 The
 [hosted shadow trial](https://github.com/cyyapye/keel-fi/actions/runs/41874712167/job/126740723278)

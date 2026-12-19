@@ -124,6 +124,7 @@ def main():
     mode.add_argument("--plan-stdin", action="store_true")
     mode.add_argument("--layout-plan-stdin", action="store_true")
     mode.add_argument("--route", nargs=3, metavar=("BASE", "HEAD", "MERGE"))
+    mode.add_argument("--explain", action="store_true")
     mode.add_argument("--local", action="store_true")
     mode.add_argument("--feedback", action="store_true")
     args = parser.parse_args()
@@ -132,18 +133,46 @@ def main():
     if args.feedback:
         run_feedback(selector["feedback_plan"](os.environ.get("BASE", "origin/main")), root)
         return
-    if args.local:
+    if args.local or args.explain:
         base = os.environ.get("BASE", "origin/main")
         plan = selector["local_plan"](base)
+        if args.explain:
+            profile = plan["profile"]
+            impact = runpy.run_path(str(root / "scripts/ci-impact.py"))
+            browsers = "all" if profile in ("full", "application", "api", "web") else "none"
+            if profile in ("browser-tests", "catalogue", "feature"):
+                registry = impact["registered"](plan["merge_base"])
+                selection = impact["browser_selection"](impact["scope_specs"](
+                    dict(profile=profile, changes=plan["changed_files"])), registry)
+                browsers = dict(lanes=list(selection), cases=len(impact["selected_cases"](selection, registry)))
+            print(json.dumps(dict(base=base, profile=profile, reason=plan.get("reason", "reviewed-dependencies"),
+                                  live_pdf=profile == "full", populated_upgrades=profile in ("application", "full"),
+                                  browser_checks=browsers), indent=2))
+            return
         if plan["profile"] == "full":
             print(f"Running make verify ({plan['reason']}).", flush=True)
             # BASE belongs only to selection. Do not propagate recursive Make
             # overrides into the unfiltered native suite.
             env = {k: v for k, v in os.environ.items() if k not in ("BASE", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES")}
             os.execvpe("make", ["make", "verify"], env)
-        if plan["profile"] in ("browser-tests", "catalogue"):
-            for key in ("BASE", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
-                os.environ.pop(key, None)
+        for key in ("BASE", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
+            os.environ.pop(key, None)
+        if plan["profile"] in ("api", "application"):
+            print("Local application verification without live PDF checks. No release receipt.", flush=True)
+            native = runpy.run_path(str(root / "scripts/pilot_native.py"))
+            native["load_module"]("tugling-pilot").require_unfiltered_environment()
+            if plan["profile"] == "api":
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    source = pool.submit(subprocess.run, ["make", "local-source"], check=True)
+                    subprocess.run(["make", "pdf-sandbox-refresh-test", "ci-storage-test"], check=True)
+                    native["prepare_artifacts"]()
+                    with native["native_lease"]("vitest"):
+                        native["run_vitest"]("local-api", json.loads(native["INVENTORY"].read_bytes()))
+                    source.result()
+            else:
+                subprocess.run(["make", "-j2", "local-source", "local-units"], check=True)
+            subprocess.run([sys.executable, "-I", "scripts/pilot_native.py", "playwright"], check=True)
+        elif plan["profile"] in ("browser-tests", "catalogue", "feature", "web"):
             impact = runpy.run_path(str(root / "scripts/ci-impact.py"))
             print("Local functional browser checks. Canonical screenshot comparisons require Linux CI.", flush=True)
             impact["execute"](dict(profile=plan["profile"], tests=plan["test_files"], changes=plan["changed_files"],

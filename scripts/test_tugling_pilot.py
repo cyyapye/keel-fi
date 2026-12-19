@@ -1482,7 +1482,7 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
         self.assertIn("converted_to_draft", ci)
         self.assertIn("scripts/ci-parallel.py publish-pr", action)
         self.assertIn('test -z "$BASELINE$NATIVE_RECEIPT"', action)
-        self.assertIn('test -z "$NATIVE_JOBS"', action)
+        self.assertIn('test -z "$NATIVE_JOBS$APPLICATION$ANCHOR"', action)
         self.assertIn("uses: ./.github/workflows/native-verification.yml", post_merge)
         self.assertIn("scripts/ci-verification.py check", action)
         self.assertIn("NATIVE_RECEIPT: ${{ inputs.receipt }}", action)

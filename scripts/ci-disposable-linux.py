@@ -245,7 +245,7 @@ def main(*, tests_only=False):
     if tests_only:
         plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
         group = os.environ.get("GROUP")
-        browser_hosts = (*plan["BROWSER_GROUPS"], "web", "catalogue", "browser-tests")
+        browser_hosts = (*plan["BROWSER_GROUPS"], "web", "catalogue", "browser-tests", "feature")
         if group not in (*plan["UNIT_GROUPS"], *browser_hosts, "quality"):
             raise ValueError("unexpected test host")
         disable_rootful_docker()

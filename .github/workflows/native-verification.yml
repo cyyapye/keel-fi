@@ -7,6 +7,14 @@ on:
         description: Run all required groups on separate disposable VMs.
         type: boolean
         default: false
+      application:
+        description: Independently rechecked distributed application profile
+        type: string
+        default: ""
+      anchor:
+        description: Reviewed base attempt for the application profile
+        type: string
+        default: ""
       forward_groups:
         description:
           Pass group results directly to the four independent PR checks.
@@ -24,7 +32,8 @@ on:
       receipt:
         description: Validated full or scoped receipt for this attempt
         value:
-          ${{ jobs.required.outputs.receipt || jobs.required.outputs.scoped }}
+          ${{ jobs.required.outputs.receipt || jobs.required.outputs.scoped ||
+          jobs.required.outputs.application }}
       baseline:
         description: Successful complete base attempt selected before any tests
         value: ${{ jobs.required.outputs.baseline }}
@@ -155,7 +164,7 @@ jobs:
 
   upgrades:
     name: Populated D1 upgrades
-    if: inputs.parallel
+    if: inputs.parallel && inputs.application != 'api'
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
@@ -177,7 +186,7 @@ jobs:
 
   deadlines:
     name: PDF timeout and orphan watchdog
-    if: inputs.parallel
+    if: inputs.parallel && inputs.application == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
@@ -254,7 +263,7 @@ jobs:
 
   pdf:
     name: Compose and live PDF isolation
-    if: inputs.parallel
+    if: inputs.parallel && inputs.application == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
@@ -288,6 +297,7 @@ jobs:
     outputs:
       receipt: ${{ steps.receipt.outputs.receipt }}
       scoped: ${{ steps.scoped.outputs.receipt }}
+      application: ${{ steps.application.outputs.receipt }}
       baseline: ${{ steps.scope.outputs.baseline }}
       delivery: ${{ steps.delivery.outputs.decision }}
     steps:
@@ -295,7 +305,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: keel
-          fetch-depth: ${{ inputs.parallel && '1' || '0' }}
+          fetch-depth:
+            ${{ inputs.parallel && inputs.application == '' && '1' || '0' }}
           persist-credentials: false
       - name: Assert exact event revision
         env:
@@ -305,16 +316,21 @@ jobs:
         id: scope
         env:
           PARALLEL: ${{ inputs.parallel }}
+          APPLICATION: ${{ inputs.application }}
           BASE_SHA:
-            ${{ github.event.pull_request.base.sha || github.event.before }}
+            ${{ github.event.pull_request.base.sha ||
+            github.event.merge_group.base_sha || github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "$PARALLEL" == true ]]; then
+          if [[ -n "$APPLICATION" ]]; then
+            test "$PARALLEL" = true
+            echo 'profile=application' >> "$GITHUB_OUTPUT"
+          elif [[ "$PARALLEL" == true ]]; then
             echo 'profile=parallel' >> "$GITHUB_OUTPUT"
           elif [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
              git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- \
-               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py; then
+               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py scripts/ci-owners.json scripts/browser-test-files.json; then
             python3 -I scripts/ci-impact.py select
           else
             echo 'profile=full' >> "$GITHUB_OUTPUT"
@@ -365,7 +381,7 @@ jobs:
           PROFILE: ${{ steps.scope.outputs.profile }}
         run: |
           node scripts/check-toolchain.mjs
-          if [[ "$PROFILE" == docs || "$PROFILE" == parallel ]]; then
+          if [[ "$PROFILE" == docs || "$PROFILE" == parallel || "$PROFILE" == application ]]; then
             pnpm --filter keel install --frozen-lockfile --ignore-scripts
           else
             pnpm install --frozen-lockfile
@@ -373,7 +389,8 @@ jobs:
       - name: Overlap locked workspace and canonical browser setup
         if:
           steps.scope.outputs.profile == 'web' || steps.scope.outputs.profile ==
-          'browser-tests' || steps.scope.outputs.profile == 'catalogue'
+          'feature' || steps.scope.outputs.profile == 'browser-tests' ||
+          steps.scope.outputs.profile == 'catalogue'
         env:
           GROUP: ${{ steps.scope.outputs.profile }}
         run: python3 -I scripts/ci-disposable-linux.py --tests-only
@@ -384,7 +401,8 @@ jobs:
       - name: Check dedicated CI browser ports before expensive verification
         if:
           steps.scope.outputs.profile == 'full' || steps.scope.outputs.profile
-          == 'web' || steps.scope.outputs.profile == 'browser-tests' ||
+          == 'web' || steps.scope.outputs.profile == 'feature' ||
+          steps.scope.outputs.profile == 'browser-tests' ||
           steps.scope.outputs.profile == 'catalogue'
         run: |
           node --import tsx --input-type=module <<'JS'
@@ -434,10 +452,20 @@ jobs:
           resource_sampler_pid=$!
           trap 'kill "$resource_sampler_pid" 2>/dev/null || true; wait "$resource_sampler_pid" 2>/dev/null || true' EXIT
           make pilot-verify > .tugling/local/pilot-required.json
+      - name: Validate the application scope and publish its receipt
+        id: application
+        if:
+          inputs.layout_plan == '' && inputs.parallel && inputs.application !=
+          ''
+        env:
+          APPLICATION: ${{ inputs.application }}
+          ANCHOR: ${{ inputs.anchor }}
+          NATIVE_JOBS: ${{ toJSON(needs) }}
+        run: python3 -I scripts/ci-parallel.py publish
       - name: Validate and publish the complete receipt
         if:
-          inputs.layout_plan == '' && (inputs.parallel ||
-          steps.scope.outputs.profile == 'full')
+          inputs.layout_plan == '' && inputs.application == '' &&
+          (inputs.parallel || steps.scope.outputs.profile == 'full')
         id: receipt
         env:
           PARALLEL: ${{ inputs.parallel }}
@@ -456,12 +484,14 @@ jobs:
           PROFILE: ${{ steps.scope.outputs.profile }}
           COMPLETE: ${{ steps.receipt.outputs.receipt }}
           SCOPED: ${{ steps.scoped.outputs.receipt }}
+          APPLICATION: ${{ steps.application.outputs.receipt }}
         run: |
           set -euo pipefail
           case "$PROFILE" in
+            application) [[ "$APPLICATION" == application-v1.* && -z "$COMPLETE$SCOPED" ]] ;;
             parallel) [[ "$COMPLETE" == parallel-v2.* && -z "$SCOPED" ]] ;;
             full) [[ -n "$COMPLETE" && -z "$SCOPED" ]] ;;
-            docs|tests|web|browser-tests|catalogue) [[ -z "$COMPLETE" && "$SCOPED" == impact-v1.* ]] ;;
+            docs|tests|web|browser-tests|catalogue|feature) [[ -z "$COMPLETE" && "$SCOPED" == impact-v1.* ]] ;;
             *) exit 1 ;;
           esac
           if [[ "$PROFILE" == docs || "$PROFILE" == tests || "$PROFILE" == browser-tests ]]; then

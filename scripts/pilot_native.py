@@ -1045,6 +1045,17 @@ def merge_vitest_reports(strict, main):
 
 def run_vitest(runner, inventory, *, shard=None):
     original = inventory
+    # This internal mode has no CLI flag and cannot emit a native report.
+    # Discover the entire tree except the exact same reviewed upgrade files.
+    excluded = set()
+    if runner == "local-api":
+        if shard or os.environ.get("GITHUB_ACTIONS") == "true":
+            raise ValueError("local API feedback cannot replace hosted verification")
+        upgrades = load_module("ci-shards").unit_shards(original, STRICT_VITEST_FILES)["upgrades"]
+        skipped = set(upgrades["vitest"])
+        excluded = {case.partition(" :: ")[0] for case in skipped}
+        inventory = {"vitest": [c for c in original["vitest"] if c not in skipped],
+                     "exclusions": [e for e in original["exclusions"] if e["id"] not in skipped]}
     if shard:
         inventory = load_module("ci-shards").unit_shards(original, STRICT_VITEST_FILES)[shard]
     partitioned = runner in ("preflight", "vitest-main")
@@ -1052,7 +1063,8 @@ def run_vitest(runner, inventory, *, shard=None):
     subset = vitest_partition(inventory, strict) if partitioned else inventory
     context = vitest_context() if partitioned or shard else None
     earlier = strict_vitest_report(inventory, context) if runner == "vitest-main" else None
-    output = ARTIFACTS / ("vitest-preflight.json" if strict else "vitest-main.json"
+    output = ARTIFACTS / ("vitest-local-api.json" if excluded else
+                          "vitest-preflight.json" if strict else "vitest-main.json"
                           if partitioned else "vitest.json")
     if strict:
         for name in ("vitest-preflight-used.json", "vitest-main.json"):
@@ -1083,7 +1095,9 @@ def run_vitest(runner, inventory, *, shard=None):
             command.extend(["--maxWorkers=1", *STRICT_VITEST_FILES])
             returncode = subprocess.run(command, cwd=ROOT, check=False, env=env).returncode
         else:
-            if shard in (None, "upgrades"):
+            if excluded:
+                command.extend(f"--exclude={file}" for file in sorted(excluded))
+            elif shard in (None, "upgrades"):
                 env["KEEL_TEST_POPULATED_MIGRATION_FIXTURES"] = migration_fixtures
             if shard:
                 files = {case.partition(" :: ")[0] for case in subset["vitest"]}

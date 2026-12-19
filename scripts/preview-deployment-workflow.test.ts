@@ -139,6 +139,18 @@ describe("post-merge preview deployment workflow", () => {
       expect(Object.keys(workflow.jobs).sort(), name).toEqual(
         hostedJobs[name]!.sort(),
       );
+      if (name === "native-verification.yml") {
+        for (const [key, job] of Object.entries(workflow.jobs)) {
+          if (key === "required") continue;
+          const condition =
+            key === "pdf" || key === "deadlines"
+              ? "inputs.parallel && inputs.application == ''"
+              : key === "upgrades"
+                ? "inputs.parallel && inputs.application != 'api'"
+                : "inputs.parallel";
+          expect(job, key).toMatchObject({ if: condition });
+        }
+      }
       if (name === "ci.yml") {
         for (const [key, label] of Object.entries({
           complete: "Complete native pilot gate / Complete native gate",
@@ -195,6 +207,8 @@ describe("post-merge preview deployment workflow", () => {
               uses: "./keel/.github/actions/verify-native-receipt",
               with: {
                 parallel: "${{ needs.secret-scan.outputs.parallel == 'true' }}",
+                application: "${{ needs.secret-scan.outputs.application }}",
+                anchor: "${{ needs.secret-scan.outputs.anchor }}",
                 groups: "${{ needs.native.outputs.groups }}",
                 receipt: "${{ needs.native.outputs.receipt }}",
                 baseline: "${{ needs.native.outputs.baseline }}",

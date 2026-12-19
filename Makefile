@@ -59,6 +59,7 @@ help:
 	@echo "  make dev-build     Rebuild Docker development images"
 	@echo "  make verify        Run the complete local verification suite"
 	@echo "  make feedback      Check formatting, typed lint and direct tests on mixed changes (partial only)"
+	@echo "  make verify-plan     Show local verification scope and expensive checks without running them"
 	@echo "  make verify-changed  Check reviewed changes vs origin/main (BASE=... to override), otherwise run verify"
 	@echo "  make verify-cloud  Run Cloud checks and defer live PDF verification to GitHub Actions"
 	@echo "  make pilot-verify  Run the isolated Tugling pilot required gate (TUGLING_PILOT_SOURCE required)"
@@ -166,7 +167,7 @@ test:
 build:
 	$(PNPM) build
 
-.PHONY: local-source local-units local-pdf verify-changed feedback
+.PHONY: local-source local-units local-pdf verify-plan verify-changed feedback
 # Reuse the hosted compiler pass, fixture owners and exhaustive case checks.
 # Only our recursive make's scheduling flags are internal to these recipes.
 local-source:
@@ -328,9 +329,12 @@ else
 	python3 -I scripts/pilot_native.py playwright
 endif
 
-feedback verify-changed: export BASE ?= origin/main
+feedback verify-plan verify-changed: export BASE ?= origin/main
 feedback:
 	python3 -I scripts/ci-draft-checks.py --feedback
+
+verify-plan:
+	@python3 -I scripts/ci-draft-checks.py --explain
 
 verify-changed:
 	python3 -I scripts/ci-draft-checks.py --local

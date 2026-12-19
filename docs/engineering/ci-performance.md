@@ -8,29 +8,52 @@ branch.
 
 Ready PRs and merged revisions use
 [change-based verification](../../.github/workflows/README.md#change-based-verification).
-Merge groups always run the complete native suite. PR merge candidates and
-merged commits require separate execution. Named checks validate the current
-producer's receipt. Selected cases retain the same native assertions, explicit
-platform exclusions and rejection of flaky successes.
+Merge groups must independently qualify against the event base. PR merge
+candidates and merged commits require separate execution. Named checks validate
+the current producer's receipt. Selected cases retain the same native
+assertions, explicit platform exclusions and rejection of flaky successes.
 
 ## Fast feedback and full verification
 
-Both local change commands compare the current tree with the merge base of
+The local change commands compare the current tree with the merge base of
 `origin/main`. Use `BASE=HEAD` for uncommitted work or `BASE=<revision>` for
-another baseline. Neither produces a merge or deployment receipt.
+another baseline. Only full verification can supply local publication evidence.
 
-| Command               | Scope                                                                                                                                                                                                                                                                                                                                               |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make feedback`       | For mixed edits, scan public data, check formatting of supported changes, run typed lint on changed TypeScript and run edited Vitest files plus same-name sibling tests. Lists changes without a direct test. Omits project typechecks, indirect tests, builds, Python, browser and live PDF checks.                                                |
-| `make verify-changed` | For [listed documents, modules and registered workspace tests](../../scripts/ci-draft-plan.py), run the selected checks, including affected TypeScript projects and the whole owning unit suite for module edits. Existing isolated browser spec and catalogue view edits also use the reviewed ownership rules below. Otherwise run `make verify`. |
-| `make verify`         | Overlap source checks and builds, unit/D1 tests and live PDF verification. Then run the complete browser inventory in isolated lanes.                                                                                                                                                                                                               |
+| Command               | Scope                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make verify-plan`    | Print the local profile, live PDF decision, populated upgrade decision and selected browser coverage. Runs no tests.                                                                                                                                                                                                                                     |
+| `make feedback`       | For mixed edits, scan public data, check formatting of supported changes, run typed lint on changed TypeScript and run edited Vitest files plus same-name sibling tests. Lists changes without a direct test. Omits project typechecks, indirect tests, builds, Python, browser and live PDF checks.                                                     |
+| `make verify-changed` | For [listed documents, modules and registered workspace tests](../../scripts/ci-draft-plan.py), run the selected checks, including affected TypeScript projects and the whole owning unit suite for module edits. Reviewed API, database, web, isolated component and browser edits follow the expensive-check rules below. Otherwise run `make verify`. |
+| `make verify`         | Overlap source checks and builds, unit/D1 tests and live PDF verification. Then run the complete browser inventory in isolated lanes.                                                                                                                                                                                                                    |
 
 Same-repository drafts to `main` use the
 [base revision's policy](../../.github/workflows/README.md). The topic and
-effective merge must agree. New files, registry edits and unknown paths still
-require full verification. All 50 first-parent changes ending at `e60b1f9a`
-would have selected full verification as complete diffs. Use `make feedback` for
-early results on changes of that size. Never use a partial result for a release.
+effective merge must agree. The draft shortcut requires existing reviewed files.
+Other changes go through the hosted selector. All 50 first-parent changes ending
+at `e60b1f9a` would have selected full verification as complete diffs. Use
+`make feedback` for early results on changes of that size. Never use a partial
+result for a release.
+
+### When expensive checks run
+
+Use `make verify-plan BASE=origin/main` before a local run. The
+[trigger table](../../.github/workflows/README.md#expensive-checks) and
+[reviewed owners](../../scripts/ci-owners.json) define the boundaries. A change
+to `apps/api/src/public-company-search.ts` keeps the real steady-state D1 probes
+and browser flows while omitting the historical D1 fixtures and live PDF
+sandbox. Adding `packages/database/src/cash-accounts.ts` restores the historical
+tests. Adding `scripts/subscription-issuer.ts`, a dependency of the extractor,
+restores the full gate. A policy change always exercises full CI.
+
+Hosted selection requires an exact verified base. It can look back through four
+successful scoped main commits to a complete verification and deployment. After
+five consecutive scoped main commits, the next candidate runs full CI.
+Unavailable history or ambiguous evidence requires a complete run immediately.
+
+Local selection includes staged and unstaged work. Untracked files, ambiguous
+history and unsupported edits fall back to full verification. Local feedback
+never authorizes deployment. Run unfiltered `make verify` before publishing
+runtime or migration changes. Only hosted checks compare canonical screenshots.
 
 ### Hosted verification by change
 
@@ -52,9 +75,10 @@ there, review the omitted tests and their transitive dependencies before
 updating `WEB_CONSUMERS` and `PARTITION` in `scripts/ci-impact.py`. Inspect the
 candidate tree with
 `python3 -I -c 'import runpy; print(runpy.run_path("scripts/ci-impact.py")["partition"]("HEAD"))'`.
-An outdated partition requires full checks. Do not refresh the fingerprint
-automatically. Manual dispatch remains the full verification and redeployment
-path.
+A change outside the pinned web boundary requires the broader application checks
+if the API or database fingerprint still matches. Otherwise the full suite runs.
+Do not refresh the fingerprints automatically. Manual dispatch remains the full
+verification and redeployment path.
 
 ### Browser and catalogue ownership
 
