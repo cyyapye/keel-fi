@@ -174,6 +174,12 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
   await expect(portfolioBase).toContainText(
     "$41k/month after a $103k cash floor",
   );
+  // The lazy snapshot above the chart expands after both holdings and
+  // baseline resolve. Fonts and a stable chart alone cannot establish its
+  // final document position. Require the successful read before measuring.
+  await expect(
+    page.getByRole("region", { name: "Portfolio snapshot" }),
+  ).toContainText("Portfolio value");
   const [chartBox, portfolioBaseBox] = await Promise.all([
     portfolioOutlook.locator(".liquidity-chart").boundingBox(),
     portfolioBase.boundingBox(),

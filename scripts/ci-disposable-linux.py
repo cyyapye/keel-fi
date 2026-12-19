@@ -245,12 +245,13 @@ def main(*, tests_only=False):
     if tests_only:
         plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
         group = os.environ.get("GROUP")
-        if group not in (*plan["UNIT_GROUPS"], *plan["BROWSER_GROUPS"], "quality"):
+        browser_hosts = (*plan["BROWSER_GROUPS"], "web", "catalogue", "browser-tests")
+        if group not in (*plan["UNIT_GROUPS"], *browser_hosts, "quality"):
             raise ValueError("unexpected test host")
         disable_rootful_docker()
         bootstrap_dependencies(
-            browser=group in plan["BROWSER_GROUPS"] or group in ("units", "checks"),
-            shell_only=group in ("units", "checks", "mocked", "positions"))
+            browser=group in browser_hosts or group in ("units", "checks"),
+            shell_only=group in ("units", "checks", "mocked", "positions", "catalogue"))
         if group in plan["UNIT_GROUPS"]:
             cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
             with environment_file.open("a") as handle:

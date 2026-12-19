@@ -349,8 +349,9 @@ jobs:
           cache-dependency-path: keel/pnpm-lock.yaml
       - name: Install only the dependencies for selected checks
         if:
-          steps.scope.outputs.profile != 'full' && (!inputs.parallel ||
-          vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true')
+          steps.scope.outputs.profile == 'docs' || steps.scope.outputs.profile
+          == 'tests' || (inputs.parallel && vars.KEEL_PAUSE_ARTIFACT_UPLOADS !=
+          'true')
         env:
           PROFILE: ${{ steps.scope.outputs.profile }}
         run: |
@@ -360,11 +361,13 @@ jobs:
           else
             pnpm install --frozen-lockfile
           fi
-      - name: Install Chromium for canonical web coverage
+      - name: Overlap locked workspace and canonical browser setup
         if:
           steps.scope.outputs.profile == 'web' || steps.scope.outputs.profile ==
           'browser-tests' || steps.scope.outputs.profile == 'catalogue'
-        run: pnpm exec playwright install --with-deps chromium
+        env:
+          GROUP: ${{ steps.scope.outputs.profile }}
+        run: python3 -I scripts/ci-disposable-linux.py --tests-only
       - name: Prepare locked dependencies, Chromium and disposable runtime
         if: steps.scope.outputs.profile == 'full'
         timeout-minutes: 15

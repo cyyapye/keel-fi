@@ -48,7 +48,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "9711f02643211ad2a2c1f73ac6f339d89f92964251955074495e8b42723ea53f"
+PARTITION = "6821753bb409642901bc7cdce9e602bfb9ede7f01c9f0ead1e8768dbbaa8b196"
 
 
 def require(condition, reason):
@@ -108,7 +108,7 @@ def partition(revision):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "7f49f321ad53552b70fdddadba4bd8daea71580be987f97ebf58f79f73230e46"
+CATALOGUE_PARTITION = "3a4ab52b52786d7817f424895926d599a7c01f87d7485b441cda8013f0b36a99"
 
 
 def catalogue_partition(revision):
@@ -142,8 +142,8 @@ def checked_inventory(base, revision, paths):
 
 def browser_selection(paths, registry):
     # A stateful server can observe earlier writes from other files or
-    # projects. The two mock servers reject real API requests and use a
-    # separate browser context per case, so only those allow file selection.
+    # projects. Limit isolated selection to the two mock servers and the
+    # separately guarded catalogue, which also blocks unhandled API traffic.
     owners = json.loads((SCRIPTS / "browser-test-files.json").read_bytes())
     files = [file for lane in owners.values() for file in lane]
     registered_files = {case.partition(" :: ")[0] for case in registry["playwright"]}
