@@ -1,16 +1,18 @@
 """Deterministic owners for disposable hosted jobs. No test result cache."""
 
-from collections import Counter
-
-UNIT_GROUPS = ("units", "checks", "upgrades", "costs", "metering")
+UNIT_GROUPS = ("units", "checks", "upgrades", "costs")
+# Each worker owns one server and (when stateful) a private mutable D1 copy.
+# Split production lanes only between independent desktop and mobile projects.
+DESKTOP = "chromium"
+MOBILE = "mobile-chromium"
 BROWSER_GROUPS = {
-    "browsers": ("stateful-a",),
-    "positions": ("stateful-b",),
-    "development": ("stateful-development",),
-    "sources": ("stateful-source",),
-    "mocked": ("mocked", "mocked-development"),
+    "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP},
+    "positions": {"stateful-b": MOBILE, "stateful-source": DESKTOP},
+    "development": {"stateful-development": None},
+    "sources": {"stateful-source": MOBILE, "stateful-a": MOBILE},
+    "mocked": {"mocked": None, "mocked-development": None},
 }
-GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, "quality", "pdf")
+GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, "quality", "pdf", "deadlines")
 
 
 def unit_owner(path, strict):
@@ -18,14 +20,6 @@ def unit_owner(path, strict):
         return "units"
     if path == "scripts/populated-migration-d1-cost.test.ts":
         return "upgrades"
-    # Spread the largest independent real-D1 workloads over two machines.
-    if path in {
-        "scripts/public-source-reviews-d1-cost.test.ts",
-        "scripts/provider-agent-d1-cost.test.ts",
-        "scripts/automatic-investment-review-d1-cost.test.ts",
-        "scripts/price-proxy-d1-cost.test.ts",
-    }:
-        return "metering"
     return "costs" if path.endswith("-cost.test.ts") else "checks"
 
 
@@ -36,9 +30,10 @@ def partition(inventory, suite, owners, groups):
     result = {group: [] for group in groups}
     for name in cases:
         path, sep, title = name.partition(" :: ")
-        if path not in owners or not sep or not title:
+        key = (path, title.partition(" :: ")[0]) if suite == "playwright" else path
+        if key not in owners or not sep or not title:
             raise ValueError(f"unowned {suite} case: {name}")
-        result[owners[path]].append(name)
+        result[owners[key]].append(name)
     return {group: {suite: names, "exclusions": [e for e in inventory["exclusions"]
                                                 if e["runner"] == suite and e["id"] in names]}
             for group, names in result.items()}
@@ -52,16 +47,23 @@ def unit_shards(inventory, strict):
 
 
 def browser_shards(inventory, lanes):
-    if Counter(lane for group in BROWSER_GROUPS.values() for lane in group) != Counter(lanes.keys()):
-        raise ValueError("omitted or repeated browser lane")
-    owners = {}
+    assigned = {}
     for group, selected in BROWSER_GROUPS.items():
-        for lane in selected:
-            for file in lanes[lane]:
-                path = "e2e/" + file
-                if path in owners:
+        for lane, project in selected.items():
+            for platform in [project] if project else [DESKTOP, MOBILE]:
+                if (lane, platform) in assigned:
+                    raise ValueError("repeated browser lane and project")
+                assigned[lane, platform] = group
+    if set(assigned) != {(lane, project) for lane in lanes for project in (DESKTOP, MOBILE)}:
+        raise ValueError("omitted or unrecognized browser lane and project")
+    owners = {}
+    for lane, files in lanes.items():
+        for file in files:
+            for platform in (DESKTOP, MOBILE):
+                key = ("e2e/" + file, platform)
+                if key in owners:
                     raise ValueError("repeated browser file")
-                owners[path] = group
-    if set(owners) != {case.partition(" :: ")[0] for case in inventory["playwright"]}:
+                owners[key] = assigned[lane, platform]
+    if {path for path, _ in owners} != {case.partition(" :: ")[0] for case in inventory["playwright"]}:
         raise ValueError("browser file without registered cases or missing owner")
     return partition(inventory, "playwright", owners, BROWSER_GROUPS)

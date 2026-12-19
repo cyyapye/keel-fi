@@ -71,11 +71,11 @@ jobs:
           cache: pnpm
           cache-dependency-path: keel/pnpm-lock.yaml
       - name: Prepare the isolated PDF runtime
-        if: env.GROUP == 'pdf'
+        if: env.GROUP == 'pdf' || env.GROUP == 'deadlines'
         timeout-minutes: 15
         run: python3 -I scripts/ci-disposable-linux.py
       - name: Prepare locked test dependencies
-        if: env.GROUP != 'pdf'
+        if: env.GROUP != 'pdf' && env.GROUP != 'deadlines'
         timeout-minutes: 15
         run: python3 -I scripts/ci-disposable-linux.py --tests-only
       - name: Check dedicated CI browser ports before expensive verification
@@ -166,19 +166,19 @@ jobs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
 
-  metering:
-    name: D1 source and provider metering
+  deadlines:
+    name: PDF timeout and orphan watchdog
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
-      GROUP: metering
+      GROUP: deadlines
     outputs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
 
   browsers:
-    name: Plan, cash and catalogue
+    name: Desktop catalogue and positions
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
@@ -189,7 +189,7 @@ jobs:
     steps: *native-steps
 
   positions:
-    name: Positions and access
+    name: Mobile positions and desktop sources
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
@@ -211,7 +211,7 @@ jobs:
     steps: *native-steps
 
   sources:
-    name: Sources and distributions
+    name: Mobile sources and catalogue
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
@@ -261,7 +261,7 @@ jobs:
         checks,
         upgrades,
         costs,
-        metering,
+        deadlines,
         browsers,
         positions,
         development,

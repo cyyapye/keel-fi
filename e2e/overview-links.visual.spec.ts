@@ -218,8 +218,15 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
   }
   // The chart above can place this crop at a fractional CSS pixel. Align only
   // the capture origin so equivalent layouts do not gain a blank pixel row.
-  const captureStyle = await page.addStyleTag({
-    content: `.portfolio-outlook__base { transform: translateY(${Math.ceil(portfolioBaseBox!.y) - portfolioBaseBox!.y}px); }`,
+  await portfolioBase.scrollIntoViewIfNeeded();
+  const captureStyle = await portfolioBase.evaluateHandle(async (base) => {
+    await document.fonts.ready;
+    await new Promise<void>((done) => requestAnimationFrame(() => done()));
+    const top = base.getBoundingClientRect().top + window.scrollY;
+    const style = document.createElement("style");
+    style.textContent = `.portfolio-outlook__base { transform: translateY(${Math.ceil(top) - top}px); }`;
+    document.head.appendChild(style);
+    return style;
   });
   try {
     await expect(portfolioBase).toHaveScreenshot(

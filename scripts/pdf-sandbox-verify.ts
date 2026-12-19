@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { z } from "zod";
@@ -12,6 +12,7 @@ import { acquireSandboxOwner } from "./pdf-sandbox-owner";
 import {
   dockerCommand,
   assertSandboxContainer,
+  assertSandboxEngine,
   loadSandboxConfig,
   PdfSandboxConfigSchema,
   runSandbox,
@@ -26,20 +27,68 @@ import { describeSandboxProofFailure } from "./test-support/sandbox-proof-diagno
 import { observeWatchdogLifecycle } from "./test-support/watchdog-removal";
 import { syntheticManyStreamPdf } from "./test-support/scanner-documents";
 
+// The deadline host uses the exact probe target and the same daily build
+// argument as the reader host. It never downloads another signature database
+// or publishes a reader/scanner configuration.
+async function buildDeadlineProbe() {
+  const socket = `/run/user/${process.getuid!()}/docker.sock`;
+  assert.equal(process.env.KEEL_PDF_SANDBOX_SOCKET, socket);
+  const directory = await mkdtemp(join(tmpdir(), "keel-probe-build-"));
+  try {
+    const command = dockerCommand(socket, directory);
+    const info = await command(["info", "--format", "{{json .}}"]);
+    assert.equal(info.code, 0);
+    assertSandboxEngine(JSON.parse(info.output));
+    const iid = join(directory, "probe.id");
+    const image = await command(
+      [
+        "build",
+        "--target",
+        "probe",
+        "--iidfile",
+        iid,
+        "--build-arg",
+        `SECURITY_REFRESH_DATE=${new Date().toISOString().slice(0, 10)}`,
+        resolve("scripts/pdf-sandbox"),
+      ],
+      { timeoutMs: 300_000, maxBytes: 1024 * 1024 },
+    );
+    assert.equal(image.code, 0, "Deadline probe build failed");
+    return PdfSandboxConfigSchema.parse({
+      version: 1,
+      socket,
+      image: (await readFile(iid, "utf8")).trim(),
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 // Mandatory real-runtime proof, separate from mocked unit tests. Never skip or
 // substitute a host Poppler when the runtime has not been provisioned.
 async function main() {
   const args = process.argv.slice(2);
   const layoutDraft = args.length === 1 && args[0] === "--layout-draft";
-  if (args.length > 0 && !layoutDraft) {
+  const deadlines = args.length === 1 && args[0] === "--ci-deadlines";
+  const documents = args.length === 1 && args[0] === "--ci-documents";
+  if (deadlines || documents) {
+    assert.equal(process.platform, "linux");
+    assert.equal(process.env.GITHUB_ACTIONS, "true");
+    assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
+    assert.equal(process.env.GROUP, deadlines ? "deadlines" : "pdf");
+  } else if (args.length > 0 && !layoutDraft) {
     console.error("Usage: pdf-sandbox-verify.ts [--layout-draft]");
     process.exitCode = 1;
     return;
   }
-  const config = await loadSandboxConfig();
-  const probe = PdfSandboxConfigSchema.parse(
-    JSON.parse(await readFile(`${sandboxConfigPath()}.probe`, "utf8")),
-  );
+  const config = deadlines
+    ? await buildDeadlineProbe()
+    : await loadSandboxConfig();
+  const probe = deadlines
+    ? config
+    : PdfSandboxConfigSchema.parse(
+        JSON.parse(await readFile(`${sandboxConfigPath()}.probe`, "utf8")),
+      );
   assert.equal(probe.socket, config.socket);
   const temporary = await mkdtemp(join(tmpdir(), "keel-pdf-proof-"));
   const canary = join(temporary, "synthetic-credential");
@@ -55,7 +104,7 @@ async function main() {
   process.env.KEEL_SYNTHETIC_SECRET = "SYNTHETIC-ONLY-NOT-A-CREDENTIAL";
   const invoke = (mode: string) =>
     runSandbox(probe, Buffer.from(JSON.stringify({ mode, canary })), command);
-  try {
+  async function verifyReaders() {
     // A real caller process owns a live probe. SIGKILL bypasses all caller
     // finally blocks. Competing requests must finish without retries, retain
     // one-container capacity, and leave no caller-owned container behind.
@@ -159,11 +208,16 @@ async function main() {
       await callerClosed;
       await Promise.allSettled(contending);
     }
+  }
+
+  try {
+    if (!deadlines) await verifyReaders();
     // The scanner/reader fixtures and kernel boundary probes share the same
     // cross-process capacity owner and unchanged resource budgets. Await both branches
     // even after failure so their finally blocks finish before shared cleanup.
     const verification = await Promise.allSettled([
       (async () => {
+        if (deadlines) return;
         // Standard inert antivirus test string, never a live malware sample. It
         // exists only in memory in this synthetic proof and never reaches R2.
         const eicar = Buffer.from(
@@ -272,67 +326,77 @@ async function main() {
         }
       })(),
       (async () => {
-        const access = await invoke("access");
-        const checks = z
-          .object({
-            hostReadBlocked: z.literal(true),
-            hostWriteBlocked: z.literal(true),
-            rootWriteBlocked: z.literal(true),
-            networkBlocked: z.literal(true),
-            credentialMissing: z.literal(true),
-            socketMissing: z.literal(true),
-          })
-          .strict()
-          .parse(JSON.parse(access.text));
-        assert.equal(Object.values(checks).length, 6);
-        assert.equal(
-          await readFile(canary, "utf8"),
-          "SYNTHETIC-ONLY-NOT-A-CREDENTIAL",
-        );
-        console.log(
-          "PASS: host reads/writes, root writes, network, credentials and Docker socket blocked",
-        );
-        assert.equal(
-          (await invoke("processes")).text,
-          "process-limit-enforced",
-        );
-        console.log("PASS: process limit enforced by the kernel");
-        for (const mode of ["memory", "output", "timeout"]) {
+        if (!deadlines) {
+          const access = await invoke("access");
+          const checks = z
+            .object({
+              hostReadBlocked: z.literal(true),
+              hostWriteBlocked: z.literal(true),
+              rootWriteBlocked: z.literal(true),
+              networkBlocked: z.literal(true),
+              credentialMissing: z.literal(true),
+              socketMissing: z.literal(true),
+            })
+            .strict()
+            .parse(JSON.parse(access.text));
+          assert.equal(Object.values(checks).length, 6);
+          assert.equal(
+            await readFile(canary, "utf8"),
+            "SYNTHETIC-ONLY-NOT-A-CREDENTIAL",
+          );
+          console.log(
+            "PASS: host reads/writes, root writes, network, credentials and Docker socket blocked",
+          );
+          assert.equal(
+            (await invoke("processes")).text,
+            "process-limit-enforced",
+          );
+          console.log("PASS: process limit enforced by the kernel");
+        }
+        const limits = deadlines
+          ? ["timeout"]
+          : documents
+            ? ["memory", "output"]
+            : ["memory", "output", "timeout"];
+        for (const mode of limits) {
           await assert.rejects(invoke(mode), { message: "limit_reached" });
           console.log(
             `PASS: ${mode} limit terminates the sandbox and cleans up`,
           );
         }
-        // Independent worker-side negative control: bypass the launcher's inspect
-        // guard with a synthetic test only. The kernel handshake must still refuse
-        // an incorrectly configured CPU limit, before consuming any input.
-        const unsafeName = `keel-pdf-${randomUUID()}`;
-        const unsafeOwner = await acquireSandboxOwner(
-          config.socket,
-          temporary,
-          unsafeName,
-        );
-        try {
-          const args = sandboxCreateArgs(probe, unsafeName).map((arg) =>
-            arg === "--cpus=1" ? "--cpus=2" : arg,
+        if (!deadlines) {
+          // Independent worker-side negative control: bypass the launcher's inspect
+          // guard with a synthetic test only. The kernel handshake must still refuse
+          // an incorrectly configured CPU limit, before consuming any input.
+          const unsafeName = `keel-pdf-${randomUUID()}`;
+          const unsafeOwner = await acquireSandboxOwner(
+            config.socket,
+            temporary,
+            unsafeName,
           );
-          assert.equal((await command(args)).code, 0);
-          await unsafeOwner.creationSettled();
-          const refused = await command(
-            ["start", "--attach", "--interactive", unsafeName],
-            {
-              handshake: true,
-              input: Buffer.from('{"mode":"access"}'),
-            },
-          );
-          assert.equal(refused.ready, false);
-          assert.notEqual(refused.code, 0);
-          console.log(
-            "PASS: kernel preflight refuses a misconfigured sandbox before reading bytes",
-          );
-        } finally {
-          await unsafeOwner.release();
+          try {
+            const args = sandboxCreateArgs(probe, unsafeName).map((arg) =>
+              arg === "--cpus=1" ? "--cpus=2" : arg,
+            );
+            assert.equal((await command(args)).code, 0);
+            await unsafeOwner.creationSettled();
+            const refused = await command(
+              ["start", "--attach", "--interactive", unsafeName],
+              {
+                handshake: true,
+                input: Buffer.from('{"mode":"access"}'),
+              },
+            );
+            assert.equal(refused.ready, false);
+            assert.notEqual(refused.code, 0);
+            console.log(
+              "PASS: kernel preflight refuses a misconfigured sandbox before reading bytes",
+            );
+          } finally {
+            await unsafeOwner.release();
+          }
         }
+        if (documents) return;
         // Killing only the attached CLI simulates a lost caller. Deliberately leave
         // the worker running: the attested 32s PID-1 watchdog must terminate it.
         const orphan = `keel-pdf-${randomUUID()}`;

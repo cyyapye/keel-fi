@@ -85,12 +85,23 @@ repeated loopback compression. The deployed build is unchanged.
 
 The [full gate](../../.github/workflows/README.md#full-native-execution)
 projects eleven native commands onto twelve disposable Ubuntu runners. Every
-unit and browser case has one owner. Browser hosts repeat the build and
-synthetic migration prerequisite locally to avoid sharing mutable state or
-reusing prior runs. In return for lower contention, this increases aggregate
-runner time. The complete browser deadline covers the earliest shard start
-through the last shard's cleanup including any skew. PDF extraction and kernel
-probes still use one isolated rootless daemon.
+unit and browser case has one owner. Browser hosts prepare only their required
+builds and synthetic databases locally to avoid sharing mutable state or reusing
+prior runs. In return for lower contention, this increases aggregate runner
+time. The complete browser deadline covers the earliest shard start through the
+last shard's cleanup including any skew. Each of the two PDF hosts enforces the
+same one-container admission rule. The 30-second caller timeout and 32-second
+independent watchdog run on one engine while the other handles document and
+kernel checks. Local and fallback verification keep all probes on one daemon.
+
+The
+[first twelve-runner attempt](https://github.com/cyyapye/keel-fi/actions/runs/50452882994)
+failed in 331 seconds. One Overview crop changed height by a pixel and only
+passed on retry. Measure the crop after scrolling and font readiness. Original
+reference images, thresholds and retry rejection stay in force. The slowest
+setup took 135 seconds, including Node provisioning, downloads and installation.
+The next split pairs production browser projects on different synthetic profiles
+and removes the unused mock database and development build.
 
 For a distributed run, pass the complete attempt log to the case timing decoder.
 Each shard records consecutive ranges in the exact revision's ordered registry.

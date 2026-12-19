@@ -52,15 +52,18 @@ storage budgets alone do not reserve D1 account capacity.
 
 GitHub Actions owns verification. On a PR, merge group or main verification, the
 existing native workflow can schedule twelve disposable Ubuntu jobs
-concurrently. Each group runs once per attempt, has a 32-minute outer watchdog
-including setup and a 16-minute execution step watchdog. The receipts enforce
-the original 900-second combined execution span, 300-second browser limit and
-individual command limits. Each host samples its own process tree every five
-seconds for at most 1,800 seconds. No new schedule, credential, paid runner or
-cache is needed. Diagnostics share the
-[existing aggregate storage budget](github-storage-budget.md). Verify all twelve
-group jobs and the complete gate's per-command summary on the exact Actions run
-and attempt. Failure of any group or receipt prevents deployment.
+concurrently. The deadline host builds the same daily PDF probe target once and
+exercises the existing timeout and orphan waits on its own rootless socket. The
+document host owns the only scanner refresh, caller races and production
+extraction. No daemon runs more than one admitted container. Each group runs
+once per attempt, has a 32-minute outer watchdog including setup and a 16-minute
+execution step watchdog. The receipts enforce the original 900-second combined
+execution span, 300-second browser limit and individual command limits. Each
+host samples its own process tree every five seconds for at most 1,800 seconds.
+No new schedule, credential, paid runner or cache is needed. Diagnostics share
+the [existing aggregate storage budget](github-storage-budget.md). Verify all
+twelve group jobs and the complete gate's per-command summary on the exact
+Actions run and attempt. Failure of any group or receipt prevents deployment.
 
 ## Preview release storage
 

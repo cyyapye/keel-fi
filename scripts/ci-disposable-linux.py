@@ -228,8 +228,14 @@ def main(*, tests_only=False):
             raise ValueError("unexpected test host")
         disable_rootful_docker()
         if group in plan["BROWSER_GROUPS"] or group in ("units", "checks"):
-            bootstrap_dependencies(shell_only=group in plan["UNIT_GROUPS"])
-            run("pnpm", "exec", "playwright", "install-deps", "chromium")
+            # Playwright refreshes apt itself. Download the browser binaries
+            # while it installs system libraries and the canonical fonts.
+            run("make", "bootstrap-workspace-ci")
+            shell = ["--only-shell"] if group in ("units", "checks", "mocked", "sources") else []
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                tools = worker.submit(run, "pnpm", "exec", "playwright", "install", *shell, "chromium")
+                run("pnpm", "exec", "playwright", "install-deps", "chromium")
+                tools.result()
         else:
             run("make", "bootstrap-workspace-ci")
         if group in plan["UNIT_GROUPS"]:
@@ -237,7 +243,14 @@ def main(*, tests_only=False):
             with environment_file.open("a") as handle:
                 print(f"{NODE_CACHE_VARIABLE}={cache}", file=handle)
         return
-    bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf")
+    deadlines = os.environ.get("GROUP") == "deadlines"
+    if deadlines:
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            tools = worker.submit(run, "make", "bootstrap-workspace-ci")
+            run("sudo", "apt-get", "update", "-qq")
+            tools.result()
+    else:
+        bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf")
     run("sudo", "apt-get", "install", "-y", "--no-install-recommends",
         "uidmap", "dbus-user-session", "slirp4netns", "apparmor")
     version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True)
@@ -295,7 +308,8 @@ def main(*, tests_only=False):
         'import { assertSandboxEngine } from "./scripts/pdf-sandbox.ts"; '
         'assertSandboxEngine(JSON.parse(execFileSync("docker", '
         '["info", "--format", "{{json .}}"], {encoding:"utf8"})));')
-    run("pnpm", "exec", "playwright", "install-deps", "chromium")
+    if not deadlines:
+        run("pnpm", "exec", "playwright", "install-deps", "chromium")
     os.environ[NODE_CACHE_VARIABLE] = str(prepare_unit_compile_cache(
         Path(__file__).resolve().parent.parent / ".tugling/local/pilot"))
     with environment_file.open("a") as handle:

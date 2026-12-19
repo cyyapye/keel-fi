@@ -222,7 +222,8 @@ class ImpactTests(unittest.TestCase):
         registry = json.loads(native["INVENTORY"].read_bytes())
         units = plan["unit_shards"](registry, native["STRICT_VITEST_FILES"])
         lanes = {lane: [lane + ".spec.ts"] for lane in native["BROWSER_LANES"]}
-        cases = ["e2e/" + names[0] + " :: chromium :: test" for names in lanes.values()]
+        cases = [f"e2e/{names[0]} :: {project} :: test" for names in lanes.values()
+                 for project in ("chromium", "mobile-chromium")]
         fixture = dict(playwright=cases, exclusions=[])
         browsers = plan["browser_shards"](fixture, lanes)
         for suite, split, expected in [("vitest", units, registry["vitest"]), ("playwright", browsers, cases)]:
@@ -230,10 +231,12 @@ class ImpactTests(unittest.TestCase):
             for group in split:
                 projected = json.loads((ci.ROOT / f".tugling/ci/{group}-flows.json").read_bytes())
                 self.assertEqual(projected["flows"][-1]["argv"][-2:], ["--shard", group])
+        with self.assertRaisesRegex(ValueError, "unowned"):
+            plan["browser_shards"](dict(fixture, playwright=[*cases, cases[0].replace("chromium", "new")]), lanes)
         with self.assertRaisesRegex(ValueError, "repeated browser file"):
             plan["browser_shards"](fixture, {**lanes, "stateful-b": lanes["stateful-a"]})
         with self.assertRaisesRegex(ValueError, "missing owner"):
-            plan["browser_shards"](dict(fixture, playwright=cases[:-1]), lanes)
+            plan["browser_shards"](dict(fixture, playwright=cases[:-2]), lanes)
         with self.assertRaisesRegex(ValueError, "omitted"):
             plan["browser_shards"](fixture, dict(list(lanes.items())[:-1]))
 

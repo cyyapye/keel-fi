@@ -38,19 +38,6 @@
       "depends_on": ["migration-and-seed"]
     },
     {
-      "id": "build-and-entry-budget",
-      "description": "Build every workspace and enforce the native 100 KiB initial JavaScript gzip budget and lazy application boundary.",
-      "argv": ["make", "build"],
-      "timeout_seconds": 300,
-      "sources": [
-        ".tugling/pilot-verification.json",
-        "scripts/ci-parallel.py",
-        "scripts/ci-shards.py"
-      ],
-      "runtime": null,
-      "depends_on": []
-    },
-    {
       "id": "browser-workflows",
       "description": "Run and account for the development partition of browser-workflows.",
       "argv": [
@@ -73,7 +60,7 @@
         "health": "Match every assigned case to the registry and reviewed platform exclusions.",
         "cleanup": "Owned lane process groups are terminated on completion, failure or cancellation before profile removal. Per-suite leases prevent duplicate report and runtime writers."
       },
-      "depends_on": ["browser-fixture-preparation", "build-and-entry-budget"]
+      "depends_on": ["browser-fixture-preparation"]
     }
   ],
   "requirements": [
@@ -84,7 +71,6 @@
       "flows": [
         "migration-and-seed",
         "browser-fixture-preparation",
-        "build-and-entry-budget",
         "browser-workflows"
       ]
     }

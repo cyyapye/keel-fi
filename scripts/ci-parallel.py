@@ -24,8 +24,11 @@ GROUPS = {
     "units": (PREFLIGHT, UNIT),
     **{name: (UNIT,) for name in UNIT_GROUPS if name != "units"},
     **{name: (*BROWSER_SETUP, BROWSER) for name in BROWSER_GROUPS},
+    "mocked": ("build-and-entry-budget", BROWSER),
+    "development": ("migration-and-seed", "browser-fixture-preparation", BROWSER),
     "quality": ("source-quality",),
     "pdf": ("compose-configuration", "pdf-sandbox-build", "provider-document-runtime", "pdf-isolation"),
+    "deadlines": ("pdf-isolation",),
 }
 # Only resource barriers can cross VMs. The strict cases and their one-use
 # proof remain together. Every other unit shard has independent seed setup.
@@ -59,7 +62,14 @@ def projection(config, mapping, group):
             continue
         local = [p for p in flow["depends_on"] if p in ids]
         for parent in flow["depends_on"]:
-            require(parent in ids or (name, parent) in RESOURCE_EDGES, "new cross-VM dependency")
+            # Mock servers reject D1 paths, development uses Vite directly,
+            # and the deadline proof builds the kernel probe on its own VM.
+            standalone = {(BROWSER, "browser-fixture-preparation", "mocked"),
+                          (BROWSER, "build-and-entry-budget", "development"),
+                          ("pdf-isolation", "pdf-sandbox-build", "deadlines"),
+                          ("pdf-isolation", "provider-document-runtime", "deadlines")}
+            require(parent in ids or (name, parent) in RESOURCE_EDGES or (name, parent, group) in standalone,
+                    "new cross-VM dependency")
         # The original inventory, sources and requirements are validated again
         # from the master map on both producers and consumers.
         data = dict(flow, sources=[master, "scripts/ci-parallel.py", "scripts/ci-shards.py"], depends_on=local)
@@ -73,6 +83,18 @@ def projection(config, mapping, group):
             data["runtime"] = dict(flow["runtime"],
                 launch="Run the committed shard with its own disposable runtime and isolated synthetic state.",
                 health="Match every assigned case to the registry and reviewed platform exclusions.")
+        if name == "pdf-isolation":
+            require(flow["argv"] == ["make", "pdf-sandbox-verify"], "review the PDF proof command")
+            flag = "--ci-deadlines" if group == "deadlines" else "--ci-documents"
+            data["argv"] = ["node", "--import", "tsx", "scripts/pdf-sandbox-verify.ts", flag]
+            data["sources"].append("scripts/pdf-sandbox-verify.ts")
+            if group == "deadlines":
+                data["description"] = "Exercise the real reader timeout and independent orphan watchdog."
+                data["runtime"] = dict(flow["runtime"],
+                    launch="Build the daily probe target on a second isolated rootless engine.",
+                    health="Require the production timeout, independent watchdog, kernel attestation and cleanup.")
+            else:
+                data["description"] = "Exercise caller death, scanner, extraction and kernel boundaries."
         flows.append(data)
     require([f["id"] for f in flows] == list(ids), "missing or reordered native flow")
     rule = dict(id=group, description="Run every assigned native flow for the complete gate.",
@@ -89,7 +111,9 @@ def check_maps(sync=False):
     require(tuple(GROUPS) == SHARDS["GROUP_NAMES"] and len(expected) == len(set(expected))
             and set(assigned) == set(expected) and all(
                 assigned.count(name) == (len(UNIT_GROUPS) if name == UNIT else
-                                         len(BROWSER_GROUPS) if name in (*BROWSER_SETUP, BROWSER) else 1)
+                                         len(BROWSER_GROUPS) if name == BROWSER else
+                                         len(BROWSER_GROUPS) - 1 if name in BROWSER_SETUP else
+                                         2 if name == "pdf-isolation" else 1)
                 for name in expected), "incomplete native partition")
     for group in GROUPS:
         for path, data in projection(config, mapping, group).items():

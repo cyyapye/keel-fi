@@ -52,13 +52,20 @@
     },
     {
       "id": "pdf-isolation",
-      "description": "Run real synthetic reader, scanner and adversarial isolation probes, including resource exhaustion and owned-container removal.",
-      "argv": ["make", "pdf-sandbox-verify"],
+      "description": "Exercise caller death, scanner, extraction and kernel boundaries.",
+      "argv": [
+        "node",
+        "--import",
+        "tsx",
+        "scripts/pdf-sandbox-verify.ts",
+        "--ci-documents"
+      ],
       "timeout_seconds": 600,
       "sources": [
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
-        "scripts/ci-shards.py"
+        "scripts/ci-shards.py",
+        "scripts/pdf-sandbox-verify.ts"
       ],
       "runtime": {
         "owner": "native-command",

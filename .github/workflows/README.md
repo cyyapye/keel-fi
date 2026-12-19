@@ -73,15 +73,20 @@ copies, server/browser startup, tests, reporting and teardown. The optional
 isolated browser timing step has the same five-minute cap and rejects a late
 successful completion.
 
-The full path starts twelve standard Ubuntu VMs after secret scanning. Five
+The full path starts twelve standard Ubuntu VMs after secret scanning. Four
 share the unit inventory, including a single owner for Python and strict
-preflight. One of the five keeps native test discovery enabled to catch new
-files outside the registry. Five more own the six browser lanes. Each browser
-host builds and seals a fresh synthetic database and runs at most two isolated
-workers. Source checks and the complete rootless PDF lifecycle run on separate
-hosts. The early routing decision can only request complete coverage. Changes
-that might qualify for a smaller scope still need independent admission. A
-missing baseline falls back to a complete single-VM run.
+preflight. The tooling host discovers new unit files and checks the unfiltered
+Playwright project list against the full registry. Five hosts own six browser
+lanes, with separate desktop and mobile profiles for the three largest stateful
+lanes. Each worker has its own ports and mutable state. Mock-only servers reject
+database access. Development servers use Vite directly. One host runs source
+checks. Two run PDF verification, each with a separate rootless daemon and
+one-container limit. The timeout and orphan watchdog use a fresh daily build of
+the probe target. The other host retains the image build, Compose, live capture,
+scanner, reader, other kernel probes and caller races. Both proofs are
+mandatory. The early routing decision can only request complete coverage.
+Changes that might qualify for a smaller scope still need independent admission.
+A missing baseline falls back to a complete single-VM run.
 
 Each VM runs the pinned Tugling checker with a distinct committed configuration.
 [The verifier](../../scripts/ci-parallel.py) compares every command and
@@ -215,13 +220,13 @@ Native verification receives no preview secrets.
 manual pilot VMs. It rejects other runner environments, operating systems,
 architectures and root execution before provisioning. All hosts mask the
 preinstalled rootful daemon and refuse a remaining rootful socket. The
-workspace, tooling and PDF hosts install the pinned Chromium headless shell.
-Browser hosts install both Chromium builds for provider restarts. Other hosts
-install only the locked workspace. Hosts that install browsers overlap these
-downloads with the first apt index refresh. Both must succeed before any system
-package installation. Only PDF hosts provision rootless Docker with a user
-systemd session and delegated cgroup-v2 controllers. Missing prerequisites fail
-the job. The helper never changes a developer or provider runtime registry.
+workspace, tooling, mock, mobile sources and PDF capture hosts install the
+pinned headless shell. Browser hosts that launch provider Chrome install both
+Chromium builds. Test VMs overlap browser downloads and library installation
+after the locked workspace is ready. Only PDF hosts provision rootless Docker
+with a user systemd session and delegated cgroup-v2 controllers. Missing
+prerequisites fail the job. The helper never changes a developer or provider
+runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns

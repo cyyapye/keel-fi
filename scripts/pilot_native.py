@@ -483,16 +483,21 @@ def browser_manifest():
     ], cwd=ROOT, text=True))
 
 
-def run_browser_lanes(output, *, prepared=False, manifest=None, required=BROWSER_LANES):
+def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None):
     if manifest is None:
         manifest = browser_manifest()
     lanes, execution, schedule = manifest["lanes"], manifest["execution"], manifest["schedule"]
     ports = validate_browser_execution(lanes, execution, schedule)
     assert_browser_ports_available(ports)
-    # The original edges only serialize workers sharing a VM. Mark external
-    # lanes satisfied for scheduling only, never for report validation.
-    external = set(BROWSER_LANES) - set(required)
     inventory = json.loads(INVENTORY.read_text())
+    projects = dict.fromkeys(BROWSER_LANES)
+    if shard:
+        plan = load_module("ci-shards")
+        projects = plan.BROWSER_GROUPS[shard]
+        inventory = plan.browser_shards(inventory, lanes)[shard]
+    required = tuple(projects)
+    # External dependencies only reserve worker slots on a single VM.
+    external = set(BROWSER_LANES) - set(required)
     results = ARTIFACTS / "browser-results"
     if results.is_symlink():
         raise ValueError("browser results must not follow symlinks")
@@ -516,7 +521,15 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, required=BROWSER
         signal.signal(name, interrupt)
     original_failure = None
     try:
-        prepare_browser_profiles(execution, prepared=prepared)
+        if shard == "mocked":
+            if any(execution[lane]["server"] != "mocked" for lane in required):
+                raise ValueError("stateful lane cannot use a mock-only host")
+            remove_browser_profiles()
+            BROWSER_RUNTIME.mkdir(mode=0o700, parents=True)
+            for lane in required:
+                (BROWSER_RUNTIME / lane).mkdir(mode=0o700)
+        else:
+            prepare_browser_profiles(execution, prepared=prepared)
         started = set(external)
         completed = set(external)
 
@@ -531,6 +544,8 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, required=BROWSER
             command = ["node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
                        "--forbid-only", "--update-snapshots=none", "--reporter=list,json",
                        f"--output={results / lane}"]
+            if projects[lane]:
+                command.append("--project=" + projects[lane])
             signal_state["registering"] = True
             try:
                 process = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
@@ -1011,7 +1026,7 @@ def run_vitest(runner, inventory, *, shard=None):
             command.extend(["--maxWorkers=1", *STRICT_VITEST_FILES])
             returncode = subprocess.run(command, cwd=ROOT, check=False, env=env).returncode
         else:
-            if shard in (None, "upgrades", "metering"):
+            if shard in (None, "upgrades", "costs"):
                 env["KEEL_TEST_POPULATED_MIGRATION_FIXTURES"] = migration_fixtures
             if shard:
                 files = {case.partition(" :: ")[0] for case in subset["vitest"]}
@@ -1086,6 +1101,16 @@ def run_suite(runner, *, record_timings=False, shard=None):
     if runner in ("vitest", "vitest-main", "preflight"):
         if runner == "preflight":
             validate_preflight_dependencies(json.loads((ROOT / ".tugling/pilot-verification.json").read_text()))
+        if shard == "checks":
+            # Inventory all projects without filters so a newly introduced
+            # project or case cannot disappear behind a hosted --project flag.
+            discovery = json.loads(subprocess.check_output([
+                "node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
+                "--forbid-only", "--list", "--reporter=json",
+            ], cwd=ROOT, timeout=60))
+            if (discovery["errors"] or sorted(case for case, _ in playwright_cases(discovery))
+                    != sorted(inventory["playwright"])):
+                raise ValueError("unfiltered browser discovery differs from the reviewed registry")
         report = run_vitest(runner, inventory, shard=shard) if shard else run_vitest(runner, inventory)
         if record_timings and report is not None:
             log_timings("vitest", vitest_observations(report), inventory, shard=shard)
@@ -1100,8 +1125,7 @@ def run_suite(runner, *, record_timings=False, shard=None):
         plan = load_module("ci-shards")
         manifest = browser_manifest()
         expected = plan.browser_shards(inventory, manifest["lanes"])[shard]
-        returncode = run_browser_lanes(output, prepared=True, manifest=manifest,
-                                       required=plan.BROWSER_GROUPS[shard])
+        returncode = run_browser_lanes(output, prepared=True, manifest=manifest, shard=shard)
     else:
         returncode = run_browser_lanes(output, prepared=runner == "playwright-prepared")
     report = json.loads(output.read_text())

@@ -102,7 +102,7 @@ describe("post-merge preview deployment workflow", () => {
         "checks",
         "upgrades",
         "costs",
-        "metering",
+        "deadlines",
         "browsers",
         "positions",
         "development",
