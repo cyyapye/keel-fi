@@ -48,7 +48,7 @@
     },
     {
       "id": "build-and-entry-budget",
-      "description": "Build the production web assets and check the entry budget. The mock host builds every workspace.",
+      "description": "Build the production web assets and check the entry budget.",
       "argv": ["pnpm", "--filter", "@keel/web", "build"],
       "timeout_seconds": 300,
       "sources": [

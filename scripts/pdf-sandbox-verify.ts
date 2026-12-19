@@ -243,26 +243,42 @@ async function main() {
         console.log(
           "PASS: a real scan-limit alert is blocked and distinguished from a threat match",
         );
-        // Reproduce the old 100-item false block with actual compressed PDF
-        // streams, not a mocked verdict or a renamed archive. Measure the same
-        // fixture under the fixed container CPU/memory/deadline budget.
-        const manyStreams = syntheticManyStreamPdf(512);
-        const started = Date.now();
-        const complex = await scanDocumentInSandbox(manyStreams);
-        assert.equal(complex.outcome, "clean");
-        assert.equal(complex.version, 2);
-        assert.deepEqual(complex.findings, []);
-        const complexName = await extractLegalNameFromPdf(manyStreams);
-        assert.equal(complexName.problem, null);
-        assert.equal(complexName.pageCount, 1);
-        assert.equal(
-          complexName.citations[0]?.legalName,
-          "Synthetic Atlas SPV LLC",
-        );
-        assert.equal(complexName.citations[0]?.page, 1);
-        console.log(
-          `PASS: 512-stream synthetic PDF scanned and exact name extracted (${(Date.now() - started).toString()} ms, ${manyStreams.length.toString()} input bytes)`,
-        );
+        if (documents) {
+          // This hosted group requires a fresh build that scans the plain
+          // agreement, then a digest-bound 512-stream browser capture. Keep
+          // the plain Poppler proof here without scanning those bytes twice.
+          const plain = await extractLegalNameFromPdf(syntheticAgreementPdf());
+          assert.equal(plain.problem, null);
+          assert.equal(plain.pageCount, 1);
+          assert.deepEqual(
+            plain.citations.map(({ legalName, page }) => ({ legalName, page })),
+            [{ legalName: "Synthetic Atlas SPV LLC", page: 1 }],
+          );
+          console.log(
+            "PASS: plain agreement reader matches the original issuer and page",
+          );
+        } else {
+          // Reproduce the old 100-item false block with actual compressed PDF
+          // streams, not a mocked verdict or a renamed archive. Measure the same
+          // fixture under the fixed container CPU/memory/deadline budget.
+          const manyStreams = syntheticManyStreamPdf(512);
+          const started = Date.now();
+          const complex = await scanDocumentInSandbox(manyStreams);
+          assert.equal(complex.outcome, "clean");
+          assert.equal(complex.version, 2);
+          assert.deepEqual(complex.findings, []);
+          const complexName = await extractLegalNameFromPdf(manyStreams);
+          assert.equal(complexName.problem, null);
+          assert.equal(complexName.pageCount, 1);
+          assert.equal(
+            complexName.citations[0]?.legalName,
+            "Synthetic Atlas SPV LLC",
+          );
+          assert.equal(complexName.citations[0]?.page, 1);
+          console.log(
+            `PASS: 512-stream synthetic PDF scanned and exact name extracted (${(Date.now() - started).toString()} ms, ${manyStreams.length.toString()} input bytes)`,
+          );
+        }
         const quote = "Accepted by: Synthetic Atlas SPV LLC, Class B";
         const subscription = [
           quote,

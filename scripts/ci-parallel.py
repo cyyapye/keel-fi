@@ -25,7 +25,8 @@ BROWSER = "browser-workflows"
 BROWSER_SETUP = ("migration-and-seed", "browser-fixture-preparation", "build-and-entry-budget")
 GROUPS = {
     "units": (PREFLIGHT, UNIT),
-    **{name: (UNIT,) for name in UNIT_GROUPS if name != "units"},
+    "checks": (UNIT, "build-and-entry-budget"),
+    **{name: (UNIT,) for name in UNIT_GROUPS if name not in ("units", "checks")},
     **{name: (*BROWSER_SETUP, BROWSER) for name in BROWSER_GROUPS},
     "mocked": ("build-and-entry-budget", BROWSER),
     "development": ("migration-and-seed", "browser-fixture-preparation", BROWSER),
@@ -86,10 +87,19 @@ def projection(config, mapping, group):
                 data["runtime"] = dict(flow["runtime"],
                     launch="Run each ordered SQL batch on a fresh local Wrangler binding, close it and verify readback.",
                     health="Require a sealed seed and matching schema and rows from the separate full CLI replay.")
-        if name == "build-and-entry-budget" and group != "mocked":
+        if name == "build-and-entry-budget":
             require(flow["argv"] == ["make", "build"], "review the complete build command")
-            data["argv"] = ["pnpm", "--filter", "@keel/web", "build"]
-            data["description"] = "Build the production web assets and check the entry budget. The mock host builds every workspace."
+            if group == "checks":
+                # A negative filter also includes the workspace root, whose
+                # build would recurse over every package a second time.
+                require(json.loads((ROOT / "package.json").read_bytes())["name"] == "keel"
+                        and json.loads((ROOT / "apps/web/package.json").read_bytes())["name"] == "@keel/web",
+                        "review workspace build ownership")
+                data["argv"] = ["pnpm", "-r", "--filter", "!keel", "--filter", "!@keel/web", "build"]
+                data["description"] = "Build every non-web workspace, including the API deployment dry run."
+            else:
+                data["argv"] = ["pnpm", "--filter", "@keel/web", "build"]
+                data["description"] = "Build the production web assets and check the entry budget."
         if name in (UNIT, BROWSER):
             original = "vitest-main" if name == UNIT else "playwright-prepared"
             require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", original],
@@ -100,8 +110,17 @@ def projection(config, mapping, group):
             data["runtime"] = dict(flow["runtime"],
                 launch="Run the committed shard with its own disposable runtime and isolated synthetic state.",
                 health="Match every assigned case to the registry and reviewed platform exclusions.")
+        if name == "provider-document-runtime":
+            require(flow["argv"] == ["make", "provider-document-runtime-verify"] and
+                    local == ["pdf-sandbox-build"], "capture requires a fresh scanner preflight")
+            data["argv"] = ["node", "--import", "tsx", "scripts/provider-document-runtime-verify.ts", "--streams"]
+            data["description"] = "Prove real Chromium capture, clean scan and exact extraction of the 512-stream PDF."
+            data["sources"].append("scripts/test-support/scanner-documents.ts")
         if name == "pdf-isolation":
             require(flow["argv"] == ["make", "pdf-sandbox-verify"], "review the PDF proof command")
+            if group == "pdf":
+                require(local == ["pdf-sandbox-build", "provider-document-runtime"],
+                        "document probes require both the plain preflight and 512-stream capture")
             flag = "--ci-deadlines" if group == "deadlines" else "--ci-documents"
             data["argv"] = ["node", "--import", "tsx", "scripts/pdf-sandbox-verify.ts", flag]
             data["sources"].append("scripts/pdf-sandbox-verify.ts")
@@ -130,6 +149,7 @@ def check_maps(sync=False):
                 assigned.count(name) == (len(UNIT_GROUPS) if name == UNIT else
                                          len(BROWSER_GROUPS) if name == BROWSER else
                                          len(SHARDS["FAST_SEED"]) + 1 if name == "migration-and-seed" else
+                                         len(BROWSER_GROUPS) if name == "build-and-entry-budget" else
                                          len(BROWSER_GROUPS) - 1 if name in BROWSER_SETUP else
                                          2 if name == "pdf-isolation" else 1)
                 for name in expected), "incomplete native partition")

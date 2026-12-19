@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { ProviderLegalDocumentCaptureSchema } from "../packages/domain/src/provider-legal-documents";
+import { syntheticAgreementPdf } from "./test-support/legal-documents";
+import { syntheticManyStreamPdf } from "./test-support/scanner-documents";
+
+const args = z
+  .union([z.tuple([]), z.tuple([z.literal("--streams")])])
+  .parse(process.argv.slice(2));
+const expected = args.length
+  ? syntheticManyStreamPdf(512)
+  : syntheticAgreementPdf();
+const digest = createHash("sha256").update(expected).digest("hex");
 
 // The same real Chromium/tsx/scanner/reader boundary formerly wrapped by the
 // application browser suite. Preserve its child deadline and output bound.
@@ -12,6 +23,7 @@ const { stdout } = await promisify(execFile)(
   [
     resolve("node_modules/tsx/dist/cli.mjs"),
     resolve("scripts/test-support/provider-documents-runtime-smoke.ts"),
+    ...args,
   ],
   { timeout: 50_000, maxBuffer: 128 * 1024 },
 );
@@ -26,15 +38,18 @@ const report = z
 const capture = report.captures[0]!;
 assert.equal(capture.problem, null);
 assert.equal(capture.documents.length, 1);
-// This is the fresh, plain agreement from the real scanner and Poppler. Keep
-// its complete verdict here so the isolation probes need not open it again.
-const { scan, extraction } = capture.documents[0]!;
+// Generate the expected bytes independently of the child. A fixture mix-up
+// must not count as proof that the scanner handled every compressed stream.
+const { scan, extraction, sha256, byteSize } = capture.documents[0]!;
+assert.equal(sha256, digest);
+assert.equal(byteSize, expected.byteLength);
 assert.equal(
   scan?.version,
   2,
   "PDF scanner unavailable. Run make pdf-sandbox-check for setup diagnostics.",
 );
 assert.equal(scan.outcome, "clean");
+assert.equal(scan.sha256, digest);
 assert.deepEqual(scan.findings, []);
 assert.equal(extraction.problem, null);
 assert.equal(extraction.pageCount, 1);
@@ -43,5 +58,5 @@ assert.deepEqual(
   [{ legalName: "Synthetic Atlas SPV LLC", page: 1 }],
 );
 console.log(
-  "PASS: production tsx/Chromium capture scans and reads the exact synthetic agreement",
+  `PASS: production tsx/Chromium capture scans and reads the exact ${args.length ? "512-stream" : "plain"} synthetic agreement (${expected.byteLength.toString()} input bytes)`,
 );

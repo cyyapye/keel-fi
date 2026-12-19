@@ -25,6 +25,27 @@
         "cleanup": "Native teardown disposes workerd and synthetic fixture files. The disposable hosted VM owns unit bytecode until job disposal; local runs disable the cache. The helper rejects lingering owned descendants before accepting a receipt."
       },
       "depends_on": []
+    },
+    {
+      "id": "build-and-entry-budget",
+      "description": "Build every non-web workspace, including the API deployment dry run.",
+      "argv": [
+        "pnpm",
+        "-r",
+        "--filter",
+        "!keel",
+        "--filter",
+        "!@keel/web",
+        "build"
+      ],
+      "timeout_seconds": 300,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
+      "runtime": null,
+      "depends_on": []
     }
   ],
   "requirements": [
@@ -32,7 +53,7 @@
       "id": "checks",
       "description": "Run every assigned native flow for the complete gate.",
       "sources": [".tugling/pilot-verification.json"],
-      "flows": ["native-unit-and-cost"]
+      "flows": ["native-unit-and-cost", "build-and-entry-budget"]
     }
   ],
   "execution": {

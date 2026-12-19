@@ -3,8 +3,8 @@
   "flows": [
     {
       "id": "build-and-entry-budget",
-      "description": "Build every workspace and enforce the native 100 KiB initial JavaScript gzip budget and lazy application boundary.",
-      "argv": ["make", "build"],
+      "description": "Build the production web assets and check the entry budget.",
+      "argv": ["pnpm", "--filter", "@keel/web", "build"],
       "timeout_seconds": 300,
       "sources": [
         ".tugling/pilot-verification.json",
