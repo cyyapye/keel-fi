@@ -39,23 +39,46 @@ const captureShape = z
     prices: CapturedPriceSchema.array().min(1).max(100),
   })
   .strict();
-function completedSessions(capture: z.infer<typeof captureShape>) {
+export const massiveEveningCron = "30 0,1 * * 2-6";
+export function easternClock(now: Date) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/New_York",
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(now);
+}
+export function completedPriceDate(
+  now: Date,
+  provider: "Massive" | "Alpha Vantage",
+) {
+  const today = easternTradingDate(now);
+  const published = provider === "Massive" && easternClock(now) >= "20:15";
+  return (date: string) => date < today || (published && date === today);
+}
+function completedSessions(
+  capture: z.infer<typeof captureShape>,
+  provider: "Massive" | "Alpha Vantage",
+) {
   if (!Number.isFinite(Date.parse(capture.observedAt))) return false;
-  const last = easternTradingDate(new Date(capture.observedAt));
+  const completed = completedPriceDate(new Date(capture.observedAt), provider);
   return (
-    capture.prices.every((row) => row.date < last) &&
+    capture.prices.every((row) => completed(row.date)) &&
     new Set(capture.prices.map((row) => row.date)).size ===
       capture.prices.length
   );
 }
 export const ProviderDailyCaptureSchema = captureShape.refine(
-  completedSessions,
+  (capture) => completedSessions(capture, "Massive"),
   "Expected unique completed sessions.",
 );
 // Cached replay is solely the original Alpha Vantage format. Reject all provider markers.
 export const DailyPriceCaptureSchema = captureShape
   .extend({ prices: DailyPriceSchema.strict().array().min(1).max(100) })
-  .refine(completedSessions, "Expected unique completed sessions.");
+  .refine(
+    (capture) => completedSessions(capture, "Alpha Vantage"),
+    "Expected unique completed sessions.",
+  );
 export const PriceDeploymentSha = z.string().regex(/^[a-f0-9]{40}$/u);
 export const DailyPriceReceiptSchema = z.object({
   day: z.iso.date(),

@@ -3,7 +3,10 @@ import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { z } from "zod";
-import { PreviewPersonalFeedSchema } from "../packages/domain/src/market-close";
+import {
+  massiveEveningCron,
+  PreviewPersonalFeedSchema,
+} from "../packages/domain/src/market-close";
 
 import { PLAID_INVESTMENTS_DAILY_SYNC_CRON } from "../packages/connectors/src/plaid-investments-schedule";
 
@@ -359,7 +362,7 @@ function apiConfiguration(configuration: PreviewDeploymentEnvironment) {
       ],
     },
     triggers: {
-      crons: [PLAID_INVESTMENTS_DAILY_SYNC_CRON],
+      crons: [PLAID_INVESTMENTS_DAILY_SYNC_CRON, massiveEveningCron],
     },
     observability: {
       enabled: true,
