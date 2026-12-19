@@ -14,7 +14,9 @@ BROWSER_GROUPS = {
     "mocked": {"mocked": None, "mocked-development": None},
 }
 FAST_SEED = ("browsers", "positions", "sources", "development")
-CLI_SEED = "quality"
+# The tooling host has a third execution slot and no mutable browser profile.
+# Keep the compiler host clear of the CLI's repeated Node and workerd startups.
+CLI_SEED = "checks"
 GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, "quality", "pdf", "deadlines")
 
 

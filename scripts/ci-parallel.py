@@ -25,12 +25,12 @@ BROWSER = "browser-workflows"
 BROWSER_SETUP = ("migration-and-seed", "browser-fixture-preparation", "build-and-entry-budget")
 GROUPS = {
     "units": (PREFLIGHT, UNIT),
-    "checks": (UNIT, "build-and-entry-budget"),
+    "checks": (UNIT, "migration-and-seed", "build-and-entry-budget"),
     **{name: (UNIT,) for name in UNIT_GROUPS if name not in ("units", "checks")},
     **{name: (*BROWSER_SETUP, BROWSER) for name in BROWSER_GROUPS},
     "mocked": ("build-and-entry-budget", BROWSER),
     "development": ("migration-and-seed", "browser-fixture-preparation", BROWSER),
-    "quality": ("source-quality", "migration-and-seed"),
+    "quality": ("source-quality",),
     "pdf": ("compose-configuration", "pdf-sandbox-build", "provider-document-runtime", "pdf-isolation"),
     "deadlines": ("pdf-isolation",),
 }
@@ -262,7 +262,7 @@ def verify_window(groups, master, *, omitted=frozenset()):
 def verify_databases(receipts):
     canonical = SHARDS["CLI_SEED"]
     seeds = {canonical, *SHARDS["FAST_SEED"]}
-    require(canonical == "quality" and set(SHARDS["FAST_SEED"]) == set(BROWSER_GROUPS) - {"mocked"} and seeds == {
+    require(canonical == "checks" and set(SHARDS["FAST_SEED"]) == set(BROWSER_GROUPS) - {"mocked"} and seeds == {
         group for group, flows in GROUPS.items() if "migration-and-seed" in flows
     }, "missing canonical migration owner")
     reference = receipts[canonical].get("database")

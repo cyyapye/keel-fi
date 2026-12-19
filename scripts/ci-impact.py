@@ -19,7 +19,7 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v13"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v14"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {"api": {"pdf", "deadlines", "upgrades"}, "application": {"pdf", "deadlines"}}
@@ -33,8 +33,8 @@ FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]}
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "829bb8ddeeda58d3d58f4be0a224273f18b9d229ae2bbda6a0866a1f521b9b50"
-SERVER_PARTITION = "08701ad67e9bcb6e3c791751b4324e93a4e43d27a7406f871af492c4b113f823"
+APP_PARTITION = "5de65c1e0902f831a6b5dff859347d60d9c2dfe8a6b89441cc3539d539818369"
+SERVER_PARTITION = "c554277e4726813b2cb5e6f2432d89eba464809125ffb153c4e46a98fa7f1a30"
 FEATURE_PARTITIONS = [
     "cc9eb460d1be9918f88c737ccb004c15a41a21a07acc0bfec4107d1507685721",
     "c1ad80733e555ece43cf2375a301bdeb779f615f0332dd71a95409c88137a3e8",
@@ -68,7 +68,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "05891bd87664fad1275a21d29a0c0492895ff1039cfa59500ebaf7598bd7d2ed"
+PARTITION = "0eaae303a3f6a4f3568beb2ae092973f7fb205787d2c6e4c1f4c9e837a35f018"
 
 
 def require(condition, reason):

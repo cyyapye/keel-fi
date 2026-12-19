@@ -187,13 +187,29 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 if args[:2] == ("sudo", "systemd-run") and "--wait" in args:
                     raise subprocess.CalledProcessError(1, args)
             install.side_effect = reject_index
-            setup.start_browser_index()
+            setup.start_package_index()
             with self.assertRaises(subprocess.CalledProcessError):
                 setup.bootstrap_dependencies(early_index=True)
             self.assertFalse(any("install" in call.args or call.args[:2] == ("sudo", "apt-get")
                                  for call in install.call_args_list))
-            with self.assertRaisesRegex(ValueError, "dedicated browser"):
-                setup.bootstrap_dependencies(rootless=True, early_index=True)
+            with self.assertRaisesRegex(ValueError, "workspace-only"):
+                setup.bootstrap_dependencies(browser=False, early_index=True)
+
+        # Only a refresh for the same engine and required extras may admit
+        # installation. Never fetch the key a second time on the consumer.
+        with (patch.object(setup, "run", return_value="5:28.0") as install,
+              patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, ""))):
+            setup.start_package_index(rootless=True)
+            setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
+            commands = [call.args for call in install.call_args_list]
+            started, = [cmd for cmd in commands if "--no-block" in cmd]
+            waited, = [cmd for cmd in commands if "--wait" in cmd]
+            self.assertIn("--unit=" + waited[-1], started)
+            self.assertEqual(sum(cmd[:2] == ("sudo", "curl") for cmd in commands), 1)
+            packages, = [cmd for cmd in commands if cmd[:2] == ("sudo", "apt-get")]
+            self.assertIn("docker-ce-rootless-extras=5:28.0", packages)
+            install.return_value = "5:28.1"
+            self.assertNotEqual(setup.package_plan(True, prepare=False)[-1], waited[-1])
 
     def test_preserves_subordinate_ranges_and_allocates_only_unused_ids(self):
         self.assertEqual(setup.subordinate_options("runner", 1001, "runner:100000:65536\n", "1001:200000:65536\n"), [])
@@ -261,6 +277,14 @@ class ImpactTests(unittest.TestCase):
         result = report(run, dict(total_count=3, jobs=jobs))
         self.assertEqual((result["elapsed_seconds"], result["runner_seconds"], result["rounded_job_minutes"]),
                          (70, 122, 4))
+        cancelled = dict(job, id=4, name="pending", conclusion="cancelled", runner_id=None,
+                         runner_name=None, steps=[], started_at="2026-01-01T00:01:07Z")
+        assigned = dict(job, id=5, name="running", conclusion="cancelled", runner_id=1, runner_name="runner")
+        partial = report(run, dict(total_count=2, jobs=[assigned, cancelled]))
+        self.assertEqual(partial["runner_seconds"], 61)
+        for invalid in (dict(cancelled, runner_id=1), dict(cancelled, steps=[{"name": "checkout"}])):
+            with self.assertRaises(ValueError):
+                report(run, dict(total_count=2, jobs=[assigned, invalid]))
         for invalid in (jobs[:-1], [*jobs[:2], jobs[0]], [*jobs[:2], dict(jobs[2], run_attempt=1)]):
             with self.assertRaises(ValueError):
                 report(run, dict(total_count=3, jobs=invalid))
@@ -371,10 +395,12 @@ class ImpactTests(unittest.TestCase):
                     INSERT INTO sample VALUES('original');
                 """)
                 digest = native["browser_database_digest"]
-                receipts = {name: {"database": digest(root)} for name in (*plan["FAST_SEED"], "quality")}
+                receipts = {name: {"database": digest(root)} for name in (*plan["FAST_SEED"], plan["CLI_SEED"])}
                 connection.executescript("UPDATE d1_migrations SET applied_at = 'later';")
                 receipts["browsers"]["database"] = digest(root)
                 parallel["verify_databases"](receipts)
+                with self.assertRaisesRegex(ValueError, "canonical"):
+                    parallel["verify_databases"]({**receipts, plan["CLI_SEED"]: {}})
                 for sql in ("UPDATE sample SET state = 'changed';",
                             "UPDATE sample SET state = 'original'; CREATE INDEX lookup ON sample(state);"):
                     connection.executescript(sql)

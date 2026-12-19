@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import argparse
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -203,13 +204,15 @@ CHROMIUM_PACKAGES = (
 ROOTLESS_PACKAGES = ("uidmap", "dbus-user-session", "slirp4netns", "apparmor")
 
 
-def rootless_extras(version):
+def rootless_extras(version, *, prepare=True):
     # Prepare the package source before refreshing indexes. Resolve extras
     # against the preinstalled engine, never against the repository's latest.
     extras = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "docker-ce-rootless-extras"],
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
     if (extras.returncode != 0 or extras.stdout.strip() != version
             or not all(shutil.which(tool) for tool in ("dockerd-rootless-setuptool.sh", "rootlesskit"))):
+        if not prepare:
+            return (f"docker-ce-rootless-extras={version}",)
         run("sudo", "install", "-m", "0755", "-d", "/etc/apt/keyrings")
         run("sudo", "curl", "--fail", "--silent", "--show-error", "--location",
             "https://download.docker.com/linux/ubuntu/gpg", "-o", "/etc/apt/keyrings/keel-docker.asc")
@@ -222,7 +225,7 @@ def rootless_extras(version):
     return ()
 
 
-def apt_sources(*, docker):
+def apt_sources(*, docker, prepare=True):
     # GitHub images include unrelated tool repositories. Preserve the entire
     # signed Ubuntu source (including security updates) and, when necessary,
     # the signed Docker source. Leave other indexes untouched for the runner.
@@ -232,58 +235,63 @@ def apt_sources(*, docker):
     parts = "-"
     if docker:
         parts = "/etc/apt/keel-ci.list.d"
-        run("sudo", "install", "-d", "-m", "0755", parts)
-        run("sudo", "install", "-m", "0644", "/etc/apt/sources.list.d/keel-docker.sources", parts)
+        if prepare:
+            run("sudo", "install", "-d", "-m", "0755", parts)
+            run("sudo", "install", "-m", "0644", "/etc/apt/sources.list.d/keel-docker.sources", parts)
     return ("-o", f"Dir::Etc::SourceList={ubuntu}", "-o", f"Dir::Etc::SourceParts={parts}",
             "-o", "APT::Get::List-Cleanup=false")
 
 
-INDEX_UNIT = "keel-browser-index.service"
 UPDATE_OPTIONS = ("-qq", "-o", "Acquire::Languages=none", "-o", "APT::Update::Error-Mode=any")
 
 
-def start_browser_index():
-    # Only refresh signed indexes. Package installation stays in the original
-    # step, after rootful Docker is masked and its socket checked.
-    run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={INDEX_UNIT}",
+def package_plan(rootless, *, prepare):
+    version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True) if rootless else None
+    extras = rootless_extras(version, prepare=prepare) if rootless else ()
+    sources = apt_sources(docker=bool(extras), prepare=prepare)
+    # Recompute the selection before installation. A different engine, extras
+    # requirement or source list cannot consume the prior refresh.
+    selection = hashlib.sha256(json.dumps([version, extras, sources]).encode()).hexdigest()
+    return version, extras, sources, f"keel-index-{selection}.service"
+
+
+def start_package_index(*, rootless=False):
+    # Only refresh signed indexes. Install packages in the original step.
+    _, _, sources, unit = package_plan(rootless, prepare=True)
+    run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={unit}",
         "--property=Type=oneshot", "--property=RemainAfterExit=yes", "--property=TimeoutStartSec=120",
-        "/usr/bin/apt-get", "update", *apt_sources(docker=False), *UPDATE_OPTIONS)
+        "/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
 
 
-def require_browser_index():
+def require_package_index(unit):
     # After orders the check behind a pending refresh without starting it
     # again. Only a successful oneshot remains active. Missing, failing and
     # timed-out jobs all fail closed, even if apt has old lists on disk.
-    run("sudo", "systemd-run", "--quiet", "--wait", "--collect", f"--property=After={INDEX_UNIT}",
-        "/usr/bin/systemctl", "is-active", "--quiet", INDEX_UNIT)
-    run("sudo", "systemctl", "stop", INDEX_UNIT)
+    run("sudo", "systemd-run", "--quiet", "--wait", "--collect", f"--property=After={unit}",
+        "/usr/bin/systemctl", "is-active", "--quiet", unit)
+    run("sudo", "systemctl", "stop", unit)
 
 
 def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, early_index=False):
     # One apt transaction overlaps the frozen install and browser download.
     # No Docker service changes until both branches have completed.
-    if early_index and (rootless or not browser):
-        raise ValueError("Only dedicated browser setup can use an early apt refresh")
+    if early_index and not (rootless or browser):
+        raise ValueError("No package refresh for workspace-only setup")
     target = ("bootstrap-shell-ci" if shell_only else "bootstrap-ci") if browser else "bootstrap-workspace-ci"
     packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ())
     with ThreadPoolExecutor(max_workers=1) as worker:
         tools = worker.submit(run, "make", target)
-        extras = ()
-        if rootless:
-            version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True)
-            extras = rootless_extras(version)
-            packages += extras
         if packages:
-            sources = apt_sources(docker=bool(extras))
+            version, extras, sources, unit = package_plan(rootless, prepare=not early_index)
             if early_index:
-                require_browser_index()
+                require_package_index(unit)
             else:
                 run("sudo", "apt-get", "update", *sources, *UPDATE_OPTIONS)
-            run("sudo", "apt-get", "install", *sources, "-y", "--no-install-recommends", *packages)
-        if rootless:
-            for package in ("docker-ce", "docker-ce-rootless-extras"):
-                if run("dpkg-query", "-W", "-f=${Version}", package, capture=True) != version:
-                    raise ValueError("Docker and rootless extras must match the original engine version")
+            run("sudo", "apt-get", "install", *sources, "-y", "--no-install-recommends", *packages, *extras)
+            if rootless:
+                for package in ("docker-ce", "docker-ce-rootless-extras"):
+                    if run("dpkg-query", "-W", "-f=${Version}", package, capture=True) != version:
+                        raise ValueError("Docker and rootless extras must match the original engine version")
         tools.result()
     if browser:
         run("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run")
@@ -334,9 +342,11 @@ def main(*, tests_only=False, start_index=False, parallel=False):
         raise ValueError("Native setup requires cgroup v2")
     user = run("id", "-un", capture=True)
     if start_index:
-        if os.environ.get("GROUP") not in ("units", "browsers", "positions", "sources", "development", "mocked"):
-            raise ValueError("Unexpected host for browser dependencies")
-        start_browser_index()
+        group = os.environ.get("GROUP")
+        rootless = group in ("pdf", "deadlines")
+        if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked"):
+            raise ValueError("Unexpected host for package refresh")
+        start_package_index(rootless=rootless)
         return
     if tests_only:
         plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
@@ -357,7 +367,8 @@ def main(*, tests_only=False, start_index=False, parallel=False):
                 print(f"{NODE_CACHE_VARIABLE}={cache}", file=handle)
         return
     deadlines = os.environ.get("GROUP") == "deadlines"
-    bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines)
+    bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines,
+                           early_index=parallel)
     if Path(shutil.which("rootlesskit") or "").resolve() != Path("/usr/bin/rootlesskit"):
         raise ValueError("Use the package-installed rootlesskit AppArmor path")
     apparmor = json.loads(run("sudo", "aa-status", "--json", capture=True))

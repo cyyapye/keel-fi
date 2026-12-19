@@ -19,11 +19,12 @@ Run `python3 -I scripts/ci-run-timing.py <run-id> [<run-id>...]` with
 authenticated GitHub CLI access. Compare completed attempts with the same scope,
 inventory and outcomes. The report uses the latest attempt's start and update
 timestamps for elapsed seconds. It sums individual job durations across all
-hosts, including setup, cleanup, gate and failed jobs. Skipped jobs contribute
-zero. Rounding each job up to a minute gives a planning estimate, not a billing
-statement. The gate also reports native runner-seconds from the validated
-execution windows. This counts overlapping work on one VM once and excludes
-setup and cleanup.
+hosts, including setup, cleanup, gate and failed jobs. Skipped jobs and
+cancelled jobs with explicit null runner identity and no steps contribute zero.
+Assigned cancelled jobs count for their actual duration. Rounding each job up to
+a minute gives a planning estimate, not a billing statement. The gate also
+reports native runner-seconds from the validated execution windows. This counts
+overlapping work on one VM once and excludes setup and cleanup.
 
 For material UI evidence, `make ui-evidence-checks` now uses the same parallel
 path as `make verify`. Its log includes elapsed time and CPU seconds consumed by
@@ -182,11 +183,21 @@ lint files passed. Source verification took 110.5 seconds, up from 106.1 in the
 The concurrent CLI replay went from 49.1 to 75.9 seconds. The trial did not
 establish a hosted gain, so source checks retain a single compiler process.
 
-On the six non-PDF hosts that launch Chromium, the one signed apt index refresh
-starts after revision validation and overlaps Node setup. Installation requires
-a successful refresh. Dedicated populated upgrade tests construct their own OLD
-frontiers. They omit the unrelated steady-state D1 seed and current-schema
+On the six non-PDF hosts that launch Chromium and both PDF hosts, the one signed
+apt index refresh starts after revision validation and overlaps Node setup.
+Installation requires a successful refresh with the same package sources and
+Docker version selection. Dedicated populated upgrade tests construct their own
+OLD frontiers. They omit the unrelated steady-state D1 seed and current-schema
 SQLite snapshot. The ordinary unit path still prepares both.
+
+The [next full run](https://github.com/cyyapye/keel-fi/actions/runs/50524399980)
+used 1,563 runner-seconds and took 199 seconds. All case outcomes and 31 D1
+measurements matched the ready run. The real PDF deadline proof fell from 84.7
+to 52.6 seconds. Setup across the twelve hosts took 428 seconds. The last job
+ran source checks for 139.7 seconds alongside a 62.7-second canonical migration
+replay. The tooling host finished in 84 seconds including setup. Its third
+execution slot now owns that replay. All four browser database digests must
+still match the independent CLI result before the gate can pass.
 
 The
 [first twelve-runner attempt](https://github.com/cyyapye/keel-fi/actions/runs/50452882994)
@@ -203,7 +214,7 @@ profile and assert the failure control is armed before testing the error.
 
 Three production browser hosts spent 45–65 seconds each on the CLI replay. All
 stateful browser hosts now reuse a local Wrangler binding for the ordered
-migration batches. The independent source host retains the full CLI replay and
+migration batches. The independent tooling host retains the full CLI replay and
 scenario assertions. Each host still gets a fresh D1 database. Compare their
 schema, rows and migration order in the combined receipt and all downstream
 checks. All production browser hosts build their own web assets and verify the

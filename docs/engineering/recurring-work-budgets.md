@@ -62,15 +62,15 @@ document host owns the only scanner refresh, caller races and production
 extraction. No daemon runs more than one admitted container. Each group runs
 once per attempt. Each PDF group has a 300-second native budget, six-minute
 execution step and eight-minute job deadline including setup. The other groups
-retain 16-minute execution steps and 32-minute job deadlines. The six non-PDF
-jobs that launch Chromium start their existing apt index refresh once as a
-transient systemd service. Its startup limit is 120 seconds. The dependency step
-waits for that exact operation and checks its result without polling or
-retrying. No package refresh runs outside verification. The receipts enforce the
-original 900-second combined execution span, 300-second browser limit and
-individual command limits. Each host samples its own process tree every five
-seconds for at most 1,800 seconds. No new schedule, credential, paid runner or
-cache is needed. Diagnostics share the
+retain 16-minute execution steps and 32-minute job deadlines. Both PDF hosts and
+the six other hosts that launch Chromium start their existing apt index refresh
+once as a transient systemd service. Its startup limit is 120 seconds. The
+dependency step waits for that exact operation and checks its result without
+polling or retrying. No package refresh runs outside verification. The receipts
+enforce the original 900-second combined execution span, 300-second browser
+limit and individual command limits. Each host samples its own process tree
+every five seconds for at most 1,800 seconds. No new schedule, credential, paid
+runner or cache is needed. Diagnostics share the
 [existing aggregate storage budget](github-storage-budget.md). Verify all twelve
 group jobs and the complete gate's per-command summary on the exact Actions run
 and attempt. Failure of any group or receipt prevents deployment.
