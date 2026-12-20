@@ -51,7 +51,7 @@ storage budgets alone do not reserve D1 account capacity.
 ## Complete repository checks
 
 GitHub Actions owns verification. On a PR, merge group or main verification, the
-existing native workflow can schedule twelve disposable Ubuntu jobs
+existing native workflow can schedule seventeen disposable Ubuntu jobs
 concurrently. Reviewed distributed changes can omit either or both PDF jobs. The
 deadline host builds or restores the daily PDF probe and copies the exact image
 locally to a second rootless daemon for the caller timeout. The original daemon
@@ -68,17 +68,17 @@ embedded signature. No daemon runs more than one admitted container. Each group
 runs once per attempt. Each PDF group has a 300-second native budget, six-minute
 execution step and eight-minute job deadline including setup. The other groups
 retain 16-minute execution steps and 32-minute job deadlines. Both PDF hosts and
-the six other hosts that launch Chromium start their existing apt index refresh
-once as a transient systemd service. The same service installs the selected
-packages only after a successful refresh. Both PDF hosts check the engine
-version and installed extras against the original selection before starting
-Docker. The service limit remains 120 seconds. The dependency step waits for
-that exact operation and checks its result without polling or retrying. No
-package refresh runs outside verification. The receipts enforce the original
-900-second combined execution span, 300-second browser limit and individual
-command limits. Each host samples its own process tree every five seconds for at
-most 1,800 seconds. No new schedule, credential, paid runner or cache is needed.
-Diagnostics share the
+the eight other hosts that launch Chromium start their existing apt index
+refresh once as a transient systemd service. The same service installs the
+selected packages only after a successful refresh. Both PDF hosts check the
+engine version and installed extras against the original selection before
+starting Docker. The service limit remains 120 seconds. The dependency step
+waits for that exact operation and checks its result without polling or
+retrying. No package refresh runs outside verification. The receipts enforce the
+original 900-second combined execution span, 300-second browser limit and
+individual command limits. Each host samples its own process tree every five
+seconds for at most 1,800 seconds. No new schedule, credential, paid runner or
+cache is needed. Diagnostics share the
 [existing aggregate storage budget](github-storage-budget.md). Verify all
 selected group jobs, the exact skipped set and the gate's per-command summary on
 the exact Actions run and attempt. Failure of any group or receipt prevents

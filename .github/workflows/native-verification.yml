@@ -303,17 +303,6 @@ jobs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
 
-  formatting:
-    name: Formatting and repository policy
-    if: inputs.parallel
-    runs-on: ubuntu-24.04
-    timeout-minutes: 32
-    env:
-      GROUP: formatting
-    outputs:
-      receipt: ${{ steps.proof.outputs.receipt }}
-    steps: *native-steps
-
   upgrades:
     name: Populated D1 upgrades
     if:
@@ -460,7 +449,6 @@ jobs:
         replay,
         scale,
         gallery,
-        formatting,
         upgrades,
         costs,
         deadlines,

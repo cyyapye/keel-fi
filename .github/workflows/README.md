@@ -33,7 +33,7 @@ exact revision and complete ancestry before scanning and selecting work.
 
 On the full parallel path, `native-verification.yml` runs once at the exact
 event SHA. The complete gate, Quality, D1 migration and synthetic seed, and
-Critical browser flows receive the same eighteen job results directly. Each
+Critical browser flows receive the same seventeen job results directly. Each
 independently validates the pinned proofs, deadlines and matching databases.
 Each parallel receipt consumer fetches the public verifier at the exact pin
 while checking out Keel. It joins the fetch and validates both revisions and the
@@ -156,8 +156,8 @@ copies, server/browser startup, tests, reporting and teardown. The optional
 isolated browser timing step has the same five-minute cap and rejects a late
 successful completion.
 
-The full path starts eighteen standard Ubuntu VMs after secret scanning. Only an
-unchanged selector and its reviewed dependencies can run during the scan. Its
+The full path starts seventeen standard Ubuntu VMs after secret scanning. Only
+an unchanged selector and its reviewed dependencies can run during the scan. Its
 result cannot release any work until the scan passes. Each downloads the Linux
 x64 Node and pnpm archives alongside the pinned verifier fetch and checkout.
 Both SHA-256 pins must match before extraction. Check new pins against the Node
@@ -203,12 +203,12 @@ tooling host overlaps unfiltered browser discovery with D1 fixture preparation.
 Both must pass before Vitest. Its non-web builds and API dry run run alongside
 the tests. A dedicated host runs the Wrangler CLI replay on full runs. The
 development lane still uses Vite. The two typed quality hosts split compiler and
-lint work by complete project. A separate host owns formatting, data and
-migration policy checks. The scale host gives each cost test a private copy of a
-closed synthetic fixture. All four stateful browser hosts replay the migrations
-in order on a single fresh local Wrangler binding per host. Each verifies the
-closed fixture using Wrangler. The gate and each receipt consumer require
-identical schema and row digests, ignoring only the migration clock and
+lint work by complete project. The root and data host also owns formatting, data
+and migration policy checks. The scale host gives each cost test a private copy
+of a closed synthetic fixture. All four stateful browser hosts replay the
+migrations in order on a single fresh local Wrangler binding per host. Each
+verifies the closed fixture using Wrangler. The gate and each receipt consumer
+require identical schema and row digests, ignoring only the migration clock and
 whitespace in Wrangler's bookkeeping DDL. Two hosts run PDF verification. The
 deadline host copies one daily probe by image ID to a second rootless daemon on
 that disposable VM. The 30-second caller timeout and 32-second orphan watchdog
@@ -236,7 +236,7 @@ Each VM runs the pinned Tugling checker with a distinct committed configuration.
 [The verifier](../../scripts/ci-parallel.py) compares every command and
 dependency with the master plan and the
 [case owners](../../scripts/ci-shards.py). The complete gate and each named PR
-check revalidate all eighteen receipts on private input files, up to three at a
+check revalidate all seventeen receipts on private input files, up to three at a
 time. A missing or failed job, another revision or attempt, a combined browser
 span over 300 seconds or a native span over 900 seconds blocks release. The
 standalone pilot retains all single-VM barriers and complete inventory checks.

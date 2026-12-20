@@ -3,8 +3,16 @@
   "flows": [
     {
       "id": "source-quality",
-      "description": "Run the assigned source checks: lint-typecheck.",
-      "argv": ["make", "-j2", "lint-typecheck", "KEEL_CI_QUALITY_PART=quality"],
+      "description": "Run the assigned source checks: lint-typecheck, data-scan, format-check, d1-migration-check.",
+      "argv": [
+        "make",
+        "-j2",
+        "lint-typecheck",
+        "data-scan",
+        "format-check",
+        "d1-migration-check",
+        "KEEL_CI_QUALITY_PART=quality"
+      ],
       "timeout_seconds": 600,
       "sources": [
         ".tugling/pilot-verification.json",

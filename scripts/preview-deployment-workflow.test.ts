@@ -105,7 +105,6 @@ describe("post-merge preview deployment workflow", () => {
         "replay",
         "scale",
         "gallery",
-        "formatting",
         "costs",
         "deadlines",
         "browsers",

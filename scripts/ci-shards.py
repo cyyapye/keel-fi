@@ -21,9 +21,8 @@ FAST_SEED = ("browsers", "positions", "sources", "development")
 MOCK_HOSTS = frozenset(BROWSER_GROUPS) - set(FAST_SEED)
 CLI_SEED = "replay"
 SOURCE_GROUPS = {
-    "quality": ("lint-typecheck",),
+    "quality": ("lint-typecheck", "data-scan", "format-check", "d1-migration-check"),
     "frontend": ("lint-typecheck-projects",),
-    "formatting": ("data-scan", "format-check", "d1-migration-check"),
 }
 GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, CLI_SEED, *SOURCE_GROUPS, "pdf", "deadlines")
 
