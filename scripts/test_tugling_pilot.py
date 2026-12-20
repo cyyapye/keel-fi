@@ -1437,6 +1437,37 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
                 with self.assertRaises(ValueError):
                     native.compare_cases(runner, restored + fault, inventory)
 
+    def test_parallel_python_cleanup_finishes_before_coordinator_exit(self):
+        with tempfile.TemporaryDirectory() as root:
+            scripts = Path(root) / "scripts"
+            scripts.mkdir()
+            runner = scripts / "pilot_native.py"
+            runner.write_bytes(Path(native.__file__).read_bytes())
+            for name in ("one", "two"):
+                (scripts / f"{name}.py").write_text(
+                    "import unittest\nclass Probe(unittest.TestCase):\n    def test_case(self): pass\n"
+                )
+            probe = """
+import runpy
+collect = runpy.run_path("scripts/pilot_native.py")["collect_python_observations"]
+rows = collect([("one",), ("two",)])
+assert [(name, state) for name, state, _ in rows] == [
+    ("one.Probe.test_case", "passed"), ("two.Probe.test_case", "passed")]
+"""
+            # Pipes would hide a lingering helper by waiting for its EOF.
+            with tempfile.TemporaryFile() as output:
+                process = subprocess.Popen([sys.executable, "-I", "-c", probe], cwd=root, start_new_session=True,
+                                           stdout=output, stderr=output)
+                try:
+                    status = process.wait(timeout=10)
+                    with self.assertRaises(ProcessLookupError):
+                        os.killpg(process.pid, 0)
+                    output.seek(0)
+                    self.assertEqual(status, 0, output.read().decode(errors="replace"))
+                finally:
+                    if process.poll() is None or native.browser_process_group_alive(process.pid):
+                        native.cleanup_browser_processes([process])
+
     def test_rejects_replacement_identity_duplicates_and_unexpected_success(self):
         inventory = {"python": ["accepted"], "exclusions": []}
         for observed in ([('replacement', 'passed')], [('accepted', 'passed')] * 2, [('accepted', 'skipped')]):

@@ -3,7 +3,7 @@
 
 import argparse
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, ExitStack
 from datetime import datetime
 import fcntl
@@ -11,7 +11,6 @@ import hashlib
 import importlib.util
 import json
 import math
-import multiprocessing
 import os
 import re
 from pathlib import Path
@@ -1227,6 +1226,30 @@ def python_observations(modules):
     return [(name, state, result.durations_ms.get(name)) for name, state in result.observed]
 
 
+def run_python_group(modules):
+    # The spawn pool's resource tracker can outlive its parent. Use a direct,
+    # waited child in the existing process group so cancellation and immediate
+    # teardown checks still cover it. Keep reports separate from test output.
+    worker = """
+import json, os, runpy, sys
+observe = runpy.run_path(sys.argv[1])["python_observations"]
+with os.fdopen(int(sys.argv[2]), "w") as report:
+    os.set_inheritable(report.fileno(), False)
+    json.dump(observe(sys.argv[3:]), report)
+"""
+    with tempfile.TemporaryFile() as report:
+        fd = report.fileno()
+        subprocess.run([sys.executable, "-I", "-c", worker, str(Path(__file__).resolve()), str(fd), *modules],
+                       cwd=ROOT, check=True, pass_fds=(fd,))
+        report.seek(0)
+        return json.load(report)
+
+
+def collect_python_observations(groups):
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return [case for batch in pool.map(run_python_group, groups) for case in batch]
+
+
 def run_suite(runner, *, record_timings=False, shard=None):
     if runner == "migration-seed":
         prepare_browser_seed(shard)
@@ -1239,8 +1262,7 @@ def run_suite(runner, *, record_timings=False, shard=None):
         # Browser cancellation and native CLI probes dominate the pilot suite.
         # Keep its environment, signals and patched globals in a fresh process.
         # Both groups run under the same lease, after the strict CPU checks.
-        with ProcessPoolExecutor(max_workers=2, mp_context=multiprocessing.get_context("spawn")) as pool:
-            observations = [case for batch in pool.map(python_observations, PYTHON_GROUPS) for case in batch]
+        observations = collect_python_observations(PYTHON_GROUPS)
         compare_cases(runner, [(name, state) for name, state, _ in observations], inventory)
         if record_timings:
             log_timings("python", observations, inventory)

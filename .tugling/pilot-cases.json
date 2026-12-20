@@ -2195,6 +2195,7 @@
     "test_tugling_pilot.NativeAccountingTests.test_native_playwright_removed_skipped_and_filtered_cases_fail_accounting",
     "test_tugling_pilot.NativeAccountingTests.test_native_suite_leases_allow_independent_suites_but_reject_same_suite",
     "test_tugling_pilot.NativeAccountingTests.test_native_vitest_removed_skipped_and_filtered_cases_fail_accounting",
+    "test_tugling_pilot.NativeAccountingTests.test_parallel_python_cleanup_finishes_before_coordinator_exit",
     "test_tugling_pilot.NativeAccountingTests.test_partial_diagnostics_preserve_scope_and_reject_incomplete_or_failed_work",
     "test_tugling_pilot.NativeAccountingTests.test_rejects_replacement_identity_duplicates_and_unexpected_success",
     "test_tugling_pilot.NativeAccountingTests.test_rejects_selection_and_reporter_environment_overrides",

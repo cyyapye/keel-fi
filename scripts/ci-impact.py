@@ -37,13 +37,13 @@ BACKEND = API | DATABASE | DOMAIN
 DOCUMENTS = set(OWNERS["pdfDocuments"])
 DEADLINES = set(OWNERS["pdfDeadlines"])
 PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
-PDF_PARTITION = "5d142e538683bc084f113168896fbd576de3cbbcf4d0d4c78c374966a5782502"
+PDF_PARTITION = "15aa3662ded18c6f22585218c98921cc2187a04aa47c4fbd1c74c61c23d3663d"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "43d950891a755ffadc9af9c809f162098e0773e52b2d352e2e828dc29b51deba"
-SERVER_PARTITION = "1b0851fc2f10b13bc561b0531c446ac6a6b44854716d15df233f762e22e68ea5"
+APP_PARTITION = "e45d69d93aab13a87b9dedc9ffb80fa49d052da5c72105d7e31091ef8dd53833"
+SERVER_PARTITION = "e68d2a170a17a325238f135c02ca14aca5f0fd5dcdb7fc0583342ced295028df"
 FEATURE_PARTITIONS = [
     "4c060a1331240338d308ad9333882d35b72263725fdcb69a34c600789f549fea",
     "2e8b54e332f1ce20116cf87d83dda09cebcfc79f9adf84baa2b8638996e153f6",
@@ -77,7 +77,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "ed95bdd9c55873ad2d5aa3168ba64982ef307bfc748c5f028e076e962c5ee09b"
+PARTITION = "d673f8b3765f3085c1e10313e8474e021337c0b7813e1e4562bded9b1d169df6"
 
 
 def require(condition, reason):
