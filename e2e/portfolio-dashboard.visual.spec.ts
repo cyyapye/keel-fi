@@ -680,6 +680,7 @@ test(
 
 test("filters recorded wealth and keeps incomplete history distinct from returns", async ({
   page,
+  isMobile,
 }) => {
   const requests: string[] = [];
   let fail = true;
@@ -728,6 +729,7 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
   const readout = chart.getByRole("status");
   const total = readout.locator("strong");
   await expect(total).toHaveText("$3,290,000.00");
+  await expect(chart).not.toContainText("Recorded history · USD");
   await expect(readout).toHaveText("$3,290,000.00 +$950,000.00 (+40.60%)", {
     useInnerText: true,
   });
@@ -783,9 +785,46 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
   await page.mouse.move(0, 0);
   await page.keyboard.press("Tab");
   await expect(chart.getByRole("application")).toBeFocused();
-  const tooltip = chart.locator(".keel-chart-tooltip");
-  await expect(tooltip).toContainText("$2,340,000.00");
+  const timestamp = chart.locator("time");
+  const points = recordedHistory("All").points;
+  await expect(timestamp).toHaveAttribute("datetime", points[0]!.recordedAt);
+  await expect(readout).toHaveText("$2,340,000.00 $0.00 (0.00%)", {
+    useInnerText: true,
+  });
   await page.keyboard.press("ArrowRight");
-  await expect(tooltip).toContainText("$2,400,000.00");
+  await expect(timestamp).toHaveAttribute("datetime", points[1]!.recordedAt);
+  await expect(readout).toHaveText("$2,400,000.00 +$60,000.00 (+2.56%)", {
+    useInnerText: true,
+  });
+  await page.keyboard.press("Tab");
+  await expect(timestamp).toBeHidden();
+  await expect(total).toHaveText("$3,290,000.00");
+
+  // The middle record sits halfway across the time axis, excluding its labels.
+  await chart.scrollIntoViewIfNeeded();
+  const graph = chart.getByRole("application");
+  const position = await graph.evaluate((svg) => {
+    const plot = svg
+      .querySelector(".recharts-cartesian-grid-horizontal")!
+      .getBoundingClientRect();
+    const bounds = svg.getBoundingClientRect();
+    return {
+      x: plot.left - bounds.left + plot.width / 2,
+      y: plot.top - bounds.top + plot.height / 2,
+    };
+  });
+  if (isMobile) await graph.tap({ position });
+  else await graph.hover({ position });
+  await expect(timestamp).toBeVisible();
+  await expect(timestamp).toHaveAttribute("datetime", points[6]!.recordedAt);
+  await expect(readout).toHaveText("$2,680,000.00 +$340,000.00 (+14.53%)", {
+    useInnerText: true,
+  });
+  if (isMobile) await total.tap();
+  else await page.mouse.move(0, 0);
+  await expect(timestamp).toBeHidden();
+  await expect(readout).toHaveText("$3,290,000.00 +$950,000.00 (+40.60%)", {
+    useInnerText: true,
+  });
   expect(requests).toEqual(["All", "1D", "1W", "1M", "3M", "3M", "YTD", "All"]);
 });
