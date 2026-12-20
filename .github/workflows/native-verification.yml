@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v26
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v27
 
 defaults:
   run:
@@ -65,6 +65,34 @@ jobs:
     outputs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: &native-steps
+      # Fetch pinned archives concurrently with both checkouts. A private FIFO
+      # joins the downloads before either tool is put on PATH.
+      - name: Start verified Linux toolchain downloads
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d "$RUNNER_TEMP/keel-tools.XXXXXXXX")
+          echo "KEEL_TOOLS=$root" >> "$GITHUB_ENV"
+          cd "$root"
+          mkfifo ready
+          fetch() {
+            local name=$1 url=$2 sha=$3
+            curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 --max-filesize 67108864 "$url" -o "$name.tgz" &&
+              echo "$sha  $name.tgz" | sha256sum --check --strict &&
+              mkdir "$name" &&
+              tar --extract --gzip --no-same-owner --strip-components=1 -f "$name.tgz" -C "$name"
+          }
+          (
+            fetch node https://nodejs.org/dist/v22.13.0/node-v22.13.0-linux-x64.tar.gz 9a33e89093a0d946c54781dcb3ccab4ccf7538a7135286528ca41ca055e9b38f &
+            node_pid=$!
+            fetch pnpm https://registry.npmjs.org/pnpm/-/pnpm-11.9.0.tgz 2b567aa66026238078ac2e0a33bec3febd60e962987aac697456f3180819b287 &
+            pnpm_pid=$!
+            result=ok
+            wait "$node_pid" || result=failed
+            wait "$pnpm_pid" || result=failed
+            echo "$result" > ready
+          ) </dev/null > fetch.log 2>&1 &
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
@@ -96,16 +124,31 @@ jobs:
           ref: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
           path: tugling-candidate
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
+      # Read the existing setup-node v5 store. A miss uses the same frozen
+      # install. Only the regular setup-node jobs populate the cache.
+      - name: Restore locked pnpm store
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          run_install: false
-          version: 11.9.0
-          package_json_file: keel/package.json
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22.13.0
-          cache: pnpm
-          cache-dependency-path: keel/pnpm-lock.yaml
+          key: node-cache-Linux-x64-pnpm-${{ hashFiles('keel/pnpm-lock.yaml') }}
+          path: /home/runner/setup-pnpm/node_modules/.bin/store/v11
+      - name: Require both verified tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(timeout 75 cat "$KEEL_TOOLS/ready")" != ok ]]; then
+            cat "$KEEL_TOOLS/fetch.log"
+            exit 1
+          fi
+          tools="$KEEL_TOOLS/node/bin"
+          ln -s "$KEEL_TOOLS/pnpm/bin/pnpm.mjs" "$tools/pnpm"
+          ln -s "$KEEL_TOOLS/pnpm/bin/pnpx.mjs" "$tools/pnpx"
+          export PATH="$tools:$PATH"
+          export PNPM_HOME=/home/runner/setup-pnpm/node_modules/.bin
+          test "$(node --version)" = v22.13.0
+          test "$(pnpm --version)" = 11.9.0
+          test "$(pnpm store path --silent)" = "$PNPM_HOME/store/v11"
+          echo "$tools" >> "$GITHUB_PATH"
+          echo "PNPM_HOME=$PNPM_HOME" >> "$GITHUB_ENV"
       - name: Prepare the isolated PDF runtime
         if: env.GROUP == 'pdf' || env.GROUP == 'deadlines'
         timeout-minutes: 15

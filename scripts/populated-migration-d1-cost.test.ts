@@ -23,6 +23,7 @@ import {
   populatedMigrationFixtures,
   type PopulatedMigrationFixture,
   preparePopulatedMigrationSeed,
+  prepareHistorySeed,
   preserveMigrationFixture,
   preserveMigrationFixtures,
 } from "./test-support/populated-migration";
@@ -152,8 +153,21 @@ let sourceDigest = "";
 const populatedMigrationFixture = populatedMigrationFixtures();
 
 let commonSchema: ReturnType<typeof preparePopulatedMigrationSeed> | undefined;
+const histories = new Map<number, ReturnType<typeof prepareHistorySeed>>();
 
 async function openOldSchema(fixture: PopulatedMigrationFixture) {
+  if (fixture.frontier >= "0092") {
+    const history = fixture.history;
+    if (history !== 12 && history !== 24) throw new Error("Unknown history");
+    let prepared = histories.get(history);
+    if (!prepared) {
+      prepared = populatedMigrationFixture(history, "0092").then(
+        prepareHistorySeed,
+      );
+      histories.set(history, prepared);
+    }
+    return populatedMigrationDatabase(fixture, await prepared);
+  }
   commonSchema ??= preparePopulatedMigrationSeed(fixture, "schema");
   return populatedMigrationDatabase(fixture, { seed: await commonSchema });
 }
@@ -164,6 +178,8 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
+  for (const result of await Promise.allSettled(histories.values()))
+    if (result.status === "fulfilled") result.value.seed.close();
   (await commonSchema)?.close();
   if (
     ![12, 24].every((history) => completedRegressions.has(history)) ||

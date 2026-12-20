@@ -2,7 +2,13 @@ import { investmentMigrationHistory } from "./investment-migration-history";
 import { publicMigrationHistory } from "./public-migration-history";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import {
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +24,7 @@ import { D1ManualHoldingRepository } from "../../packages/database/src/manual-ho
 import { LegalDocumentTestD1 } from "./legal-documents";
 import { syntheticWefunderImport } from "./wefunder-holdings";
 import { copyCostSeed, costSeedInput, sealCostSeed } from "./d1-cost-seed";
+import { allocateCostDirectory } from "./d1-cost";
 import {
   EncodedMigrationFixturesSchema,
   POPULATED_FIXTURE_BYTE_LIMIT,
@@ -801,6 +808,8 @@ const PackedFixture = FixtureSchema.extend({
 });
 type Basis = Map<string, { table: z.infer<typeof Table>; bytes: number }>;
 
+const frozenDigests = new WeakMap<z.infer<typeof Table>, string>();
+
 function indexTables(fixture: PopulatedMigrationFixture): Basis {
   return new Map(
     fixture.tables.map((table) => {
@@ -809,7 +818,9 @@ function indexTables(fixture: PopulatedMigrationFixture): Basis {
       Object.freeze(table.rows);
       Object.freeze(table.columns);
       Object.freeze(table);
-      return [migrationDigest(text), { table, bytes: Buffer.byteLength(text) }];
+      const digest = migrationDigest(text);
+      frozenDigests.set(table, digest);
+      return [digest, { table, bytes: Buffer.byteLength(text) }];
     }),
   );
 }
@@ -1019,8 +1030,7 @@ const runtimeOptions = {
   compatibilityDate: "2026-07-28",
 };
 
-// Only the empty, common historical schema may be shared across upgrades.
-// Each clone still builds its own old frontier and inserts its entire history.
+// Frontiers before the public inventory share only the empty schema.
 const schemaFrontier = "0088";
 
 function schemaBatches(frontier: string, after = "") {
@@ -1065,27 +1075,63 @@ function populatedMigrationSeedInput(
   platformSchemaObjects: z.infer<typeof SchemaObject>[],
   kind: PopulatedMigrationSeed["kind"],
 ) {
-  if (kind === "schema")
-    return costSeedInput(
-      JSON.stringify({
-        kind,
-        runtimeOptions,
-        platformSchemaObjects,
-        sources: migrationFiles(schemaFrontier).map((file) => [
-          file,
-          migrationDigest(readFileSync(file)),
-        ]),
-      }),
-    );
+  const frontier = kind === "schema" ? schemaFrontier : fixture.frontier;
+  // Bind exact source bytes and ordered rows without rebuilding every INSERT
+  // to validate a clone. Only deeply frozen tables can reuse their digest.
   return costSeedInput(
     JSON.stringify({
-      frontier: fixture.frontier,
-      history: fixture.history,
-      objects: fixture.objects,
+      kind,
+      frontier,
+      sources: migrationFiles(frontier).map((file) => [
+        file,
+        migrationDigest(readFileSync(file)),
+      ]),
+      population:
+        kind === "schema"
+          ? null
+          : {
+              history: fixture.history,
+              objects: fixture.objects,
+              tables: fixture.tables.map(
+                (table) =>
+                  frozenDigests.get(table) ??
+                  migrationDigest(JSON.stringify(table)),
+              ),
+            },
       runtimeOptions,
       platformSchemaObjects,
-    }) + populatedMigrationBootstrap(fixture),
+    }),
   );
+}
+
+// A closed workerd seed can still have a WAL as large as its database.
+// Fold committed pages into the owned file before enforcing the seed cap.
+function checkpointHistory(directory: string) {
+  const root = join(directory, "d1", "miniflare-D1DatabaseObject");
+  if (
+    !lstatSync(join(directory, "d1")).isDirectory() ||
+    !lstatSync(root).isDirectory()
+  )
+    throw new Error("Unexpected D1 history layout");
+  const files = readdirSync(root);
+  const databases = files.filter((name) =>
+    /^[a-f0-9]{64}\.sqlite$/u.test(name),
+  );
+  if (
+    databases.length !== 1 ||
+    files.some((name) => {
+      const info = lstatSync(join(root, name));
+      return !info.isFile() || info.nlink !== 1;
+    })
+  )
+    throw new Error("Unexpected D1 history files");
+  const db = new DatabaseSync(join(root, databases[0]!));
+  try {
+    if (db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy !== 0)
+      throw new Error("Incomplete D1 fixture checkpoint");
+  } finally {
+    db.close();
+  }
 }
 
 export async function preparePopulatedMigrationSeed(
@@ -1106,6 +1152,7 @@ export async function preparePopulatedMigrationSeed(
     } finally {
       await source.close();
     }
+    if (kind === "populated") checkpointHistory(directory);
     sealCostSeed(
       directory,
       populatedMigrationSeedInput(fixture, platformSchemaObjects, kind),
@@ -1122,16 +1169,73 @@ export async function preparePopulatedMigrationSeed(
   }
 }
 
+// A private 0092 clone already contains the large, unchanged ledgers. The
+// revision counter is replaced by later fixture setup, so always insert it
+// at the target frontier. Never use a pending migration to prepare its own OLD
+// database. The caller checks every OLD table and object before metering.
+export async function prepareHistorySeed(fixture: PopulatedMigrationFixture) {
+  if (fixture.frontier !== basis) throw new Error("Expected the 0092 history");
+  const initial = {
+    ...fixture,
+    tables: fixture.tables.map((table) =>
+      table.name === "company_identity_revisions"
+        ? { ...table, rows: [] }
+        : table,
+    ),
+  };
+  indexTables(initial);
+  return { initial, seed: await preparePopulatedMigrationSeed(initial) };
+}
+
+export function additionalHistory(
+  initial: PopulatedMigrationFixture,
+  target: PopulatedMigrationFixture,
+) {
+  if (
+    initial.frontier !== basis ||
+    target.frontier < basis ||
+    initial.history !== target.history
+  )
+    throw new Error("Incompatible D1 history seed");
+  const populated = new Map(
+    initial.tables.filter((t) => t.rows.length).map((t) => [t.name, t]),
+  );
+  const tables = target.tables.map((table) => {
+    const old = populated.get(table.name);
+    if (!old) return table;
+    populated.delete(table.name);
+    const size = old.rows.length;
+    if (
+      JSON.stringify(table.columns) !== JSON.stringify(old.columns) ||
+      table.rows.length < size ||
+      ((!frozenDigests.has(table) ||
+        frozenDigests.get(table) !== frozenDigests.get(old)) &&
+        JSON.stringify(table.rows.slice(0, size)) !== JSON.stringify(old.rows))
+    )
+      throw new Error(`Incompatible history for ${table.name}`);
+    return { ...table, rows: table.rows.slice(size) };
+  });
+  if (populated.size)
+    throw new Error("History table missing from OLD frontier");
+  return { ...target, tables };
+}
+
 export async function populatedMigrationDatabase(
   fixture: PopulatedMigrationFixture,
   options: {
     resourcePersistencePath?: string;
     schemaOnly?: boolean;
     seed?: PopulatedMigrationSeed;
+    initial?: PopulatedMigrationFixture;
     replayWorker?: string;
   } = {},
 ) {
-  const directory = mkdtempSync(join(tmpdir(), "keel-populated-migration-"));
+  const { directory } = allocateCostDirectory(
+    options.seed && process.env.CI === "true"
+      ? process.env.KEEL_PROVIDER_DAY_SCRATCH
+      : undefined,
+    5,
+  );
   let runtime: Miniflare | undefined;
   const close = async () => {
     try {
@@ -1143,6 +1247,11 @@ export async function populatedMigrationDatabase(
   try {
     if (options.seed && options.resourcePersistencePath)
       throw new Error("A migration seed must use a fresh owned destination");
+    if (
+      options.initial &&
+      (options.seed?.kind !== "populated" || options.schemaOnly)
+    )
+      throw new Error("History requires a sealed populated seed");
     const resourcePersistencePath =
       options.resourcePersistencePath ?? directory;
     const persist = join(resourcePersistencePath, "d1");
@@ -1154,7 +1263,7 @@ export async function populatedMigrationDatabase(
         options.seed.directory,
         persist,
         populatedMigrationSeedInput(
-          fixture,
+          options.initial ?? fixture,
           carriedPlatformObjects!,
           options.seed.kind,
         ),
@@ -1236,7 +1345,7 @@ export default { fetch(request, env, context) {
         throw new Error(`Preservation read failed with ${response.status}`);
       return z.array(TableDigestSchema).parse(await response.json());
     });
-    if (options.seed?.kind !== "populated") {
+    if (options.initial || options.seed?.kind !== "populated") {
       const bootstrap = await runtime.dispatchFetch(
         "https://synthetic-populated-migration.invalid",
         {
@@ -1247,8 +1356,11 @@ export default { fetch(request, env, context) {
                 batches: schemaBatches(schemaFrontier),
               })
             : populatedMigrationBootstrap(
-                fixture,
-                options.seed ? schemaFrontier : "",
+                options.initial
+                  ? additionalHistory(options.initial, fixture)
+                  : fixture,
+                options.initial?.frontier ??
+                  (options.seed ? schemaFrontier : ""),
               ),
         },
       );

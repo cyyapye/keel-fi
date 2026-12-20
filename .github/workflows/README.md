@@ -35,12 +35,14 @@ On the full parallel path, `native-verification.yml` runs once at the exact
 event SHA. The complete gate, Quality, D1 migration and synthetic seed, and
 Critical browser flows receive the same twelve job results directly. Each
 independently validates the pinned proofs, deadlines and matching databases.
-Only the complete gate can upload the combined PR receipt. Single-host and
-scoped executions pass their receipt to those same four checks. Post-merge
-verification still assembles the receipt before making any delivery decision. A
-failed or cancelled native run cannot supply a passing receipt. The separate
-Tugling candidate workflow runs on manual dispatch. See
-[CI performance](../../docs/engineering/ci-performance.md).
+Each parallel receipt consumer fetches the public verifier at the exact pin
+while checking out Keel. It joins the fetch and validates both revisions and the
+clean helper source before reading evidence. Only the complete gate can upload
+the combined PR receipt. Single-host and scoped executions pass their receipt to
+those same four checks. Post-merge verification still assembles the receipt
+before making any delivery decision. A failed or cancelled native run cannot
+supply a passing receipt. The separate Tugling candidate workflow runs on manual
+dispatch. See [CI performance](../../docs/engineering/ci-performance.md).
 
 ### Change-based verification
 
@@ -154,31 +156,49 @@ copies, server/browser startup, tests, reporting and teardown. The optional
 isolated browser timing step has the same five-minute cap and rejects a late
 successful completion.
 
-The full path starts twelve standard Ubuntu VMs after secret scanning. Four
-share the unit inventory, including a single owner for Python and strict
-preflight. After the strict single-worker cases finish, two Python processes run
-the native accounting probes and the remaining suites independently. Both must
-finish cleanly and their combined results must match the full registry before
-workspace units can start. Compiler fixtures run separately from Wrangler. The
-tooling host discovers new unit files and checks the unfiltered Playwright
-project list against the full registry. Five hosts own nine browser lanes.
-Separate desktop and mobile hosts each run two API-isolated catalogue workers
-and one writer per isolated database. Legal name resolution and the mobile-only
-position link test run with the access tests. Cash holdings already stubs all
-API requests and runs on the mock host. Both platforms check every live journey
-reference from the compiled catalogue. Integration checks compare that list to
-the TypeScript source graph. Sources retain desktop and mobile on the same
-profile to preserve the synthetic account history. Each distribution test
-imports a unique position. Desktop runs on the sources host and mobile runs on
-the recovery host, both against production web assets and independent database
-copies. On the recovery host a third worker exercises real Chrome restarts in
-private temporary profiles alongside the two app workers. It needs no web
-server, API or D1 seed. Each app lane owns its ports and mutable state. The mock
-host runs two workers per API-blocked suite and rejects database access. All
-production browser hosts build only the web workspace and check the entry
-budget. The tooling host overlaps unfiltered browser discovery with D1 fixture
-preparation. Both must pass before Vitest. Its non-web builds and API dry run
-run alongside the tests and, on full runs, the Wrangler CLI replay. The
+The full path starts twelve standard Ubuntu VMs after secret scanning. Each
+downloads the Linux x64 Node and pnpm archives in parallel with checkout. Both
+SHA-256 pins must match before extraction. Check new pins against the Node
+release manifest and the npm tarball integrity on each toolchain update. The
+jobs restore only the existing lockfile-specific setup-node store and still
+validate tool versions and run the frozen installation on every host. Regular
+setup-node jobs populate the store. A miss costs a cold installation.
+
+The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
+the 64 MiB bound. From 0092 onward it clones a private base per history size,
+applies only the remaining OLD schema and inserts the additional rows. The
+mutable company revision counter is always inserted at the target frontier.
+Every case checks its complete history and schema independently. The pending
+migrations and D1 counters still start on that exact OLD state. Earlier upgrades
+retain the empty schema or the separate original and corrected history clones.
+Linux cost tests can use the existing private memory-backed scratch directory
+when capacity admits the concurrent fixtures. Otherwise they select disk before
+opening D1. An execution or integrity failure cannot trigger a storage retry.
+
+Four jobs share the unit inventory, including a single owner for Python and
+strict preflight. After the strict single-worker cases finish, two Python
+processes run the native accounting probes and the remaining suites
+independently. Both must finish cleanly and their combined results must match
+the full registry before workspace units can start. Compiler fixtures run
+separately from Wrangler. The tooling host discovers new unit files and checks
+the unfiltered Playwright project list against the full registry. Five hosts own
+nine browser lanes. Separate desktop and mobile hosts each run two API-isolated
+catalogue workers and one writer per isolated database. Legal name resolution
+and the mobile-only position link test run with the access tests. Cash holdings
+already stubs all API requests and runs on the mock host. Both platforms check
+every live journey reference from the compiled catalogue. Integration checks
+compare that list to the TypeScript source graph. Sources retain desktop and
+mobile on the same profile to preserve the synthetic account history. Each
+distribution test imports a unique position. Desktop runs on the sources host
+and mobile runs on the recovery host, both against production web assets and
+independent database copies. On the recovery host a third worker exercises real
+Chrome restarts in private temporary profiles alongside the two app workers. It
+needs no web server, API or D1 seed. Each app lane owns its ports and mutable
+state. The mock host runs two workers per API-blocked suite and rejects database
+access. All production browser hosts build only the web workspace and check the
+entry budget. The tooling host overlaps unfiltered browser discovery with D1
+fixture preparation. Both must pass before Vitest. Its non-web builds and API
+dry run run alongside the tests and, on full runs, the Wrangler CLI replay. The
 development lane still uses Vite. The source host owns the full compiler, lint,
 formatting, data and migration policy checks. All four stateful browser hosts
 replay the migrations in order on a single fresh local Wrangler binding per
@@ -388,7 +408,7 @@ Playwright's clock for synthetic delays after exercising pending states. Real
 browser interactions and screenshot comparisons remain required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v26` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v27` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

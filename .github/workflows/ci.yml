@@ -49,6 +49,27 @@ jobs:
           SCAN_RESULT: ${{ needs.secret-scan.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
         run: test "$SCAN_RESULT" = success && test "$NATIVE_RESULT" = success
+      - &prepare-source
+        name: Fetch the public verifier alongside the merge tree
+        if: needs.secret-scan.outputs.parallel == 'true'
+        env:
+          REVISION: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
+        run: |
+          set -euo pipefail
+          mkdir tugling-candidate
+          mkfifo "$RUNNER_TEMP/verifier-ready"
+          (
+            cd tugling-candidate
+            export GIT_TERMINAL_PROMPT=0
+            if git init -q &&
+               git fetch -q --no-tags --depth=1 https://github.com/cyyapye/tugling.git "$REVISION" &&
+               git checkout -q --detach "$REVISION" &&
+               test "$(git rev-parse HEAD)" = "$REVISION"; then
+              echo ok > "$RUNNER_TEMP/verifier-ready"
+            else
+              echo failed > "$RUNNER_TEMP/verifier-ready"
+            fi
+          ) </dev/null > "$RUNNER_TEMP/verifier-fetch.log" 2>&1 &
       - &checkout-merge
         uses: actions/checkout@v5
         with:
@@ -99,6 +120,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - *require-success
+      - *prepare-source
       - *checkout-merge
       - *validate-receipt
       # The other three consumers never upload a second copy.
@@ -215,7 +237,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v26
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v27
         run: |
           set -euo pipefail
           if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&

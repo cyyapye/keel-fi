@@ -21,7 +21,10 @@ import {
   prepareExpectedFixtureStore,
   readExpectedFixtureStore,
 } from "./populated-migration-fixture-store";
-import { populatedMigrationFixtures } from "./populated-migration";
+import {
+  additionalHistory,
+  populatedMigrationFixtures,
+} from "./populated-migration";
 
 const source = vi.hoisted(() => ({ digest: "a".repeat(64) }));
 vi.mock("../d1-migration-safety", async (importOriginal) => ({
@@ -189,6 +192,27 @@ it("rejects stale, changed, unowned and incomplete expected migration inputs bef
     const load = populatedMigrationFixtures();
     const restored = await load(12, "0093");
     expect(restored).toEqual(fixture(12, "0093"));
+    const initial = await load(12, "0092");
+    const table = restored.tables[0]!;
+    const extra = ["synthetic-new", "additional evidence"];
+    const extended = {
+      ...restored,
+      tables: [{ ...table, rows: [...table.rows, extra] }],
+    };
+    expect(additionalHistory(initial, extended).tables[0]!.rows).toEqual([
+      extra,
+    ]);
+    for (const incompatible of [
+      { ...restored, history: 24 },
+      { ...restored, frontier: "0091" as const },
+      { ...restored, tables: [] },
+      { ...restored, tables: [{ ...table, rows: [extra] }] },
+      {
+        ...restored,
+        tables: [{ ...table, columns: [...table.columns].reverse() }],
+      },
+    ])
+      expect(() => additionalHistory(initial, incompatible)).toThrow();
     expect(() => restored.tables[0]!.rows[0]!.push("changed")).toThrow();
     await expect(load(12, "0094")).rejects.toThrow("Missing expected table");
   } finally {
