@@ -13,6 +13,16 @@ candidates and merged commits require separate execution. Named checks validate
 the current producer's receipt. Selected cases retain the same native
 assertions, explicit platform exclusions and rejection of flaky successes.
 
+## Comparing PDF jobs
+
+Measure cold and same-day warm attempts separately. Include selection, restore,
+archive validation, load, export and save in the wall and runner totals. Compare
+both PDF jobs, including provisioning and cleanup. On every attempt require the
+real clean capture, expansion-limit block and embedded malware-marker block
+alongside the reader, kernel and lifecycle proofs. A cache hit changes image
+preparation only. See the
+[storage contract](github-storage-budget.md#daily-pdf-images).
+
 ## Elapsed time and aggregate compute
 
 Run `python3 -I scripts/ci-run-timing.py <run-id> [<run-id>...]` with

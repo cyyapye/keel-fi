@@ -26,7 +26,59 @@ impact = importlib.util.module_from_spec(impact_spec)
 impact_spec.loader.exec_module(impact)
 
 
+images_spec = importlib.util.spec_from_file_location("ci_images", Path(__file__).with_name("ci-pdf-images.py"))
+images = importlib.util.module_from_spec(images_spec)
+images_spec.loader.exec_module(images)
+
+
 class DisposableSetupTests(unittest.TestCase):
+    def test_pdf_cache_requires_matching_day_inputs_scope_producer_and_bytes(self):
+        day, ref = "2026-01-01", "refs/pull/5/merge"
+        base = "keel-pdf-" + day + "-" + "0" * 64 + "-"
+        run = dict(event="pull_request", conclusion="success", head_repository={"full_name": images.REPO},
+                   pull_requests=[{"number": 5}], path=".github/workflows/ci.yml", run_started_at=day)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory).resolve() / "synthetic"
+            path.write_bytes(b"synthetic archive")
+            key = base + "41-1-" + "-".join(["1" * 64, "2" * 64, "3" * 64, images.digest(path)])
+            row = dict(ref=ref, key=key, size_in_bytes=1024, created_at=day)
+            step = dict(name="Save daily PDF images " + images.binding(key), conclusion="success")
+            run["jobs"] = [dict(name="Native execution / Compose and live PDF isolation",
+                                conclusion="success", steps=[step])]
+            with patch.object(images, "api", return_value=run):
+                self.assertEqual(images.choose([row], ref, day, base), key)
+                forged = dict(row, key=key[:-64] + "b" * 64)
+                self.assertFalse(images.choose([forged], ref, day, base))
+                for other in [images.MAIN, "refs/pull/4/merge"]:
+                    self.assertFalse(images.choose([row], other, day, base))
+                self.assertFalse(images.choose([row], ref, "2026-01-02", base))
+                self.assertFalse(images.choose([row], ref, day, base + "1"))
+                self.assertFalse(images.choose([dict(row, ref=images.MAIN)], ref, day, base))
+                for change in [dict(conclusion="failure"), dict(head_repository={"full_name": "other/repo"}),
+                               dict(pull_requests=[{"number": 6}]), dict(path="other.yml")]:
+                    with patch.object(images, "api", return_value=run | change):
+                        self.assertFalse(images.choose([row], ref, day, base))
+            self.assertEqual(images.verify(path, key, base, day)["scanner"], "sha256:" + "3" * 64)
+            path.write_bytes(b"substitution")
+            with self.assertRaises(ValueError):
+                images.verify(path, key, base, day)
+            link = path.with_name("link")
+            link.symlink_to(path)
+            with self.assertRaises(ValueError):
+                images.digest(link)
+
+    def test_pdf_cache_reserves_aggregate_headroom_and_refuses_incomplete_accounting(self):
+        entries = [{"key": "keel-pdf-previous", "size_in_bytes": 1024 * images.MIB}]
+        self.assertTrue(images.can_save(entries, 0, 10, 7))
+        self.assertFalse(images.can_save(entries * 4, 0, 10, 7))
+        self.assertFalse(images.can_save(entries, 7 * 1024 * images.MIB, 10, 7))
+        self.assertFalse(images.can_save(entries, 0, 11, 7))
+        self.assertFalse(images.can_save(entries, 0, 10, 8))
+        with patch.object(images, "api", return_value={"total_count": 2, "actions_caches": entries}):
+            with self.assertRaises(ValueError):
+                images.inventory()
+
+
     def test_hosted_cache_owns_distinct_bounded_phases_without_local_opt_in(self):
         environment = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
                        "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "ImageOS": "ubuntu24"}

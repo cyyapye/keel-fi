@@ -16,11 +16,13 @@
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
         "scripts/ci-shards.py",
+        "scripts/test-support/ci-pdf-images.ts",
+        "scripts/ci-pdf-images.py",
         "scripts/pdf-sandbox-verify.ts"
       ],
       "runtime": {
         "owner": "native-command",
-        "launch": "Build the daily probe once and verify its exact image on two isolated rootless sockets.",
+        "launch": "Build or load the daily probe and verify its exact image on two isolated rootless sockets.",
         "health": "Require the production timeout, independent watchdog, kernel attestation and cleanup.",
         "cleanup": "The independent owner removes its exact container and proves absence before releasing capacity; caller death cannot bypass cleanup. Dirty ownership refuses admission; no shared daemon or image cleanup."
       },

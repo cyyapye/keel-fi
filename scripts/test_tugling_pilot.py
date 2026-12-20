@@ -1497,8 +1497,8 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v18", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v18", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v19", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v19", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)
@@ -1542,7 +1542,7 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
         self.assertEqual(flows["provider-document-runtime"]["timeout_seconds"], 60)
         self.assertEqual(flows["provider-document-runtime"]["depends_on"], ["gate-and-artifact-integrity", "pdf-sandbox-build"])
         boundary = (pilot.ROOT / "scripts/provider-document-runtime-verify.ts").read_text()
-        self.assertIn("timeout: 50_000, maxBuffer: 128 * 1024", boundary)
+        self.assertRegex(boundary, r"timeout: 50_000,\s+maxBuffer: 128 \* 1024")
         self.assertIn('resolve("scripts/test-support/provider-documents-runtime-smoke.ts")', boundary)
         self.assertEqual(
             flows["native-unit-and-cost"]["depends_on"],

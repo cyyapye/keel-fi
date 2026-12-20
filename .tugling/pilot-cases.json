@@ -2144,6 +2144,8 @@
     "test_ci_diagnostics.DiagnosticsTests.test_success_keeps_exact_reports_and_excludes_browser_and_foreign_files",
     "test_ci_verification.DisposableSetupTests.test_distinguishes_closed_rootful_socket_from_live_or_unsafe_paths",
     "test_ci_verification.DisposableSetupTests.test_hosted_cache_owns_distinct_bounded_phases_without_local_opt_in",
+    "test_ci_verification.DisposableSetupTests.test_pdf_cache_requires_matching_day_inputs_scope_producer_and_bytes",
+    "test_ci_verification.DisposableSetupTests.test_pdf_cache_reserves_aggregate_headroom_and_refuses_incomplete_accounting",
     "test_ci_verification.DisposableSetupTests.test_preserves_subordinate_ranges_and_allocates_only_unused_ids",
     "test_ci_verification.DisposableSetupTests.test_rejects_ambiguous_or_unsafe_subordinate_ranges",
     "test_ci_verification.DisposableSetupTests.test_requires_hosted_ubuntu_before_any_provisioning",

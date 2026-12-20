@@ -115,9 +115,19 @@ def projection(config, mapping, group):
             data["runtime"] = dict(flow["runtime"],
                 launch="Run the committed shard with its own disposable runtime and isolated synthetic state.",
                 health="Match every assigned case to the registry and reviewed platform exclusions.")
+        if name in ("pdf-sandbox-build", "provider-document-runtime", "pdf-isolation"):
+            data["sources"].extend(["scripts/test-support/ci-pdf-images.ts", "scripts/ci-pdf-images.py"])
+        if name == "pdf-sandbox-build":
+            require(flow["argv"] == ["make", "pdf-sandbox-build"], "review the PDF build command")
+            data["argv"] = ["node", "--import", "tsx", "scripts/test-support/ci-pdf-images.ts", "--ci-candidate"]
+            data["description"] = "Stage the daily reader, probe and scanner for the required live clean preflight."
+            data["runtime"] = dict(flow["runtime"],
+                launch="Build fresh images or load the exact same-day archive on the attested rootless engine.",
+                health="Stage private candidate digests exclusively for the following Chromium capture.",
+                cleanup="Remove temporary files and leave candidate configs only on this disposable runner.")
         if name == "provider-document-runtime":
             require(flow["argv"] == ["make", "provider-document-runtime-verify"] and
-                    local == ["pdf-sandbox-build"], "capture requires a fresh scanner preflight")
+                    local == ["pdf-sandbox-build"], "capture requires the staged sandbox")
             data["argv"] = ["node", "--import", "tsx", "scripts/provider-document-runtime-verify.ts", "--streams"]
             data["description"] = "Prove real Chromium capture, clean scan and exact extraction of the 512-stream PDF."
             data["sources"].append("scripts/test-support/scanner-documents.ts")
@@ -125,14 +135,14 @@ def projection(config, mapping, group):
             require(flow["argv"] == ["make", "pdf-sandbox-verify"], "review the PDF proof command")
             if group == "pdf":
                 require(local == ["pdf-sandbox-build", "provider-document-runtime"],
-                        "document probes require both the plain preflight and 512-stream capture")
+                        "document probes require a staged sandbox and its 512-stream clean capture")
             flag = "--ci-deadlines" if group == "deadlines" else "--ci-documents"
             data["argv"] = ["node", "--import", "tsx", "scripts/pdf-sandbox-verify.ts", flag]
             data["sources"].append("scripts/pdf-sandbox-verify.ts")
             if group == "deadlines":
                 data["description"] = "Run the real timeout and orphan watchdog on independent rootless engines."
                 data["runtime"] = dict(flow["runtime"],
-                    launch="Build the daily probe once and verify its exact image on two isolated rootless sockets.",
+                    launch="Build or load the daily probe and verify its exact image on two isolated rootless sockets.",
                     health="Require the production timeout, independent watchdog, kernel attestation and cleanup.")
             else:
                 data["description"] = "Exercise caller death, scanner, extraction and kernel boundaries."

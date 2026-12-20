@@ -52,15 +52,19 @@ storage budgets alone do not reserve D1 account capacity.
 
 GitHub Actions owns verification. On a PR, merge group or main verification, the
 existing native workflow can schedule twelve disposable Ubuntu jobs
-concurrently. The deadline host builds the same daily PDF probe target once and
+concurrently. The deadline host builds or restores the daily PDF probe and
 copies the exact image locally to a second rootless daemon for the caller
 timeout. The original daemon checks the orphan independently. Each runs one
 probe at a time. The extra service starts once, has a 30-second startup
 deadline, stops after the proof and has a 420-second lifetime limit if cleanup
 is interrupted. It has no scheduled work, application requests or retries. The
 document host owns the only scanner refresh, caller races and production
-extraction. No daemon runs more than one admitted container. Each group runs
-once per attempt. Each PDF group has a 300-second native budget, six-minute
+extraction. Each PDF job may restore one same-day image archive. Only the
+document host can save one archive after a successful proof, with the
+[storage limit](github-storage-budget.md#daily-pdf-images) enforced before
+export. The three live scans cover a clean capture, an expansion limit and an
+embedded signature. No daemon runs more than one admitted container. Each group
+runs once per attempt. Each PDF group has a 300-second native budget, six-minute
 execution step and eight-minute job deadline including setup. The other groups
 retain 16-minute execution steps and 32-minute job deadlines. Both PDF hosts and
 the six other hosts that launch Chromium start their existing apt index refresh

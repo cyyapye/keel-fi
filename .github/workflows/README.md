@@ -141,20 +141,27 @@ stateful browser hosts replay the migrations in order on a single fresh local
 Wrangler binding per host. All five verify the closed fixture using Wrangler.
 The gate and each receipt consumer require identical schema and row digests,
 ignoring only the migration clock and whitespace in Wrangler's bookkeeping DDL.
-Two hosts run PDF verification. The deadline host copies one freshly built probe
-by image ID to a second rootless daemon on that disposable VM. The 30-second
-caller timeout and 32-second orphan watchdog run concurrently with separate
-sockets, data roots, admission locks and one-container limits. Both engines and
-both cleanup paths must pass. Each PDF group has 300 seconds of native execution
-and eight minutes including provisioning. A failure requires a fresh complete
-attempt, since receipts cannot cross attempts. The other host retains the image
-build, Compose, live capture, scanner, reader, other kernel probes and caller
-races. The build preflight scans the plain agreement. Chromium captures and
-verifies the exact 512-stream clean PDF. Document isolation retains the plain
-reader, malware, expansion and late-stream checks. Both hosts are mandatory. The
-early routing decision admits distributed scopes only on a verified baseline.
-The receipt consumers reconstruct the scope from the checked-out merge. A
-missing baseline selects the complete gate.
+Two hosts run PDF verification. The deadline host copies one daily probe by
+image ID to a second rootless daemon on that disposable VM. The 30-second caller
+timeout and 32-second orphan watchdog run concurrently with separate sockets,
+data roots, admission locks and one-container limits. Both engines and both
+cleanup paths must pass. Each PDF group has 300 seconds of native execution and
+eight minutes including provisioning. A failure requires a fresh complete
+attempt, since receipts cannot cross attempts. The document host runs Compose
+and stages the reader, probe and scanner in a private candidate directory.
+Chromium must download the exact 512-stream agreement, prove a clean scan tied
+to its digest and read the expected issuer and page before promoting that
+directory. The other live scans must distinguish an expansion limit from an
+antivirus signature compressed in stream 512. The plain reader, caller death,
+contention and kernel probes remain mandatory.
+
+Both PDF hosts can load the exact same-day image archive under the
+[cache budget](../../docs/engineering/github-storage-budget.md#daily-pdf-images).
+Cache misses build the daily targets on each rootless host. No result, scanner
+process or configuration crosses runs. Both hosts are mandatory. The early
+routing decision admits distributed scopes only on a verified baseline. The
+receipt consumers reconstruct the scope from the checked-out merge. A missing
+baseline selects the complete gate.
 
 Each VM runs the pinned Tugling checker with a distinct committed configuration.
 [The verifier](../../scripts/ci-parallel.py) compares every command and
@@ -321,7 +328,7 @@ Playwright's clock for synthetic delays after exercising pending states. Real
 browser interactions and screenshot comparisons remain required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v18` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v19` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.
