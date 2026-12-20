@@ -49,14 +49,23 @@ jobs:
             pnpm exec playwright test --reporter=list e2e/portfolio-dashboard.visual.spec.ts "$@"
           }
           overview --update-snapshots=none --grep 'drills each portfolio chart'
-          overview --update-snapshots=all --grep 'two-color portfolio snapshot|keeps empty performance'
           overview --update-snapshots=none
+          pnpm exec playwright test --project=mobile-chromium --reporter=list --update-snapshots=none e2e/overview-links.visual.spec.ts
+          export KEEL_BROWSER_LANE=stateful-a
+          export KEEL_LOCAL_PERSIST_TO="$PWD/.keel-local/e2e-lanes/stateful-a"
+          cp -a .keel-local/pilot-browser-seed "$KEEL_LOCAL_PERSIST_TO"
+          monitoring() {
+            pnpm exec playwright test --project=mobile-chromium --reporter=list e2e/plan-actual-monitoring.visual.spec.ts "$@"
+          }
+          monitoring --update-snapshots=changed
+          monitoring --update-snapshots=none
+          monitoring --update-snapshots=none
           python3 -I - <<'PY'
           import base64,hashlib,os,pathlib
-          root = pathlib.Path('e2e/portfolio-dashboard.visual.spec.ts-snapshots')
+          root = pathlib.Path('e2e/plan-actual-monitoring.visual.spec.ts-snapshots')
           source = pathlib.Path(os.environ['SOURCE_ROOT']) / root
-          expected = ["portfolio-snapshot-chromium-linux.png","portfolio-performance-basis-chromium-linux.png","portfolio-performance-empty-mobile-chromium-linux.png"]
-          assert set(p.name for p in root.iterdir() if p.read_bytes()!=(source/p.name).read_bytes()) == set(expected)
+          expected = sorted(p.name for p in root.iterdir() if p.read_bytes()!=(source/p.name).read_bytes())
+          assert expected and set(expected) <= set(["plan-actual-actions-mobile-chromium-linux.png","plan-actual-attention-mobile-chromium-linux.png","plan-actual-limited-mobile-chromium-linux.png"]), expected
           size = 0
           for name in expected:
               path = root/name
