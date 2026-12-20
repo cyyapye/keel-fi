@@ -92,7 +92,7 @@ function formatMultiple(valuePpm: number | null): string {
   return `${hundredths / 100n}.${(hundredths % 100n).toString().padStart(2, "0")}×`;
 }
 
-function PerformanceSummary({
+export function PerformanceSummary({
   snapshot,
 }: {
   snapshot: PortfolioDashboardSnapshot;
@@ -341,6 +341,14 @@ function PerformanceSummary({
           </div>
         </CollapsibleContent>
       </Collapsible>
+      {(snapshot.unknownValueCount > 0 || snapshot.otherCurrencyCount > 0) && (
+        <p className="portfolio-snapshot__trust">
+          {snapshot.unknownValueCount > 0 &&
+            `${snapshot.unknownValueCount} ${snapshot.unknownValueCount === 1 ? "value is" : "values are"} unavailable and excluded.`}{" "}
+          {snapshot.otherCurrencyCount > 0 &&
+            `${snapshot.otherCurrencyCount} other ${snapshot.otherCurrencyCount === 1 ? "currency is" : "currencies are"} shown separately in Holdings.`}
+        </p>
+      )}
     </>
   );
 }
@@ -816,17 +824,6 @@ export function PortfolioSnapshot({
       {!loading && error === null && snapshot !== null && (
         <>
           <PerformanceSummary snapshot={snapshot} />
-
-          {(snapshot.unknownValueCount > 0 ||
-            snapshot.otherCurrencyCount > 0) && (
-            <p className="portfolio-snapshot__trust">
-              {snapshot.unknownValueCount > 0 &&
-                `${snapshot.unknownValueCount} ${snapshot.unknownValueCount === 1 ? "value is" : "values are"} unavailable and excluded.`}{" "}
-              {snapshot.otherCurrencyCount > 0 &&
-                `${snapshot.otherCurrencyCount} other ${snapshot.otherCurrencyCount === 1 ? "currency is" : "currencies are"} shown separately in Holdings.`}
-            </p>
-          )}
-
           <WealthChart />
           <div className="portfolio-snapshot__grid">
             <TopHoldingsPanel

@@ -31,6 +31,22 @@ const entryAreas = new Map(
   ]),
 );
 const searchAliases: Record<string, string[]> = {
+  "portfolio-performance": [
+    "Portfolio value",
+    "Cost basis",
+    "Strict return",
+    "Private TVPI",
+    "Private DPI",
+  ],
+  "net-worth": [
+    "Wealth chart",
+    "Networth",
+    "History range",
+    "1D 1W 1M 3M YTD All",
+    "Hover",
+    "Tap",
+    "Arrow keys",
+  ],
   portfolio: ["Company ownership journey", "Holdings"],
   "closing-price": ["Valuation sources"],
   "holdings-total": ["Reconcile holdings"],

@@ -623,20 +623,30 @@ control limited to one action or branch.
 The synthetic `/ui/#journeys` reference surface sits alongside the existing
 component examples. `e2e/ui-catalogue/journey-spec.ts` owns versioned stable
 step IDs, action edges and source references, separate from the shared component
-catalogue manifest. The ownership journey starts at Overview’s native **Top 10
-holdings** chart. Selecting a company bar opens its expanded group in Holdings.
-**View holdings** opens the general list. The catalogue reuses both product
-components with synthetic positions. Reserve one trailing action column across a
-group when only some positions link to detail. The walkthrough continues through
-Brokerage A to the shipped brokerage position workspace. The Position step opens
-its summary with Activity selected. Activity and Tax lots focus the
-corresponding tabs inside that same position. Mount all three in the product’s
-Holdings screen so the back link spacing, section rules and tab styling match.
-Use the shared investment history for trade filters, account scope, source
-disclosures, lot sorting and coverage. The missing-lots example keeps the
-reported position quantity and basis. The catalogue supplies synthetic history
-reads in memory. Adjacent product areas are orientation-only, not audited
-cross-area workflows.
+catalogue manifest.
+
+[How has my portfolio changed?](/ui/#journeys/portfolio-performance) uses the
+Overview performance summary. Open **Performance basis** to compare the
+estimated open holdings return with the strict return and inspect the private
+TVPI and DPI inputs. [Explore net worth](/ui/#journeys/net-worth) uses the
+Overview chart with one synthetic history for 1D, 1W, 1M, 3M, YTD and All.
+Hover, tap or use the arrow keys to inspect a balance and its change since the
+start of that range. Leaving the chart, tapping elsewhere or pressing Escape
+restores the latest balance. The history includes cash and deducts debt.
+
+The ownership journey starts at Overview’s native **Top 10 holdings** chart.
+Selecting a company bar opens its expanded group in Holdings. **View holdings**
+opens the general list. The catalogue reuses both product components with
+synthetic positions. Reserve one trailing action column across a group when only
+some positions link to detail. The walkthrough continues through Brokerage A to
+the shipped brokerage position workspace. The Position step opens its summary
+with Activity selected. Activity and Tax lots focus the corresponding tabs
+inside that same position. Mount all three in the product’s Holdings screen so
+the back link spacing, section rules and tab styling match. Use the shared
+investment history for trade filters, account scope, source disclosures, lot
+sorting and coverage. The missing-lots example keeps the reported position
+quantity and basis. The catalogue supplies synthetic history reads in memory.
+Adjacent product areas are orientation-only, not audited cross-area workflows.
 
 The heading on each journey step reports the status of the **product behavior
 shown**. `e2e/ui-catalogue/journey-status.ts` binds the step to its scope and

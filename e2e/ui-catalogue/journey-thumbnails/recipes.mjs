@@ -7,6 +7,14 @@ const row = (text) => `.record-row:has-text("${text}")`;
 const expand = 'button:has-text("Cedar Robotics"):has-text("positions")';
 
 // The original pinned catalogue still uses the canonical recipes below.
+export const performance = {
+  "portfolio-performance": crop(
+    ".portfolio-snapshot__metrics > :first-child",
+    ".portfolio-snapshot__metrics > :nth-child(2)",
+  ),
+  "net-worth": crop(".wealth-history__plot:has(.recharts-area-curve)"),
+};
+
 export const ownership = {
   portfolio: crop(
     ".portfolio-snapshot__top .panel__header",

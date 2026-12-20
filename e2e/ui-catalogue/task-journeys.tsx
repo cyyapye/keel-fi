@@ -8,6 +8,7 @@ import { ObligationsWalkthrough } from "./obligations-walkthrough";
 import { WatchEvidenceWalkthrough } from "./watch-evidence-walkthrough";
 import { EvidenceWalkthrough } from "./evidence-walkthrough";
 import { PlanningWalkthrough } from "./planning-walkthrough";
+import { PortfolioWalkthrough } from "./portfolio-walkthrough";
 import { EmptyState, RecordItem, Screen, TextLink } from "@keel/ui";
 import { evidenceProposalRoute } from "./journey-status";
 import { taskJourneys } from "./task-journey-spec";
@@ -23,6 +24,13 @@ export function TaskJourney({ stepId }: { stepId: string }) {
         title="Step not found"
         actions={<TextLink href="#journeys">Return to Journeys</TextLink>}
       />
+    );
+  if (journey.id === "portfolio-changes")
+    return (
+      <Screen>
+        <JourneySteps steps={journey.steps} activeId={step.id} />
+        <PortfolioWalkthrough stepId={step.id} />
+      </Screen>
     );
   if (journey.id === "observed-burn") return <ObservedBurnWalkthrough />;
   if (journey.id === "cash" || journey.id === "baseline") {

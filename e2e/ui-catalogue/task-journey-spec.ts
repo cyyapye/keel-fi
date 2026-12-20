@@ -19,6 +19,43 @@ export type TaskJourney = {
 };
 export const taskJourneys: TaskJourney[] = [
   {
+    id: "portfolio-changes",
+    title: "How has my portfolio changed?",
+    areas: ["overview"],
+    steps: [
+      {
+        id: "portfolio-performance",
+        title: "Review performance",
+        route: "/",
+        source: "apps/web/src/PortfolioSnapshot.tsx",
+        owner: "Overview summarizes current investments and cash.",
+        action:
+          "Open Performance basis to compare the headline and strict returns.",
+        result:
+          "Inspect cost basis, eligible holdings, private TVPI and DPI and the inputs behind each return.",
+        context:
+          "Returns cover open investments since purchase. Portfolio value includes cash.",
+        alternate:
+          "A private holding valued at cost contributes to the estimate. Its reported funding alone cannot establish DPI.",
+      },
+      {
+        id: "net-worth",
+        title: "Explore net worth",
+        route: "/",
+        source: "apps/web/src/WealthChart.tsx",
+        owner: "Overview owns the time range and the selected observation.",
+        action:
+          "Choose a timeframe and hover, tap or use the arrow keys to inspect a point.",
+        result:
+          "The headline follows the selected balance. The dollar and percentage changes use the opening balance for that range.",
+        context:
+          "Net worth includes debt. Changes can include transfers and changes in coverage.",
+        alternate:
+          "Leave the plot, tap outside it or press Escape to restore the latest total.",
+      },
+    ],
+  },
+  {
     id: "cash",
     title: "How has my cash balance changed?",
     areas: ["holdings"],
