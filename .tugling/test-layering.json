@@ -1768,7 +1768,7 @@
       "unitCases": [
         "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > distinguishes known zero cash returned from unavailable paid-in capital",
         "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > distinguishes a missing mark from unknown value treatment in TVPI",
-        "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > weights summed capital and keeps paid-in multiples separate from net-capital return"
+        "packages/domain/src/portfolio-dashboard.test.ts :: current-holdings portfolio performance > weights public cost and private paid-in together while retaining the net-capital return"
       ],
       "assertions": "Desktop renders supported metrics and their basis. Narrow screens own recovered partial DPI, explicit empty and failed reads, retry, and all four access-filter destinations with return navigation, keyboard activation of cash and focused headings for every key. Opposite-width captures, dedicated incomplete-return images and wide keyboard drilldown geometry retire."
     },

@@ -1119,6 +1119,7 @@ it.each([false, true])(
         );
         expect(pending.privateTvpi.multiplePpm).toBeNull();
         expect(pending.holdingReturn.returnPpm).toBeNull();
+        expect(pending.strictReturn.returnPpm).toBeNull();
         expect(pending.privateDpi.multiplePpm).toBe(250_000);
       }
       // Confirming coverage still requires a date supporting all distributions.
@@ -1180,6 +1181,7 @@ it.each([false, true])(
           "USD",
         );
         expect(wrongRealizedOwner.holdingReturn.returnPpm).toBeNull();
+        expect(wrongRealizedOwner.strictReturn.returnPpm).toBeNull();
         expect(wrongRealizedOwner.privateDpi.multiplePpm).toBeNull();
       }
     }

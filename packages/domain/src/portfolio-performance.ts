@@ -33,7 +33,13 @@ export type PortfolioMultiple = {
 };
 
 export type PortfolioPerformance = {
+  costBasis: {
+    eligibleCount: number;
+    estimatedCount: number;
+    basisMinor: number;
+  };
   holdingReturn: PortfolioReturn;
+  strictReturn: PortfolioReturn;
   privateTvpi: PortfolioMultiple & {
     atCostCount: number;
     fundedAmountCount: number;
@@ -80,6 +86,33 @@ function emptyMultiple(): PortfolioMultiple {
   };
 }
 
+function emptyReturnTotals() {
+  return {
+    eligibleCount: 0,
+    estimatedCount: 0,
+    basisMinor: 0,
+    valueMinor: 0,
+    distributionsMinor: 0,
+  };
+}
+
+function investmentReturn(
+  totals: ReturnType<typeof emptyReturnTotals>,
+  totalCount: number,
+): PortfolioReturn {
+  const gainMinor = integer(
+    BigInt(totals.valueMinor) +
+      BigInt(totals.distributionsMinor) -
+      BigInt(totals.basisMinor),
+  );
+  return {
+    ...totals,
+    totalCount,
+    gainMinor,
+    returnPpm: ratio(gainMinor, totals.basisMinor),
+  };
+}
+
 /**
  * Current accepted holdings only, in one currency. These are ratios of summed
  * amounts, never averages of holding returns or a time-weighted account return.
@@ -97,16 +130,10 @@ export function calculatePortfolioPerformance(
       ),
     ),
   );
-  const holdingReturn: PortfolioReturn = {
-    eligibleCount: 0,
-    totalCount: 0,
-    estimatedCount: 0,
-    basisMinor: 0,
-    valueMinor: 0,
-    distributionsMinor: 0,
-    gainMinor: 0,
-    returnPpm: null,
-  };
+  const costBasis = { eligibleCount: 0, estimatedCount: 0, basisMinor: 0 };
+  let totalCount = 0;
+  const strict = emptyReturnTotals();
+  const combined = emptyReturnTotals();
   const privateTvpi = {
     ...emptyMultiple(),
     atCostCount: 0,
@@ -121,7 +148,7 @@ export function calculatePortfolioPerformance(
       position.instrumentType.trim().toLowerCase() === "cash"
     )
       continue;
-    holdingReturn.totalCount += 1;
+    totalCount += 1;
     const privatePosition = isPrivate(position);
     if (privatePosition) {
       privateTvpi.totalCount += 1;
@@ -295,6 +322,17 @@ export function calculatePortfolioPerformance(
       allowFundedAmountEstimate: false,
       valuationDate,
     });
+    // A missing mark or unsupported proceeds can prevent a return even
+    // when the position has a reliable capital basis.
+    if (performance.costBasisMinor !== null) {
+      costBasis.eligibleCount++;
+      costBasis.estimatedCount +=
+        performance.costBasisSource === "reviewed_spv_estimate" ? 1 : 0;
+      costBasis.basisMinor = add(
+        costBasis.basisMinor,
+        performance.costBasisMinor,
+      );
+    }
     if (
       performance.totalReturnPpm !== null &&
       performance.costBasisMinor !== null &&
@@ -302,30 +340,31 @@ export function calculatePortfolioPerformance(
       performance.totalGainMinor !== null &&
       valueMinor !== null
     ) {
-      holdingReturn.eligibleCount += 1;
-      holdingReturn.estimatedCount +=
-        estimated || performance.costBasisSource === "reviewed_spv_estimate"
-          ? 1
-          : 0;
-      holdingReturn.basisMinor = add(
-        holdingReturn.basisMinor,
-        performance.costBasisMinor,
+      const received = integer(
+        BigInt(performance.totalValueMinor) - BigInt(valueMinor),
       );
-      holdingReturn.valueMinor = add(holdingReturn.valueMinor, valueMinor);
-      holdingReturn.distributionsMinor = add(
-        holdingReturn.distributionsMinor,
-        integer(BigInt(performance.totalValueMinor) - BigInt(valueMinor)),
-      );
-      holdingReturn.gainMinor = add(
-        holdingReturn.gainMinor,
-        performance.totalGainMinor,
-      );
+      for (const totals of privatePosition ? [strict] : [strict, combined]) {
+        totals.eligibleCount++;
+        totals.estimatedCount +=
+          estimated || performance.costBasisSource === "reviewed_spv_estimate"
+            ? 1
+            : 0;
+        totals.basisMinor = add(totals.basisMinor, performance.costBasisMinor);
+        totals.valueMinor = add(totals.valueMinor, valueMinor);
+        totals.distributionsMinor = add(totals.distributionsMinor, received);
+      }
     }
   }
 
-  holdingReturn.returnPpm = ratio(
-    holdingReturn.gainMinor,
-    holdingReturn.basisMinor,
+  // Add the exact TVPI cohort once. Use its unrounded amounts, including
+  // refunded cash, rather than averaging returns or re-estimating positions.
+  combined.eligibleCount += privateTvpi.eligibleCount;
+  combined.estimatedCount += privateTvpi.estimatedCount;
+  combined.basisMinor = add(combined.basisMinor, privateTvpi.paidInMinor);
+  combined.valueMinor = add(combined.valueMinor, privateTvpi.valueMinor);
+  combined.distributionsMinor = add(
+    combined.distributionsMinor,
+    privateTvpi.distributionsMinor,
   );
   privateTvpi.multiplePpm = ratio(
     add(privateTvpi.valueMinor, privateTvpi.distributionsMinor),
@@ -335,5 +374,11 @@ export function calculatePortfolioPerformance(
     privateDpi.distributionsMinor,
     privateDpi.paidInMinor,
   );
-  return { holdingReturn, privateTvpi, privateDpi };
+  return {
+    costBasis,
+    holdingReturn: investmentReturn(combined, totalCount),
+    strictReturn: investmentReturn(strict, totalCount),
+    privateTvpi,
+    privateDpi,
+  };
 }

@@ -57,32 +57,13 @@ export function projectOutlook(
   const plan = data.plans[0] ?? null;
   const exceeded = data.decisions.length > DEBT_WINDOW;
   const debts = exceeded ? [] : currentDebts(data.decisions);
-  const reasons: z.infer<typeof outlook>["wealth"]["reasons"] = [];
-  if (!baseline)
-    reasons.push(
-      ambiguous ? "ambiguous_baseline_date" : "no_accepted_baseline",
-    );
-  if (baseline && (baseline.unknownPositions || baseline.unknownCashAccounts))
-    reasons.push("incomplete_asset_values");
-  if (baseline?.potentialDuplicates) reasons.push("overlapping_positions");
-  const assumedNoDebt =
-    !exceeded && debts.length === 0 && input.assumeNoDebt === true;
-  if (exceeded) reasons.push("debt_history_limit");
-  else if (!debts.length && !assumedNoDebt) reasons.push("no_reviewed_debt");
-  else if (debts.some((d) => d.balanceMinor === null))
-    reasons.push("unknown_debt_balance");
-  const reviewedDebtMinor =
-    !exceeded && debts.length > 0 && debts.every((d) => d.balanceMinor !== null)
-      ? numberOf(debts.reduce((n, d) => n + BigInt(d.balanceMinor!), 0n))
-      : null;
-  const net =
-    baseline && reasons.length === 0
-      ? numberOf(
-          BigInt(baseline.liquidMinor) +
-            BigInt(baseline.privatePaperMinor) -
-            BigInt(reviewedDebtMinor ?? 0),
-        )
-      : null;
+  const { reasons, assumedNoDebt, reviewedDebtMinor, net } = trackedWealth(
+    baseline,
+    ambiguous,
+    debts,
+    exceeded,
+    input.assumeNoDebt,
+  );
   const goals = data.goals
     .slice(0, GOAL_PAGE)
     .filter((g) => !g.archivedAt)
@@ -264,4 +245,48 @@ export function projectOutlook(
     }),
     emailCoverage: "not_connected_by_this_api",
   });
+}
+
+// Keep recorded history and the owner outlook on the same coverage and debt rules.
+export function trackedWealth(
+  baseline: Pick<
+    Records["baselines"][number],
+    | "liquidMinor"
+    | "privatePaperMinor"
+    | "unknownPositions"
+    | "unknownCashAccounts"
+    | "potentialDuplicates"
+  > | null,
+  ambiguous: boolean,
+  debts: readonly { balanceMinor: number | null }[],
+  exceeded: boolean,
+  assumeNoDebt = false,
+) {
+  const reasons: z.infer<typeof outlook>["wealth"]["reasons"] = [];
+  if (!baseline)
+    reasons.push(
+      ambiguous ? "ambiguous_baseline_date" : "no_accepted_baseline",
+    );
+  if (baseline && (baseline.unknownPositions || baseline.unknownCashAccounts))
+    reasons.push("incomplete_asset_values");
+  if (baseline?.potentialDuplicates) reasons.push("overlapping_positions");
+  const assumedNoDebt =
+    !exceeded && debts.length === 0 && assumeNoDebt === true;
+  if (exceeded) reasons.push("debt_history_limit");
+  else if (!debts.length && !assumedNoDebt) reasons.push("no_reviewed_debt");
+  else if (debts.some((d) => d.balanceMinor === null))
+    reasons.push("unknown_debt_balance");
+  const reviewedDebtMinor =
+    !exceeded && debts.length > 0 && debts.every((d) => d.balanceMinor !== null)
+      ? numberOf(debts.reduce((n, d) => n + BigInt(d.balanceMinor!), 0n))
+      : null;
+  const net =
+    baseline && reasons.length === 0
+      ? numberOf(
+          BigInt(baseline.liquidMinor) +
+            BigInt(baseline.privatePaperMinor) -
+            BigInt(reviewedDebtMinor ?? 0),
+        )
+      : null;
+  return { reasons, assumedNoDebt, reviewedDebtMinor, net };
 }

@@ -107,9 +107,10 @@ async function hideStickyTopbar(page: Page) {
 }
 
 async function waitForOverviewLayout(page: Page) {
-  // The lazy portfolio section sits above monitoring. Its loaded metrics mark
-  // the layout expansion that must finish before an element screenshot scrolls.
+  // History loads separately after the metrics and can move monitoring again.
+  // Both populated and empty histories show a note once the request settles.
   await expect(page.locator(".portfolio-snapshot__metrics")).toBeVisible();
+  await expect(page.locator(".wealth-history__note")).toBeVisible();
 }
 
 test(

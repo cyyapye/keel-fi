@@ -10,7 +10,7 @@ screen name or selector fragment. After a repair, run `pnpm lint:css --prune`
 and commit the reduced inventory with the stylesheet. See the
 [type and spacing contract](../product/ui-library.md#type-and-spacing-hierarchy).
 
-Tracked declarations: 1052.
+Tracked declarations: 1051.
 
 - [App access (2)](#app-access)
 - [Cash accounts and baseline (106)](#cash-accounts-and-baseline)
@@ -20,7 +20,7 @@ Tracked declarations: 1052.
 - [Legal entities and ownership (54)](#legal-entities-and-ownership)
 - [Obligations (53)](#obligations)
 - [Other and shared app layouts (70)](#other-and-shared-app-layouts)
-- [Overview and portfolio summaries (38)](#overview-and-portfolio-summaries)
+- [Overview and portfolio summaries (37)](#overview-and-portfolio-summaries)
 - [Planning and goals (94)](#planning-and-goals)
 - [Portfolio Watch (56)](#portfolio-watch)
 - [Scenarios (27)](#scenarios)
@@ -794,7 +794,7 @@ apps/web/src/styles.css | @media (max-width: 980px) › .hero | padding: 34px 30
 
 ## Overview and portfolio summaries
 
-24 spacing, 14 typography.
+24 spacing, 13 typography.
 
 ```text
 apps/web/src/styles.css | .hero .keel-link.hero__action | margin-top: 22px
@@ -828,7 +828,6 @@ apps/web/src/styles.css | .portfolio-snapshot__metrics dt, .portfolio-liquidity-
 apps/web/src/styles.css | .portfolio-snapshot__metrics | gap: 30px
 apps/web/src/styles.css | .portfolio-snapshot__metrics | margin: 30px 0 0
 apps/web/src/styles.css | .portfolio-snapshot__status, .portfolio-snapshot__error | margin: 26px 0 10px
-apps/web/src/styles.css | .portfolio-snapshot__trust | font-size: 8px
 apps/web/src/styles.css | @media (max-width: 620px) › .portfolio-snapshot | padding-top: 30px
 apps/web/src/styles.css | @media (max-width: 620px) › .portfolio-snapshot__metrics dd | font-size: 23px
 apps/web/src/styles.css | @media (max-width: 620px) › .portfolio-snapshot__metrics | gap: 20px 22px

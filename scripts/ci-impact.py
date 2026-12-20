@@ -37,17 +37,17 @@ BACKEND = API | DATABASE | DOMAIN
 DOCUMENTS = set(OWNERS["pdfDocuments"])
 DEADLINES = set(OWNERS["pdfDeadlines"])
 PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
-PDF_PARTITION = "99fe9022ba7c728c5918b47acabfc35272ee8263c9382f233aadf743f0d2786e"
+PDF_PARTITION = "5d142e538683bc084f113168896fbd576de3cbbcf4d0d4c78c374966a5782502"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "8c20a342f973d129336c56ef8d81f423f1f986df7b60e56e5016b503394ee337"
-SERVER_PARTITION = "1de40ed84208a77e65afdc9db90cba1dc53574f1c6d1b5f15d31cf8a6c4a4636"
+APP_PARTITION = "43d950891a755ffadc9af9c809f162098e0773e52b2d352e2e828dc29b51deba"
+SERVER_PARTITION = "1b0851fc2f10b13bc561b0531c446ac6a6b44854716d15df233f762e22e68ea5"
 FEATURE_PARTITIONS = [
-    "a4039eed4a6d1ceea477be83a89fe497af0892869e9050c7849d299d41e4d772",
-    "e44d805ffe57eb88ca40facbcb5656cc87879282552ac25a76b80288c2f3f2a3",
-    "9880028931a0b98a6f7fd41cf236c76aaa936faac38b47e4b0b24512c2494781",
+    "4c060a1331240338d308ad9333882d35b72263725fdcb69a34c600789f549fea",
+    "2e8b54e332f1ce20116cf87d83dda09cebcfc79f9adf84baa2b8638996e153f6",
+    "06d944d91b794072723c7fcaac252adb741217dc4b0568b432ee9e16aeec4309",
 ]
 MAX_SCOPED_BASES = 4
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
@@ -77,7 +77,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "e36b0ffcab9341766a293240180291b2fef72aa80c6811f33f858e51b5850968"
+PARTITION = "ed95bdd9c55873ad2d5aa3168ba64982ef307bfc748c5f028e076e962c5ee09b"
 
 
 def require(condition, reason):
@@ -140,7 +140,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "71e196ff4d72c922754da727361a5fc858f9e2725f5c9fd816ab3388684e0a96"
+CATALOGUE_PARTITION = "7f6a8019074b343c4c1723a05d0fe9dfd7437b79103efb901a5f489231680829"
 
 
 def catalogue_partition(revision):

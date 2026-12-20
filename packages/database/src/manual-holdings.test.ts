@@ -186,6 +186,7 @@ it("keeps cash paid, valuation and unknown net capital/distributions distinct", 
     "USD",
   );
   expect(performance.holdingReturn.eligibleCount).toBe(0);
+  expect(performance.strictReturn.eligibleCount).toBe(0);
   const [key, body] = [...objects.entries()][0]!;
   expect(key).toContain(`manual-holdings/hh_demo/${saved.submissionId}/`);
   expect(ManualHoldingInputSchema.parse(JSON.parse(body))).toMatchObject({

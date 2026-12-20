@@ -34,12 +34,14 @@ import {
   YAxis,
 } from "recharts";
 
+import { WealthChart } from "./WealthChart";
 import { loadInvestmentHoldings, loadPortfolioBaseline } from "./api";
 import {
   formatCompactCurrency,
   formatCompactMoney,
   formatDate,
   formatProbability,
+  formatPositionCurrency,
 } from "./format";
 
 const exposureChartConfig = {
@@ -96,14 +98,17 @@ function PerformanceSummary({
 }: {
   snapshot: PortfolioDashboardSnapshot;
 }) {
-  const { holdingReturn, privateTvpi, privateDpi } = snapshot.performance;
+  const { costBasis, holdingReturn, strictReturn, privateTvpi, privateDpi } =
+    snapshot.performance;
   const money = (value: number) => formatChartMoney(value, snapshot.currency);
+  const exact = (value: number) =>
+    formatPositionCurrency(value, snapshot.currency).replace(/\.00$/u, "");
   const coverage = (count: number, total: number, privateOnly = false) =>
     total === 0
       ? privateOnly
         ? "No private holdings"
         : "No investment holdings"
-      : `${count} of ${total} ${privateOnly ? "private " : ""}holdings`;
+      : `${count} of ${total}`;
   return (
     <>
       <DataList className="portfolio-snapshot__metrics">
@@ -112,12 +117,31 @@ function PerformanceSummary({
           value={
             <>
               <span>{money(snapshot.knownPortfolioValueMinor)}</span>
-              <small>Accepted values · {snapshot.currency}</small>
+              <small>
+                {costBasis.eligibleCount === 0 ? (
+                  "Cost basis unavailable"
+                ) : (
+                  <>
+                    {costBasis.estimatedCount
+                      ? "Est. cost basis"
+                      : "Cost basis"}{" "}
+                    {money(costBasis.basisMinor)}{" "}
+                    <span className="portfolio-snapshot__basis-count">
+                      for{" "}
+                      {coverage(
+                        costBasis.eligibleCount,
+                        holdingReturn.totalCount,
+                      )}{" "}
+                      holdings
+                    </span>
+                  </>
+                )}
+              </small>
             </>
           }
         />
         <DataItem
-          label="Total return"
+          label="Open holdings return"
           value={
             <>
               <span>
@@ -128,7 +152,7 @@ function PerformanceSummary({
               <small>
                 {holdingReturn.returnPpm === null
                   ? "Needs values and capital"
-                  : `${formatSignedMoney(holdingReturn.gainMinor, snapshot.currency)} gain`}
+                  : `${formatSignedMoney(holdingReturn.gainMinor, snapshot.currency)} ${holdingReturn.gainMinor < 0 ? "loss" : "gain"}`}
               </small>
               <small>
                 {holdingReturn.estimatedCount > 0 ? "Estimated · " : ""}
@@ -153,10 +177,6 @@ function PerformanceSummary({
                   privateTvpi.totalCount,
                   true,
                 )}
-                {privateTvpi.atCostCount > 0 &&
-                  ` · ${privateTvpi.atCostCount} at cost`}
-                {privateTvpi.unknownCarryCount > 0 &&
-                  ` · Carry unknown for ${privateTvpi.unknownCarryCount}`}
               </small>
             </>
           }
@@ -179,11 +199,8 @@ function PerformanceSummary({
         />
       </DataList>
       <p className="portfolio-snapshot__performance-scope">
-        Performance covers current holdings in {snapshot.currency},{" "}
-        {privateTvpi.unknownCarryCount > 0
-          ? "after carry where known"
-          : "after carry where applicable"}
-        . Since investment; not annualized. Excludes closed positions and cash.
+        Cash counts toward portfolio value. Return since purchase uses public
+        cost and private cash paid.
       </p>
       <Collapsible className="portfolio-snapshot__basis">
         <CollapsibleTrigger layout="inline">
@@ -191,18 +208,59 @@ function PerformanceSummary({
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="portfolio-snapshot__basis-content">
+            {costBasis.eligibleCount > 0 && (
+              <p>
+                Cost basis covers{" "}
+                {coverage(costBasis.eligibleCount, holdingReturn.totalCount)}{" "}
+                holdings. Private basis is net of fees and refunds.
+              </p>
+            )}
             <DataList className="portfolio-snapshot__basis-calculations">
               {holdingReturn.eligibleCount > 0 && (
                 <DataItem
                   label="Return"
                   value={
                     <>
-                      {money(holdingReturn.gainMinor)} gain ÷{" "}
-                      {money(holdingReturn.basisMinor)} capital
+                      ({exact(holdingReturn.valueMinor)} value +{" "}
+                      {exact(holdingReturn.distributionsMinor)} received −{" "}
+                      {exact(holdingReturn.basisMinor)} invested) ÷{" "}
+                      {exact(holdingReturn.basisMinor)}
+                      {privateTvpi.eligibleCount > 0 && (
+                        <small>
+                          Private holdings use the same inputs as TVPI.
+                        </small>
+                      )}
+                    </>
+                  }
+                />
+              )}
+              {strictReturn.totalCount > 0 && (
+                <DataItem
+                  label="Strict return"
+                  value={
+                    <>
+                      {strictReturn.returnPpm === null ? (
+                        "Unavailable"
+                      ) : (
+                        <>
+                          {formatReturn(strictReturn.returnPpm)} ·{" "}
+                          {strictReturn.estimatedCount > 0 && "Estimated · "}
+                          {coverage(
+                            strictReturn.eligibleCount,
+                            strictReturn.totalCount,
+                          )}{" "}
+                          holdings
+                          <small>
+                            ({exact(strictReturn.valueMinor)} value +{" "}
+                            {exact(strictReturn.distributionsMinor)} received −{" "}
+                            {exact(strictReturn.basisMinor)} basis) ÷{" "}
+                            {exact(strictReturn.basisMinor)}
+                          </small>
+                        </>
+                      )}
                       <small>
-                        Capital: private net invested; public cost basis.
-                        Private capital is after upfront deductions and refunds;
-                        distributions exclude those refunds.
+                        Requires cost basis and a valuation after applicable
+                        carry. Payouts exclude refunds.
                       </small>
                     </>
                   }
@@ -213,12 +271,12 @@ function PerformanceSummary({
                   label="TVPI"
                   value={
                     <>
-                      ({money(privateTvpi.valueMinor)} remaining +{" "}
-                      {money(privateTvpi.distributionsMinor)} returned) ÷{" "}
-                      {money(privateTvpi.paidInMinor)} paid in
+                      ({exact(privateTvpi.valueMinor)} remaining +{" "}
+                      {exact(privateTvpi.distributionsMinor)} returned) ÷{" "}
+                      {exact(privateTvpi.paidInMinor)} paid in
                       {privateTvpi.fundedAmountCount > 0 && (
                         <small>
-                          Paid in uses the reported funded amount for{" "}
+                          Using the reported funded amount for{" "}
                           {privateTvpi.fundedAmountCount}{" "}
                           {privateTvpi.fundedAmountCount === 1
                             ? "holding"
@@ -228,14 +286,14 @@ function PerformanceSummary({
                       )}
                       {privateTvpi.unknownCarryCount > 0 && (
                         <small>
-                          Where carry is unknown, TVPI uses the existing
-                          valuation without a further deduction.
+                          Carry unknown for {privateTvpi.unknownCarryCount}. No
+                          further deduction.
                         </small>
                       )}
                       {privateTvpi.atCostCount > 0 && (
                         <small>
-                          Holdings at cost use the invested amount as their
-                          estimated remaining value.
+                          {privateTvpi.atCostCount} at cost for missing
+                          valuations.
                         </small>
                       )}
                     </>
@@ -247,43 +305,40 @@ function PerformanceSummary({
                   label="DPI"
                   value={
                     <>
-                      {money(privateDpi.distributionsMinor)} returned ÷{" "}
-                      {money(privateDpi.paidInMinor)} paid in
+                      {exact(privateDpi.distributionsMinor)} returned ÷{" "}
+                      {exact(privateDpi.paidInMinor)} paid in
                     </>
                   }
                 />
               )}
             </DataList>
-            {privateDpi.eligibleCount > 0 && (
+            {(privateTvpi.eligibleCount > 0 ||
+              privateDpi.eligibleCount > 0) && (
               <p>
-                {privateTvpi.fundedAmountCount > 0
-                  ? "Reviewed paid-in cash includes paid fees."
-                  : "Paid in includes paid fees."}{" "}
-                Returned cash includes refunds.
+                Reviewed paid-in cash includes fees. Returned cash includes
+                refunds.
               </p>
             )}
             {holdingReturn.eligibleCount > 0 ||
-            privateTvpi.eligibleCount > 0 ||
+            strictReturn.eligibleCount > 0 ||
             privateDpi.eligibleCount > 0 ? (
               <p>
-                Amounts rounded.
+                Headline {snapshot.currency} amounts are rounded. Returns
+                exclude closed positions and cash and are not annualized.
                 {(holdingReturn.eligibleCount < holdingReturn.totalCount ||
                   privateTvpi.eligibleCount < privateTvpi.totalCount ||
                   privateDpi.eligibleCount < privateDpi.totalCount) &&
-                  " Holdings with missing inputs are excluded."}
+                  " Missing inputs limit coverage."}
               </p>
             ) : (
-              <p>
-                No supported calculations yet. Add values and capital in
-                Holdings.
-              </p>
+              <p>Performance needs more information in Holdings.</p>
             )}
             {(privateTvpi.eligibleCount !== privateDpi.eligibleCount ||
               privateTvpi.fundedAmountCount > 0) && (
               <p>
                 {privateTvpi.fundedAmountCount > 0
                   ? "DPI requires reviewed paid-in cash and can cover different holdings from TVPI."
-                  : "TVPI and DPI cover different holdings; DPI does not need a current valuation."}
+                  : "DPI needs no valuation, so coverage can differ."}
               </p>
             )}
           </div>
@@ -773,6 +828,7 @@ export function PortfolioSnapshot({
               ` ${snapshot.otherCurrencyCount} other ${snapshot.otherCurrencyCount === 1 ? "currency is" : "currencies are"} shown separately in Holdings.`}
           </p>
 
+          <WealthChart />
           <div className="portfolio-snapshot__grid">
             <TopHoldingsPanel
               snapshot={snapshot}
