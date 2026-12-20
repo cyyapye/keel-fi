@@ -26,6 +26,8 @@ import { expectWatchUnreadEmpty } from "./ui-catalogue-controls";
 const importStepMs = 650;
 const goalSaveMs = 350;
 const reportDecisionMs = 350;
+const watchDecisionMs = 250;
+const cashHistoryMs = 250;
 const valuationSaveMs = 600;
 const baselineRefreshMs = 350;
 
@@ -2367,6 +2369,7 @@ test("Watch opens the selected report and offers decisions for its claim", async
     name: "Scenario workspace excerpt",
   });
   await clinicCard.getByRole("button", { name: "Scenario only" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await expect(scenario.getByRole("status")).toContainText(
     "no valuation or forecast estimate",
   );
@@ -2501,11 +2504,13 @@ test("Watch opens the selected report and offers decisions for its claim", async
   await capture("financing", selected);
   await page.getByRole("button", { name: "Fail next review" }).click();
   await selected.getByRole("button", { name: "Scenario only" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await expect(page.getByText("Evidence review returned 503.")).toBeVisible();
   await expect(
     selected.getByText("pending review", { exact: true }),
   ).toBeVisible();
   await selected.getByRole("button", { name: "Scenario only" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await expect(
     scenario.getByRole("heading", { name: "Scenarios", exact: true }),
   ).toBeVisible();
@@ -2543,12 +2548,15 @@ test("Watch opens the selected report and offers decisions for its claim", async
   ).toBeVisible();
   await capture("mapped-preview", mark);
   await mark.getByRole("button", { name: "Accept without applying" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await mark.getByRole("button", { name: "Apply accepted evidence" }).click();
   await mark.getByRole("button", { name: "Confirm & apply" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await expect(
     mark.getByText("Accepted and applied to External mark."),
   ).toBeVisible();
   await clinicCard.getByRole("button", { name: "Reject" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await expect(clinicCard.getByText("rejected", { exact: true })).toBeVisible();
   await expect(
     selected.getByText("scenario only", { exact: true }),
@@ -3023,6 +3031,7 @@ test("reconciles fund attribution and a missing position value independently", a
 test("Cash history keeps the account and visible page through a failed read", async ({
   page,
 }, testInfo) => {
+  await page.clock.install();
   const requests: string[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/"))
@@ -3062,10 +3071,12 @@ test("Cash history keeps the account and visible page through a failed read", as
   await capture("controls", picker);
   await choose("Older page fails once");
   await savings.press("Enter");
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash.getByText("Latest 5 of 12 entries")).toBeVisible();
   await capture("recent");
   await full.press("Enter");
   await expect(back).toBeFocused();
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash.getByText("1–10 of 12 entries")).toBeVisible();
   const latestChange = cash
     .getByRole("list", { name: "Recorded balance history" })
@@ -3078,11 +3089,13 @@ test("Cash history keeps the account and visible page through a failed read", as
   await capture("full");
   const older = cash.getByRole("button", { name: "Older", exact: true });
   await older.click();
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash).toContainText(
     "Older entries could not be loaded. Showing 1–10 of 12 entries.",
   );
   await capture("failure");
   await retry.press("Enter");
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash.getByText("11–12 of 12 entries")).toBeVisible();
   await expect(cash.getByText("First recorded balance")).toBeVisible();
   await expect(older).toBeDisabled();
@@ -3090,16 +3103,20 @@ test("Cash history keeps the account and visible page through a failed read", as
   await expect(full).toBeFocused();
   await savings.click();
   await cash.getByRole("button", { name: /Capital One.*Checking/ }).click();
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash.getByText("First recorded balance")).toBeVisible();
   await expect(cash.getByText("Latest 5 of 12 entries")).toHaveCount(0);
   await choose("Recent history fails once");
   await savings.click();
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash).toContainText("Balance history could not be loaded.");
   await retry.click();
+  await page.clock.runFor(cashHistoryMs);
   await expect(full).toBeFocused();
   await expect(cash.getByText("Latest 5 of 12 entries")).toBeVisible();
   await choose("No recorded history");
   await savings.click();
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash.getByText("No recorded balance history.")).toBeVisible();
   await capture("empty");
   await expect
