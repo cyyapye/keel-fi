@@ -324,6 +324,38 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.assertRaisesRegex(ValueError, "workspace-only"):
                 setup.bootstrap_dependencies(browser=False, early_index=True)
 
+        # The hosted integrity runner can start strict non-browser cases while
+        # apt finishes. It must join that transaction before any Python probe.
+        native = runpy.run_path(str(Path(__file__).with_name("pilot_native.py")))
+        suite = native["run_suite"]
+        for failure in ("packages", "playwright", "docker", None):
+            order = []
+            def observe(step):
+                order.append(step)
+                if step == failure:
+                    raise RuntimeError(step)
+            with (self.subTest(failure=failure),
+                  patch.dict(os.environ, GROUP="units", GITHUB_ACTIONS="true"),
+                  patch.object(setup.platform, "freedesktop_os_release", return_value=release),
+                  patch.object(setup, "require_hosted_vm"),
+                  patch.object(setup, "install_system_packages", side_effect=lambda **kw: observe("packages")) as packages,
+                  patch.object(setup, "run", side_effect=lambda *args: observe("playwright")) as playwright,
+                  patch.object(setup, "assert_rootful_docker_disabled", side_effect=lambda: observe("docker")),
+                  patch.dict(suite.__globals__, load_module=lambda name: setup,
+                             run_vitest=lambda *args: observe("strict"),
+                             native_lease=lambda name: tempfile.TemporaryDirectory(),
+                             run_suite=lambda name, **kw: observe(name))):
+                if failure:
+                    with self.assertRaisesRegex(RuntimeError, failure):
+                        suite("preflight")
+                    self.assertNotIn("python", order)
+                else:
+                    suite("preflight")
+                    self.assertEqual(order, ["strict", "packages", "playwright", "docker", "python"])
+                    packages.assert_called_once_with(rootless=False, browser=True, early_index=True)
+                    playwright.assert_called_once_with(
+                        "node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run")
+
         # Execute the actual chained command against an unprivileged stand-in.
         # A stale index must never lead to install, and install errors must
         # reach the service manager even if Node setup succeeded.

@@ -321,6 +321,16 @@ def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, ea
         run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run")
 
 
+def finish_unit_browser():
+    # The strict Vitest preflight uses no browser. The first consumer is
+    # Python's live mock-API guard. Join the original signed transaction here.
+    require_hosted_vm(os.environ, platform.system(), platform.machine(),
+                      platform.freedesktop_os_release(), os.getuid())
+    install_system_packages(rootless=False, browser=True, early_index=True)
+    run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run")
+    assert_rootful_docker_disabled()
+
+
 ROOTFUL_SERVICES = ("docker.service", "docker.socket", "containerd.service")
 
 
@@ -478,12 +488,13 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
         early_browser = parallel and (group in browser_hosts or group == "units")
         if not early_browser:
             disable_rootful_docker()
-        bootstrap_dependencies(
-            # Tooling discovers the full Playwright inventory with --list.
-            # Only the Python guard on the units host launches a browser.
-            browser=group in browser_hosts or group == "units",
-            early_index=early_browser,
-            shell_only=group in ("units", "mocked", "positions", "browsers", "sources", "catalogue"))
+        if parallel and group == "units":
+            run("make", "bootstrap-shell-ci")
+        else:
+            bootstrap_dependencies(
+                browser=group in browser_hosts or group == "units",
+                early_index=early_browser,
+                shell_only=group in ("units", "mocked", "positions", "browsers", "sources", "catalogue"))
         if early_browser:
             assert_rootful_docker_disabled()
         if group in plan["UNIT_GROUPS"]:

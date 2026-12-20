@@ -1312,6 +1312,8 @@ def run_suite(runner, *, record_timings=False, shard=None):
         if record_timings and report is not None:
             log_timings("vitest", vitest_observations(report), inventory, shard=shard)
         if runner == "preflight":
+            if os.environ.get("GROUP") == "units" and os.environ.get("GITHUB_ACTIONS") == "true":
+                load_module("ci-disposable-linux").finish_unit_browser()
             with native_lease("python"):
                 run_suite("python", record_timings=record_timings)
         return

@@ -382,16 +382,18 @@ Chromium libraries and fonts. On the five parallel browser hosts, the frozen
 workspace install finishes first. The native web build then overlaps the browser
 download and wait for the signed package service. A failed download, package
 service, dependency check, Docker isolation check or build blocks browser
-startup. Other hosts verify their package selection during setup. Both PDF hosts
-verify the engine and extras versions after installation. Playwright checks the
-resulting system dependencies with `install-deps chromium --dry-run`. A missing
-package fails verification. Only PDF hosts provision rootless Docker with a user
-systemd session and delegated cgroup-v2 controllers. On the dedicated capture
-VM, Docker startup requires the frozen workspace and verified system packages.
-It can overlap the headless Chromium download and dependency check. Both
-branches must succeed before the job exposes the socket to verification. Missing
-prerequisites fail the job. The helper never changes a developer or provider
-runtime registry.
+startup. The integrity host downloads the browser in setup and overlaps the
+remaining signed package installation with browser-free strict Vitest checks. It
+requires the original install, Playwright dependency check and Docker isolation
+check before starting Python. Both PDF hosts verify the engine and extras
+versions after installation. Playwright checks the resulting system dependencies
+with `install-deps chromium --dry-run`. A missing package fails verification.
+Only PDF hosts provision rootless Docker with a user systemd session and
+delegated cgroup-v2 controllers. On the dedicated capture VM, Docker startup
+requires the frozen workspace and verified system packages. It can overlap the
+headless Chromium download and dependency check. Both branches must succeed
+before the job exposes the socket to verification. Missing prerequisites fail
+the job. The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns

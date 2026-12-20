@@ -41,14 +41,14 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # The populated fixture digest covers the entire test-support tree, including
 # non-SQL files. Do not move those inputs into the upgrade-independent set.
 UPGRADE_INDEPENDENT = API | {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")}
-UPGRADE_PARTITION = "b7c4e39e306e1caf0b1d19729828c4852901d923bee9475b900e2b1279cba9e0"
-PDF_PARTITION = "8545249947377d1de52729e72e16e0c710e0bea59c85bd62842373247d91bbdc"
+UPGRADE_PARTITION = "dba8fd50c444a9a252c087a479cd6ce6c87512d2e61f22aef1b3bec56c342c3a"
+PDF_PARTITION = "9d7416afc88a815e130bc816d3832356bb5587049aa424541f6f1cea7aa42902"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "fdecf360fec884fd1320359126dc35f3434cf478c6cf50fcd73f835e00cd51d4"
-SERVER_PARTITION = "8d8fd695ae8b71595e78a32590c9b844a73f683bc8b3a6d3e226fe82f4ded9c1"
+APP_PARTITION = "2dc15c3dc40681826df3febe797856d77d17a3bf59dc7901a7d09ff9d0979ec6"
+SERVER_PARTITION = "474e6cb3263794da720a7046c7c3b0a96b9ae6b5c3c9d3c938fffce13c40eec6"
 FEATURE_PARTITIONS = [
     "1c27cd79bfc9bc347104cda7cf8c6da4c9c5aad90091c1d3959cda495d8bf160",
     "e5096e83f2495caee42cb5497e69aa88581b772808abdba39fc1b33b0cd23866",
@@ -82,7 +82,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "7e5468eebab5a11b8a58e9d8f8a145800f7d3ba463b5ccae54698504616b3f48"
+PARTITION = "768f43c8898cfd39878d5a76c634aa5667c29bde0682cb026d630dbd0fa150b9"
 
 
 def require(condition, reason):
@@ -97,7 +97,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "8989d43a0a341334d2e98f1643491e539e0c5b577db733dcca59c38cf1f05864"
+SEED_INPUT = "902ea5116a3aca4bea0dc5892bca9459c04ee96bf3533c4d32a7859444156939"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
