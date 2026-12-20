@@ -99,7 +99,7 @@ def read_git(*args, deadline, limit=DIFF_LIMIT):
         return data
 
 
-def reviewed_changes(raw, *, local=False):
+def reviewed_changes(raw, *, local=False, local_owners=frozenset()):
     """Return the complete count and regular files owned by this policy."""
     if not raw:
         return 0, {}, "empty-diff"
@@ -119,7 +119,8 @@ def reviewed_changes(raw, *, local=False):
         browser_input = local and re.fullmatch(
             r"(?:e2e/(?:[\w.-]+\.spec\.ts|ui-catalogue/[\w-]+\.(?:tsx|css))"
             r"|(?:apps/(?:api|web)|packages/(?:database|ui))/src/[\w./-]+\.(?:tsx?|css))", name, re.ASCII)
-        if name in files or (not browser_input and name not in REVIEWED_FILES and not TEST_PATH.fullmatch(name)):
+        if name in files or (not browser_input and name not in REVIEWED_FILES
+                             and not (local and name in local_owners) and not TEST_PATH.fullmatch(name)):
             return count, {}, "outside-reviewed-owners"
         files[name] = match.groups()
     if ((files.keys() & MODULES and files.keys() & LAYOUT_FILES)
@@ -268,12 +269,16 @@ def local_plan(base):
         ancestor = local_ancestor(git, base)
         diff = ("diff", "--raw", "--abbrev=40", "-z", "--no-ext-diff", "--no-textconv",
                 "--no-renames", "--no-relative", "--ignore-submodules=none")
-        _, files, reason = reviewed_changes(git(*diff, ancestor, "--"), local=True)
+        impact = runpy.run_path(str(Path(__file__).with_name("ci-impact.py")))
+        def reviewed(*args):
+            return reviewed_changes(git(*diff, *args, ancestor, "--"), local=True,
+                                    local_owners=impact["PDF_REVIEWED"])
+        _, files, reason = reviewed()
         if reason or files.keys() & OVERVIEW_REFERENCES:
             return dict(profile="full", reason=reason or "layout")
         # An unstaged revert can hide an unrelated staged change in the net
         # worktree diff. Never describe checks of different bytes as staged proof.
-        _, staged, reason = reviewed_changes(git(*diff, "--cached", ancestor, "--"), local=True)
+        _, staged, reason = reviewed("--cached")
         if reason not in (None, "empty-diff") or staged.keys() - files.keys():
             return dict(profile="full", reason="unverified-index")
         digest = hashlib.sha256()
@@ -288,11 +293,10 @@ def local_plan(base):
         if files.keys() & LAYOUT_FILES or any(
                 (name not in REVIEWED_FILES and not TEST_PATH.fullmatch(name)) or name.startswith("e2e/")
                 for name in files):
-            impact = runpy.run_path(str(Path(__file__).with_name("ci-impact.py")))
             # Existing files only. The index and worktree checks above
             # exclude changes to the registry, harness and shared code.
             profile, tests = impact["classify"](dict.fromkeys(files, "M"), ancestor, ancestor)
-            if profile not in ("browser-tests", "catalogue", "feature", "web", "api", "application"):
+            if profile not in ("browser-tests", "catalogue", "feature", "web", *impact["DISTRIBUTED"]):
                 return dict(profile="full", reason="unreviewed-browser-owners")
             return dict(profile=profile, changed_files=sorted(files), test_files=tests,
                         merge_base=ancestor, input_digest=digest.hexdigest())

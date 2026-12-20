@@ -19,22 +19,31 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v23"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v24"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
-DISTRIBUTED = {"api": {"pdf", "deadlines", "upgrades"}, "application": {"pdf", "deadlines"}}
+DISTRIBUTED = {
+    "api": {"pdf", "deadlines", "upgrades"},
+    "application": {"pdf", "deadlines"},
+    "documents": {"deadlines"},
+    "watchdog": {"pdf"},
+}
 NO_DEPLOY = {"docs", "tests", "browser-tests"}
 OWNERS = json.loads((SCRIPTS / "ci-owners.json").read_bytes())
 API = {"apps/api/src/" + item + ".ts" for item in OWNERS["api"]}
 DATABASE = {"packages/database/src/" + item + ".ts" for item in OWNERS["database"]}
 DOMAIN = {p for p in DRAFT["MODULES"] if p.startswith("packages/domain/src/")}
 BACKEND = API | DATABASE | DOMAIN
+DOCUMENTS = set(OWNERS["pdfDocuments"])
+DEADLINES = set(OWNERS["pdfDeadlines"])
+PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
+PDF_PARTITION = "fee3404def9822e0a7f7d1381c618b4d74af7b5d688f9c81f3e467cdc5ab1c30"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "27521f486c0c593d2743d940bad60713c2377e699b7c05abedc53ffbc6353ae2"
-SERVER_PARTITION = "4bea9b64aaecbb52458b25fe9a13c487dec7cc06ad61053869cafbc4826ce364"
+APP_PARTITION = "a9300e726e028ff266ae5c23039c44c84208177ad79fb50322259f16c6d44e5b"
+SERVER_PARTITION = "1166a90aac312b6fd3cd83958ab236a8bbb92175fc816ae57f218dbf27ab3b12"
 FEATURE_PARTITIONS = [
     "a4039eed4a6d1ceea477be83a89fe497af0892869e9050c7849d299d41e4d772",
     "e44d805ffe57eb88ca40facbcb5656cc87879282552ac25a76b80288c2f3f2a3",
@@ -68,7 +77,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "4af0f50cd9d0122b0079268459f42048c09cbd36a7388c032c281e6787094479"
+PARTITION = "2d6923f35037f1f75bab707772193fb76dabe30e723f81af4c1d7e8934dcba24"
 
 
 def require(condition, reason):
@@ -238,7 +247,8 @@ def classify(changes, base, revision):
         if REGISTRY in paths:
             tests.add("scripts/test-layering.test.ts")
         return "tests", sorted(tests)
-    owned = paths & BACKEND
+    reviewed = paths & PDF_REVIEWED
+    owned = paths & (BACKEND | PDF_REVIEWED)
     require(all(WEB_PATH.fullmatch(p) or p in WEB_DOCS or p == REGISTRY or p in owned
                 or (owned and p in tests) for p in paths)
             and (owned or any(WEB_PATH.fullmatch(p) for p in paths)), "unowned files")
@@ -247,7 +257,22 @@ def classify(changes, base, revision):
     if owned:
         require(all(changes[p] == "M" for p in owned), "new backend owner")
         # Newly registered test cases are checked by the same pinned unit hosts.
-        require(tests <= checked_inventory(base, revision, paths), "unregistered mixed unit suite")
+        files = checked_inventory(base, revision, paths)
+        require(tests <= files, "unregistered mixed unit suite")
+        if reviewed:
+            # These profiles keep every non-PDF group. Pin all shared inputs,
+            # including the probe, engine, supervisor and verification harness.
+            require(partition(revision, BACKEND | PDF_REVIEWED) == PDF_PARTITION,
+                    "PDF dependency review has changed")
+            require({p for p in reviewed if p.endswith(".test.ts")} <= files,
+                    "unregistered PDF tests")
+            require(not (reviewed & DOCUMENTS and reviewed & DEADLINES),
+                    "both PDF hosts required")
+            if reviewed & DOCUMENTS:
+                return "documents", []
+            if reviewed & DEADLINES:
+                return "watchdog", []
+            return "application", []
         return backend_profile(paths, revision), []
     if partition(revision) != PARTITION:
         # A previously reviewed server change can introduce new consumers of

@@ -554,6 +554,13 @@ class ImpactTests(unittest.TestCase):
             late = dict(groups[name], finished_at="2026-02-01T00:05:01+00:00")
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "PDF group deadline"):
                 check({**groups, name: late}, master)
+            omitted = {"pdf", "deadlines"} - {name}
+            selected = {k: v for k, v in groups.items() if k not in omitted}
+            self.assertEqual(check(selected, master, omitted=omitted), 60)
+            with self.assertRaisesRegex(ValueError, "PDF group deadline"):
+                check({**selected, name: late}, master, omitted=omitted)
+            with self.assertRaisesRegex(ValueError, "missing required group"):
+                check(selected, master, omitted={name})
         # Browser builds cannot stand in for the API dry run and package
         # builds. The document group also needs both clean-scan owners.
         for host, flow in (("checks", "build-and-entry-budget"),
@@ -762,6 +769,8 @@ class ImpactTests(unittest.TestCase):
         def classify(*paths):
             return impact.classify(dict.fromkeys(paths, "M"), "base", "head")[0]
         def fingerprint(_, owners=None):
+            if owners == impact.BACKEND | impact.PDF_REVIEWED:
+                return impact.PDF_PARTITION
             return (impact.SERVER_PARTITION if owners == impact.API else
                     impact.APP_PARTITION if owners == impact.BACKEND else impact.PARTITION)
         with (patch.object(impact, "registered", return_value=registry),
@@ -779,24 +788,48 @@ class ImpactTests(unittest.TestCase):
             self.assertFalse(any("company-names.visual.spec.ts" in c for c in coverage))
             with patch.object(impact, "feature_partition", return_value="new importer"):
                 self.assertEqual(classify(view), "web")
+            document = "scripts/pdf-sandbox/reader.py"
+            watchdog = "scripts/test-support/watchdog-removal.ts"
+            for path in (document, "scripts/provider-legal-document-capture.ts", "scripts/pdf-sandbox/scanner.py",
+                         "scripts/legal-document-extraction.ts"):
+                self.assertEqual(classify(api, path, view), "documents")
+            self.assertEqual(classify(database, watchdog), "watchdog")
+            self.assertEqual(classify("scripts/ci-run-timing.py"), "application")
+            self.assertEqual(classify("scripts/subscription-issuer.ts",
+                                      "scripts/legal-document-extraction.test.ts"), "application")
+            with self.assertRaises(ValueError):
+                classify(document, watchdog)
+            with self.assertRaises(ValueError):
+                impact.classify({document: "A"}, "base", "head")
             for path in ("scripts/pdf-sandbox/probe.py", "scripts/pdf-sandbox-owner.py",
-                         "scripts/provider-legal-document-capture.ts", "scripts/subscription-issuer.ts",
+                         "scripts/pdf-sandbox.ts", "scripts/pdf-sandbox/boundary.py",
+                         "scripts/test-support/pdf-orphan-client.ts", "scripts/ci-disposable-linux.py",
+                         "scripts/pdf-sandbox/Dockerfile", "scripts/pdf-sandbox-verify.ts",
                          "packages/domain/src/agreement-economics.ts", "packages/database/src/schema.ts",
                          "apps/api/src/auth.ts", "apps/api/src/provider-legal-documents.ts",
                          "apps/api/src/index.ts", "packages/database/migrations/0102_new.sql",
                          "scripts/ci-owners.json", "apps/api/src/unknown.ts", "pnpm-lock.yaml"):
-                with self.subTest(path=path), self.assertRaises(ValueError):
-                    classify(api, path)
+                for mix in ((api, path), (api, path, document)):
+                    with self.subTest(paths=mix), self.assertRaises(ValueError):
+                        classify(*mix)
             with patch.object(impact, "partition", return_value="drift"), self.assertRaises(ValueError):
                 classify(api)
+            with patch.object(impact, "partition", return_value="drift"), self.assertRaises(ValueError):
+                classify(watchdog)
         for profile, omitted in (("api", {"pdf", "deadlines", "upgrades"}),
-                                 ("application", {"pdf", "deadlines"})):
+                                 ("application", {"pdf", "deadlines"}),
+                                 ("documents", {"deadlines"}), ("watchdog", {"pdf"})):
             self.assertEqual(impact.DISTRIBUTED[profile], omitted)
             jobs = {name: dict(result="skipped", outputs={}) if name in omitted else
                     dict(result="success", outputs={"receipt": ci.encode_receipt({"group": name})})
                     for name in parallel["GROUPS"]}
             verify = parallel["group_receipts"]
             self.assertEqual(set(verify(jobs, forwarded=False, omitted=omitted)), set(jobs) - omitted)
+            self.assertEqual(set(verify(jobs, forwarded=True, omitted=omitted)), set(jobs) - omitted)
+            for excluded in omitted:
+                stale = dict(jobs, **{excluded: dict(result="skipped", outputs={"receipt": "stale"})})
+                with self.assertRaises(ValueError):
+                    verify(stale, forwarded=True, omitted=omitted)
             with self.assertRaises(ValueError):
                 verify(jobs, forwarded=False)
             for key in jobs:

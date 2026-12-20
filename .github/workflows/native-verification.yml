@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v23
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v24
 
 defaults:
   run:
@@ -232,7 +232,9 @@ jobs:
 
   deadlines:
     name: PDF timeout and orphan watchdog
-    if: inputs.parallel && inputs.application == ''
+    if:
+      inputs.parallel && (inputs.application == '' || inputs.application ==
+      'watchdog')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
@@ -309,7 +311,9 @@ jobs:
 
   pdf:
     name: Compose and live PDF isolation
-    if: inputs.parallel && inputs.application == ''
+    if:
+      inputs.parallel && (inputs.application == '' || inputs.application ==
+      'documents')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:

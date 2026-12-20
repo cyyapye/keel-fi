@@ -75,15 +75,31 @@ rejects results after a 24-second lookup budget.
 
 #### Expensive checks
 
-- **Live PDF** includes the scanner and reader builds, Chromium capture, kernel
-  isolation, caller timeout and orphan watchdog. Both PDF hosts run together on
-  full verification. Changing the sandbox, extraction, capture, agreement
-  schemas, transitive dependencies, fixtures, Docker configuration, toolchain,
-  lockfile or verification policy always selects full verification. An unknown
-  dependency also selects full verification. The audit checks draft module
-  shortcuts too, including domain exports pulled in through the package index.
-  The PDF host owns Compose configuration, which can only be skipped with
-  unchanged inputs.
+The [reviewed file lists](../../scripts/ci-owners.json) separate the two live
+PDF jobs. These routes require a verified main anchor and an unchanged
+fingerprint for shared inputs. They retain Python, all unit tests, populated
+upgrades, builds and every browser group. The gate rejects both a missing
+required result and an unexpected receipt for a skipped host.
+
+| Existing files changed                                                                                                                                  | Document isolation | Timeout and watchdog |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | -------------------- |
+| Reader, scanner, signature configuration, document capture, extraction across the reader boundary or listed document fixtures                           | Run                | Skip                 |
+| Standalone watchdog exit and removal observer                                                                                                           | Skip               | Run                  |
+| Pure issuer rules after text extraction, listed tests or CI timing reports                                                                              | Skip               | Skip                 |
+| Changes requiring both groups, shared sandbox code, caller helper, owner, probe, Dockerfile, toolchain, lockfile, verification policy or unknown inputs | Run                | Run                  |
+
+The document job includes Compose, real Chromium capture, scanner and reader
+checks, kernel isolation and caller-death cleanup. Timeout and watchdog tests
+exercise the real deadlines. The orphan client participates in both proofs. The
+pure issuer rule has a corresponding partial-page unit check. Unclassified
+changes fail closed to the complete suite, as do new or removed PDF owners, a
+missing anchor or ambiguous history. Unfiltered runs always require both jobs.
+
+`make verify-plan` shows separate `live_pdf` and `live_watchdog` decisions.
+`make verify-changed` uses the registered local sandbox for the selected proofs.
+Local timeouts use one daemon and execute sequentially. Full `make verify` and
+publication requirements are unchanged.
+
 - **Populated D1 upgrades** run for every migration and every reviewed database
   implementation change. API edits mixed with database, domain or connector
   tests also keep this job because the migration source digest reads those
@@ -172,10 +188,10 @@ probes remain mandatory.
 Both PDF hosts can load the exact same-day image archive under the
 [cache budget](../../docs/engineering/github-storage-budget.md#daily-pdf-images).
 Cache misses build the daily targets on each rootless host. No result, scanner
-process or configuration crosses runs. Both hosts are mandatory. The early
-routing decision admits distributed scopes only on a verified baseline. The
-receipt consumers reconstruct the scope from the checked-out merge. A missing
-baseline selects the complete gate.
+process or configuration crosses runs. Both hosts are mandatory for a full run.
+The early routing decision admits distributed scopes only on a verified
+baseline. The receipt consumers reconstruct the scope from the checked-out
+merge. A missing baseline selects the complete gate.
 
 Each VM runs the pinned Tugling checker with a distinct committed configuration.
 [The verifier](../../scripts/ci-parallel.py) compares every command and
@@ -347,7 +363,7 @@ Playwright's clock for synthetic delays after exercising pending states. Real
 browser interactions and screenshot comparisons remain required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v23` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v24` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.
