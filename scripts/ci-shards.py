@@ -1,35 +1,51 @@
 """Deterministic owners for disposable hosted jobs. No test result cache."""
 
-UNIT_GROUPS = ("units", "checks", "upgrades", "costs")
+UNIT_GROUPS = ("units", "checks", "upgrades", "costs", "scale")
 # Each app lane owns one server and (when stateful) a private mutable D1 copy.
 # Split production lanes only between independent desktop and mobile projects.
 DESKTOP = "chromium"
 MOBILE = "mobile-chromium"
 BROWSER_GROUPS = {
-    "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP, "catalogue": DESKTOP},
-    "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE, "catalogue": MOBILE},
+    "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP},
+    "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE},
     # Each carry case imports its own position. Give each platform its own
     # production server and D1 copy, alongside a different single writer.
     "development": {"stateful-development": None, "stateful-carry": MOBILE, "sessions": None},
     # Mobile source captures depend on the earlier desktop account history.
     "sources": {"stateful-source": None, "stateful-carry": DESKTOP},
-    "mocked": {"mocked": None, "mocked-development": None},
+    "gallery": {"catalogue": None},
+    "mocked": {"mocked": None},
+    "simulated": {"mocked-development": None},
 }
 FAST_SEED = ("browsers", "positions", "sources", "development")
-# The tooling host has a third execution slot and no mutable browser profile.
-# Keep the compiler host clear of the CLI's repeated Node and workerd startups.
-CLI_SEED = "checks"
-GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, "quality", "pdf", "deadlines")
+MOCK_HOSTS = frozenset(BROWSER_GROUPS) - set(FAST_SEED)
+CLI_SEED = "replay"
+SOURCE_GROUPS = {
+    "quality": ("lint-typecheck", "data-scan", "format-check", "d1-migration-check"),
+    "frontend": ("lint-typecheck-projects",),
+}
+GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, CLI_SEED, *SOURCE_GROUPS, "pdf", "deadlines")
+
+# Separate the longest independent workerd fixtures. Never divide one
+# scenario, history pair or budget between workers.
+SCALE_FILES = {
+    "scripts/provider-agent-d1-cost.test.ts",
+    "scripts/automatic-investment-review-d1-cost.test.ts",
+    "scripts/price-proxy-d1-cost.test.ts",
+    "scripts/purchase-details-d1-cost.test.ts",
+}
 
 
 def unit_owner(path, strict):
     # Run the compiler fixtures after preflight, away from the concurrent
-    # Wrangler replay and workspace compilers on the tooling host.
+    # tooling tests and workspace compilers on the tooling host.
     if path in strict or path == "scripts/lint-typecheck.test.ts" or not path.startswith("scripts/"):
         return "units"
     # Share both sealed history bundles between their only two consumers.
     if path in ("scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts"):
         return "upgrades"
+    if path in SCALE_FILES:
+        return "scale"
     return "costs" if path.endswith("-cost.test.ts") else "checks"
 
 

@@ -102,6 +102,9 @@ describe("post-merge preview deployment workflow", () => {
         "units",
         "checks",
         "upgrades",
+        "replay",
+        "scale",
+        "gallery",
         "costs",
         "deadlines",
         "browsers",
@@ -109,6 +112,8 @@ describe("post-merge preview deployment workflow", () => {
         "development",
         "sources",
         "mocked",
+        "simulated",
+        "frontend",
         "quality",
         "pdf",
         "required",
@@ -149,9 +154,11 @@ describe("post-merge preview deployment workflow", () => {
           const condition =
             key === "pdf" || key === "deadlines"
               ? `inputs.parallel && (inputs.application == '' || ${pdfScope})`
-              : key === "upgrades"
-                ? "inputs.parallel && inputs.application != 'api' && inputs.application != 'documents-only'"
-                : "inputs.parallel";
+              : key === "replay"
+                ? "inputs.parallel && inputs.application == ''"
+                : key === "upgrades"
+                  ? "inputs.parallel && inputs.application != 'api' && inputs.application != 'documents-only'"
+                  : "inputs.parallel";
           expect(job, key).toMatchObject({ if: condition });
         }
       }

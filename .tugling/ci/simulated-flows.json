@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "flows": [
+    {
+      "id": "build-and-entry-budget",
+      "description": "Build the production web assets, check the entry budget and verify Chromium.",
+      "argv": [
+        "python3",
+        "-I",
+        "scripts/ci-disposable-linux.py",
+        "--build-browser",
+        "simulated"
+      ],
+      "timeout_seconds": 300,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py",
+        "scripts/ci-disposable-linux.py"
+      ],
+      "runtime": null,
+      "depends_on": []
+    },
+    {
+      "id": "browser-workflows",
+      "description": "Run and account for the simulated partition of browser-workflows.",
+      "argv": [
+        "python3",
+        "-I",
+        "scripts/pilot_native.py",
+        "playwright-prepared",
+        "--shard",
+        "simulated"
+      ],
+      "timeout_seconds": 300,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
+      "runtime": {
+        "owner": "native-command",
+        "launch": "Run the committed shard with its own disposable runtime and isolated synthetic state.",
+        "health": "Match every assigned case to the registry and reviewed platform exclusions.",
+        "cleanup": "Owned lane process groups are terminated on completion, failure or cancellation before profile removal. Per-suite leases prevent duplicate report and runtime writers."
+      },
+      "depends_on": ["build-and-entry-budget"]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "simulated",
+      "description": "Run every assigned native flow for the complete gate.",
+      "sources": [".tugling/pilot-verification.json"],
+      "flows": ["build-and-entry-budget", "browser-workflows"]
+    }
+  ],
+  "execution": {
+    "max_parallel": 3
+  }
+}

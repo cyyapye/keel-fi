@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v27
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v28
 
 defaults:
   run:
@@ -67,6 +67,27 @@ jobs:
     steps: &native-steps
       # Fetch pinned archives concurrently with both checkouts. A private FIFO
       # joins the downloads before either tool is put on PATH.
+      - name: Fetch the pinned verifier alongside checkout
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        env:
+          REVISION: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
+        run: |
+          set -euo pipefail
+          mkdir tugling-candidate
+          mkfifo "$RUNNER_TEMP/verifier-ready"
+          (
+            cd tugling-candidate
+            export GIT_TERMINAL_PROMPT=0
+            if git init -q &&
+               git fetch -q --no-tags --depth=1 https://github.com/cyyapye/tugling.git "$REVISION" &&
+               git checkout -q --detach "$REVISION" &&
+               test "$(git rev-parse HEAD)" = "$REVISION"; then
+              echo ok > "$RUNNER_TEMP/verifier-ready"
+            else
+              echo failed > "$RUNNER_TEMP/verifier-ready"
+            fi
+          ) </dev/null > "$RUNNER_TEMP/verifier-fetch.log" 2>&1 &
       - name: Start verified Linux toolchain downloads
         working-directory: ${{ github.workspace }}
         shell: bash
@@ -103,7 +124,8 @@ jobs:
       - name: Prepare signed system packages while setting up Node
         if:
           contains(fromJSON('["units", "browsers", "positions", "development",
-          "sources", "mocked", "pdf", "deadlines"]'), env.GROUP)
+          "sources", "mocked", "simulated", "gallery", "pdf", "deadlines"]'),
+          env.GROUP)
         run: python3 -I scripts/ci-disposable-linux.py --start-index
       - name: Select same-day PDF images from a successful run
         id: images
@@ -118,12 +140,6 @@ jobs:
         with:
           key: ${{ steps.images.outputs.key }}
           path: keel/.keel-local/ci-pdf-images.tar
-      - uses: actions/checkout@v5
-        with:
-          repository: cyyapye/tugling
-          ref: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
-          path: tugling-candidate
-          persist-credentials: false
       # Read the existing setup-node v5 store. A miss uses the same frozen
       # install. Only the regular setup-node jobs populate the cache.
       - name: Restore locked pnpm store
@@ -135,6 +151,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test "$(timeout 60 cat "$RUNNER_TEMP/verifier-ready")" = ok
           if [[ "$(timeout 75 cat "$KEEL_TOOLS/ready")" != ok ]]; then
             cat "$KEEL_TOOLS/fetch.log"
             exit 1
@@ -160,7 +177,7 @@ jobs:
       - name: Check dedicated CI browser ports before expensive verification
         if:
           contains(fromJSON('["browsers", "positions", "development", "sources",
-          "mocked"]'), env.GROUP)
+          "mocked", "simulated", "gallery"]'), env.GROUP)
         run: |
           node --import tsx --input-type=module <<'JS'
           import { readFileSync } from "node:fs";
@@ -230,7 +247,9 @@ jobs:
           python3 -I scripts/ci-diagnostics.py --status "$DIAGNOSTIC_STATUS"
           --group "$GROUP"
       - name: Retain group diagnostics
-        if: ${{ always() && steps.diagnostics.outcome == 'success' }}
+        if:
+          ${{ always() && steps.diagnostics.outcome == 'success' &&
+          steps.diagnostics.outputs.log_only != 'true' }}
         uses: ./keel/.github/actions/upload-bounded-artifact
         with:
           paused: ${{ vars.KEEL_PAUSE_ARTIFACT_UPLOADS || 'false' }}
@@ -241,13 +260,45 @@ jobs:
           path: .tugling/local/ci-upload/diagnostics.zip
 
   checks:
-    name: Tooling and canonical migration replay
+    name: Tooling and non-web builds
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
       GROUP: checks
-      APPLICATION: ${{ inputs.application }}
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  replay:
+    name: Canonical migration replay
+    if: inputs.parallel && inputs.application == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: replay
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  scale:
+    name: Provider and investment D1 scale
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: scale
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  gallery:
+    name: Isolated desktop and mobile catalogue
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: gallery
     outputs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
@@ -290,7 +341,7 @@ jobs:
     steps: *native-steps
 
   browsers:
-    name: Desktop catalogue and positions
+    name: Desktop stateful browsers
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
@@ -301,7 +352,7 @@ jobs:
     steps: *native-steps
 
   positions:
-    name: Mobile catalogue and positions
+    name: Mobile stateful browsers
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
@@ -344,6 +395,28 @@ jobs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
 
+  simulated:
+    name: Isolated provider mocks
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: simulated
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  frontend:
+    name: Web and contract quality
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: frontend
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
   quality:
     name: Source quality
     if: inputs.parallel
@@ -373,6 +446,9 @@ jobs:
       [
         units,
         checks,
+        replay,
+        scale,
+        gallery,
         upgrades,
         costs,
         deadlines,
@@ -381,6 +457,8 @@ jobs:
         development,
         sources,
         mocked,
+        simulated,
+        frontend,
         quality,
         pdf,
       ]
@@ -397,6 +475,28 @@ jobs:
       baseline: ${{ steps.scope.outputs.baseline }}
       delivery: ${{ steps.delivery.outputs.decision }}
     steps:
+      - name: Fetch the pinned verifier alongside checkout
+        if: inputs.parallel
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        env:
+          REVISION: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
+        run: |
+          set -euo pipefail
+          mkdir tugling-candidate
+          mkfifo "$RUNNER_TEMP/verifier-ready"
+          (
+            cd tugling-candidate
+            export GIT_TERMINAL_PROMPT=0
+            if git init -q &&
+               git fetch -q --no-tags --depth=1 https://github.com/cyyapye/tugling.git "$REVISION" &&
+               git checkout -q --detach "$REVISION" &&
+               test "$(git rev-parse HEAD)" = "$REVISION"; then
+              echo ok > "$RUNNER_TEMP/verifier-ready"
+            else
+              echo failed > "$RUNNER_TEMP/verifier-ready"
+            fi
+          ) </dev/null > "$RUNNER_TEMP/verifier-fetch.log" 2>&1 &
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
@@ -457,12 +557,15 @@ jobs:
           GROUP: ${{ steps.scope.outputs.profile }}
         run: python3 -I scripts/ci-disposable-linux.py --start-index
       - uses: actions/checkout@v5
-        if: inputs.parallel || steps.scope.outputs.profile == 'full'
+        if: steps.scope.outputs.profile == 'full'
         with:
           repository: cyyapye/tugling
           ref: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
           path: tugling-candidate
           persist-credentials: false
+      - name: Require the pinned verifier
+        if: inputs.parallel
+        run: test "$(timeout 60 cat "$RUNNER_TEMP/verifier-ready")" = ok
       - uses: pnpm/action-setup@v4
         if:
           ${{ !inputs.parallel || vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}

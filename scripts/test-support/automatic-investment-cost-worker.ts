@@ -187,24 +187,39 @@ export default {
       }
       return Response.json({ completed: true });
     }
-    for (let version = 2; version <= 121; version++) {
-      await bindings.DB.prepare(
-        `INSERT INTO automatic_investment_reviews
+    // Only synthetic history construction is batched. Each version still
+    // reads its immediate predecessor and must cover every position.
+    const ids = JSON.stringify(input.ids);
+    const insert = bindings.DB.prepare(
+      `INSERT INTO automatic_investment_reviews
         (id, household_id, position_id, snapshot_id, policy_version, source_revision, expected_guard_json, result_guard_json, summary_json, details_json, version, supersedes_id, recorded_by_user_id, recorded_at)
         SELECT printf('00000000-0000-4000-9000-%012x', ? * 1000 + keys.key), previous.household_id, previous.position_id, previous.snapshot_id, previous.policy_version,
           printf('%064x', ? * 1000 + keys.key), previous.result_guard_json, previous.result_guard_json,
           json_set(previous.summary_json, '$.id', printf('00000000-0000-4000-9000-%012x', ? * 1000 + keys.key)), '{}', ?, previous.id, previous.recorded_by_user_id, previous.recorded_at
         FROM json_each(?) keys JOIN automatic_investment_reviews previous ON previous.position_id = keys.value AND previous.version = ?`,
-      )
-        .bind(
+    );
+    for (let first = 2; first <= 121; first += 10) {
+      const batch = Array.from({ length: 10 }, (_, i) => {
+        const version = first + i;
+        return insert.bind(
           version,
           version,
           version,
           version,
-          JSON.stringify(input.ids),
+          ids,
           version - 1,
+        );
+      });
+      const results = await bindings.DB.batch(batch);
+      if (
+        results.length !== batch.length ||
+        results.some(
+          (result) =>
+            !result.success || result.meta.changes !== input.ids.length,
         )
-        .run();
+      ) {
+        throw new Error("Incomplete synthetic review history");
+      }
     }
     return Response.json({ completed: true });
   },

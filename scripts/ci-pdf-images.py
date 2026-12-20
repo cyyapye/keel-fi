@@ -15,7 +15,9 @@ MAIN = "refs/heads/main"
 NAMESPACE = "keel-pdf-"
 ARCHIVE = Path(".keel-local/ci-pdf-images.tar")
 MIB = 1024 * 1024
-MAX_BYTES = 768 * MIB
+# The two clean raw exports measured 417 MiB each. Larger images must
+# still pass live verification, but cannot expand the cache reservation.
+MAX_BYTES = 448 * MIB
 RESERVE = MAX_BYTES + 8 * MIB
 HEX = r"[a-f0-9]{64}"
 TARGETS = ("reader", "probe", "scanner")

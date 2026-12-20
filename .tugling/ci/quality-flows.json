@@ -3,14 +3,15 @@
   "flows": [
     {
       "id": "source-quality",
-      "description": "Reject non-synthetic repository inputs, formatting errors, lint violations and invalid types.",
+      "description": "Run the assigned source checks: lint-typecheck, data-scan, format-check, d1-migration-check.",
       "argv": [
         "make",
         "-j2",
+        "lint-typecheck",
         "data-scan",
         "format-check",
-        "lint-typecheck",
-        "d1-migration-check"
+        "d1-migration-check",
+        "KEEL_CI_QUALITY_PART=quality"
       ],
       "timeout_seconds": 600,
       "sources": [

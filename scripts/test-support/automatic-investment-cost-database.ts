@@ -49,8 +49,11 @@ const sourceCaptureCostSchema = z.object({
   }),
 });
 
-export async function createAutomaticInvestmentCostDatabase() {
-  const fixture = await createCostDatabase(await automaticInvestmentCostWorker);
+export async function createAutomaticInvestmentCostDatabase(seed?: string) {
+  const fixture = await createCostDatabase(
+    await automaticInvestmentCostWorker,
+    seed === undefined ? {} : { seed },
+  );
   const dispatch = async (operation: AutomaticInvestmentSetupOperation) => {
     const response = await fixture.dispatchFetch(
       "https://synthetic-automatic-investment-setup.invalid",

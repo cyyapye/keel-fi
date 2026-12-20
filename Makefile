@@ -154,8 +154,11 @@ format-check:
 lint:
 	$(PNPM) lint
 
-lint-typecheck:
+.PHONY: lint-typecheck-projects
+lint-typecheck: lint-typecheck-projects
 	$(PNPM) lint:css
+
+lint-typecheck-projects:
 	node --v8-pool-size=1 --max-old-space-size=4096 --max-semi-space-size=48 scripts/lint-typecheck.mjs
 
 typecheck:

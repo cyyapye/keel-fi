@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { build } from "esbuild";
 import { createApp } from "../apps/api/src/app";
 import { D1ProviderBrowserSessionRepository } from "../packages/database/src/provider-browser-sessions";
+import { costSuiteSeed } from "./test-support/cost-suite-seed";
 import { createSqliteTrace } from "./test-support/sqlite-trace";
 import { handleRequest, type WebWorkerBindings } from "../apps/web/src/worker";
 import type { Env } from "../apps/api/src/types";
@@ -37,6 +38,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const seed = costSuiteSeed();
+
 it.each([
   ["sydecar", "idle"],
   ["sydecar", "renewal"],
@@ -51,6 +54,7 @@ it.each([
     const script = await replayWorker;
     const bundledAt = performance.now();
     const fixture = await createCostDatabase(script, {
+      seed: seed(),
       sharedMemoryParent:
         process.env.CI === "true"
           ? process.env.KEEL_PROVIDER_DAY_SCRATCH

@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "flows": [
+    {
+      "id": "source-quality",
+      "description": "Run the assigned source checks: lint-typecheck-projects.",
+      "argv": [
+        "make",
+        "-j2",
+        "lint-typecheck-projects",
+        "KEEL_CI_QUALITY_PART=frontend"
+      ],
+      "timeout_seconds": 600,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
+      "runtime": null,
+      "depends_on": []
+    }
+  ],
+  "requirements": [
+    {
+      "id": "frontend",
+      "description": "Run every assigned native flow for the complete gate.",
+      "sources": [".tugling/pilot-verification.json"],
+      "flows": ["source-quality"]
+    }
+  ],
+  "execution": {
+    "max_parallel": 3
+  }
+}

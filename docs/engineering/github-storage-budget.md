@@ -27,14 +27,15 @@ their implicit SARIF artifact uploads are disabled.
 
 ## Diagnostic contents
 
-Twelve hosted jobs share the existing aggregate diagnostic limit. Reserve eleven
-extra 64 KiB outer ZIP allowances, then divide the remaining payload equally by
-twelve, rounding down. The aggregate still fits within 1 MiB plus one outer ZIP
-allowance on success and 12 MiB plus one allowance on failure or cancellation,
-including mixed outcomes. Large reports can be omitted from the diagnostic ZIP.
-Every test report is validated before packaging. The bounded upload and
-retention rules remain unchanged. Job outputs carry all twelve proofs into one
-combined required receipt.
+Twelve hosted jobs share the success diagnostic limit. Other jobs report success
+in logs only. All seventeen jobs can upload on failure or cancellation. For each
+limit, reserve 64 KiB per additional eligible job for outer ZIPs and divide the
+remainder equally among eligible jobs, rounding down. The aggregate still fits
+within 1 MiB plus one outer ZIP allowance on success and 12 MiB plus one
+allowance on failure or cancellation, including mixed outcomes. Large reports
+can be omitted from the diagnostic ZIP. Every test report is validated before
+packaging. The bounded upload and retention rules remain unchanged. Job outputs
+carry all seventeen proofs into one combined required receipt.
 
 `scripts/ci-diagnostics.py` creates one ZIP in the owned
 `.tugling/local/ci-upload/diagnostics.zip` location. Exact native reports,
@@ -155,7 +156,7 @@ Before exporting, [the admission check](../../scripts/ci-pdf-images.py) requires
 a complete repository cache inventory. Sum every entry across refs and refuse
 new saves if any PDF entry is seven UTC days old. The repository owner checks
 the 10 GB and seven-day settings separately. Keep workflow access read-only even
-when the settings API refuses the job token. Reserve 768 MiB for the raw tar and
+when the settings API refuses the job token. Reserve 448 MiB for the raw tar and
 8 MiB for overhead. Refuse writes above 4 GiB across PDF keys or 7 GiB across
 all caches, including this reservation. That leaves over 2 GB of headroom below
 10 GB for concurrent writes and lag. An incomplete or unreadable inventory

@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import argparse
+import base64
 import errno
 import hashlib
 import json
@@ -13,6 +14,8 @@ import shutil
 import socket
 import stat
 import subprocess
+import tempfile
+import time
 
 
 NODE_CACHE_VARIABLE = "KEEL_CI_NODE_CACHE_ROOT"
@@ -435,9 +438,43 @@ def prepare_browser(packages, env, shell_only=True):
     # The download only needs the frozen workspace. Playwright's dry-run also
     # needs the final Ubuntu package set. Keep Docker's environment separate.
     flags = ("--only-shell",) if shell_only else ()
+    start = time.monotonic()
     run("node", "node_modules/@playwright/test/cli.js", "install", *flags, "chromium", env=env)
+    downloaded = time.monotonic()
     packages.result()
+    ready = time.monotonic()
     run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run", env=env)
+    print(json.dumps({"browserInstall": round(downloaded-start, 3),
+                      "packageWait": round(ready-downloaded, 3),
+                      "dependencyCheck": round(time.monotonic()-ready, 3)}), flush=True)
+
+
+# Same standalone installer as the frozen workspace. Only the downloaded
+# browser files survive on this VM. The workspace CLI still verifies the
+# installation and OS dependencies before admitting a browser.
+CORE_VERSION = "1.62.0"
+CORE_INTEGRITY = "nsNRyq0r2zsG8AcRHWknc9QRA5XCueC7gWMrs+Gx2tlZn9hcl8zudfh00lhJPY1DE7NmZ6bDsT9g2yey8mXljA=="
+
+
+def stage_browser(*, shell_only):
+    pin = f"  playwright-core@{CORE_VERSION}:\n    resolution: {{integrity: sha512-{CORE_INTEGRITY}}}"
+    if "\n" + pin + "\n" not in Path("pnpm-lock.yaml").read_text():
+        raise ValueError("Review the pinned browser installer against the lockfile")
+    start = time.monotonic()
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "core.tgz"
+        run("curl", "--proto", "=https", "--proto-redir", "=https", "-fsSL", "--max-time", "45",
+            "--max-filesize", "16777216",
+            f"https://registry.npmjs.org/playwright-core/-/playwright-core-{CORE_VERSION}.tgz",
+            "-o", str(archive))
+        with archive.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha512").digest() != base64.b64decode(CORE_INTEGRITY, validate=True):
+                raise ValueError("Browser installer integrity mismatch")
+        run("tar", "--extract", "--gzip", "--no-same-owner", "--strip-components=1",
+            "-f", str(archive), "-C", tmp)
+        flags = ("--only-shell",) if shell_only else ()
+        run("node", str(Path(tmp) / "cli.js"), "install", *flags, "chromium")
+    print(json.dumps({"stageBrowser": round(time.monotonic()-start, 3)}), flush=True)
 
 
 def prepare_capture_runtime(user, uid):
@@ -489,7 +526,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     if start_index:
         group = os.environ.get("GROUP")
         rootless = group in ("pdf", "deadlines")
-        if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked",
+        if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked", "simulated", "gallery",
                                            *SCOPED_BROWSERS):
             raise ValueError("Unexpected host for package refresh")
         if not rootless:
@@ -503,11 +540,14 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
         plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
         group = os.environ.get("GROUP")
         browser_hosts = (*plan["BROWSER_GROUPS"], *SCOPED_BROWSERS)
-        if group not in (*plan["UNIT_GROUPS"], *browser_hosts, "quality"):
+        if group not in (*plan["UNIT_GROUPS"], *browser_hosts, *plan["SOURCE_GROUPS"], plan["CLI_SEED"]):
             raise ValueError("unexpected test host")
         if parallel and group in plan["BROWSER_GROUPS"]:
             assert_rootful_docker_disabled()
-            run("make", "bootstrap-workspace-ci")
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                browser = pool.submit(stage_browser, shell_only=group != "development")
+                run("make", "bootstrap-workspace-ci")
+                browser.result()
             return
         early_browser = parallel and (group in browser_hosts or group == "units")
         if not early_browser:

@@ -130,8 +130,16 @@ function compilerContexts(cwd) {
 // The root group also owns every newly discovered workspace by default.
 function groupFor(directory) {
   if (["apps/web", "packages/ui"].includes(directory)) return "react";
-  if (["apps/api", "packages/database", "e2e/ui-catalogue"].includes(directory))
-    return "data";
+  if (["apps/api", "packages/database"].includes(directory)) return "data";
+  if (
+    [
+      "e2e/ui-catalogue",
+      "packages/connectors",
+      "packages/evidence",
+      "packages/domain",
+    ].includes(directory)
+  )
+    return "contracts";
   return "root";
 }
 
@@ -255,6 +263,7 @@ async function lintProjects(cwd, expected, group) {
   const seenFiles = new Set();
   for (const partition of partitions) {
     if (group && groupFor(partition.directory) !== group) continue;
+    const start = performance.now();
     const eslint = new ESLint({
       cwd,
       ignorePatterns: partition.ignorePatterns,
@@ -295,20 +304,49 @@ async function lintProjects(cwd, expected, group) {
       // checkout for its entire lifetime. Keep the project service warm
       // across its partitions. Local callers still release each program.
       if (!group) parser.clearCaches();
+      else if (
+        process.env.GITHUB_ACTIONS === "true" &&
+        ["quality", "frontend"].includes(process.env.GROUP)
+      )
+        console.error(
+          JSON.stringify({
+            compilerGroup: group,
+            project: partition.directory,
+            elapsedMs: Math.round(performance.now() - start),
+          }),
+        );
     }
   }
   return { results, seen, diagnosticOutput, typeDiagnostics };
 }
 
-async function performChecks(cwd, parallel) {
+async function performChecks(cwd, parallel, part) {
   const expected = compilerContexts(cwd);
-  // Only the dedicated hosted quality VM has the memory and CPU budget.
-  // Keep one process for local verification and the shared fallback host.
-  const owners = new Set(
-    [...expected.keys()].map((path) =>
-      groupFor(relative(cwd, dirname(path)).split(sep).join("/") || "."),
-    ),
-  );
+  // Keep the full directory map on both hosts for nested ignores and file
+  // ownership. Only the pinned hosted command may narrow compiler work.
+  if (
+    part !== undefined &&
+    (!parallel ||
+      part !== process.env.GROUP ||
+      !["quality", "frontend"].includes(part))
+  ) {
+    throw new Error("Invalid hosted compiler partition");
+  }
+  const required = new Set();
+  const owners = new Set();
+  for (const path of expected.keys()) {
+    const owner = groupFor(
+      relative(cwd, dirname(path)).split(sep).join("/") || ".",
+    );
+    const host = ["react", "contracts"].includes(owner)
+      ? "frontend"
+      : "quality";
+    if (!part || host === part) {
+      required.add(path);
+      owners.add(owner);
+    }
+  }
+  if (!required.size) throw new Error("Empty hosted compiler partition");
   const groups = parallel
     ? [...owners].map((owner) =>
         owner === "root"
@@ -328,7 +366,7 @@ async function performChecks(cwd, parallel) {
   if (
     new Set(results.map((r) => r.filePath)).size !== results.length ||
     seen.size !== contexts.length ||
-    contexts.some((key) => !expected.has(key))
+    contexts.some((key) => !required.has(key))
   ) {
     throw new Error("Duplicate or foreign compiler results");
   }
@@ -340,7 +378,7 @@ async function performChecks(cwd, parallel) {
   const formatter = await new ESLint({ cwd }).loadFormatter("stylish");
   const lintOutput = formatter.format(results);
   let output = lintOutput;
-  const missing = [...expected.keys()].filter((key) => !seen.has(key));
+  const missing = [...required].filter((key) => !seen.has(key));
   if (missing.length) {
     return {
       status: 1,
@@ -381,12 +419,16 @@ if (
 )
   throw new Error("Parser reset API differs");
 let running = false;
-export async function check(cwd = process.cwd(), parallel = false) {
+export async function check(
+  cwd = process.cwd(),
+  parallel = false,
+  part = undefined,
+) {
   if (running) throw new Error("Combined checks must run serially");
   running = true;
   try {
     parser.clearCaches();
-    return await performChecks(realpathSync(cwd), parallel);
+    return await performChecks(realpathSync(cwd), parallel, part);
   } catch (error) {
     return {
       status: 1,
@@ -407,7 +449,9 @@ async function main() {
     throw new Error("Usage: node scripts/lint-typecheck.mjs");
   const result = await check(
     process.cwd(),
-    process.env.GITHUB_ACTIONS === "true" && process.env.GROUP === "quality",
+    process.env.GITHUB_ACTIONS === "true" &&
+      ["quality", "frontend"].includes(process.env.GROUP),
+    process.env.KEEL_CI_QUALITY_PART,
   );
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
