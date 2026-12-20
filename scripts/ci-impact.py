@@ -19,13 +19,14 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v27"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {
     "api": {"pdf", "deadlines", "upgrades"},
     "application": {"pdf", "deadlines"},
     "documents": {"deadlines"},
+    "documents-only": {"deadlines", "upgrades"},
     "watchdog": {"pdf"},
 }
 NO_DEPLOY = {"docs", "tests", "browser-tests"}
@@ -37,17 +38,21 @@ BACKEND = API | DATABASE | DOMAIN
 DOCUMENTS = set(OWNERS["pdfDocuments"])
 DEADLINES = set(OWNERS["pdfDeadlines"])
 PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
-PDF_PARTITION = "15aa3662ded18c6f22585218c98921cc2187a04aa47c4fbd1c74c61c23d3663d"
+# The populated fixture digest covers the entire test-support tree, including
+# non-SQL files. Do not move those inputs into the upgrade-independent set.
+UPGRADE_INDEPENDENT = API | {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")}
+UPGRADE_PARTITION = "3bfbfcb1d1a82541419b6edae85d46ca478c71514a410c43927105047c9c63ba"
+PDF_PARTITION = "1556a53b9ffc2a1647793401110dfbb1a8fc2d75b4821d6367277689a71bd1ac"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "e45d69d93aab13a87b9dedc9ffb80fa49d052da5c72105d7e31091ef8dd53833"
-SERVER_PARTITION = "e68d2a170a17a325238f135c02ca14aca5f0fd5dcdb7fc0583342ced295028df"
+APP_PARTITION = "3d13d7fb3e77bec713ef45f6f8c6729f446ff471dd83d0c6b7ab38724284a437"
+SERVER_PARTITION = "eaa74d46db613aba2feaed247951db131e48b8dc5a69a12698bbcafcc71263fe"
 FEATURE_PARTITIONS = [
-    "73ae77b103071442df79f403d9866f6f101d2bb2f236c9858925bd72bd8b209d",
-    "742e69cba05069021f72685ceecfc534af9bba41493e4faa17f083f1ed92fc91",
-    "b44841e067e277584cb944dc7cf682d34fd1a255bc71a86bd2582db30feef576",
+    "1c27cd79bfc9bc347104cda7cf8c6da4c9c5aad90091c1d3959cda495d8bf160",
+    "e5096e83f2495caee42cb5497e69aa88581b772808abdba39fc1b33b0cd23866",
+    "2dffde89747820e4bb91272047287a1e216469e85e454e5ddc6a19ff973754e4",
 ]
 MAX_SCOPED_BASES = 4
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
@@ -77,7 +82,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "d673f8b3765f3085c1e10313e8474e021337c0b7813e1e4562bded9b1d169df6"
+PARTITION = "3de66dd33c44de97b56877c3ec0c0a6331657755d2e2948ad2b853ac36aded75"
 
 
 def require(condition, reason):
@@ -87,6 +92,20 @@ def require(condition, reason):
 
 def digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+# Reviewed together from a clean CLI replay. A full gate always rebuilds the
+# reference and must confirm this pair while its inputs match. A scoped path
+# can use it only with unchanged inputs and a verified full main ancestor.
+SEED_INPUT = "09486c029f226ff52499e85a309b88c4c179fd88dae62da38b4536a163efd92c"
+SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
+
+
+def seed_reference():
+    native = runpy.run_path(str(SCRIPTS / "pilot_native.py"))
+    if native["browser_seed_input_digest"]() == SEED_INPUT:
+        return SEED_DATABASE
+    return None
 
 
 def git(*args):
@@ -132,7 +151,8 @@ def partition(revision, owners=frozenset()):
     return digest([entry for entry in tree if entry and
                    entry.split("\t", 1)[1] not in owners and
                    not (owners and DRAFT["TEST_PATH"].fullmatch(entry.split("\t", 1)[1]) and
-                        (owners != API or not entry.split("\t", 1)[1].startswith(MIGRATION_INPUTS))) and
+                        (owners not in (API, UPGRADE_INDEPENDENT)
+                         or not entry.split("\t", 1)[1].startswith(MIGRATION_INPUTS))) and
                    not entry.split("\t", 1)[1].startswith((*WEB_ROOTS, "e2e/", "docs/")) and
                    entry.split("\t", 1)[1] not in (REGISTRY, "scripts/ci-impact.py", "scripts/journey-spec.test.ts")])
 
@@ -140,7 +160,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "bf13dcd25bf8fb5cfa6b56c2ece68ac3e54b8cf7a1b321b1d112d95245ae5e92"
+CATALOGUE_PARTITION = "b69110f58f504b33a405fcd14b87d63949e73422ae3b211533f9944ee6930c46"
 
 
 def catalogue_partition(revision):
@@ -221,13 +241,20 @@ def scope_specs(plan):
 
 
 # The migration source digest also reads tests under these trees.
-MIGRATION_INPUTS = ("packages/database/src/", "packages/domain/src/", "packages/connectors/src/")
+MIGRATION_INPUTS = ("packages/database/src/", "packages/domain/src/", "packages/connectors/src/",
+                    "scripts/test-support/")
+
+
+def needs_upgrades(paths, revision, *, pdf=False):
+    owners, expected = (UPGRADE_INDEPENDENT, UPGRADE_PARTITION) if pdf else (API, SERVER_PARTITION)
+    return (any(p.startswith(MIGRATION_INPUTS) for p in paths) or
+            partition(revision, owners) != expected)
 
 
 def backend_profile(paths, revision):
     # Check paths as well as the tree pin. Local plans use the merge base's
     # tree while a worktree edit may already touch a migration input.
-    if not any(p.startswith(MIGRATION_INPUTS) for p in paths) and partition(revision, API) == SERVER_PARTITION:
+    if not needs_upgrades(paths, revision):
         return "api"
     require(partition(revision, BACKEND) == APP_PARTITION, "server dependency review has changed")
     return "application"
@@ -260,7 +287,7 @@ def classify(changes, base, revision):
         files = checked_inventory(base, revision, paths)
         require(tests <= files, "unregistered mixed unit suite")
         if reviewed:
-            # These profiles keep every non-PDF group. Pin all shared inputs,
+            # Pin all shared inputs independently of the upgrade decision,
             # including the probe, engine, supervisor and verification harness.
             require(partition(revision, BACKEND | PDF_REVIEWED) == PDF_PARTITION,
                     "PDF dependency review has changed")
@@ -268,11 +295,12 @@ def classify(changes, base, revision):
                     "unregistered PDF tests")
             require(not (reviewed & DOCUMENTS and reviewed & DEADLINES),
                     "both PDF hosts required")
-            if reviewed & DOCUMENTS:
-                return "documents", []
             if reviewed & DEADLINES:
                 return "watchdog", []
-            return "application", []
+            upgrade = needs_upgrades(paths, revision, pdf=True)
+            if reviewed & DOCUMENTS:
+                return ("documents" if upgrade else "documents-only"), []
+            return ("application" if upgrade else "api"), []
         return backend_profile(paths, revision), []
     if partition(revision) != PARTITION:
         # A previously reviewed server change can introduce new consumers of
@@ -343,7 +371,7 @@ def api(path):
     return json.loads(result.stdout)
 
 
-def verified_base(base):
+def verified_base(base, *, require_cli=False):
     # Walk first parents only. A green scoped run is usable only with its
     # exact diff, successful delivery decision and a complete deployed anchor.
     immediate = None
@@ -369,6 +397,13 @@ def verified_base(base):
         steps = {s["name"] for s in native["steps"] if s["conclusion"] == "success"}
         if "Validate and publish the complete receipt" in steps:
             require(deploy == "success", "full base was not deployed")
+            if require_cli:
+                # A single-host fallback cannot certify the reference used by
+                # the distributed gate. Require the actual full CLI owner.
+                replay = by_name["Exact merged commit / Tooling and canonical migration replay"]
+                require(replay["conclusion"] == "success" and any(
+                    s["name"] == "Execute the pinned native group" and s["conclusion"] == "success"
+                    for s in replay["steps"]), "no successful CLI replay in the anchor")
             return immediate
         require(depth < MAX_SCOPED_BASES and "Require the matching receipt before deciding delivery" in steps,
                 "no complete deployed anchor")
@@ -385,9 +420,11 @@ def verified_base(base):
 def select(env, *, schedule=False):
     try:
         plan = context(env)
+        if plan["profile"] in DISTRIBUTED:
+            require(seed_reference(), "missing reviewed CLI seed")
         if schedule and plan["profile"] not in DISTRIBUTED:
             return plan["profile"], ""
-        baseline = verified_base(plan["base"])
+        baseline = verified_base(plan["base"], require_cli=plan["profile"] not in ("docs", "tests"))
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError,
             RecursionError, subprocess.SubprocessError):
         return "full", ""
@@ -427,6 +464,15 @@ def validate(evidence, plan, baseline):
 
 def command(*args, timeout=300):
     subprocess.run(args, cwd=ROOT, check=True, timeout=timeout)
+
+
+def scoped_seed():
+    # A stale input pin falls back to the real CLI. A computed mismatch fails
+    # the check rather than silently replacing a bad fast fixture.
+    native = runpy.run_path(str(SCRIPTS / "pilot_native.py"))
+    native["prepare_artifacts"]()
+    with native["native_lease"]("playwright"):
+        native["prepare_browser_seed"](reference=seed_reference())
 
 
 def scoped_browsers(paths):
@@ -472,7 +518,7 @@ def verify_browser_edits(paths, registry, *, canonical, catalogue=False):
     with ThreadPoolExecutor(max_workers=2) as pool:
         seed = None
         if any(lane.startswith("stateful-") for lane in selection):
-            seed = pool.submit(command, sys.executable, "-I", "scripts/pilot_native.py", "migration-seed")
+            seed = pool.submit(command, sys.executable, "-I", "scripts/ci-impact.py", "scoped-seed")
         if catalogue:
             command("make", "lint-typecheck", timeout=600)
         elif sources:
@@ -541,7 +587,7 @@ def execute(plan, *, canonical=True):
         require(sorted(observed) == sorted(expected), "incomplete web unit inventory")
         source.result()
     with ThreadPoolExecutor(max_workers=1) as pool:
-        seed = pool.submit(command, sys.executable, "-I", "scripts/pilot_native.py", "migration-seed")
+        seed = pool.submit(command, sys.executable, "-I", "scripts/ci-impact.py", "scoped-seed")
         command("make", "build")
         seed.result()
     command(sys.executable, "-I", "scripts/pilot_native.py", "browser-fixture")
@@ -550,13 +596,16 @@ def execute(plan, *, canonical=True):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("partition", "select", "run", "check", "browsers"))
+    parser.add_argument("mode", choices=("partition", "select", "run", "check", "browsers", "scoped-seed"))
     parser.add_argument("paths", nargs="*")
     args = parser.parse_args()
     if args.mode == "browsers":
         scoped_browsers(args.paths)
         return
     require(not args.paths, "unexpected path arguments")
+    if args.mode == "scoped-seed":
+        scoped_seed()
+        return
     if args.mode == "partition":
         profile, baseline = select(os.environ, schedule=True)
         parallel = profile == "full" or profile in DISTRIBUTED

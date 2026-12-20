@@ -107,17 +107,17 @@ async function costDatabaseBootstrap(sources: readonly Buffer[]) {
   };
 }
 
-function allocateCostDirectory(
+export function allocateCostDirectory(
   sharedMemoryParent?: string,
-  checkProviderDayHeadroom = false,
+  reserveSlots = 0,
 ) {
   if (sharedMemoryParent && process.platform === "linux") {
     try {
       const owner = lstatSync(sharedMemoryParent);
       const volume = statfsSync(sharedMemoryParent);
-      // The manual fixture stayed below 85 MiB in the Linux trial. At admission,
-      // allow another 128 MiB for an overlapping provider day.
-      const extraHeadroom = checkProviderDayHeadroom ? 128 * 1024 ** 2 : 0;
+      // Keep 128 MiB per concurrent disposable fixture in addition to the
+      // process floor. Admission happens before workerd starts, never on retry.
+      const extraHeadroom = reserveSlots * 128 * 1024 ** 2;
       if (
         owner.isDirectory() &&
         owner.uid === process.getuid!() &&
@@ -154,9 +154,12 @@ async function createCostRuntime(
 ) {
   const { directory, storage } = allocateCostDirectory(
     options.resourcePersistencePath === undefined
-      ? options.sharedMemoryParent
+      ? (options.sharedMemoryParent ??
+          (process.env.CI === "true"
+            ? process.env.KEEL_PROVIDER_DAY_SCRATCH
+            : undefined))
       : undefined,
-    options.checkProviderDayHeadroom,
+    options.sharedMemoryParent ? (options.checkProviderDayHeadroom ? 1 : 0) : 5,
   );
   const resourcePersistencePath = options.resourcePersistencePath ?? directory;
   const persist = join(resourcePersistencePath, "d1");

@@ -242,14 +242,20 @@ def apt_sources(*, docker, prepare=True):
             "-o", "APT::Get::List-Cleanup=false")
 
 
+# Recover idle connections inside the single 120s package transaction.
+# Never retry the service, reuse a failed refresh, or relax signature checks.
+TRANSPORT_OPTIONS = (
+    "-o", "Acquire::http::Timeout=10", "-o", "Acquire::https::Timeout=10",
+    "-o", "Acquire::Retries=2",
+)
 # Headless runners need the signed package and security indexes. Desktop
 # AppStream metadata and command-not-found suggestions serve no apt install.
 UPDATE_OPTIONS = (
-    "-qq", "-o", "Acquire::Languages=none", "-o", "APT::Update::Error-Mode=any",
+    *TRANSPORT_OPTIONS, "-qq", "-o", "Acquire::Languages=none", "-o", "APT::Update::Error-Mode=any",
     "-o", "Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false",
     "-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
 )
-INSTALL_OPTIONS = ("-y", "--no-install-recommends")
+INSTALL_OPTIONS = (*TRANSPORT_OPTIONS, "-y", "--no-install-recommends")
 
 
 def package_plan(rootless, *, browser, prepare):
@@ -277,19 +283,37 @@ def start_package_index(*, rootless=False, browser=True):
     _, extras, sources, packages, unit = package_plan(rootless, browser=browser, prepare=True)
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
     install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *packages)
-    command = ("/bin/sh", "-ec", shlex.join(command) + " && exec " + shlex.join(install))
+    command = ("/bin/sh", "-ec", "echo keel-apt-update >&2 && " + shlex.join(command)
+               + " && echo keel-apt-install >&2 && exec " + shlex.join(install))
     run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={unit}",
         "--property=Type=oneshot", "--property=RemainAfterExit=yes", "--property=TimeoutStartSec=120",
         *command)
     return extras
 
 
+def last_package_phase(unit):
+    # Never print package logs or let missing diagnostics mask a setup failure.
+    try:
+        result = subprocess.run(
+            ["sudo", "-n", "journalctl", "--quiet", "--no-pager", "--boot", "--unit", unit,
+             "--output=cat", "--grep=^keel-apt-(update|install)$", "--lines=1"],
+            capture_output=True, check=True, timeout=5)
+        return {b"keel-apt-update": "update", b"keel-apt-install": "install"}.get(
+            result.stdout.strip(), "unknown")
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
 def require_package_index(unit):
     # After orders the check behind a pending refresh without starting it
     # again. Only a successful oneshot remains active. Missing, failing and
     # timed-out jobs all fail closed, even if apt has old lists on disk.
-    run("sudo", "systemd-run", "--quiet", "--wait", "--collect", f"--property=After={unit}",
-        "/usr/bin/systemctl", "is-active", "--quiet", unit)
+    try:
+        run("sudo", "systemd-run", "--quiet", "--wait", "--collect", f"--property=After={unit}",
+            "/usr/bin/systemctl", "is-active", "--quiet", unit)
+    except subprocess.CalledProcessError:
+        print(f"Signed package service failed. Last phase was {last_package_phase(unit)}.", flush=True)
+        raise
     run("sudo", "systemctl", "stop", unit)
 
 
@@ -319,6 +343,16 @@ def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, ea
         tools.result()
     if browser:
         run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run")
+
+
+def finish_unit_browser():
+    # The strict Vitest preflight uses no browser. The first consumer is
+    # Python's live mock-API guard. Join the original signed transaction here.
+    require_hosted_vm(os.environ, platform.system(), platform.machine(),
+                      platform.freedesktop_os_release(), os.getuid())
+    install_system_packages(rootless=False, browser=True, early_index=True)
+    run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run")
+    assert_rootful_docker_disabled()
 
 
 ROOTFUL_SERVICES = ("docker.service", "docker.socket", "containerd.service")
@@ -432,6 +466,9 @@ def browser_build(group):
     assert_rootful_docker_disabled()
 
 
+SCOPED_BROWSERS = ("web", "catalogue", "browser-tests", "feature")
+
+
 def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
@@ -452,7 +489,8 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     if start_index:
         group = os.environ.get("GROUP")
         rootless = group in ("pdf", "deadlines")
-        if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked"):
+        if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked",
+                                           *SCOPED_BROWSERS):
             raise ValueError("Unexpected host for package refresh")
         if not rootless:
             disable_rootful_docker()
@@ -464,7 +502,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     if tests_only:
         plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
         group = os.environ.get("GROUP")
-        browser_hosts = (*plan["BROWSER_GROUPS"], "web", "catalogue", "browser-tests", "feature")
+        browser_hosts = (*plan["BROWSER_GROUPS"], *SCOPED_BROWSERS)
         if group not in (*plan["UNIT_GROUPS"], *browser_hosts, "quality"):
             raise ValueError("unexpected test host")
         if parallel and group in plan["BROWSER_GROUPS"]:
@@ -474,12 +512,13 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
         early_browser = parallel and (group in browser_hosts or group == "units")
         if not early_browser:
             disable_rootful_docker()
-        bootstrap_dependencies(
-            # Tooling discovers the full Playwright inventory with --list.
-            # Only the Python guard on the units host launches a browser.
-            browser=group in browser_hosts or group == "units",
-            early_index=early_browser,
-            shell_only=group in ("units", "mocked", "positions", "browsers", "sources", "catalogue"))
+        if parallel and group == "units":
+            run("make", "bootstrap-shell-ci")
+        else:
+            bootstrap_dependencies(
+                browser=group in browser_hosts or group == "units",
+                early_index=early_browser,
+                shell_only=group in ("units", "mocked", "positions", "browsers", "sources", "catalogue"))
         if early_browser:
             assert_rootful_docker_disabled()
         if group in plan["UNIT_GROUPS"]:

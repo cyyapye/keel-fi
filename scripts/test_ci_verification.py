@@ -311,7 +311,8 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
 
         # A failed background refresh may have left old indexes on disk.
         # Installation must neither consume them nor start a second refresh.
-        with patch.object(setup, "run") as install:
+        with (patch.object(setup, "run") as install,
+              patch.object(setup.subprocess, "run", side_effect=subprocess.TimeoutExpired("journalctl", 5))):
             def reject_index(*args):
                 if args[:2] == ("sudo", "systemd-run") and "--wait" in args:
                     raise subprocess.CalledProcessError(1, args)
@@ -324,12 +325,49 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.assertRaisesRegex(ValueError, "workspace-only"):
                 setup.bootstrap_dependencies(browser=False, early_index=True)
 
+        # The hosted integrity runner can start strict non-browser cases while
+        # apt finishes. It must join that transaction before any Python probe.
+        native = runpy.run_path(str(Path(__file__).with_name("pilot_native.py")))
+        suite = native["run_suite"]
+        for failure in ("packages", "playwright", "docker", None):
+            order = []
+            def observe(step):
+                order.append(step)
+                if step == failure:
+                    raise RuntimeError(step)
+            with (self.subTest(failure=failure),
+                  patch.dict(os.environ, GROUP="units", GITHUB_ACTIONS="true"),
+                  patch.object(setup.platform, "freedesktop_os_release", return_value=release),
+                  patch.object(setup, "require_hosted_vm"),
+                  patch.object(setup, "install_system_packages", side_effect=lambda **kw: observe("packages")) as packages,
+                  patch.object(setup, "run", side_effect=lambda *args: observe("playwright")) as playwright,
+                  patch.object(setup, "assert_rootful_docker_disabled", side_effect=lambda: observe("docker")),
+                  patch.dict(suite.__globals__, load_module=lambda name: setup,
+                             run_vitest=lambda *args: observe("strict"),
+                             native_lease=lambda name: tempfile.TemporaryDirectory(),
+                             run_suite=lambda name, **kw: observe(name))):
+                if failure:
+                    with self.assertRaisesRegex(RuntimeError, failure):
+                        suite("preflight")
+                    self.assertNotIn("python", order)
+                else:
+                    suite("preflight")
+                    self.assertEqual(order, ["strict", "packages", "playwright", "docker", "python"])
+                    packages.assert_called_once_with(rootless=False, browser=True, early_index=True)
+                    playwright.assert_called_once_with(
+                        "node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run")
+
         # Execute the actual chained command against an unprivileged stand-in.
         # A stale index must never lead to install, and install errors must
         # reach the service manager even if Node setup succeeded.
         with tempfile.TemporaryDirectory() as cwd, patch.object(setup, "run") as install:
             apt = Path(cwd) / "apt-get"
-            apt.write_text('#!/bin/sh\necho "$1"\nif [ "$1" = "$FAIL" ]; then exit 17; fi\n')
+            apt.write_text(
+                '#!/bin/sh\necho "$1"\n'
+                'for bound in Acquire::http::Timeout=10 Acquire::https::Timeout=10 Acquire::Retries=2; do\n'
+                '  case " $* " in *" -o $bound "*) ;; *) exit 19 ;; esac\n'
+                'done\n'
+                'if [ "$1" = "$FAIL" ]; then exit 17; fi\n')
             apt.chmod(0o700)
             setup.start_package_index()
             command = install.call_args.args[-1].replace("/usr/bin/apt-get", "./apt-get")
@@ -338,6 +376,11 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 probe = subprocess.run(["/bin/sh", "-ec", command], cwd=cwd, env={"FAIL": fail},
                                        text=True, capture_output=True, timeout=5)
                 self.assertEqual((probe.returncode, probe.stdout.splitlines()), (17 if fail else 0, expected))
+                marker = probe.stderr.splitlines()[-1].encode()
+                with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, marker)):
+                    self.assertEqual(setup.last_package_phase("synthetic.service"), expected[-1])
+            with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"private")):
+                self.assertEqual(setup.last_package_phase("synthetic.service"), "unknown")
 
         # A completed install changes the local extras discovery result.
         # Consume only the original transaction for this engine and host.
@@ -549,6 +592,16 @@ class ImpactTests(unittest.TestCase):
                 decode(invalid, forwarded=True)
         check = parallel["verify_window"]
         self.assertEqual(check(groups, master), 60)
+        # A scoped tooling receipt can never establish a fresh CLI replay.
+        tooling = groups["checks"]
+        fast = dict(groups, checks=dict(
+            tooling, requested_flows=[i for i in tooling["requested_flows"] if i != "migration-and-seed"],
+            results=[r for r in tooling["results"] if r["id"] != "migration-and-seed"]))
+        self.assertEqual(check(fast, master, scoped=True), 60)
+        with self.assertRaises(ValueError):
+            check(fast, master)
+        with self.assertRaises(ValueError):
+            check(groups, master, scoped=True)
         self.assertEqual(parallel["native_runner_seconds"](groups), 60 * len(groups))
         for name in ("pdf", "deadlines"):
             late = dict(groups[name], finished_at="2026-02-01T00:05:01+00:00")
@@ -636,6 +689,19 @@ class ImpactTests(unittest.TestCase):
                 connection.executescript("UPDATE d1_migrations SET applied_at = 'later';")
                 receipts["browsers"]["database"] = digest(root)
                 parallel["verify_databases"](receipts)
+                reference = digest(root)
+                scoped = {**receipts, plan["CLI_SEED"]: {}}
+                verify = parallel["verify_databases"]
+                verify(scoped, scoped=True, reference=reference)
+                # Agreement among the fast hosts cannot replace independent
+                # evidence, and neither proof can stand in for the other.
+                for packet, narrow, expected in (
+                    (scoped, True, None), (scoped, True, "0" * 64), (receipts, True, reference),
+                    (receipts, False, "0" * 64), (scoped, False, reference),
+                    ({**scoped, "positions": {"database": "0" * 64}}, True, reference),
+                ):
+                    with self.assertRaises(ValueError):
+                        verify(packet, scoped=narrow, reference=expected)
                 with self.assertRaisesRegex(ValueError, "canonical"):
                     parallel["verify_databases"]({**receipts, plan["CLI_SEED"]: {}})
                 for sql in ("UPDATE sample SET state = 'changed';",
@@ -704,6 +770,15 @@ class ImpactTests(unittest.TestCase):
             with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}]),
                   patch.object(impact, "context", return_value=dict(profile="docs", base=base))):
                 self.assertEqual(impact.select({})[0], expected)
+        for pin, status, profile in ((None, "success", "full"), ("a" * 64, "skipped", "full"),
+                                     ("a" * 64, "success", "api")):
+            replay = dict(job, name="Exact merged commit / Tooling and canonical migration replay",
+                          steps=[dict(name="Execute the pinned native group", conclusion=status)])
+            jobs = [native, deploy, replay]
+            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}]),
+                  patch.object(impact, "context", return_value=dict(profile="api", base=base)),
+                  patch.object(impact, "seed_reference", return_value=pin)):
+                self.assertEqual(impact.select({}, schedule=True)[0], profile)
         doc = "docs/engineering/ci-performance.md"
         test = "packages/domain/src/position-value.test.ts"
         original = dict(vitest=[test + " :: values"], playwright=[], exclusions=[])
@@ -773,6 +848,8 @@ class ImpactTests(unittest.TestCase):
         def fingerprint(_, owners=None):
             if owners == impact.BACKEND | impact.PDF_REVIEWED:
                 return impact.PDF_PARTITION
+            if owners == impact.UPGRADE_INDEPENDENT:
+                return impact.UPGRADE_PARTITION
             return (impact.SERVER_PARTITION if owners == impact.API else
                     impact.APP_PARTITION if owners == impact.BACKEND else impact.PARTITION)
         with (patch.object(impact, "registered", return_value=registry),
@@ -794,11 +871,15 @@ class ImpactTests(unittest.TestCase):
             watchdog = "scripts/test-support/watchdog-removal.ts"
             for path in (document, "scripts/provider-legal-document-capture.ts", "scripts/pdf-sandbox/scanner.py",
                          "scripts/legal-document-extraction.ts"):
-                self.assertEqual(classify(api, path, view), "documents")
+                self.assertEqual(classify(api, path, view), "documents-only")
+                self.assertEqual(classify(database, path), "documents")
+            self.assertEqual(classify("scripts/test-support/scanner-documents.ts"), "documents")
+            self.assertEqual(classify("scripts/test-support/watchdog-removal.ts"), "watchdog")
             self.assertEqual(classify(database, watchdog), "watchdog")
-            self.assertEqual(classify("scripts/ci-run-timing.py"), "application")
+            self.assertEqual(classify("scripts/ci-run-timing.py"), "api")
             self.assertEqual(classify("scripts/subscription-issuer.ts",
-                                      "scripts/legal-document-extraction.test.ts"), "application")
+                                      "scripts/legal-document-extraction.test.ts"), "api")
+            self.assertEqual(classify(database, "scripts/ci-run-timing.py"), "application")
             with self.assertRaises(ValueError):
                 classify(document, watchdog)
             with self.assertRaises(ValueError):
@@ -820,6 +901,7 @@ class ImpactTests(unittest.TestCase):
                 classify(watchdog)
         for profile, omitted in (("api", {"pdf", "deadlines", "upgrades"}),
                                  ("application", {"pdf", "deadlines"}),
+                                 ("documents-only", {"deadlines", "upgrades"}),
                                  ("documents", {"deadlines"}), ("watchdog", {"pdf"})):
             self.assertEqual(impact.DISTRIBUTED[profile], omitted)
             jobs = {name: dict(result="skipped", outputs={}) if name in omitted else

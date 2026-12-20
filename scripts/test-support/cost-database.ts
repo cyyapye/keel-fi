@@ -131,8 +131,9 @@ const setupResultSchema = z.discriminatedUnion("operation", [
 
 export async function createCostFixtureDatabase(
   initialOperation?: CostFixtureSetupOperation,
+  options: { resourcePersistencePath?: string } = {},
 ) {
-  const fixture = await createCostDatabase(await costFixtureWorker);
+  const fixture = await createCostDatabase(await costFixtureWorker, options);
   const setup = async (operation: CostFixtureSetupOperation) => {
     const response = await fixture.dispatchFetch(
       "https://synthetic-cost-setup.invalid",

@@ -142,12 +142,15 @@ describe("post-merge preview deployment workflow", () => {
       if (name === "native-verification.yml") {
         for (const [key, job] of Object.entries(workflow.jobs)) {
           if (key === "required") continue;
-          const pdfScope = key === "pdf" ? "documents" : "watchdog";
+          const pdfScope =
+            key === "pdf"
+              ? "inputs.application == 'documents' || inputs.application == 'documents-only'"
+              : "inputs.application == 'watchdog'";
           const condition =
             key === "pdf" || key === "deadlines"
-              ? `inputs.parallel && (inputs.application == '' || inputs.application == '${pdfScope}')`
+              ? `inputs.parallel && (inputs.application == '' || ${pdfScope})`
               : key === "upgrades"
-                ? "inputs.parallel && inputs.application != 'api'"
+                ? "inputs.parallel && inputs.application != 'api' && inputs.application != 'documents-only'"
                 : "inputs.parallel";
           expect(job, key).toMatchObject({ if: condition });
         }
@@ -192,13 +195,21 @@ describe("post-merge preview deployment workflow", () => {
             needs: ["secret-scan", "native"],
             if: "!cancelled() && (needs.secret-scan.result != 'success' || needs.secret-scan.outputs.plan == '')",
           });
-          expect(steps.slice(0, 3)).toMatchObject([
+          expect(steps.slice(0, 4)).toMatchObject([
             {
               env: {
                 SCAN_RESULT: "${{ needs.secret-scan.result }}",
                 NATIVE_RESULT: "${{ needs.native.result }}",
               },
               run: 'test "$SCAN_RESULT" = success && test "$NATIVE_RESULT" = success',
+            },
+            {
+              if: "needs.secret-scan.outputs.parallel == 'true'",
+              env: {
+                REVISION: JSON.parse(
+                  await readFile(".tugling/project.json", "utf8"),
+                ).tugling.revision,
+              },
             },
             {
               uses: "actions/checkout@v5",
