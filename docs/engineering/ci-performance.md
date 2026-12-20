@@ -188,7 +188,7 @@ repeated loopback compression. The deployed build is unchanged.
 ### Parallel hosted execution
 
 The [full gate](../../.github/workflows/README.md#full-native-execution)
-projects eleven native commands onto twelve disposable Ubuntu runners. Every
+projects eleven native commands onto seventeen disposable Ubuntu runners. Every
 unit and browser case has one owner. Browser hosts prepare only their required
 builds and synthetic databases locally to avoid sharing mutable state or reusing
 prior runs. In return for lower contention, this increases aggregate runner
@@ -361,7 +361,7 @@ portfolio snapshot to finish loading before measuring its position.
 
 The latter run spent 36 seconds after the last group finished. On parallel PRs
 the four protected consumers now verify the raw job results concurrently. Each
-requires a complete set of successful jobs and validates all twelve pinned
+requires a complete set of successful jobs and validates all selected pinned
 proofs before writing its own combined receipt. Only the complete gate retains
 the bounded upload. No earlier attempt can supply a missing job.
 

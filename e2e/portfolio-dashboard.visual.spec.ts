@@ -10,6 +10,7 @@ import type {
 
 import { investmentHoldingsViewFor } from "./investment-holdings-fixtures";
 import { routeHoldingsPage } from "./holdings-page-fixtures";
+import { expectStableCapture } from "./stable-capture";
 import { InvestmentHoldingsViewSchema } from "../packages/domain/src/investment-holdings-view";
 import { unknownInvestmentTerms } from "../packages/domain/src/investment-details";
 
@@ -616,7 +617,7 @@ test(
     const topExposureTarget = await topExposureLink.boundingBox();
     expect(topExposureTarget?.height).toBeGreaterThanOrEqual(44);
     await topExposureLink.press("Enter");
-    await expectExposureOpen(exposureIdFor("Orion Compute"));
+    const opened = await expectExposureOpen(exposureIdFor("Orion Compute"));
     const unknownCapitalSummary = page.locator(
       `[data-exposure-id="${exposureIdFor("Meridian Bio")}"] .exposure-group__summary`,
     );
@@ -625,10 +626,28 @@ test(
     await page.addStyleTag({
       content: ".topbar { visibility: hidden !important; }",
     });
-    await expect(page.locator(".investment-views")).toHaveScreenshot(
-      "portfolio-exposure-drilldown.png",
-      { animations: "disabled" },
-    );
+    // Focus lands before the disclosure panel and its indicator finish moving.
+    // Preserve the focus ring and compare the complete, settled exposure list.
+    const views = page.locator(".investment-views");
+    await expect(opened.locator(".exposure-group__positions")).toBeVisible();
+    await views.scrollIntoViewIfNeeded();
+    await expectStableCapture(views);
+    await expect
+      .poll(() =>
+        opened.evaluate((group) =>
+          group
+            .getAnimations({ subtree: true })
+            .some(
+              (animation) =>
+                animation.pending || animation.playState === "running",
+            ),
+        ),
+      )
+      .toBe(false);
+    await expect(opened.locator(".exposure-group__summary")).toBeFocused();
+    await expect(views).toHaveScreenshot("portfolio-exposure-drilldown.png", {
+      animations: "disabled",
+    });
 
     await page.goBack();
     await expectSnapshot();
