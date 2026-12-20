@@ -34,8 +34,34 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'push' && 32 || 0 }}
           ref: ${{ github.sha }}
+      - name:
+          Prove a single main commit and its parent before filtering older blobs
+        if: github.event_name == 'push'
+        id: history
+        env:
+          BASE_SHA: ${{ github.event.before }}
+          FORCED: ${{ github.event.forced }}
+        run: |
+          set -euo pipefail
+          if [[ "$FORCED" == false && "$BASE_SHA" =~ ^[0-9a-f]{40}$ &&
+                "$(git --no-replace-objects rev-list -1 --parents HEAD)" == "$GITHUB_SHA $BASE_SHA" ]]; then
+            echo 'complete=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Complete main ancestry for the scan and selector
+        if: github.event_name == 'push'
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter:
+            ${{ steps.history.outputs.complete == 'true' && 'blob:none' || '' }}
+          ref: ${{ github.sha }}
+      - name: Require complete history and exact revision
+        run: |
+          test "$(git rev-parse --is-shallow-repository)" = false
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -48,7 +74,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v20
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v21
         run: |
           set -euo pipefail
           if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&

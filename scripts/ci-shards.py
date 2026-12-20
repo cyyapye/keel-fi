@@ -8,9 +8,11 @@ MOBILE = "mobile-chromium"
 BROWSER_GROUPS = {
     "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP, "catalogue": DESKTOP},
     "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE, "catalogue": MOBILE},
-    "development": {"stateful-development": None},
+    # Each carry case imports its own position. Give each platform its own
+    # production server and D1 copy, alongside a different single writer.
+    "development": {"stateful-development": None, "stateful-carry": MOBILE},
     # Mobile source captures depend on the earlier desktop account history.
-    "sources": {"stateful-source": None, "stateful-carry": None},
+    "sources": {"stateful-source": None, "stateful-carry": DESKTOP},
     "mocked": {"mocked": None, "mocked-development": None},
 }
 FAST_SEED = ("browsers", "positions", "sources", "development")

@@ -724,6 +724,16 @@ test("Journeys component references resolve to real examples and recover safely"
   ).toBeVisible();
 });
 
+async function tabToLink(page: Page, link: Locator) {
+  await expect(link).toBeVisible();
+  for (let i = 0; i < 50; i++) {
+    if (await link.evaluate((element) => element === document.activeElement))
+      break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(link).toBeFocused();
+}
+
 test("Journeys company position uses an accessible chevron", async ({
   page,
 }) => {
@@ -738,12 +748,7 @@ test("Journeys company position uses an accessible chevron", async ({
   const target = await link.boundingBox();
   expect(target!.width).toBeGreaterThanOrEqual(44);
   expect(target!.height).toBeGreaterThanOrEqual(44);
-  for (let i = 0; i < 50; i++) {
-    if (await link.evaluate((element) => element === document.activeElement))
-      break;
-    await page.keyboard.press("Tab");
-  }
-  await expect(link).toBeFocused();
+  await tabToLink(page, link);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#journeys\/position/);
   await expect(
@@ -1782,11 +1787,13 @@ test("equivalent single-destination rows retain native links and context-only ex
       const box = (await row.boundingBox())!;
       await page.mouse.click(box.x + box.width * x!, box.y + box.height * y!);
       await expect(page).toHaveURL(new RegExp(`#journeys/${item.target}$`));
+      // Hash navigation finishes before React replaces the previous row.
+      // Never target an outgoing link on the next visit.
+      await expect(row).toHaveCount(0);
     }
     await page.goto(url);
     const link = page.locator(item.selector).getByRole("link");
-    await link.focus();
-    await expect(link).toBeFocused();
+    await tabToLink(page, link);
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`#journeys/${item.target}$`));
   }

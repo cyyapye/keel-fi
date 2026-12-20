@@ -106,10 +106,10 @@ bootstrap-workspace-ci:
 # Python API-guard probes and PDF capture use the default headless shell.
 # Provider browser restarts in the full UI inventory also need headed Chrome.
 bootstrap-shell-ci: bootstrap-workspace-ci
-	$(PNPM) exec playwright install --only-shell chromium
+	node node_modules/@playwright/test/cli.js install --only-shell chromium
 
 bootstrap-ci: bootstrap-workspace-ci
-	$(PNPM) exec playwright install chromium
+	node node_modules/@playwright/test/cli.js install chromium
 
 .PHONY: bootstrap-cloud verify-cloud
 # The managed Cloud workspace retains these tool directories between setup and task shells.
