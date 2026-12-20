@@ -45,9 +45,9 @@ FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]}
 APP_PARTITION = "e45d69d93aab13a87b9dedc9ffb80fa49d052da5c72105d7e31091ef8dd53833"
 SERVER_PARTITION = "e68d2a170a17a325238f135c02ca14aca5f0fd5dcdb7fc0583342ced295028df"
 FEATURE_PARTITIONS = [
-    "4c060a1331240338d308ad9333882d35b72263725fdcb69a34c600789f549fea",
-    "2e8b54e332f1ce20116cf87d83dda09cebcfc79f9adf84baa2b8638996e153f6",
-    "06d944d91b794072723c7fcaac252adb741217dc4b0568b432ee9e16aeec4309",
+    "73ae77b103071442df79f403d9866f6f101d2bb2f236c9858925bd72bd8b209d",
+    "742e69cba05069021f72685ceecfc534af9bba41493e4faa17f083f1ed92fc91",
+    "b44841e067e277584cb944dc7cf682d34fd1a255bc71a86bd2582db30feef576",
 ]
 MAX_SCOPED_BASES = 4
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
@@ -140,7 +140,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "7f6a8019074b343c4c1723a05d0fe9dfd7437b79103efb901a5f489231680829"
+CATALOGUE_PARTITION = "bf13dcd25bf8fb5cfa6b56c2ece68ac3e54b8cf7a1b321b1d112d95245ae5e92"
 
 
 def catalogue_partition(revision):
