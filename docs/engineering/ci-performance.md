@@ -48,13 +48,16 @@ discard the old debugger endpoint and attach to the new browser's socket.
 Populated migration proofs use up to two independent D1 instances at once. Each
 case starts with its own copy of an empty schema and loads its own OLD data.
 Complete the smaller history before testing growth on the larger one. The
-independent baseline and historical regression cases can run both sizes
-concurrently. Within one history, expected tables identical to those from
-frontier 0092 share immutable data and prepared insert text. The key covers the
-full serialized table. Reject unresolved references, recursive references and
-oversized reconstructed fixtures. Every case still measures its own D1 work. The
-empty Wrangler replay is independent.
+historical regression can run both sizes concurrently. The independent
+applied-schema baseline runs at 24 captures. Within one history, expected tables
+identical to those from frontier 0092 share immutable data and prepared insert
+text. The key covers the full serialized table. Reject unresolved references,
+recursive references and oversized reconstructed fixtures. Every case still
+measures its own D1 work. The empty Wrangler replay is independent.
 
+The preview asset test bundles the real catalogue in the single-worker
+preflight, away from the Wrangler replay and workspace compilers. Its
+five-second deadline covers bundling, the guide index and every reference check.
 The tooling and workspace unit hosts use a fresh Vitest thread per file after
 any strict preflight. Workspace tests use the SQLite snapshot and skip preparing
 the unused workerd database. An unexpected D1 cost consumer receives an unsealed

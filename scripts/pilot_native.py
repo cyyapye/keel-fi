@@ -45,6 +45,9 @@ STRICT_VITEST_FILES = (
     "packages/database/src/price-proxies.test.ts",
     "scripts/public-company-worker-runtime.test.ts",
     "packages/database/src/provider-portfolio-agent.test.ts",
+    # The real catalogue bundle has a five-second deadline. Keep its TS
+    # graph walk and esbuild off the host running Wrangler and builds.
+    "scripts/ui-guide.test.ts",
 )
 
 
