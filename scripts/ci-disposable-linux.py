@@ -432,6 +432,9 @@ def browser_build(group):
     assert_rootful_docker_disabled()
 
 
+SCOPED_BROWSERS = ("web", "catalogue", "browser-tests", "feature")
+
+
 def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
@@ -452,7 +455,8 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     if start_index:
         group = os.environ.get("GROUP")
         rootless = group in ("pdf", "deadlines")
-        if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked"):
+        if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked",
+                                           *SCOPED_BROWSERS):
             raise ValueError("Unexpected host for package refresh")
         if not rootless:
             disable_rootful_docker()
@@ -464,7 +468,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     if tests_only:
         plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
         group = os.environ.get("GROUP")
-        browser_hosts = (*plan["BROWSER_GROUPS"], "web", "catalogue", "browser-tests", "feature")
+        browser_hosts = (*plan["BROWSER_GROUPS"], *SCOPED_BROWSERS)
         if group not in (*plan["UNIT_GROUPS"], *browser_hosts, "quality"):
             raise ValueError("unexpected test host")
         if parallel and group in plan["BROWSER_GROUPS"]:

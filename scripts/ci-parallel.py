@@ -54,15 +54,26 @@ def config_path(group):
     return Path(f".tugling/ci/{group}.json")
 
 
-def projection(config, mapping, group):
+def config_owner(group, scoped):
+    return "checks-scoped" if group == SHARDS["CLI_SEED"] and scoped else group
+
+
+def assigned_flows(group, scoped):
+    if group == SHARDS["CLI_SEED"] and scoped:
+        return tuple(f for f in GROUPS[group] if f != "migration-and-seed")
+    return GROUPS[group]
+
+
+def projection(config, mapping, group, *, scoped=False):
     master = config["project"]["verification"]
-    path = f".tugling/ci/{group}-flows.json"
+    owner = config_owner(group, scoped)
+    path = f".tugling/ci/{owner}-flows.json"
     project = dict(config["project"], verification=path)
     if group in ("pdf", "deadlines"):
         # Pinned coordinator terminates the flow process groups before the
         # Actions step and runner deadlines. Rechecked on every consumer.
         project["verification_budget_seconds"] = PDF_GROUP_LIMIT
-    ids = GROUPS[group]
+    ids = assigned_flows(group, scoped)
     flows = []
     for flow in mapping["flows"]:
         name = flow["id"]
@@ -148,9 +159,10 @@ def projection(config, mapping, group):
                 data["description"] = "Exercise caller death, scanner, extraction and kernel boundaries."
         flows.append(data)
     require([f["id"] for f in flows] == list(ids), "missing or reordered native flow")
-    rule = dict(id=group, description="Run every assigned native flow for the complete gate.",
+    rule = dict(id=owner, description=("Build and verify tooling against an anchored migration reference."
+                                     if scoped else "Run every assigned native flow for the complete gate."),
                 sources=[master], flows=list(ids))
-    return {config_path(group): dict(config, project=project),
+    return {config_path(owner): dict(config, project=project),
             Path(path): dict(schema_version=1, flows=flows, requirements=[rule], execution=mapping["execution"])}
 
 
@@ -168,8 +180,9 @@ def check_maps(sync=False):
                                          len(BROWSER_GROUPS) - 1 if name in BROWSER_SETUP else
                                          2 if name == "pdf-isolation" else 1)
                 for name in expected), "incomplete native partition")
-    for group in GROUPS:
-        for path, data in projection(config, mapping, group).items():
+    plans = [(group, False) for group in GROUPS] + [(SHARDS["CLI_SEED"], True)]
+    for group, scoped in plans:
+        for path, data in projection(config, mapping, group, scoped=scoped).items():
             actual = ROOT / path
             if sync:
                 actual.parent.mkdir(exist_ok=True)
@@ -222,14 +235,15 @@ def check_group(validate, source, group, evidence, directory=None):
             and proof["evidence"] == evidence, "invalid required group receipt")
 
 
-def check_groups(validate, source, groups):
+def check_groups(validate, source, groups, *, scoped=False):
     # Join every checker before removing its private input, including on failure.
     parent = (ROOT / TRANSPORT["RECEIPT"]).parent
     require(parent.resolve() == parent, "unsafe receipt directory")
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(dir=parent, prefix="checks-") as directory:
         with ThreadPoolExecutor(max_workers=3) as pool:
-            pending = [pool.submit(check_group, validate, source, g, groups[g], Path(directory)) for g in groups]
+            pending = [pool.submit(check_group, validate, source, config_owner(g, scoped),
+                                   groups[g], Path(directory)) for g in groups]
             for task in pending:
                 task.result()
 
@@ -240,7 +254,7 @@ def native_runner_seconds(groups):
                for e in groups.values())
 
 
-def verify_window(groups, master, *, omitted=frozenset()):
+def verify_window(groups, master, *, omitted=frozenset(), scoped=False):
     require(set(groups) == set(GROUPS) - omitted, "missing required group")
     limits = {f["id"]: f["timeout_seconds"] for f in master["verification"]["flows"]}
     for name, evidence in groups.items():
@@ -248,8 +262,9 @@ def verify_window(groups, master, *, omitted=frozenset()):
             duration = (datetime.fromisoformat(evidence["finished_at"]) -
                         datetime.fromisoformat(evidence["started_at"])).total_seconds()
             require(0 < duration <= PDF_GROUP_LIMIT, "PDF group deadline exceeded")
-        require(evidence["requested_flows"] == list(GROUPS[name])
-                and [row["id"] for row in evidence["results"]] == list(GROUPS[name])
+        expected = list(assigned_flows(name, scoped))
+        require(evidence["requested_flows"] == expected
+                and [row["id"] for row in evidence["results"]] == expected
                 and all(row["duration_seconds"] <= limits[row["id"]] for row in evidence["results"]),
                 "wrong flow membership or command deadline exceeded")
     # Include skew between VMs in the original browser wall-clock budget.
@@ -269,29 +284,37 @@ def verify_window(groups, master, *, omitted=frozenset()):
     return elapsed
 
 
-def verify_databases(receipts):
+def verify_databases(receipts, *, scoped=False, reference=None):
     canonical = SHARDS["CLI_SEED"]
     seeds = {canonical, *SHARDS["FAST_SEED"]}
     require(canonical == "checks" and set(SHARDS["FAST_SEED"]) == set(BROWSER_GROUPS) - {"mocked"} and seeds == {
         group for group, flows in GROUPS.items() if "migration-and-seed" in flows
     }, "missing canonical migration owner")
-    reference = receipts[canonical].get("database")
+    if scoped:
+        require("database" not in receipts[canonical], "unexpected CLI result in scoped verification")
+        seeds.remove(canonical)
+    else:
+        actual = receipts[canonical].get("database")
+        require(reference is None or actual == reference, "canonical CLI reference changed")
+        reference = actual
     require(isinstance(reference, str) and re.fullmatch(r"[0-9a-f]{64}", reference)
             and all(receipts[group].get("database") == reference for group in seeds),
             "browser databases disagree with the canonical CLI replay")
 
 
 def run(group, helper, source, validate):
+    scoped = bool(os.environ.get("APPLICATION"))
+    owner = config_owner(group, scoped)
     local = ROOT / ".tugling/local"
     local.mkdir(parents=True, exist_ok=True)
     require(local.resolve() == local, "invalid output directory")
     report = local / "pilot-required.json"
     with report.open("x") as output:
-        subprocess.run(command(helper, source, group), cwd=ROOT, check=True, stdout=output)
+        subprocess.run(command(helper, source, owner), cwd=ROOT, check=True, stdout=output)
     evidence = json.loads(report.read_bytes())["flow_verification"]["evidence"]
-    check_group(validate, source, group, evidence)
+    check_group(validate, source, owner, evidence)
     receipt = {"evidence": evidence}
-    if "migration-and-seed" in GROUPS[group]:
+    if "migration-and-seed" in assigned_flows(group, scoped):
         receipt["database"] = (local / "pilot/browser-db.sha256").read_text()
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         print("receipt=" + TRANSPORT["encode_receipt"](receipt), file=output)
@@ -352,9 +375,12 @@ def main():
         require(receipt.startswith(PREFIX), "wrong receipt kind")
         receipts = TRANSPORT["decode_receipt"](receipt[len(PREFIX):])
     groups = {name: data["evidence"] for name, data in receipts.items()}
-    verify_databases(receipts)
-    check_groups(validate, source, groups)
-    elapsed = verify_window(groups, master, omitted=omitted)
+    reference = runpy.run_path(str(ROOT / "scripts/ci-impact.py"))["seed_reference"]()
+    verify_databases(receipts, scoped=bool(scope), reference=reference)
+    check_groups(validate, source, groups, scoped=bool(scope))
+    elapsed = verify_window(groups, master, omitted=omitted, scoped=bool(scope))
+    if scope:
+        scope["seed_reference"] = reference
     if publishing:
         packet = dict(scope=scope, receipts=receipts) if scope else receipts
         prefix = "application-v1." if scope else PREFIX

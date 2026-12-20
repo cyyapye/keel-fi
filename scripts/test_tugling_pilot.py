@@ -903,6 +903,17 @@ class NativeAccountingTests(unittest.TestCase):
                     native.prepare_browser_seed()
                 self.assertFalse(prepared_seed.exists())
                 self.assertFalse(prepared_seal.exists())
+                # Even a successful fast replay and readback cannot admit a
+                # fixture that differs from the independently reviewed CLI.
+                run.side_effect = export_base
+                with patch.object(native, "browser_database_digest", return_value="b" * 64):
+                    with self.assertRaisesRegex(ValueError, "CLI reference"):
+                        native.prepare_browser_seed(reference="a" * 64)
+                    self.assertFalse(prepared_seed.exists())
+                    self.assertFalse(prepared_seal.exists())
+                    native.prepare_browser_seed(reference="b" * 64)
+                    native.validate_browser_seed_seal()
+                    native.remove_browser_seed()
                 run.side_effect = None
                 run.reset_mock()
 
@@ -1548,8 +1559,8 @@ assert [(name, state) for name, state, _ in rows] == [
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v26", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v26", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

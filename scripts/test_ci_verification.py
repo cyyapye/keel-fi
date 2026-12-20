@@ -549,6 +549,16 @@ class ImpactTests(unittest.TestCase):
                 decode(invalid, forwarded=True)
         check = parallel["verify_window"]
         self.assertEqual(check(groups, master), 60)
+        # A scoped tooling receipt can never establish a fresh CLI replay.
+        tooling = groups["checks"]
+        fast = dict(groups, checks=dict(
+            tooling, requested_flows=[i for i in tooling["requested_flows"] if i != "migration-and-seed"],
+            results=[r for r in tooling["results"] if r["id"] != "migration-and-seed"]))
+        self.assertEqual(check(fast, master, scoped=True), 60)
+        with self.assertRaises(ValueError):
+            check(fast, master)
+        with self.assertRaises(ValueError):
+            check(groups, master, scoped=True)
         self.assertEqual(parallel["native_runner_seconds"](groups), 60 * len(groups))
         for name in ("pdf", "deadlines"):
             late = dict(groups[name], finished_at="2026-02-01T00:05:01+00:00")
@@ -636,6 +646,19 @@ class ImpactTests(unittest.TestCase):
                 connection.executescript("UPDATE d1_migrations SET applied_at = 'later';")
                 receipts["browsers"]["database"] = digest(root)
                 parallel["verify_databases"](receipts)
+                reference = digest(root)
+                scoped = {**receipts, plan["CLI_SEED"]: {}}
+                verify = parallel["verify_databases"]
+                verify(scoped, scoped=True, reference=reference)
+                # Agreement among the fast hosts cannot replace independent
+                # evidence, and neither proof can stand in for the other.
+                for packet, narrow, expected in (
+                    (scoped, True, None), (scoped, True, "0" * 64), (receipts, True, reference),
+                    (receipts, False, "0" * 64), (scoped, False, reference),
+                    ({**scoped, "positions": {"database": "0" * 64}}, True, reference),
+                ):
+                    with self.assertRaises(ValueError):
+                        verify(packet, scoped=narrow, reference=expected)
                 with self.assertRaisesRegex(ValueError, "canonical"):
                     parallel["verify_databases"]({**receipts, plan["CLI_SEED"]: {}})
                 for sql in ("UPDATE sample SET state = 'changed';",
@@ -704,6 +727,15 @@ class ImpactTests(unittest.TestCase):
             with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}]),
                   patch.object(impact, "context", return_value=dict(profile="docs", base=base))):
                 self.assertEqual(impact.select({})[0], expected)
+        for pin, status, profile in ((None, "success", "full"), ("a" * 64, "skipped", "full"),
+                                     ("a" * 64, "success", "api")):
+            replay = dict(job, name="Exact merged commit / Tooling and canonical migration replay",
+                          steps=[dict(name="Execute the pinned native group", conclusion=status)])
+            jobs = [native, deploy, replay]
+            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}]),
+                  patch.object(impact, "context", return_value=dict(profile="api", base=base)),
+                  patch.object(impact, "seed_reference", return_value=pin)):
+                self.assertEqual(impact.select({}, schedule=True)[0], profile)
         doc = "docs/engineering/ci-performance.md"
         test = "packages/domain/src/position-value.test.ts"
         original = dict(vitest=[test + " :: values"], playwright=[], exclusions=[])
@@ -773,6 +805,8 @@ class ImpactTests(unittest.TestCase):
         def fingerprint(_, owners=None):
             if owners == impact.BACKEND | impact.PDF_REVIEWED:
                 return impact.PDF_PARTITION
+            if owners == impact.UPGRADE_INDEPENDENT:
+                return impact.UPGRADE_PARTITION
             return (impact.SERVER_PARTITION if owners == impact.API else
                     impact.APP_PARTITION if owners == impact.BACKEND else impact.PARTITION)
         with (patch.object(impact, "registered", return_value=registry),
@@ -794,11 +828,15 @@ class ImpactTests(unittest.TestCase):
             watchdog = "scripts/test-support/watchdog-removal.ts"
             for path in (document, "scripts/provider-legal-document-capture.ts", "scripts/pdf-sandbox/scanner.py",
                          "scripts/legal-document-extraction.ts"):
-                self.assertEqual(classify(api, path, view), "documents")
+                self.assertEqual(classify(api, path, view), "documents-only")
+                self.assertEqual(classify(database, path), "documents")
+            self.assertEqual(classify("scripts/test-support/scanner-documents.ts"), "documents")
+            self.assertEqual(classify("scripts/test-support/watchdog-removal.ts"), "watchdog")
             self.assertEqual(classify(database, watchdog), "watchdog")
-            self.assertEqual(classify("scripts/ci-run-timing.py"), "application")
+            self.assertEqual(classify("scripts/ci-run-timing.py"), "api")
             self.assertEqual(classify("scripts/subscription-issuer.ts",
-                                      "scripts/legal-document-extraction.test.ts"), "application")
+                                      "scripts/legal-document-extraction.test.ts"), "api")
+            self.assertEqual(classify(database, "scripts/ci-run-timing.py"), "application")
             with self.assertRaises(ValueError):
                 classify(document, watchdog)
             with self.assertRaises(ValueError):
@@ -820,6 +858,7 @@ class ImpactTests(unittest.TestCase):
                 classify(watchdog)
         for profile, omitted in (("api", {"pdf", "deadlines", "upgrades"}),
                                  ("application", {"pdf", "deadlines"}),
+                                 ("documents-only", {"deadlines", "upgrades"}),
                                  ("documents", {"deadlines"}), ("watchdog", {"pdf"})):
             self.assertEqual(impact.DISTRIBUTED[profile], omitted)
             jobs = {name: dict(result="skipped", outputs={}) if name in omitted else

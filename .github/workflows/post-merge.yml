@@ -74,12 +74,12 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v26
         run: |
           set -euo pipefail
           if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
              git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- \
-               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py scripts/ci-owners.json scripts/browser-test-files.json; then
+               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py scripts/ci-owners.json scripts/browser-test-files.json scripts/pilot_native.py; then
             python3 -I scripts/ci-impact.py partition
           else
             echo 'parallel=true' >> "$GITHUB_OUTPUT"

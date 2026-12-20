@@ -107,6 +107,13 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
     "scripts/test-support/public-inventory-cost-worker.ts",
   ]);
   expect(migrations).toContain("packages/database/src/holding-imports.ts");
+  // The fast reference can omit CLI replay only while both seed entry
+  // points stay independent of changes admitted by the selector.
+  const seeds = [
+    "scripts/local-seed-scenarios.ts",
+    "scripts/ci-browser-seed.ts",
+  ];
+  expect([...(await dependencies(seeds))].sort()).toEqual(seeds.sort());
   const draftModules = z
     .array(z.string())
     .parse(
@@ -138,6 +145,9 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
     [...migrations].filter(
       (p) =>
         api.includes(p) ||
+        (owners.pdfDocuments.includes(p) &&
+          !p.startsWith("scripts/test-support/")) ||
+        owners.pdfIndependent.includes(p) ||
         p.startsWith("apps/web/") ||
         p.startsWith("packages/ui/") ||
         p.startsWith("e2e/"),

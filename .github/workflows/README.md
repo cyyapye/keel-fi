@@ -68,7 +68,7 @@ rejects results after a 24-second lookup budget.
 | Existing browser specs or their existing image references only                     | Public-data scan, formatting, lane and coverage tests, typed lint and typecheck for changed specs, required web build and D1 setup, canonical browser cases for isolated mocks or complete affected stateful lanes             | Unchanged       |
 | Existing standalone catalogue views and styles only                                | Public-data scan, formatting, full lint and typechecks, guide and usage tests, web build, both catalogue specs on desktop and mobile                                                                                           | Deploy          |
 | Reviewed isolated UI components                                                    | Full lint and typechecks, web and UI units, usage and catalogue contracts, web build and affected browser lanes on both platforms                                                                                              | Deploy          |
-| Reviewed API modules, optionally with web and test changes                         | Nine hosted jobs. Keep source, unit, Python, build, D1 replay, real steady-state cost and all browser checks. Omit the two PDF jobs and the independent populated upgrade job.                                                 | Deploy          |
+| Reviewed API modules, optionally with web and test changes                         | Nine hosted jobs. Keep source, unit, Python, build, fast D1 replay, real steady-state cost and all browser checks. Omit the two PDF jobs and the independent populated upgrade job.                                            | Deploy          |
 | Reviewed database or domain modules, including mixed API or web changes            | Ten hosted jobs. Also run populated upgrades and public-source history checks.                                                                                                                                                 | Deploy          |
 | Other web application, UI library and catalogue edits within the reviewed boundary | Public-data scan, formatting, full lint and typechecks, web and shared UI tests, reviewed cross-project consumers including real D1 costs, workspace builds, migration replay and synthetic seed, every canonical browser case | Deploy          |
 | All other changes                                                                  | Complete native suite                                                                                                                                                                                                          | Deploy          |
@@ -77,9 +77,10 @@ rejects results after a 24-second lookup budget.
 
 The [reviewed file lists](../../scripts/ci-owners.json) separate the two live
 PDF jobs. These routes require a verified main anchor and an unchanged
-fingerprint for shared inputs. They retain Python, all unit tests, populated
-upgrades, builds and every browser group. The gate rejects both a missing
-required result and an unexpected receipt for a skipped host.
+fingerprint for shared inputs. They retain Python, builds, steady-state cost
+checks and every browser group. Populated upgrades have a separate decision. The
+gate rejects both a missing required result and an unexpected receipt for a
+skipped host.
 
 | Existing files changed                                                                                                                                  | Document isolation | Timeout and watchdog |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | -------------------- |
@@ -100,12 +101,20 @@ missing anchor or ambiguous history. Unfiltered runs always require both jobs.
 Local timeouts use one daemon and execute sequentially. Full `make verify` and
 publication requirements are unchanged.
 
-- **Populated D1 upgrades** run for every migration and every reviewed database
-  implementation change. API edits mixed with database, domain or connector
-  tests also keep this job because the migration source digest reads those
-  directories. API-only work can skip it when the database and both historical
-  worker inputs are pinned. The synthetic seed, real D1 cost tests and schema
-  and row comparisons still run on that path.
+- **Canonical D1 replay** runs on every full gate. On an anchored distributed
+  run the tooling host uses the separate `checks-scoped` plan. Its four stateful
+  browser hosts still apply every SQL file in order, seed a new database and
+  verify readback. All four databases must match the reviewed CLI digest for
+  schema, migration history and rows. Stateful single-host scopes use the same
+  comparison. No database or test receipt crosses runs. A stale input pin makes
+  distributed CI select full verification and single-host checks use the CLI. A
+  computed database mismatch fails the run.
+- **Populated D1 upgrades** run for SQL, database, domain, connector and
+  test-support edits on distributed routes. This includes the watchdog observer
+  and document fixtures under `scripts/test-support`. Reviewed PDF readers,
+  scanners, capture code, issuer rules and timing reports can omit the upgrade
+  host when its inputs and imports are unchanged. Mixing one with a database
+  change restores the host. Unknown files and policy edits require full CI.
 - **Browser coverage** follows the
   [component and server owners](../../scripts/ci-owners.json) and the
   [browser lanes](../../scripts/browser-test-files.json). The isolated component
@@ -167,27 +176,28 @@ private temporary profiles alongside the two app workers. It needs no web
 server, API or D1 seed. Each app lane owns its ports and mutable state. The mock
 host runs two workers per API-blocked suite and rejects database access. All
 production browser hosts build only the web workspace and check the entry
-budget. The tooling host runs non-web builds and the API deployment dry run
-alongside its tests and the complete Wrangler CLI migration and scenario
-verification. The development lane still uses Vite. The source host owns the
-full compiler, lint, formatting, data and migration policy checks. All four
-stateful browser hosts replay the migrations in order on a single fresh local
-Wrangler binding per host. All five verify the closed fixture using Wrangler.
-The gate and each receipt consumer require identical schema and row digests,
-ignoring only the migration clock and whitespace in Wrangler's bookkeeping DDL.
-Two hosts run PDF verification. The deadline host copies one daily probe by
-image ID to a second rootless daemon on that disposable VM. The 30-second caller
-timeout and 32-second orphan watchdog run concurrently with separate sockets,
-data roots, admission locks and one-container limits. Both engines and both
-cleanup paths must pass. Each PDF group has 300 seconds of native execution and
-eight minutes including provisioning. A failure requires a fresh complete
-attempt, since receipts cannot cross attempts. The document host runs Compose
-and stages the reader, probe and scanner in a private candidate directory.
-Chromium must download the exact 512-stream agreement, prove a clean scan tied
-to its digest and read the expected issuer and page before promoting that
-directory. The other live scans must distinguish an expansion limit from an
-antivirus signature compressed in stream 512. The plain reader, caller death,
-contention and kernel probes remain mandatory.
+budget. The tooling host overlaps unfiltered browser discovery with D1 fixture
+preparation. Both must pass before Vitest. Its non-web builds and API dry run
+run alongside the tests and, on full runs, the Wrangler CLI replay. The
+development lane still uses Vite. The source host owns the full compiler, lint,
+formatting, data and migration policy checks. All four stateful browser hosts
+replay the migrations in order on a single fresh local Wrangler binding per
+host. Each verifies the closed fixture using Wrangler. The gate and each receipt
+consumer require identical schema and row digests, ignoring only the migration
+clock and whitespace in Wrangler's bookkeeping DDL. Two hosts run PDF
+verification. The deadline host copies one daily probe by image ID to a second
+rootless daemon on that disposable VM. The 30-second caller timeout and
+32-second orphan watchdog run concurrently with separate sockets, data roots,
+admission locks and one-container limits. Both engines and both cleanup paths
+must pass. Each PDF group has 300 seconds of native execution and eight minutes
+including provisioning. A failure requires a fresh complete attempt, since
+receipts cannot cross attempts. The document host runs Compose and stages the
+reader, probe and scanner in a private candidate directory. Chromium must
+download the exact 512-stream agreement, prove a clean scan tied to its digest
+and read the expected issuer and page before promoting that directory. The other
+live scans must distinguish an expansion limit from an antivirus signature
+compressed in stream 512. The plain reader, caller death, contention and kernel
+probes remain mandatory.
 
 Both PDF hosts can load the exact same-day image archive under the
 [cache budget](../../docs/engineering/github-storage-budget.md#daily-pdf-images).
@@ -205,6 +215,16 @@ check revalidate all twelve receipts on private input files, up to three at a
 time. A missing or failed job, another revision or attempt, a combined browser
 span over 300 seconds or a native span over 900 seconds blocks release. The
 standalone pilot retains all single-VM barriers and complete inventory checks.
+
+To refresh the CLI reference, run
+`python3 -I scripts/pilot_native.py migration-seed` from the repository root.
+Inspect the input list and compare the fresh CLI database with the independent
+fast replay before updating `SEED_INPUT` and `SEED_DATABASE` in
+`scripts/ci-impact.py`. The input digest comes from
+`browser_seed_input_digest()` and the normalized result comes from
+`browser_database_digest(BROWSER_SEED)` in `scripts/pilot_native.py`. A full
+gate checks the pair and all four browser results again. A successful main
+deployment with a completed CLI job is required before hosted reuse.
 
 After a reviewed verification map change, regenerate the committed group plans
 with `python3 -I scripts/ci-parallel.py sync` followed by
@@ -334,23 +354,24 @@ workspace, sources, mock, both catalogue and PDF capture hosts install the
 pinned headless shell. Tooling uses Playwright discovery without browser
 installation. Browser hosts that launch provider Chrome install both Chromium
 builds. Browser and PDF VMs refresh the signed package indexes once during Node
-setup. The same service immediately installs the reviewed packages after a
-successful refresh. Its identity binds the exact sources, package selection and
-original Docker version on PDF hosts. The timeout host installs only rootless
-prerequisites. The capture host includes Chromium libraries and fonts. On the
-five parallel browser hosts, the frozen workspace install finishes first. The
-native web build then overlaps the browser download and wait for the signed
-package service. A failed download, package service, dependency check, Docker
-isolation check or build blocks browser startup. Other hosts verify their
-package selection during setup. Both PDF hosts verify the engine and extras
-versions after installation. Playwright checks the resulting system dependencies
-with `install-deps chromium --dry-run`. A missing package fails verification.
-Only PDF hosts provision rootless Docker with a user systemd session and
-delegated cgroup-v2 controllers. On the dedicated capture VM, Docker startup
-requires the frozen workspace and verified system packages. It can overlap the
-headless Chromium download and dependency check. Both branches must succeed
-before the job exposes the socket to verification. Missing prerequisites fail
-the job. The helper never changes a developer or provider runtime registry.
+setup, including single-host browser scopes. The same service immediately
+installs the reviewed packages after a successful refresh. Its identity binds
+the exact sources, package selection and original Docker version on PDF hosts.
+The timeout host installs only rootless prerequisites. The capture host includes
+Chromium libraries and fonts. On the five parallel browser hosts, the frozen
+workspace install finishes first. The native web build then overlaps the browser
+download and wait for the signed package service. A failed download, package
+service, dependency check, Docker isolation check or build blocks browser
+startup. Other hosts verify their package selection during setup. Both PDF hosts
+verify the engine and extras versions after installation. Playwright checks the
+resulting system dependencies with `install-deps chromium --dry-run`. A missing
+package fails verification. Only PDF hosts provision rootless Docker with a user
+systemd session and delegated cgroup-v2 controllers. On the dedicated capture
+VM, Docker startup requires the frozen workspace and verified system packages.
+It can overlap the headless Chromium download and dependency check. Both
+branches must succeed before the job exposes the socket to verification. Missing
+prerequisites fail the job. The helper never changes a developer or provider
+runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -367,7 +388,7 @@ Playwright's clock for synthetic delays after exercising pending states. Real
 browser interactions and screenshot comparisons remain required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v26` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

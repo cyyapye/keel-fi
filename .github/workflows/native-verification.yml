@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v26
 
 defaults:
   run:
@@ -204,13 +204,16 @@ jobs:
     timeout-minutes: 32
     env:
       GROUP: checks
+      APPLICATION: ${{ inputs.application }}
     outputs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
 
   upgrades:
     name: Populated D1 upgrades
-    if: inputs.parallel && inputs.application != 'api'
+    if:
+      inputs.parallel && inputs.application != 'api' && inputs.application !=
+      'documents-only'
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
@@ -313,7 +316,7 @@ jobs:
     name: Compose and live PDF isolation
     if:
       inputs.parallel && (inputs.application == '' || inputs.application ==
-      'documents')
+      'documents' || inputs.application == 'documents-only')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
@@ -380,7 +383,7 @@ jobs:
             echo 'profile=parallel' >> "$GITHUB_OUTPUT"
           elif [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
              git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- \
-               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py scripts/ci-owners.json scripts/browser-test-files.json; then
+               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py scripts/ci-owners.json scripts/browser-test-files.json scripts/pilot_native.py; then
             python3 -I scripts/ci-impact.py select
           else
             echo 'profile=full' >> "$GITHUB_OUTPUT"
@@ -401,6 +404,15 @@ jobs:
           test "$ELIGIBLE_DRAFT" = true
           test "$(git --no-replace-objects show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA"
           git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- scripts/ci-draft-plan.py scripts/ci-draft-checks.py scripts/tugling-pilot.py
+      - name: Start signed browser package installation before Node setup
+        if:
+          &scoped-browser steps.scope.outputs.profile == 'web' ||
+          steps.scope.outputs.profile == 'feature' ||
+          steps.scope.outputs.profile == 'browser-tests' ||
+          steps.scope.outputs.profile == 'catalogue'
+        env:
+          GROUP: ${{ steps.scope.outputs.profile }}
+        run: python3 -I scripts/ci-disposable-linux.py --start-index
       - uses: actions/checkout@v5
         if: inputs.parallel || steps.scope.outputs.profile == 'full'
         with:
@@ -437,13 +449,10 @@ jobs:
             pnpm install --frozen-lockfile
           fi
       - name: Overlap locked workspace and canonical browser setup
-        if:
-          steps.scope.outputs.profile == 'web' || steps.scope.outputs.profile ==
-          'feature' || steps.scope.outputs.profile == 'browser-tests' ||
-          steps.scope.outputs.profile == 'catalogue'
+        if: *scoped-browser
         env:
           GROUP: ${{ steps.scope.outputs.profile }}
-        run: python3 -I scripts/ci-disposable-linux.py --tests-only
+        run: python3 -I scripts/ci-disposable-linux.py --tests-only --parallel
       - name: Prepare locked dependencies, Chromium and disposable runtime
         if: steps.scope.outputs.profile == 'full'
         timeout-minutes: 15

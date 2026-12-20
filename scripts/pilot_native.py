@@ -260,7 +260,18 @@ def browser_seed_input_digest():
         ROOT / "Makefile",
         ROOT / "package.json",
         ROOT / "pnpm-lock.yaml",
+        ROOT / "pnpm-workspace.yaml",
+        ROOT / "tsconfig.json",
+        ROOT / "tsconfig.base.json",
+        ROOT / "apps/api/package.json",
+        ROOT / "apps/api/tsconfig.json",
         ROOT / "apps/api/wrangler.jsonc",
+        ROOT / "scripts/check-toolchain.mjs",
+        ROOT / "scripts/pilot_native.py",
+        ROOT / "scripts/ci-parallel.py",
+        ROOT / "scripts/ci-shards.py",
+        ROOT / "scripts/ci-disposable-linux.py",
+        ROOT / ".github/workflows/native-verification.yml",
         ROOT / "scripts/reset-e2e-state.mjs",
         ROOT / "scripts/local-seed-scenarios.ts",
         ROOT / "scripts/ci-browser-seed.ts",
@@ -370,7 +381,7 @@ def browser_database_digest(base):
         db.close()
 
 
-def prepare_browser_seed(shard=None):
+def prepare_browser_seed(shard=None, *, reference=None):
     local = ROOT / ".keel-local"
     base = local / "e2e"
     validate_owned_browser_path(local, "browser profile parent", allow_missing=True)
@@ -381,7 +392,9 @@ def prepare_browser_seed(shard=None):
     base.mkdir(parents=True, mode=0o700)
     # Replay every migration and the canonical synthetic readback once. Wrangler
     # has exited before copying; browser lanes receive independent mutable state.
-    if shard is not None and shard in load_module("ci-shards").FAST_SEED:
+    if reference is not None and shard is not None:
+        raise ValueError("a scoped reference cannot replace a native shard")
+    if reference is not None or (shard is not None and shard in load_module("ci-shards").FAST_SEED):
         subprocess.run(["node", "--import", "tsx", "scripts/ci-browser-seed.ts", str(base)], cwd=ROOT, check=True)
     else:
         subprocess.run(["node", "--import", "tsx", "scripts/local-seed-scenarios.ts", "verify-ci", "default"], cwd=ROOT, check=True)
@@ -391,6 +404,8 @@ def prepare_browser_seed(shard=None):
     # same migrations a second time. Explicit persistence cannot inherit an override.
     subprocess.run(["make", "db-check-e2e", "E2E_PERSIST_TO=.keel-local/e2e"], cwd=ROOT, check=True)
     validate_owned_browser_path(base, "verified browser seed", recursive=True)
+    if reference is not None and browser_database_digest(base) != reference:
+        raise ValueError("fresh browser fixture differs from the verified CLI reference")
     if shard is not None:
         with (ARTIFACTS / "browser-db.sha256").open("x") as output:
             output.write(browser_database_digest(base))
@@ -1080,6 +1095,18 @@ def merge_vitest_reports(strict, main):
     return merged
 
 
+def verify_browser_inventory(inventory):
+    # Inventory all projects without filters so a newly introduced
+    # project or case cannot disappear behind a hosted --project flag.
+    discovery = json.loads(subprocess.check_output([
+        "node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
+        "--forbid-only", "--list", "--reporter=json",
+    ], cwd=ROOT, timeout=60))
+    if (discovery["errors"] or sorted(case for case, _ in playwright_cases(discovery))
+            != sorted(inventory["playwright"])):
+        raise ValueError("unfiltered browser discovery differs from the reviewed registry")
+
+
 def run_vitest(runner, inventory, *, shard=None):
     original = inventory
     # This internal mode has no CLI flag and cannot emit a native report.
@@ -1162,7 +1189,14 @@ def run_vitest(runner, inventory, *, shard=None):
                 # Workspace cases use the SQLite snapshot, not a workerd
                 # cost fixture. Leave the seed path unsealed so an unexpected
                 # cost consumer fails admission instead of silently rebuilding.
-                if shard != "units":
+                if shard == "checks":
+                    # Discovery reads only source files. Join both prerequisites
+                    # before Vitest starts or can issue any case results.
+                    with ThreadPoolExecutor(max_workers=1) as pool:
+                        discovery = pool.submit(verify_browser_inventory, original)
+                        subprocess.run(prepare, cwd=ROOT, check=True, env=env)
+                        discovery.result()
+                elif shard != "units":
                     subprocess.run(prepare, cwd=ROOT, check=True, env=env)
                 unavailable_pdf = Path(seed) / "pdf-runtime-unavailable.json"
                 if unavailable_pdf.exists() or unavailable_pdf.is_symlink():
@@ -1270,16 +1304,8 @@ def run_suite(runner, *, record_timings=False, shard=None):
     if runner in ("vitest", "vitest-main", "preflight"):
         if runner == "preflight":
             validate_preflight_dependencies(json.loads((ROOT / ".tugling/pilot-verification.json").read_text()))
-        if shard == "checks" or (runner == "vitest" and not shard and os.environ.get("KEEL_UI_REPORTS")):
-            # Inventory all projects without filters so a newly introduced
-            # project or case cannot disappear behind a hosted --project flag.
-            discovery = json.loads(subprocess.check_output([
-                "node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
-                "--forbid-only", "--list", "--reporter=json",
-            ], cwd=ROOT, timeout=60))
-            if (discovery["errors"] or sorted(case for case, _ in playwright_cases(discovery))
-                    != sorted(inventory["playwright"])):
-                raise ValueError("unfiltered browser discovery differs from the reviewed registry")
+        if runner == "vitest" and not shard and os.environ.get("KEEL_UI_REPORTS"):
+            verify_browser_inventory(inventory)
         report = run_vitest(runner, inventory, shard=shard) if shard else run_vitest(runner, inventory)
         if runner == "vitest" and not shard:
             export_ui_report("vitest", report)

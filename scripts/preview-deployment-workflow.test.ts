@@ -142,12 +142,15 @@ describe("post-merge preview deployment workflow", () => {
       if (name === "native-verification.yml") {
         for (const [key, job] of Object.entries(workflow.jobs)) {
           if (key === "required") continue;
-          const pdfScope = key === "pdf" ? "documents" : "watchdog";
+          const pdfScope =
+            key === "pdf"
+              ? "inputs.application == 'documents' || inputs.application == 'documents-only'"
+              : "inputs.application == 'watchdog'";
           const condition =
             key === "pdf" || key === "deadlines"
-              ? `inputs.parallel && (inputs.application == '' || inputs.application == '${pdfScope}')`
+              ? `inputs.parallel && (inputs.application == '' || ${pdfScope})`
               : key === "upgrades"
-                ? "inputs.parallel && inputs.application != 'api'"
+                ? "inputs.parallel && inputs.application != 'api' && inputs.application != 'documents-only'"
                 : "inputs.parallel";
           expect(job, key).toMatchObject({ if: condition });
         }

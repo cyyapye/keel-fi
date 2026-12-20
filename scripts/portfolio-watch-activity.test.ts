@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   D1PortfolioWatchActivityRepository,
   WATCH_RECENT_RUNS_SQL,
@@ -26,7 +29,8 @@ import {
 } from "../apps/web/src/bounded-polling";
 import type { Env } from "../apps/api/src/types";
 import { createCostFixtureDatabase } from "./test-support/cost-database";
-import { measureD1 } from "./test-support/d1-cost";
+import { createCostDatabase, measureD1 } from "./test-support/d1-cost";
+import { sealCostSeed } from "./test-support/d1-cost-seed";
 
 const start = "2026-09-12T13:00:00.000Z";
 const finish = "2026-09-12T13:01:00.000Z";
@@ -46,11 +50,25 @@ const fetchSource: NonNullable<
   });
 };
 
+// Only the common pre-measurement state is shared. Close workerd before
+// sealing it. Each case opens a verified private copy with its own meters.
+let watchSeed: string | undefined;
+beforeAll(async () => {
+  watchSeed = mkdtempSync(join(tmpdir(), "keel-watch-"));
+  const fixture = await createCostFixtureDatabase(
+    { operation: "portfolio-watch", nextCheckAt: start },
+    { resourcePersistencePath: watchSeed },
+  );
+  await fixture.close();
+  sealCostSeed(watchSeed, fixture.seedInput);
+});
+afterAll(() => {
+  if (watchSeed) rmSync(watchSeed, { recursive: true, force: true });
+});
+
 async function setup() {
-  const fixture = await createCostFixtureDatabase({
-    operation: "portfolio-watch",
-    nextCheckAt: start,
-  });
+  if (!watchSeed) throw new Error("Missing Portfolio Watch seed");
+  const fixture = await createCostDatabase(undefined, { seed: watchSeed });
   const measured = measureD1(fixture.database);
   const repository = new D1PortfolioWatchRepository(measured.database);
   const activity = new D1PortfolioWatchActivityRepository(measured.database);

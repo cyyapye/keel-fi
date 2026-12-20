@@ -141,14 +141,19 @@ def main():
         distributed = impact["DISTRIBUTED"]
         if args.explain:
             browsers = "all" if profile in ("full", "web", *distributed) else "none"
+            stateful = browsers == "all"
             omitted = distributed.get(profile, set() if profile == "full" else {"pdf", "deadlines", "upgrades"})
             if profile in ("browser-tests", "catalogue", "feature"):
                 registry = impact["registered"](plan["merge_base"])
                 selection = impact["browser_selection"](impact["scope_specs"](
                     dict(profile=profile, changes=plan["changed_files"])), registry)
                 browsers = dict(lanes=list(selection), cases=len(impact["selected_cases"](selection, registry)))
+                stateful = any(lane.startswith("stateful-") for lane in selection)
+            seed = ("none" if not stateful else "cli" if profile == "full" or not impact["seed_reference"]()
+                    else "verified-reference")
             print(json.dumps(dict(base=base, profile=profile, reason=plan.get("reason", "reviewed-dependencies"),
                                   live_pdf="pdf" not in omitted, live_watchdog="deadlines" not in omitted,
+                                  migration_seed=seed,
                                   populated_upgrades="upgrades" not in omitted,
                                   browser_checks=browsers), indent=2))
             return
@@ -164,9 +169,10 @@ def main():
             print(f"Local {profile} verification. No release receipt.", flush=True)
             native = runpy.run_path(str(root / "scripts/pilot_native.py"))
             native["load_module"]("tugling-pilot").require_unfiltered_environment()
-            if plan["profile"] == "api":
+            if "upgrades" in distributed[profile]:
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     source = pool.submit(subprocess.run, ["make", "local-source"], check=True)
+                    subprocess.run([sys.executable, "-I", "scripts/test_agent_context.py"], check=True)
                     subprocess.run(["make", "pdf-sandbox-refresh-test", "ci-storage-test"], check=True)
                     native["prepare_artifacts"]()
                     with native["native_lease"]("vitest"):
@@ -174,13 +180,14 @@ def main():
                     source.result()
             else:
                 subprocess.run(["make", "-j2", "local-source", "local-units"], check=True)
-            if profile in ("documents", "watchdog"):
+            if profile in ("documents", "documents-only", "watchdog"):
                 subprocess.run(["make", "pdf-sandbox-check"], check=True)
-                if profile == "documents":
+                if profile != "watchdog":
                     subprocess.run(["make", "provider-document-runtime-verify"], check=True)
                 subprocess.run(["node", "--import", "tsx", "scripts/pdf-sandbox-verify.ts",
-                                "--local-" + profile], check=True)
-            subprocess.run([sys.executable, "-I", "scripts/pilot_native.py", "playwright"], check=True)
+                                "--local-" + profile.removesuffix("-only")], check=True)
+            impact["scoped_seed"]()
+            subprocess.run([sys.executable, "-I", "scripts/pilot_native.py", "playwright-prepared"], check=True)
         elif plan["profile"] in ("browser-tests", "catalogue", "feature", "web"):
             print("Local functional browser checks. Canonical screenshot comparisons require Linux CI.", flush=True)
             impact["execute"](dict(profile=plan["profile"], tests=plan["test_files"], changes=plan["changed_files"],
