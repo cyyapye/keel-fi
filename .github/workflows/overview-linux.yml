@@ -1,0 +1,79 @@
+name: Check synthetic Overview references on Linux
+on:
+  push:
+    branches: [codex/wealth-inspect-linux-c6b41722]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      KEEL_SCREENSHOT_MODE: canonical
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+          version: 11.9.0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.13.0
+      - name: Check the native runner and replay the synthetic Overview
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          . /etc/os-release
+          echo "$PRETTY_NAME $(uname -m)"
+          test "$(uname -m)" = x86_64
+          test "$ID-$VERSION_ID" = ubuntu-24.04
+          sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /private/tmp/keel-test-runs/"$(id -u)"
+          export SOURCE_ROOT="$PWD"
+          python3 -I scripts/linux-test-run.py --source "$PWD" -- bash -seuo pipefail <<'RUN'
+          node --version
+          pnpm --version
+          make bootstrap-shell-ci
+          pnpm exec playwright install-deps chromium
+          pnpm exec playwright --version
+          node --input-type=module -e "import {chromium} from '@playwright/test'; const b=await chromium.launch(); console.log('Chromium',b.version()); await b.close()"
+          make build
+          python3 -I scripts/pilot_native.py migration-seed
+          python3 -I scripts/pilot_native.py browser-fixture
+          export KEEL_BROWSER_LANE=stateful-b KEEL_E2E_ISOLATED=1
+          mkdir -p .keel-local/e2e-lanes
+          export KEEL_LOCAL_PERSIST_TO="$PWD/.keel-local/e2e-lanes/stateful-b"
+          cp -a .keel-local/pilot-browser-seed "$KEEL_LOCAL_PERSIST_TO"
+          overview() {
+            pnpm exec playwright test --reporter=list e2e/portfolio-dashboard.visual.spec.ts "$@"
+          }
+          overview --update-snapshots=none --grep 'drills each portfolio chart'
+          overview --update-snapshots=changed --grep 'two-color portfolio snapshot'
+          overview --update-snapshots=none
+          pnpm exec playwright test --project=mobile-chromium --reporter=list --update-snapshots=none e2e/overview-links.visual.spec.ts
+          export KEEL_BROWSER_LANE=stateful-a
+          export KEEL_LOCAL_PERSIST_TO="$PWD/.keel-local/e2e-lanes/stateful-a"
+          cp -a .keel-local/pilot-browser-seed "$KEEL_LOCAL_PERSIST_TO"
+          pnpm exec playwright test --project=mobile-chromium --reporter=list --update-snapshots=none e2e/plan-actual-monitoring.visual.spec.ts
+          python3 -I - <<'PY'
+          import base64,hashlib,os,pathlib
+          root = pathlib.Path('e2e/portfolio-dashboard.visual.spec.ts-snapshots')
+          source = pathlib.Path(os.environ['SOURCE_ROOT']) / root
+          expected = ["portfolio-snapshot-chromium-linux.png"]
+          assert set(p.name for p in root.iterdir() if p.read_bytes()!=(source/p.name).read_bytes()) == set(expected)
+          size = 0
+          for name in expected:
+              path = root/name
+              assert path.is_file() and not path.is_symlink()
+              data = path.read_bytes()
+              assert data.startswith(bytes.fromhex('89504e470d0a1a0a'))
+              size += len(data)
+              assert size <= 512*1024
+              print('REFERENCE_FILE', name, len(data), hashlib.sha256(data).hexdigest())
+              chars = base64.b64encode(data).decode()
+              for k in range(0,len(chars),6000):
+                  print('REFERENCE_DATA', name, chars[k:k+6000])
+          print('REFERENCES_COMPLETE', len(expected), size)
+          PY
+          RUN
