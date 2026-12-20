@@ -726,9 +726,11 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
     "underline",
   );
   const readout = chart.getByRole("status");
-  await expect(readout).toContainText("All-time change");
-  await expect(readout).toContainText("$2,340,000.00 to $3,290,000.00");
-  await expect(readout).toContainText("+40.60%");
+  const total = readout.locator("strong");
+  await expect(total).toHaveText("$3,290,000.00");
+  await expect(readout).toHaveText("$3,290,000.00 +$950,000.00 (+40.60%)", {
+    useInnerText: true,
+  });
   const plotted = chart.locator(".recharts-surface").first();
   await expect(plotted).toBeVisible();
   await expectNoHorizontalOverflow(page);
@@ -736,14 +738,15 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
   await expect(filters.getByRole("button", { name: "1D" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(chart).toContainText("Only one recorded value");
+  await expect(total).toHaveText("$3,290,000.00");
   await expect(readout).not.toContainText("%");
   await expect(chart.locator("[data-slot='chart']")).toHaveCount(0);
-  for (const [range, label, amount, percent] of [
-    ["1W", "1-week change", "−$50,000.00", "−1.37%"],
-    ["1M", "1-month change", "+$380,000.00", "+13.06%"],
-    ["3M", "3-month change", "+$3,290,000.00", null],
-    ["YTD", "Year-to-date change", "+$760,000.00", "+30.04%"],
-    ["All", "All-time change", "+$950,000.00", "+40.60%"],
+  for (const [range, change] of [
+    ["1W", "−$50,000.00 (−1.37%)"],
+    ["1M", "+$380,000.00 (+13.06%)"],
+    ["3M", "+$3,290,000.00"],
+    ["YTD", "+$760,000.00 (+30.04%)"],
+    ["All", "+$950,000.00 (+40.60%)"],
   ] as const) {
     const button = filters.getByRole("button", { name: range, exact: true });
     await button.click();
@@ -754,19 +757,23 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
       await expect(page.locator(".portfolio-snapshot__metrics")).toBeVisible();
       await chart.getByRole("button", { name: "Retry history" }).click();
     }
-    await expect(readout).toContainText(label);
-    await expect(readout.locator("strong")).toHaveText(amount);
-    if (percent === null) await expect(readout).not.toContainText("%");
-    else await expect(readout).toContainText(percent);
+    const balance = range === "1W" ? "$3,600,000.00" : "$3,290,000.00";
+    await expect(total).toHaveText(balance);
+    await expect(readout).toHaveText(`${balance} ${change}`, {
+      useInnerText: true,
+    });
+    const changeLine = readout.getByText(change, { exact: true });
+    const headline = await total.boundingBox();
+    expect((await changeLine.boundingBox())!.y).toBeGreaterThanOrEqual(
+      headline!.y + headline!.height,
+    );
     if (range === "1W") {
       await expect(chart).toContainText("Known assets");
-      await expect(readout).toContainText("$3,650,000.00 to $3,600,000.00");
       await expect(chart).not.toContainText(
         /Before debt|Net worth unavailable|No reviewed debt balance/u,
       );
     } else {
       await expect(chart).toContainText("Net worth");
-      await expect(chart).toContainText("$3,290,000.00");
     }
     await expect(plotted).toBeVisible();
     await expectNoHorizontalOverflow(page);
