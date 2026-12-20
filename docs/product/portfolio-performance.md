@@ -113,9 +113,12 @@ All amounts below are integer minor units:
 Overview defaults to All, from the first saved portfolio baseline through the
 request time. The shorter ranges use the prior 24 hours, seven days, one or
 three calendar months clamped to month end, or January 1 UTC. Use the last
-record available at the start, retaining its actual timestamp. Show changes in
-recorded wealth, which can include transfers, deposits and changes in coverage.
-A change in wealth is not investment performance.
+record available at the start, retaining its actual timestamp in the tooltip.
+Lead with the dollar change for the selected window and its percentage of the
+opening balance when that balance is positive. Show the opening and closing
+amounts and dates together. A single observation or missing endpoint cannot
+establish a change. Changes in recorded wealth can include transfers, deposits
+and changes in coverage.
 
 Use the owner outlook calculation at each cutoff. Accepted liquid assets
 (including cash) plus private paper less the latest accepted balance per debt
@@ -125,8 +128,8 @@ net. A subsequent balance of 25,000 raises recorded wealth by 5,000. The
 before-debt value stays at 100,000. These amounts are integer USD cents.
 
 Use one series throughout a window. If the latest net worth is unsupported,
-label the chart Known assets and explain the missing inputs. Never assume debt
-is zero. Asset-only dates come from the baseline. Overlaps and ambiguous
+label the chart Known assets and omit the list of missing inputs. Never assume
+debt is zero. Asset-only dates come from the baseline. Overlaps and ambiguous
 baseline timestamps leave gaps. Do not bridge missing net values, substitute
 forecast amounts, or manufacture prices for sparse periods.
 

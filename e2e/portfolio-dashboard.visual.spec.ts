@@ -277,15 +277,18 @@ async function expectNoHorizontalOverflow(page: Page) {
 
 const through = "2026-08-23T12:00:00.000Z";
 function recordedHistory(range: string) {
+  const window = wealthRange.parse(range);
   const start = historyStart(
-    wealthRange.parse(range),
+    window,
     new Date(through),
     new Date("2025-10-02T12:00:00.000Z"),
   );
+  // Every window ends at the same balance but starts at a different one.
+  const offsets = { "1D": 11, "1W": 9, "1M": 7, "3M": 4, YTD: 2, All: 0 };
   const samples = [
     234000000, 240000000, 253000000, 245000000, 264000000, 272000000, 268000000,
     291000000, 312000000, 309000000, 318000000, 321000000, 329000000,
-  ];
+  ].slice(offsets[window]);
   const points = samples.map((netMinor, index) => ({
     recordedAt: new Date(
       start.valueOf() +
@@ -690,7 +693,9 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
     }
     const history = recordedHistory(range);
     if (range === "1D") history.points = history.points.slice(-1);
+    if (range === "3M") history.points[0]!.netMinor = 0;
     if (range === "1W") {
+      history.points[0]!.assetsMinor = 365000000;
       await route.fulfill({
         json: {
           ...history,
@@ -720,7 +725,10 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
     "text-decoration-line",
     "underline",
   );
-  await expect(chart).toContainText("+$950,000.00 since Oct 2, 2025");
+  const readout = chart.getByRole("status");
+  await expect(readout).toContainText("All-time change");
+  await expect(readout).toContainText("$2,340,000.00 to $3,290,000.00");
+  await expect(readout).toContainText("+40.60%");
   const plotted = chart.locator(".recharts-surface").first();
   await expect(plotted).toBeVisible();
   await expectNoHorizontalOverflow(page);
@@ -728,8 +736,15 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
   await expect(filters.getByRole("button", { name: "1D" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(chart).toContainText("Only one recorded value");
+  await expect(readout).not.toContainText("%");
   await expect(chart.locator("[data-slot='chart']")).toHaveCount(0);
-  for (const range of ["1W", "1M", "3M", "YTD", "All"]) {
+  for (const [range, label, amount, percent] of [
+    ["1W", "1-week change", "−$50,000.00", "−1.37%"],
+    ["1M", "1-month change", "+$380,000.00", "+13.06%"],
+    ["3M", "3-month change", "+$3,290,000.00", null],
+    ["YTD", "Year-to-date change", "+$760,000.00", "+30.04%"],
+    ["All", "All-time change", "+$950,000.00", "+40.60%"],
+  ] as const) {
     const button = filters.getByRole("button", { name: range, exact: true });
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");
@@ -739,11 +754,16 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
       await expect(page.locator(".portfolio-snapshot__metrics")).toBeVisible();
       await chart.getByRole("button", { name: "Retry history" }).click();
     }
+    await expect(readout).toContainText(label);
+    await expect(readout.locator("strong")).toHaveText(amount);
+    if (percent === null) await expect(readout).not.toContainText("%");
+    else await expect(readout).toContainText(percent);
     if (range === "1W") {
       await expect(chart).toContainText("Known assets");
-      await expect(chart).toContainText("No reviewed debt balance");
-      await expect(chart).toContainText("$3,600,000.00");
-      await expect(chart).toContainText("Net worth unavailable");
+      await expect(readout).toContainText("$3,650,000.00 to $3,600,000.00");
+      await expect(chart).not.toContainText(
+        /Before debt|Net worth unavailable|No reviewed debt balance/u,
+      );
     } else {
       await expect(chart).toContainText("Net worth");
       await expect(chart).toContainText("$3,290,000.00");

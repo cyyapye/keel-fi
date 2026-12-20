@@ -678,7 +678,8 @@ h1,
   text-underline-offset: 6px;
 }
 
-.wealth-history__readout {
+.wealth-history__readout,
+.wealth-history__note {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -688,8 +689,7 @@ h1,
 }
 
 .wealth-history__note {
-  color: var(--muted);
-  font-size: var(--text-sm);
+  row-gap: var(--space-1);
   margin: var(--space-2) 0 var(--space-3);
 }
 
