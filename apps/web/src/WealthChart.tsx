@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   wealthRange,
   type WealthHistory,
@@ -8,7 +8,6 @@ import {
   ActionGroup,
   Button,
   ChartContainer,
-  ChartTooltipContent,
   FormMessage,
   Notice,
   Panel,
@@ -18,6 +17,9 @@ import {
   AreaChart,
   CartesianGrid,
   Tooltip,
+  useActiveTooltipCoordinate,
+  useActiveTooltipLabel,
+  useChartWidth,
   XAxis,
   YAxis,
 } from "recharts";
@@ -37,37 +39,115 @@ function percentageChange(change: bigint, opening: bigint) {
   return `${sign}${hundredths / 100n}.${(hundredths % 100n).toString().padStart(2, "0")}%`;
 }
 
+// Recharts chooses the same recorded time for mouse, touch and arrow keys.
+function WealthTooltip({
+  onChange,
+  recordedAt,
+}: {
+  onChange: (time: number | null) => void;
+  recordedAt: string | null;
+}) {
+  const [pinned, setPinned] = useState(false);
+  const time = useActiveTooltipLabel();
+  const coordinate = useActiveTooltipCoordinate();
+  const width = useChartWidth() ?? 0;
+  useLayoutEffect(() => {
+    onChange(typeof time === "number" ? time : null);
+  }, [time, onChange]);
+
+  // Hybrid devices can emit a mouseleave immediately after a tap. Keep
+  // touch inspection active until the next outside press or keyboard action.
+  useEffect(() => {
+    function handlePress(event: PointerEvent) {
+      const inside =
+        event.target instanceof Element &&
+        event.target.closest(".wealth-history__plot");
+      setPinned(Boolean(inside) && event.pointerType === "touch");
+      if (!inside) onChange(null);
+    }
+    function releaseTouch(event: PointerEvent) {
+      if (event.pointerType === "mouse" || event.type === "pointercancel") {
+        setPinned(false);
+      }
+    }
+    function handleKey(event: KeyboardEvent) {
+      setPinned(false);
+      if (event.key === "Escape") onChange(null);
+    }
+    if (pinned) {
+      document.addEventListener("pointermove", releaseTouch);
+      document.addEventListener("pointercancel", releaseTouch);
+    }
+    document.addEventListener("pointerdown", handlePress);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("pointermove", releaseTouch);
+      document.removeEventListener("pointercancel", releaseTouch);
+      document.removeEventListener("pointerdown", handlePress);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [onChange, pinned]);
+
+  const inspecting = recordedAt !== null;
+  // Center the timestamp above the guide and keep it inside either edge.
+  const labelWidth = Math.min(width, 180);
+  const left = (coordinate?.x ?? 0) - labelWidth / 2;
+  return (
+    <Tooltip
+      {...(pinned && { active: true })}
+      position={{ x: Math.max(0, Math.min(left, width - labelWidth)), y: -6 }}
+      wrapperStyle={{ width: labelWidth }}
+      content={({ active }) =>
+        active && inspecting ? (
+          <time className="wealth-history__timestamp" dateTime={recordedAt}>
+            {formatSavedAt(recordedAt)}
+          </time>
+        ) : null
+      }
+      filterNull={false}
+      isAnimationActive={false}
+      cursor={inspecting && { stroke: "var(--line)" }}
+    />
+  );
+}
+
 function Series({ history, net }: { history: WealthHistory; net: boolean }) {
+  const [selectedTime, setSelectedTime] = useState<number | null>(null);
   const title = net ? "Net worth" : "Known assets";
   const firstTime = Date.parse(history.start!);
   const end = Date.parse(history.through);
   // Asset-only history must not acquire new dates from changes to debt.
-  const rows = history.points.flatMap((point, index) => {
-    if (
-      !net &&
-      point.assetsRecordedAt === history.points[index - 1]?.assetsRecordedAt
-    )
-      return [];
-    const recordedAt = net ? point.recordedAt : point.assetsRecordedAt;
-    return [
-      {
-        time: Math.max(firstTime, Date.parse(recordedAt)),
-        recordedAt,
-        value: net ? point.netMinor : point.assetsMinor,
-      },
-    ];
-  });
+  const rows = useMemo(
+    () =>
+      history.points.flatMap((point, index) => {
+        if (
+          !net &&
+          point.assetsRecordedAt === history.points[index - 1]?.assetsRecordedAt
+        )
+          return [];
+        const recordedAt = net ? point.recordedAt : point.assetsRecordedAt;
+        return [
+          {
+            time: Math.max(firstTime, Date.parse(recordedAt)),
+            recordedAt,
+            value: net ? point.netMinor : point.assetsMinor,
+          },
+        ];
+      }),
+    [history.points, firstTime, net],
+  );
   const first = rows[0]!;
   const last = rows[rows.length - 1]!;
+  const displayed = rows.find((row) => row.time === selectedTime) ?? last;
   const gaps = rows.some((row) => row.value === null);
   const count = rows.filter((row) => row.value !== null).length;
-  // Compare exactly the two endpoints plotted for this window, including
-  // any opening balance carried forward from before the selected start.
+  // Inspection moves only the endpoint. Keep the window's opening balance,
+  // including any balance carried in from before the selected start.
   const comparison =
-    count > 1 && first.value !== null && last.value !== null
+    count > 1 && first.value !== null && displayed.value !== null
       ? {
           opening: BigInt(first.value),
-          change: BigInt(last.value) - BigInt(first.value),
+          change: BigInt(displayed.value) - BigInt(first.value),
         }
       : null;
   const dates = new Intl.DateTimeFormat(
@@ -95,11 +175,13 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
   return (
     <>
       <div className="wealth-history__readout" role="status">
-        {last.value !== null ? (
-          <strong>{formatMoney(last.value)}</strong>
-        ) : (
-          "Latest value unavailable"
-        )}
+        <strong>
+          {displayed.value !== null
+            ? formatMoney(displayed.value)
+            : displayed === last
+              ? "Latest value unavailable"
+              : "Value unavailable"}
+        </strong>
         <p className="wealth-history__note">
           {comparison && (
             <span>
@@ -121,6 +203,7 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
       </div>
       {count > 1 && (
         <ChartContainer
+          className="wealth-history__plot"
           aria-label={`${title} in USD from ${formatDate(history.start!)} to ${formatDate(history.through)}. Use arrow keys to inspect values.`}
           config={{ value: { label: title, color: "var(--ink)" } }}
         >
@@ -155,20 +238,9 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
               tickLine={false}
               tickMargin={4}
             />
-            <Tooltip
-              content={(props) => (
-                <ChartTooltipContent
-                  active={props.active}
-                  payload={props.payload}
-                  label={formatSavedAt(
-                    rows.find((row) => row.time === Number(props.label))
-                      ?.recordedAt ?? last.recordedAt,
-                  )}
-                  valueFormatter={(value) => formatMoney(value)}
-                />
-              )}
-              isAnimationActive={false}
-              cursor={{ stroke: "var(--line)" }}
+            <WealthTooltip
+              onChange={setSelectedTime}
+              recordedAt={selectedTime === null ? null : displayed.recordedAt}
             />
             <Area
               type="monotoneX"
@@ -186,12 +258,14 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
                     }
                   : false
               }
-              activeDot={{
-                r: 6,
-                fill: "var(--ink)",
-                stroke: "var(--canvas)",
-                strokeWidth: 2,
-              }}
+              activeDot={
+                selectedTime !== null && {
+                  r: 6,
+                  fill: "var(--ink)",
+                  stroke: "var(--canvas)",
+                  strokeWidth: 2,
+                }
+              }
               fill="var(--wash)"
               isAnimationActive={false}
             />
@@ -229,7 +303,6 @@ export function WealthChart() {
     <Panel
       className="wealth-history"
       aria-label="Portfolio history"
-      eyebrow="Recorded history · USD"
       title={!latest ? "Portfolio history" : net ? "Net worth" : "Known assets"}
       action={
         <ActionGroup
