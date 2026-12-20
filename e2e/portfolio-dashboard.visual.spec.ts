@@ -370,6 +370,7 @@ test(
     await expect(snapshot).toContainText("$3.0M");
     await expect(snapshot).toContainText("61.8%");
     await expect(snapshot).toContainText("1 value is unavailable and excluded");
+    await expect(snapshot).not.toContainText("Reviewed values as of");
     await expect(
       snapshot.getByRole("heading", { name: "Top 10 holdings" }),
     ).toBeVisible();
@@ -435,6 +436,9 @@ test(
     await expect(calculationDetail).toContainText("$1,964,000 invested");
     await expect(calculationDetail).toContainText("+76.8% · 11 of 12 holdings");
     await expect(calculationDetail).toContainText("$1,808,000 basis");
+    await expect(calculationDetail).not.toContainText(
+      /Headline .* amounts are rounded|Returns exclude closed positions/u,
+    );
     // The calculation detail should be scannable, not the former prose manual.
     expect(
       (await calculationDetail.innerText()).trim().split(/\s+/).length,
@@ -516,6 +520,7 @@ test(
     await expect(snapshot).toContainText("Carry unknown for 5");
     await expect(snapshot).toContainText("Cost basis covers 11 of 12 holdings");
     await expect(snapshot).toContainText("DPI requires reviewed paid-in cash");
+    await expect(snapshot).toContainText("Missing inputs limit coverage.");
     await expect(snapshot).toContainText(
       "reported funded amount for 1 holding",
     );

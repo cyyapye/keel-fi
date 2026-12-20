@@ -9,10 +9,10 @@ The summary uses existing DataList and Collapsible patterns. Holdings remains
 the owner of valuations, invested capital and fees. No new editor or decision
 step is introduced. Opening the calculation basis takes one activation and
 requires no inputs. The disclosure compares the headline return with a stricter
-return on cost basis, followed by TVPI and DPI. Show the supported amounts, use
-exact amounts in the disclosure and mark compact headline amounts as rounded,
-and retain brief fee and refund notes. Explain differing TVPI/DPI coverage only
-when it occurs; keep the full methodology in this document.
+return on cost basis, followed by TVPI and DPI. Use compact currency suffixes
+for rounded headline amounts and show exact inputs in the disclosure. Retain
+brief fee and refund notes. Explain differing TVPI/DPI coverage only when it
+occurs. Keep the full methodology in this document.
 
 ## Meaning and scope
 
