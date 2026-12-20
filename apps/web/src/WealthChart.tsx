@@ -29,15 +29,6 @@ import {
   formatSavedAt,
 } from "./format";
 
-const changeLabels: Record<WealthRange, string> = {
-  "1D": "1-day change",
-  "1W": "1-week change",
-  "1M": "1-month change",
-  "3M": "3-month change",
-  YTD: "Year-to-date change",
-  All: "All-time change",
-};
-
 function percentageChange(change: bigint, opening: bigint) {
   const magnitude = change < 0n ? -change : change;
   const hundredths = (magnitude * 10_000n + opening / 2n) / opening;
@@ -76,7 +67,6 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
     count > 1 && first.value !== null && last.value !== null
       ? {
           opening: BigInt(first.value),
-          closing: BigInt(last.value),
           change: BigInt(last.value) - BigInt(first.value),
         }
       : null;
@@ -101,69 +91,33 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
   );
   const axisMoney = (amount: number) =>
     formatCompactCurrency(amount, "USD").replace("USD ", "$");
-  const labelWidth = Math.max(
-    64,
-    ...rows.map((row) =>
-      row.value === null ? 0 : axisMoney(row.value).length * 7 + 12,
-    ),
-  );
 
   return (
     <>
-      <div role="status">
-        {comparison ? (
-          <>
-            <div className="wealth-history__readout">
-              <strong>
-                {comparison.change > 0n ? "+" : ""}
-                {formatMoney(comparison.change).replace(/^-/, "−")}
-              </strong>
-              {comparison.opening > 0n && (
-                <span>
-                  {percentageChange(comparison.change, comparison.opening)}
-                </span>
-              )}
-              <span>{changeLabels[history.range]}</span>
-            </div>
-            <p className="wealth-history__note">
-              <span>
-                {formatMoney(comparison.opening)} to{" "}
-                {formatMoney(comparison.closing)}
-              </span>
-              <span>
-                {new Intl.DateTimeFormat(
-                  "en-US",
-                  days <= 1
-                    ? {
-                        month: "short",
-                        day: "numeric",
-                        hour: "numeric",
-                        minute: "2-digit",
-                      }
-                    : { dateStyle: "medium", timeZone: "UTC" },
-                ).formatRange(first.time, last.time)}
-              </span>
-            </p>
-          </>
+      <div className="wealth-history__readout" role="status">
+        {last.value !== null ? (
+          <strong>{formatMoney(last.value)}</strong>
         ) : (
-          <div className="wealth-history__readout">
-            {last.value !== null && <strong>{formatMoney(last.value)}</strong>}
+          "Latest value unavailable"
+        )}
+        <p className="wealth-history__note">
+          {comparison && (
             <span>
-              {last.value === null
-                ? "Latest value unavailable"
-                : `Last recorded ${formatSavedAt(last.recordedAt)}`}
+              {comparison.change > 0n ? "+" : ""}
+              {formatMoney(comparison.change).replace(/^-/, "−")}
+              {comparison.opening > 0n &&
+                ` (${percentageChange(comparison.change, comparison.opening)})`}
             </span>
-          </div>
-        )}
-        {(gaps || count === 1) && (
-          <p className="wealth-history__note">
-            {gaps && "Gaps indicate incomplete records."}
-            {count === 1 &&
-              (Date.parse(last.recordedAt) < firstTime
-                ? " No updates in this period."
-                : " Only one recorded value in this period.")}
-          </p>
-        )}
+          )}
+          {gaps && <span>Gaps indicate incomplete records.</span>}
+          {count === 1 && (
+            <span>
+              {Date.parse(last.recordedAt) < firstTime
+                ? "No updates in this period."
+                : "Only one recorded value in this period."}
+            </span>
+          )}
+        </p>
       </div>
       {count > 1 && (
         <ChartContainer
@@ -195,11 +149,11 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
             <YAxis
               domain={["auto", "auto"]}
               allowDecimals={false}
-              width={labelWidth}
+              width="auto"
               tickFormatter={axisMoney}
               axisLine={false}
               tickLine={false}
-              tickMargin={8}
+              tickMargin={4}
             />
             <Tooltip
               content={(props) => (
