@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import runpy
 import shlex
 import shutil
@@ -205,15 +206,13 @@ CHROMIUM_PACKAGES = (
 ROOTLESS_PACKAGES = ("uidmap", "dbus-user-session", "slirp4netns", "apparmor")
 
 
-def rootless_extras(version, *, prepare=True):
+def rootless_extras(version):
     # Prepare the package source before refreshing indexes. Resolve extras
     # against the preinstalled engine, never against the repository's latest.
     extras = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "docker-ce-rootless-extras"],
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
     if (extras.returncode != 0 or extras.stdout.strip() != version
             or not all(shutil.which(tool) for tool in ("dockerd-rootless-setuptool.sh", "rootlesskit"))):
-        if not prepare:
-            return (f"docker-ce-rootless-extras={version}",)
         run("sudo", "install", "-m", "0755", "-d", "/etc/apt/keyrings")
         run("sudo", "curl", "--fail", "--silent", "--show-error", "--location",
             "https://download.docker.com/linux/ubuntu/gpg", "-o", "/etc/apt/keyrings/keel-docker.asc")
@@ -253,28 +252,36 @@ UPDATE_OPTIONS = (
 INSTALL_OPTIONS = ("-y", "--no-install-recommends")
 
 
-def package_plan(rootless, *, prepare):
+def package_plan(rootless, *, browser, prepare):
     version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True) if rootless else None
-    extras = rootless_extras(version, prepare=prepare) if rootless else ()
+    if rootless and not re.fullmatch(r"[a-zA-Z0-9.+:~-]+", version):
+        raise ValueError("Unexpected Docker engine version")
+    extras = ()
+    if rootless and prepare:
+        extras = rootless_extras(version)
+    elif rootless:
+        # The install may already have supplied missing tools. Reconstruct the
+        # original transaction, then verify both installed versions below.
+        requested = os.environ.get("KEEL_CI_INSTALL_EXTRAS")
+        if requested not in ("0", "1"):
+            raise ValueError("Missing Docker extras selection")
+        if requested == "1":
+            extras = (f"docker-ce-rootless-extras={version}",)
     sources = apt_sources(docker=bool(extras), prepare=prepare)
-    # Recompute the selection before accepting the service. A different engine, extras
-    # requirement or source list cannot consume the prior refresh.
-    early_packages = () if rootless else CHROMIUM_PACKAGES
-    selection = hashlib.sha256(json.dumps([version, extras, sources, early_packages]).encode()).hexdigest()
-    return version, extras, sources, f"keel-index-{selection}.service"
+    packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ()) + extras
+    selection = hashlib.sha256(json.dumps([version, sources, packages]).encode()).hexdigest()
+    return version, bool(extras), sources, packages, f"keel-index-{selection}.service"
 
 
-def start_package_index(*, rootless=False):
-    _, _, sources, unit = package_plan(rootless, prepare=True)
+def start_package_index(*, rootless=False, browser=True):
+    _, extras, sources, packages, unit = package_plan(rootless, browser=browser, prepare=True)
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
-    if not rootless:
-        # Only fixed Ubuntu paths, switches and package names enter the shell.
-        # Docker extras depend on a runtime version and stay on the PDF path.
-        install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CHROMIUM_PACKAGES)
-        command = ("/bin/sh", "-ec", shlex.join(command) + " && exec " + shlex.join(install))
+    install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *packages)
+    command = ("/bin/sh", "-ec", shlex.join(command) + " && exec " + shlex.join(install))
     run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={unit}",
         "--property=Type=oneshot", "--property=RemainAfterExit=yes", "--property=TimeoutStartSec=120",
         *command)
+    return extras
 
 
 def require_package_index(unit):
@@ -287,15 +294,13 @@ def require_package_index(unit):
 
 
 def install_system_packages(*, rootless, browser, early_index):
-    packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ())
-    if packages:
-        version, extras, sources, unit = package_plan(rootless, prepare=not early_index)
+    if rootless or browser:
+        version, _, sources, packages, unit = package_plan(rootless, browser=browser, prepare=not early_index)
         if early_index:
             require_package_index(unit)
         else:
             run("sudo", "apt-get", "update", *sources, *UPDATE_OPTIONS)
-        if rootless or not early_index:
-            run("sudo", "apt-get", "install", *sources, *INSTALL_OPTIONS, *packages, *extras)
+            run("sudo", "apt-get", "install", *sources, *INSTALL_OPTIONS, *packages)
         if rootless:
             for package in ("docker-ce", "docker-ce-rootless-extras"):
                 if run("dpkg-query", "-W", "-f=${Version}", package, capture=True) != version:
@@ -451,7 +456,10 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
             raise ValueError("Unexpected host for package refresh")
         if not rootless:
             disable_rootful_docker()
-        start_package_index(rootless=rootless)
+        extras = start_package_index(rootless=rootless, browser=group != "deadlines")
+        if rootless:
+            with environment_file.open("a") as handle:
+                print(f"KEEL_CI_INSTALL_EXTRAS={int(extras)}", file=handle)
         return
     if tests_only:
         plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))

@@ -339,21 +339,46 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                                        text=True, capture_output=True, timeout=5)
                 self.assertEqual((probe.returncode, probe.stdout.splitlines()), (17 if fail else 0, expected))
 
-        # Only a refresh for the same engine and required extras may admit
-        # installation. Never fetch the key a second time on the consumer.
+        # A completed install changes the local extras discovery result.
+        # Consume only the original transaction for this engine and host.
         with (patch.object(setup, "run", return_value="5:28.0") as install,
-              patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, ""))):
-            setup.start_package_index(rootless=True)
+              patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "")),
+              patch.dict(os.environ, {}, clear=True)):
+            requested = setup.start_package_index(rootless=True, browser=False)
+            self.assertTrue(requested)
+            with self.assertRaisesRegex(ValueError, "extras selection"):
+                setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
+            os.environ["KEEL_CI_INSTALL_EXTRAS"] = str(int(requested))
             setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
             commands = [call.args for call in install.call_args_list]
             started, = [cmd for cmd in commands if "--no-block" in cmd]
             waited, = [cmd for cmd in commands if "--wait" in cmd]
             self.assertIn("--unit=" + waited[-1], started)
             self.assertEqual(sum(cmd[:2] == ("sudo", "curl") for cmd in commands), 1)
-            packages, = [cmd for cmd in commands if cmd[:2] == ("sudo", "apt-get")]
-            self.assertIn("docker-ce-rootless-extras=5:28.0", packages)
+            self.assertFalse(any(cmd[:2] == ("sudo", "apt-get") for cmd in commands))
+            self.assertIn("docker-ce-rootless-extras=5:28.0", started[-1])
+            self.assertIn("uidmap", started[-1])
+            self.assertNotIn("xvfb", started[-1])
+            self.assertNotEqual(setup.package_plan(True, browser=True, prepare=False)[-1], waited[-1])
+            os.environ["KEEL_CI_INSTALL_EXTRAS"] = "0"
+            self.assertNotEqual(setup.package_plan(True, browser=False, prepare=False)[-1], waited[-1])
+            os.environ["KEEL_CI_INSTALL_EXTRAS"] = "1"
             install.return_value = "5:28.1"
-            self.assertNotEqual(setup.package_plan(True, prepare=False)[-1], waited[-1])
+            self.assertNotEqual(setup.package_plan(True, browser=False, prepare=False)[-1], waited[-1])
+            install.return_value = "5:28.0; false"
+            with self.assertRaisesRegex(ValueError, "engine version"):
+                setup.start_package_index(rootless=True)
+        with (patch.object(setup, "run", return_value="5:28.0") as install,
+              patch.object(setup, "rootless_extras", return_value=()),
+              patch.dict(os.environ, {"KEEL_CI_INSTALL_EXTRAS": "0"})):
+            self.assertFalse(setup.start_package_index(rootless=True))
+            started = install.call_args.args
+            self.assertIn("xvfb", started[-1])
+            self.assertIn("uidmap", started[-1])
+            self.assertNotIn("docker-ce-rootless-extras=", started[-1])
+            setup.bootstrap_dependencies(rootless=True, early_index=True)
+            waited, = [call.args for call in install.call_args_list if "--wait" in call.args]
+            self.assertIn("--unit=" + waited[-1], started)
 
     def test_preserves_subordinate_ranges_and_allocates_only_unused_ids(self):
         self.assertEqual(setup.subordinate_options("runner", 1001, "runner:100000:65536\n", "1001:200000:65536\n"), [])
