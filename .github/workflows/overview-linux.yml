@@ -49,7 +49,7 @@ jobs:
             pnpm exec playwright test --reporter=list e2e/portfolio-dashboard.visual.spec.ts "$@"
           }
           overview --update-snapshots=none --grep 'drills each portfolio chart'
-          overview --update-snapshots=changed --grep 'two-color portfolio snapshot'
+          overview --update-snapshots=changed --grep 'two-color portfolio snapshot|keeps empty performance unavailable'
           overview --update-snapshots=none
           pnpm exec playwright test --project=mobile-chromium --reporter=list --update-snapshots=none e2e/overview-links.visual.spec.ts
           export KEEL_BROWSER_LANE=stateful-a
@@ -60,7 +60,7 @@ jobs:
           import base64,hashlib,os,pathlib
           root = pathlib.Path('e2e/portfolio-dashboard.visual.spec.ts-snapshots')
           source = pathlib.Path(os.environ['SOURCE_ROOT']) / root
-          expected = ["portfolio-snapshot-chromium-linux.png"]
+          expected = ["portfolio-snapshot-chromium-linux.png","portfolio-performance-empty-mobile-chromium-linux.png"]
           assert set(p.name for p in root.iterdir() if p.read_bytes()!=(source/p.name).read_bytes()) == set(expected)
           size = 0
           for name in expected:
