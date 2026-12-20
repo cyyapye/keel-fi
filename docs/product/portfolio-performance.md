@@ -114,11 +114,12 @@ Overview defaults to All, from the first saved portfolio baseline through the
 request time. The shorter ranges use the prior 24 hours, seven days, one or
 three calendar months clamped to month end, or January 1 UTC. Use the last
 record available at the start, retaining its actual timestamp in the tooltip.
-Lead with the dollar change for the selected window and its percentage of the
-opening balance when that balance is positive. Show the opening and closing
-amounts and dates together. A single observation or missing endpoint cannot
-establish a change. Changes in recorded wealth can include transfers, deposits
-and changes in coverage.
+Lead with the latest total. Directly below, show the selected window’s dollar
+change and, for a positive opening balance, its percentage change. The active
+filter and chart axis identify the period. Keep the opening value in the
+tooltip. A single observation or missing endpoint cannot establish a change.
+Changes in recorded wealth can include transfers, deposits and changes in
+coverage.
 
 Use the owner outlook calculation at each cutoff. Accepted liquid assets
 (including cash) plus private paper less the latest accepted balance per debt
