@@ -45,6 +45,9 @@ STRICT_VITEST_FILES = (
     "packages/database/src/price-proxies.test.ts",
     "scripts/public-company-worker-runtime.test.ts",
     "packages/database/src/provider-portfolio-agent.test.ts",
+    # The real catalogue bundle has a five-second deadline. Keep its TS
+    # graph walk and esbuild off the host running Wrangler and builds.
+    "scripts/ui-guide.test.ts",
 )
 
 
@@ -147,13 +150,13 @@ def validate_browser_execution(lanes, execution, schedule):
 
     expected_schedule = {
         "mocked": [],
-        "mocked-development": ["stateful-source"],
+        "mocked-development": ["stateful-development"],
         "stateful-development": [],
         "stateful-a": ["stateful-b"],
         "catalogue": [],
         "stateful-b": [],
         "stateful-source": ["mocked"],
-        "stateful-carry": ["stateful-development"],
+        "stateful-carry": ["catalogue", "stateful-development"],
     }
     if schedule != expected_schedule:
         raise ValueError("browser lane dependencies differ from the reviewed four-slot schedule")
@@ -390,6 +393,8 @@ def copy_browser_profiles(execution, base):
     remove_browser_profiles()
     BROWSER_RUNTIME.mkdir(mode=0o700)
     for lane in BROWSER_LANES:
+        if lane not in execution:
+            continue
         if execution[lane]["server"] == "stateful":
             shutil.copytree(base, BROWSER_RUNTIME / lane)
         else:
@@ -595,7 +600,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             for lane in required:
                 (BROWSER_RUNTIME / lane).mkdir(mode=0o700)
         else:
-            prepare_browser_profiles(execution, prepared=prepared)
+            prepare_browser_profiles({lane: execution[lane] for lane in required}, prepared=prepared)
         started = set(external)
         completed = set(external)
 
@@ -1122,6 +1127,10 @@ def run_vitest(runner, inventory, *, shard=None):
             elif shard in (None, "upgrades"):
                 env["KEEL_TEST_POPULATED_MIGRATION_FIXTURES"] = migration_fixtures
             if shard:
+                # Keep a fresh Vitest isolate per file. Use threads only on the
+                # two hosts with many small suites, outside the strict preflight.
+                if shard in ("checks", "units"):
+                    command.extend(["--pool=threads", "--isolate"])
                 files = {case.partition(" :: ")[0] for case in subset["vitest"]}
                 if shard == "checks":
                     # Leave native discovery enabled here. An extra unregistered
@@ -1133,8 +1142,18 @@ def run_vitest(runner, inventory, *, shard=None):
             elif partitioned:
                 command.extend(f"--exclude={file}" for file in STRICT_VITEST_FILES)
             with provider_day_scratch() as provider_scratch:
-                subprocess.run(["node", "--import", "tsx", "scripts/prepare-d1-cost-seed.ts", seed],
-                               cwd=ROOT, check=True, env=env)
+                prepare = ["node", "--import", "tsx", "scripts/prepare-d1-cost-seed.ts", seed]
+                if shard == "upgrades":
+                    # Both suites start from their own OLD frontiers. Leave
+                    # KEEL_TEST_D1_SEED pointing at an unsealed directory so
+                    # any new steady-state consumer fails instead of rebuilding.
+                    env.pop("KEEL_TEST_SQLITE_SNAPSHOT_ROOT")
+                    prepare.append("--upgrades")
+                # Workspace cases use the SQLite snapshot, not a workerd
+                # cost fixture. Leave the seed path unsealed so an unexpected
+                # cost consumer fails admission instead of silently rebuilding.
+                if shard != "units":
+                    subprocess.run(prepare, cwd=ROOT, check=True, env=env)
                 unavailable_pdf = Path(seed) / "pdf-runtime-unavailable.json"
                 if unavailable_pdf.exists() or unavailable_pdf.is_symlink():
                     raise ValueError("Unit PDF boundary must remain unprovisioned")

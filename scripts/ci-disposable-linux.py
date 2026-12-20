@@ -1,11 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
 import argparse
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
 import platform
 import runpy
+import shlex
 import shutil
 import socket
 import stat
@@ -142,8 +144,8 @@ def subordinate_options(user, uid, subuid, subgid):
     return [part for flag in missing for part in (flag, f"{start}-{start + 65535}")]
 
 
-def run(*argv, contents=None, capture=False):
-    result = subprocess.run(argv, input=contents, text=True, check=True, timeout=600,
+def run(*argv, contents=None, capture=False, env=None):
+    result = subprocess.run(argv, input=contents, text=True, check=True, timeout=600, env=env,
                             stdout=subprocess.PIPE if capture else None)
     return result.stdout.strip() if capture else None
 
@@ -203,13 +205,15 @@ CHROMIUM_PACKAGES = (
 ROOTLESS_PACKAGES = ("uidmap", "dbus-user-session", "slirp4netns", "apparmor")
 
 
-def rootless_extras(version):
+def rootless_extras(version, *, prepare=True):
     # Prepare the package source before refreshing indexes. Resolve extras
     # against the preinstalled engine, never against the repository's latest.
     extras = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "docker-ce-rootless-extras"],
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
     if (extras.returncode != 0 or extras.stdout.strip() != version
             or not all(shutil.which(tool) for tool in ("dockerd-rootless-setuptool.sh", "rootlesskit"))):
+        if not prepare:
+            return (f"docker-ce-rootless-extras={version}",)
         run("sudo", "install", "-m", "0755", "-d", "/etc/apt/keyrings")
         run("sudo", "curl", "--fail", "--silent", "--show-error", "--location",
             "https://download.docker.com/linux/ubuntu/gpg", "-o", "/etc/apt/keyrings/keel-docker.asc")
@@ -222,32 +226,106 @@ def rootless_extras(version):
     return ()
 
 
-def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True):
-    # One apt transaction overlaps the frozen install and browser download.
-    # No Docker service changes until both branches have completed.
-    target = ("bootstrap-shell-ci" if shell_only else "bootstrap-ci") if browser else "bootstrap-workspace-ci"
+def apt_sources(*, docker, prepare=True):
+    # GitHub images include unrelated tool repositories. Preserve the entire
+    # signed Ubuntu source (including security updates) and, when necessary,
+    # the signed Docker source. Leave other indexes untouched for the runner.
+    ubuntu = Path("/etc/apt/sources.list.d/ubuntu.sources")
+    if not ubuntu.is_file():
+        return ()  # Older images use the default sources.list.
+    parts = "-"
+    if docker:
+        parts = "/etc/apt/keel-ci.list.d"
+        if prepare:
+            run("sudo", "install", "-d", "-m", "0755", parts)
+            run("sudo", "install", "-m", "0644", "/etc/apt/sources.list.d/keel-docker.sources", parts)
+    return ("-o", f"Dir::Etc::SourceList={ubuntu}", "-o", f"Dir::Etc::SourceParts={parts}",
+            "-o", "APT::Get::List-Cleanup=false")
+
+
+# Headless runners need the signed package and security indexes. Desktop
+# AppStream metadata and command-not-found suggestions serve no apt install.
+UPDATE_OPTIONS = (
+    "-qq", "-o", "Acquire::Languages=none", "-o", "APT::Update::Error-Mode=any",
+    "-o", "Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false",
+    "-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
+)
+INSTALL_OPTIONS = ("-y", "--no-install-recommends")
+
+
+def package_plan(rootless, *, prepare):
+    version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True) if rootless else None
+    extras = rootless_extras(version, prepare=prepare) if rootless else ()
+    sources = apt_sources(docker=bool(extras), prepare=prepare)
+    # Recompute the selection before accepting the service. A different engine, extras
+    # requirement or source list cannot consume the prior refresh.
+    early_packages = () if rootless else CHROMIUM_PACKAGES
+    selection = hashlib.sha256(json.dumps([version, extras, sources, early_packages]).encode()).hexdigest()
+    return version, extras, sources, f"keel-index-{selection}.service"
+
+
+def start_package_index(*, rootless=False):
+    _, _, sources, unit = package_plan(rootless, prepare=True)
+    command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
+    if not rootless:
+        # Only fixed Ubuntu paths, switches and package names enter the shell.
+        # Docker extras depend on a runtime version and stay on the PDF path.
+        install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CHROMIUM_PACKAGES)
+        command = ("/bin/sh", "-ec", shlex.join(command) + " && exec " + shlex.join(install))
+    run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={unit}",
+        "--property=Type=oneshot", "--property=RemainAfterExit=yes", "--property=TimeoutStartSec=120",
+        *command)
+
+
+def require_package_index(unit):
+    # After orders the check behind a pending refresh without starting it
+    # again. Only a successful oneshot remains active. Missing, failing and
+    # timed-out jobs all fail closed, even if apt has old lists on disk.
+    run("sudo", "systemd-run", "--quiet", "--wait", "--collect", f"--property=After={unit}",
+        "/usr/bin/systemctl", "is-active", "--quiet", unit)
+    run("sudo", "systemctl", "stop", unit)
+
+
+def install_system_packages(*, rootless, browser, early_index):
     packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ())
-    with ThreadPoolExecutor(max_workers=1) as worker:
-        tools = worker.submit(run, "make", target)
-        if rootless:
-            version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True)
-            packages += rootless_extras(version)
-        if packages:
-            run("sudo", "apt-get", "update", "-qq", "-o", "Acquire::Languages=none")
-            run("sudo", "apt-get", "install", "-y", "--no-install-recommends", *packages)
+    if packages:
+        version, extras, sources, unit = package_plan(rootless, prepare=not early_index)
+        if early_index:
+            require_package_index(unit)
+        else:
+            run("sudo", "apt-get", "update", *sources, *UPDATE_OPTIONS)
+        if rootless or not early_index:
+            run("sudo", "apt-get", "install", *sources, *INSTALL_OPTIONS, *packages, *extras)
         if rootless:
             for package in ("docker-ce", "docker-ce-rootless-extras"):
                 if run("dpkg-query", "-W", "-f=${Version}", package, capture=True) != version:
                     raise ValueError("Docker and rootless extras must match the original engine version")
+
+
+def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, early_index=False):
+    # One apt transaction overlaps the frozen install and browser download.
+    # No Docker service changes until both branches have completed.
+    if early_index and not (rootless or browser):
+        raise ValueError("No package refresh for workspace-only setup")
+    target = ("bootstrap-shell-ci" if shell_only else "bootstrap-ci") if browser else "bootstrap-workspace-ci"
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        tools = worker.submit(run, "make", target)
+        install_system_packages(rootless=rootless, browser=browser, early_index=early_index)
         tools.result()
     if browser:
         run("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run")
 
 
+ROOTFUL_SERVICES = ("docker.service", "docker.socket", "containerd.service")
+
+
 def disable_rootful_docker():
-    services = ("docker.service", "docker.socket", "containerd.service")
-    run("sudo", "systemctl", "mask", "--now", *services)
-    for service in services:
+    run("sudo", "systemctl", "mask", "--now", *ROOTFUL_SERVICES)
+    assert_rootful_docker_disabled()
+
+
+def assert_rootful_docker_disabled():
+    for service in ROOTFUL_SERVICES:
         if run("systemctl", "show", service, "-p", "ActiveState", "--value", capture=True) != "inactive":
             raise ValueError("A rootful container service remains active")
         if run("systemctl", "show", service, "-p", "UnitFileState", "--value", capture=True) != "masked":
@@ -258,35 +336,27 @@ def disable_rootful_docker():
         raise ValueError("Rootful Docker socket remains available")
 
 
-def main(*, tests_only=False):
-    release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
-    uid = os.getuid()
-    require_hosted_vm(os.environ, platform.system(), platform.machine(), release, uid)
-    environment_file = Path(os.environ["GITHUB_ENV"]).resolve(strict=True)
-    if not environment_file.is_relative_to(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)):
-        raise ValueError("Unexpected GitHub environment output path")
-    if run("stat", "-fc", "%T", "/sys/fs/cgroup", capture=True) != "cgroup2fs":
-        raise ValueError("Native setup requires cgroup v2")
-    user = run("id", "-un", capture=True)
-    if tests_only:
-        plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
-        group = os.environ.get("GROUP")
-        browser_hosts = (*plan["BROWSER_GROUPS"], "web", "catalogue", "browser-tests", "feature")
-        if group not in (*plan["UNIT_GROUPS"], *browser_hosts, "quality"):
-            raise ValueError("unexpected test host")
-        disable_rootful_docker()
-        bootstrap_dependencies(
-            # Tooling discovers the full Playwright inventory with --list.
-            # Only the Python guard on the units host launches a browser.
-            browser=group in browser_hosts or group == "units",
-            shell_only=group in ("units", "mocked", "positions", "catalogue"))
-        if group in plan["UNIT_GROUPS"]:
-            cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
-            with environment_file.open("a") as handle:
-                print(f"{NODE_CACHE_VARIABLE}={cache}", file=handle)
-        return
-    deadlines = os.environ.get("GROUP") == "deadlines"
-    bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines)
+def start_timeout_engine(runtime, uid):
+    # The orphan must outlive its caller. Run the other timeout on a separate
+    # engine with a distinct admission lock, cgroup, state and private socket.
+    # Only a disposable deadlines VM receives this second synthetic runtime.
+    state = runtime / "keel-timeout"
+    state.mkdir(mode=0o700)
+    data = Path.home() / ".local/share/keel-timeout"
+    data.mkdir(mode=0o700)
+    endpoint = state / "docker.sock"
+    run("systemd-run", "--user", "--unit=keel-timeout.service",
+        "--property=Type=notify", "--property=NotifyAccess=all", "--property=Delegate=yes",
+        "--property=TimeoutStartSec=30", "--property=RuntimeMaxSec=420",
+        f"--setenv=DOCKERD_ROOTLESS_ROOTLESSKIT_STATE_DIR={state}/rootlesskit",
+        "/usr/bin/dockerd-rootless.sh", f"--host=unix://{endpoint}", f"--data-root={data}",
+        f"--exec-root={state}/exec", f"--pidfile={state}/docker.pid",
+        "--bridge=none", "--iptables=false", "--ip-masq=false", "--ip-forward=false")
+    if not stat.S_ISSOCK(endpoint.lstat().st_mode) or endpoint.stat().st_uid != uid:
+        raise ValueError("Invalid timeout Docker socket")
+
+
+def prepare_rootless_engine(user, uid):
     if Path(shutil.which("rootlesskit") or "").resolve() != Path("/usr/bin/rootlesskit"):
         raise ValueError("Use the package-installed rootlesskit AppArmor path")
     apparmor = json.loads(run("sudo", "aa-status", "--json", capture=True))
@@ -319,6 +389,81 @@ def main(*, tests_only=False):
     socket = runtime / "docker.sock"
     if not socket.is_socket() or socket.stat().st_uid != uid:
         raise ValueError("Rootless Docker socket is missing or has the wrong owner")
+    return runtime, controllers, socket
+
+
+def prepare_capture_browser(packages, env):
+    # The download only needs the frozen workspace. Playwright's dry-run also
+    # needs the final Ubuntu package set. Keep Docker's environment separate.
+    run("pnpm", "exec", "playwright", "install", "--only-shell", "chromium", env=env)
+    packages.result()
+    run("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run", env=env)
+
+
+def prepare_capture_runtime(user, uid):
+    # Only the dedicated PDF capture VM needs both Chromium and a daemon.
+    # Start Docker after both installs and the engine version checks. Join the
+    # browser before publishing any socket, environment or verification input.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        packages = pool.submit(install_system_packages, rootless=True, browser=True, early_index=True)
+        run("make", "bootstrap-workspace-ci")
+        browser = pool.submit(prepare_capture_browser, packages, os.environ.copy())
+        packages.result()
+        engine = prepare_rootless_engine(user, uid)
+        browser.result()
+        return engine
+
+
+def main(*, tests_only=False, start_index=False, parallel=False):
+    release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
+    uid = os.getuid()
+    require_hosted_vm(os.environ, platform.system(), platform.machine(), release, uid)
+    environment_file = Path(os.environ["GITHUB_ENV"]).resolve(strict=True)
+    if not environment_file.is_relative_to(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)):
+        raise ValueError("Unexpected GitHub environment output path")
+    if run("stat", "-fc", "%T", "/sys/fs/cgroup", capture=True) != "cgroup2fs":
+        raise ValueError("Native setup requires cgroup v2")
+    user = run("id", "-un", capture=True)
+    if start_index:
+        group = os.environ.get("GROUP")
+        rootless = group in ("pdf", "deadlines")
+        if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked"):
+            raise ValueError("Unexpected host for package refresh")
+        if not rootless:
+            disable_rootful_docker()
+        start_package_index(rootless=rootless)
+        return
+    if tests_only:
+        plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
+        group = os.environ.get("GROUP")
+        browser_hosts = (*plan["BROWSER_GROUPS"], "web", "catalogue", "browser-tests", "feature")
+        if group not in (*plan["UNIT_GROUPS"], *browser_hosts, "quality"):
+            raise ValueError("unexpected test host")
+        early_browser = parallel and (group in browser_hosts or group == "units")
+        if not early_browser:
+            disable_rootful_docker()
+        bootstrap_dependencies(
+            # Tooling discovers the full Playwright inventory with --list.
+            # Only the Python guard on the units host launches a browser.
+            browser=group in browser_hosts or group == "units",
+            early_index=early_browser,
+            shell_only=group in ("units", "mocked", "positions", "browsers", "catalogue"))
+        if early_browser:
+            assert_rootful_docker_disabled()
+        if group in plan["UNIT_GROUPS"]:
+            cache = prepare_unit_compile_cache(Path(__file__).resolve().parent.parent / ".tugling/local/pilot")
+            with environment_file.open("a") as handle:
+                print(f"{NODE_CACHE_VARIABLE}={cache}", file=handle)
+        return
+    deadlines = os.environ.get("GROUP") == "deadlines"
+    if parallel and os.environ.get("GROUP") == "pdf":
+        runtime, controllers, socket = prepare_capture_runtime(user, uid)
+    else:
+        bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines,
+                               early_index=parallel)
+        runtime, controllers, socket = prepare_rootless_engine(user, uid)
+    if deadlines:
+        start_timeout_engine(runtime, uid)
     os.environ["KEEL_PDF_SANDBOX_SOCKET"] = str(socket)
     os.environ["DOCKER_HOST"] = f"unix://{socket}"
     run("node", "--import", "tsx", "--input-type=module", "-e",
@@ -339,4 +484,6 @@ def main(*, tests_only=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--tests-only", action="store_true")
-    main(tests_only=parser.parse_args().tests_only)
+    parser.add_argument("--start-index", action="store_true")
+    parser.add_argument("--parallel", action="store_true")
+    main(**vars(parser.parse_args()))

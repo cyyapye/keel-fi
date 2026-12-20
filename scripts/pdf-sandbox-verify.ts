@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { z } from "zod";
@@ -18,10 +18,16 @@ import {
   runSandbox,
   sandboxCreateArgs,
   type SandboxCommand,
+  type PdfSandboxConfig,
   sandboxConfigPath,
   scanDocumentInSandbox,
 } from "./pdf-sandbox";
 import { syntheticAgreementPdf } from "./test-support/legal-documents";
+import {
+  assertPdfHost,
+  prepareImages,
+  verified,
+} from "./test-support/ci-pdf-images";
 import { startOrphanProbe } from "./test-support/pdf-orphan-client";
 import { describeSandboxProofFailure } from "./test-support/sandbox-proof-diagnostics";
 import {
@@ -30,41 +36,70 @@ import {
 } from "./test-support/watchdog-removal";
 import { syntheticManyStreamPdf } from "./test-support/scanner-documents";
 
-// The deadline host uses the exact probe target and the same daily build
-// argument as the reader host. It never downloads another signature database
-// or publishes a reader/scanner configuration.
-async function buildDeadlineProbe() {
-  const socket = `/run/user/${process.getuid!()}/docker.sock`;
-  assert.equal(process.env.KEEL_PDF_SANDBOX_SOCKET, socket);
-  const directory = await mkdtemp(join(tmpdir(), "keel-probe-build-"));
-  try {
-    const command = dockerCommand(socket, directory);
-    const info = await command(["info", "--format", "{{json .}}"]);
+// Copy only this run's immutable probe. The host does not publish images or
+// share Docker state. Both engines must independently enforce the full policy.
+async function verifyConcurrentTimeout(
+  probe: PdfSandboxConfig,
+  directory: string,
+  source: SandboxCommand,
+) {
+  const socket = `/run/user/${process.getuid!()}/keel-timeout/docker.sock`;
+  const destination = dockerCommand(socket, directory);
+  const identity = async (engine: SandboxCommand) => {
+    const info = await engine(["info", "--format", "{{json .}}"]);
     assert.equal(info.code, 0);
-    assertSandboxEngine(JSON.parse(info.output));
-    const iid = join(directory, "probe.id");
-    const image = await command(
-      [
-        "build",
-        "--target",
-        "probe",
-        "--iidfile",
-        iid,
-        "--build-arg",
-        `SECURITY_REFRESH_DATE=${new Date().toISOString().slice(0, 10)}`,
-        resolve("scripts/pdf-sandbox"),
-      ],
-      { timeoutMs: 300_000, maxBytes: 1024 * 1024 },
+    const parsed: unknown = JSON.parse(info.output);
+    assertSandboxEngine(parsed);
+    return z
+      .object({
+        ID: z.string().min(1),
+        DockerRootDir: z.string().min(1),
+      })
+      .parse(parsed);
+  };
+  const original = await identity(source);
+  const separate = await identity(destination);
+  assert.notEqual(original.ID, separate.ID);
+  assert.notEqual(original.DockerRootDir, separate.DockerRootDir);
+  const archive = join(directory, "probe.tar");
+  const limit = { timeoutMs: 30_000 };
+  console.log("Transferring the daily probe to the independent timeout engine");
+  try {
+    assert.equal(
+      (await source(["image", "save", "-o", archive, probe.image], limit)).code,
+      0,
     );
-    assert.equal(image.code, 0, "Deadline probe build failed");
-    return PdfSandboxConfigSchema.parse({
-      version: 1,
-      socket,
-      image: (await readFile(iid, "utf8")).trim(),
-    });
+    assert.equal(
+      (await destination(["image", "load", "-q", "-i", archive], limit)).code,
+      0,
+    );
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(archive, { force: true });
   }
+  // runSandbox uses --pull=never and verifies the created container's
+  // image digest, ownership, kernel handshake and limits on this engine.
+  await assert.rejects(
+    runSandbox(
+      { ...probe, socket },
+      Buffer.from('{"mode":"timeout"}'),
+      destination,
+    ),
+    {
+      message: "limit_reached",
+      diagnostic: { stage: "execute", reason: "execution_timeout" },
+    },
+  );
+  const remaining = await destination([
+    "ps",
+    "--all",
+    "--filter",
+    "label=keel.pdf-sandbox=1",
+    "--format",
+    "{{.ID}}",
+  ]);
+  assert.equal(remaining.code, 0);
+  assert.equal(remaining.output.trim(), "");
+  console.log("PASS: timeout limit terminates the sandbox and cleans up");
 }
 
 // Mandatory real-runtime proof, separate from mocked unit tests. Never skip or
@@ -75,17 +110,16 @@ async function main() {
   const deadlines = args.length === 1 && args[0] === "--ci-deadlines";
   const documents = args.length === 1 && args[0] === "--ci-documents";
   if (deadlines || documents) {
-    assert.equal(process.platform, "linux");
-    assert.equal(process.env.GITHUB_ACTIONS, "true");
-    assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
-    assert.equal(process.env.GROUP, deadlines ? "deadlines" : "pdf");
+    assertPdfHost(deadlines ? "deadlines" : "pdf");
+    if (documents)
+      process.env.KEEL_PDF_SANDBOX_CONFIG = join(verified, "pdf-sandbox.json");
   } else if (args.length > 0 && !layoutDraft) {
     console.error("Usage: pdf-sandbox-verify.ts [--layout-draft]");
     process.exitCode = 1;
     return;
   }
   const config = deadlines
-    ? await buildDeadlineProbe()
+    ? await prepareImages("deadlines")
     : await loadSandboxConfig();
   const probe = deadlines
     ? config
@@ -220,19 +254,24 @@ async function main() {
     // even after failure so their finally blocks finish before shared cleanup.
     const verification = await Promise.allSettled([
       (async () => {
-        if (deadlines) return;
+        if (deadlines)
+          return verifyConcurrentTimeout(probe, temporary, command);
         // Standard inert antivirus test string, never a live malware sample. It
         // exists only in memory in this synthetic proof and never reaches R2.
         const eicar = Buffer.from(
           "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
         );
-        const threat = await scanDocumentInSandbox(eicar);
-        assert.equal(threat.outcome, "blocked");
-        assert.equal(threat.findings[0]?.reason, "malware_signature");
-        assert.match(threat.findings[0]?.signature ?? "", /EICAR/iu);
-        console.log(
-          "PASS: isolated scanner blocks the inert antivirus test sample",
-        );
+        // On the document host the final compressed stream must produce
+        // this same verdict. Layout drafts lack that probe and keep the raw one.
+        if (!documents) {
+          const threat = await scanDocumentInSandbox(eicar);
+          assert.equal(threat.outcome, "blocked");
+          assert.equal(threat.findings[0]?.reason, "malware_signature");
+          assert.match(threat.findings[0]?.signature ?? "", /EICAR/iu);
+          console.log(
+            "PASS: isolated scanner blocks the inert antivirus test sample",
+          );
+        }
         // Benign compressed data crosses the scanner's fixed expanded-file limit,
         // while remaining well below the input cap. No real documents or malware.
         const limited = await scanDocumentInSandbox(
@@ -244,9 +283,8 @@ async function main() {
           "PASS: a real scan-limit alert is blocked and distinguished from a threat match",
         );
         if (documents) {
-          // This hosted group requires a fresh build that scans the plain
-          // agreement, then a digest-bound 512-stream browser capture. Keep
-          // the plain Poppler proof here without scanning those bytes twice.
+          // The 512-stream capture proved a clean scan. Also exercise the
+          // plain Poppler path without another signature database startup.
           const plain = await extractLegalNameFromPdf(syntheticAgreementPdf());
           assert.equal(plain.problem, null);
           assert.equal(plain.pageCount, 1);
@@ -335,9 +373,9 @@ async function main() {
           // The inert marker is compressed in the final stream, beyond the old
           // boundary. A scanner that only checks the outer bytes or stops after
           // 100 streams cannot satisfy this assertion.
-          const embeddedThreat = await scanDocumentInSandbox(
-            syntheticManyStreamPdf(512, eicar),
-          );
+          const embedded = syntheticManyStreamPdf(512, eicar);
+          assert.equal(Buffer.from(embedded).includes(eicar), false);
+          const embeddedThreat = await scanDocumentInSandbox(embedded);
           assert.equal(embeddedThreat.outcome, "blocked");
           assert.equal(embeddedThreat.findings[0]?.reason, "malware_signature");
           assert.match(embeddedThreat.findings[0]?.signature ?? "", /EICAR/iu);
@@ -373,7 +411,7 @@ async function main() {
           console.log("PASS: process limit enforced by the kernel");
         }
         const limits = deadlines
-          ? ["timeout"]
+          ? []
           : documents
             ? ["memory", "output"]
             : ["memory", "output", "timeout"];

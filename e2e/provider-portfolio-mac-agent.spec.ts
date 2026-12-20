@@ -2,7 +2,7 @@ import {
   clearSyntheticEndpoint,
   syntheticChromeEndpoint,
 } from "./synthetic-chrome";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./api-mocked-test";
 
 import { parseProviderHoldingsTemplateCsv } from "../packages/connectors/src/index";
 import type { AgreementCollector } from "../scripts/provider-legal-document-capture";

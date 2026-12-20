@@ -9,6 +9,8 @@ import sqlite3
 from pathlib import Path
 import subprocess
 import tempfile
+import textwrap
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -25,7 +27,60 @@ impact = importlib.util.module_from_spec(impact_spec)
 impact_spec.loader.exec_module(impact)
 
 
+images_spec = importlib.util.spec_from_file_location("ci_images", Path(__file__).with_name("ci-pdf-images.py"))
+images = importlib.util.module_from_spec(images_spec)
+images_spec.loader.exec_module(images)
+
+
 class DisposableSetupTests(unittest.TestCase):
+    def test_pdf_cache_requires_matching_day_inputs_scope_producer_and_bytes(self):
+        day, ref = "2026-01-01", "refs/pull/5/merge"
+        base = "keel-pdf-" + day + "-" + "0" * 64 + "-"
+        run = dict(event="pull_request", conclusion="success", head_repository={"full_name": images.REPO},
+                   pull_requests=[{"number": 5}], path=".github/workflows/ci.yml", run_started_at=day)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory).resolve() / "synthetic"
+            path.write_bytes(b"synthetic archive")
+            key = base + "41-1-" + "-".join(["1" * 64, "2" * 64, "3" * 64, images.digest(path)])
+            row = dict(ref=ref, key=key, size_in_bytes=1024, created_at=day)
+            step = dict(name="Save daily PDF images " + images.binding(key), conclusion="success")
+            run["jobs"] = [dict(name="Native execution / Compose and live PDF isolation",
+                                conclusion="success", steps=[step])]
+            with patch.object(images, "api", return_value=run):
+                self.assertEqual(images.choose([row], ref, day, base), key)
+                forged = dict(row, key=key[:-64] + "b" * 64)
+                self.assertFalse(images.choose([forged], ref, day, base))
+                for other in [images.MAIN, "refs/pull/4/merge"]:
+                    self.assertFalse(images.choose([row], other, day, base))
+                self.assertFalse(images.choose([row], ref, "2026-01-02", base))
+                self.assertFalse(images.choose([row], ref, day, base + "1"))
+                self.assertFalse(images.choose([dict(row, ref=images.MAIN)], ref, day, base))
+                for change in [dict(conclusion="failure"), dict(head_repository={"full_name": "other/repo"}),
+                               dict(pull_requests=[{"number": 6}]), dict(path="other.yml")]:
+                    with patch.object(images, "api", return_value=run | change):
+                        self.assertFalse(images.choose([row], ref, day, base))
+            self.assertEqual(images.verify(path, key, base, day)["scanner"], "sha256:" + "3" * 64)
+            path.write_bytes(b"substitution")
+            with self.assertRaises(ValueError):
+                images.verify(path, key, base, day)
+            link = path.with_name("link")
+            link.symlink_to(path)
+            with self.assertRaises(ValueError):
+                images.digest(link)
+
+    def test_pdf_cache_reserves_aggregate_headroom_and_refuses_incomplete_accounting(self):
+        day = "2026-01-10"
+        entries = [{"key": "keel-pdf-previous", "size_in_bytes": 1024 * images.MIB, "created_at": day}]
+        self.assertTrue(images.can_save(entries, day))
+        self.assertFalse(images.can_save(entries * 4, day))
+        other = {"key": "other-cache", "size_in_bytes": 6 * 1024 * images.MIB}
+        self.assertFalse(images.can_save([*entries, other], day))
+        self.assertFalse(images.can_save(entries, "2026-01-17"))
+        with patch.object(images, "api", return_value={"total_count": 2, "actions_caches": entries}):
+            with self.assertRaises(ValueError):
+                images.inventory()
+
+
     def test_hosted_cache_owns_distinct_bounded_phases_without_local_opt_in(self):
         environment = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
                        "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "ImageOS": "ubuntu24"}
@@ -172,6 +227,47 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 else:
                     self.assertFalse(any("playwright" in cmd for cmd in commands))
 
+        # Neither the browser nor the daemon can admit capture by itself.
+        # A failed package install must keep Docker off.
+        for failure in ("workspace", "packages", "download", "dependencies", "engine", None):
+            started = threading.Event()
+            ready = set()
+
+            def complete(step):
+                if failure == step:
+                    raise RuntimeError(step)
+                ready.add(step)
+
+            def install_tools(*args, env=None):
+                if args[0] == "make":
+                    complete("workspace")
+                elif "install-deps" in args:
+                    self.assertTrue({"download", "packages"} <= ready)
+                    complete("dependencies")
+                else:
+                    self.assertIn("workspace", ready)
+                    if failure != "packages":
+                        self.assertTrue(started.wait(5))
+                    complete("download")
+
+            def engine(*args):
+                self.assertTrue({"packages", "workspace"} <= ready)
+                started.set()
+                complete("engine")
+                return "verified"
+
+            with (self.subTest(failure=failure), patch.object(setup, "run", side_effect=install_tools),
+                  patch.object(setup, "install_system_packages", side_effect=lambda **kwargs: complete("packages")),
+                  patch.object(setup, "prepare_rootless_engine", side_effect=engine)):
+                if failure:
+                    with self.assertRaisesRegex(RuntimeError, failure):
+                        setup.prepare_capture_runtime("synthetic", 1001)
+                    if failure in ("workspace", "packages"):
+                        self.assertFalse(started.is_set())
+                else:
+                    self.assertEqual(setup.prepare_capture_runtime("synthetic", 1001), "verified")
+                    self.assertIn("dependencies", ready)
+
         for changed in ("docker-ce", "docker-ce-rootless-extras"):
             with (self.subTest(changed=changed), patch.object(setup, "rootless_extras", return_value=()),
                   patch.object(setup, "run") as install):
@@ -179,6 +275,52 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 install.side_effect = lambda *args, **kw: next(versions) if args[0] == "dpkg-query" else None
                 with self.assertRaisesRegex(ValueError, "engine version"):
                     setup.bootstrap_dependencies(rootless=True)
+
+        # A failed background refresh may have left old indexes on disk.
+        # Installation must neither consume them nor start a second refresh.
+        with patch.object(setup, "run") as install:
+            def reject_index(*args):
+                if args[:2] == ("sudo", "systemd-run") and "--wait" in args:
+                    raise subprocess.CalledProcessError(1, args)
+            install.side_effect = reject_index
+            setup.start_package_index()
+            with self.assertRaises(subprocess.CalledProcessError):
+                setup.bootstrap_dependencies(early_index=True)
+            self.assertFalse(any("install" in call.args or call.args[:2] == ("sudo", "apt-get")
+                                 for call in install.call_args_list))
+            with self.assertRaisesRegex(ValueError, "workspace-only"):
+                setup.bootstrap_dependencies(browser=False, early_index=True)
+
+        # Execute the actual chained command against an unprivileged stand-in.
+        # A stale index must never lead to install, and install errors must
+        # reach the service manager even if Node setup succeeded.
+        with tempfile.TemporaryDirectory() as cwd, patch.object(setup, "run") as install:
+            apt = Path(cwd) / "apt-get"
+            apt.write_text('#!/bin/sh\necho "$1"\nif [ "$1" = "$FAIL" ]; then exit 17; fi\n')
+            apt.chmod(0o700)
+            setup.start_package_index()
+            command = install.call_args.args[-1].replace("/usr/bin/apt-get", "./apt-get")
+            for fail, expected in (("update", ["update"]), ("install", ["update", "install"]),
+                                   ("", ["update", "install"])):
+                probe = subprocess.run(["/bin/sh", "-ec", command], cwd=cwd, env={"FAIL": fail},
+                                       text=True, capture_output=True, timeout=5)
+                self.assertEqual((probe.returncode, probe.stdout.splitlines()), (17 if fail else 0, expected))
+
+        # Only a refresh for the same engine and required extras may admit
+        # installation. Never fetch the key a second time on the consumer.
+        with (patch.object(setup, "run", return_value="5:28.0") as install,
+              patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, ""))):
+            setup.start_package_index(rootless=True)
+            setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
+            commands = [call.args for call in install.call_args_list]
+            started, = [cmd for cmd in commands if "--no-block" in cmd]
+            waited, = [cmd for cmd in commands if "--wait" in cmd]
+            self.assertIn("--unit=" + waited[-1], started)
+            self.assertEqual(sum(cmd[:2] == ("sudo", "curl") for cmd in commands), 1)
+            packages, = [cmd for cmd in commands if cmd[:2] == ("sudo", "apt-get")]
+            self.assertIn("docker-ce-rootless-extras=5:28.0", packages)
+            install.return_value = "5:28.1"
+            self.assertNotEqual(setup.package_plan(True, prepare=False)[-1], waited[-1])
 
     def test_preserves_subordinate_ranges_and_allocates_only_unused_ids(self):
         self.assertEqual(setup.subordinate_options("runner", 1001, "runner:100000:65536\n", "1001:200000:65536\n"), [])
@@ -214,6 +356,49 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
 
 
 class ImpactTests(unittest.TestCase):
+    def test_secret_scan_requires_complete_pr_range_before_filtering_history(self):
+        workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text()
+        script = textwrap.dedent(workflow.split("python3 -I - <<'PYTHON'\n", 1)[1].split("\n          PYTHON", 1)[0])
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp, "source")
+            source.mkdir()
+
+            def git(*args):
+                return subprocess.check_output([
+                    "git", "-c", "user.name=Synthetic", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args,
+                ], cwd=source, text=True).strip()
+
+            git("init", "-q", "-b", "main")
+            git("commit", "-qm", "start", "--allow-empty")
+            git("commit", "-qm", "base", "--allow-empty")
+            base = git("rev-parse", "HEAD")
+            git("switch", "-qc", "topic")
+            (source / "temporary").write_text("synthetic\n")
+            git("add", "temporary")
+            git("commit", "-qm", "add")
+            git("rm", "-q", "temporary")
+            git("commit", "-qm", "remove")
+            head = git("rev-parse", "HEAD")
+            git("switch", "-q", "main")
+            git("merge", "-q", "--no-ff", "topic", "-m", "candidate")
+            merge = git("rev-parse", "HEAD")
+
+            def eligible(depth, commits="2", expected=head):
+                clone = Path(temp, "clone-" + depth + commits + expected)
+                git("clone", "-q", "--no-local", "--depth", depth, ".", str(clone))
+                output = clone / "output"
+                output.touch()
+                subprocess.run(["python3", "-I", "-"], cwd=clone, input=script, text=True, check=True,
+                               env=dict(os.environ, BASE=base, HEAD_SHA=expected, COMMITS=commits,
+                                        GITHUB_SHA=merge, GITHUB_OUTPUT=str(output)))
+                return output.read_text().strip() == "complete=true"
+
+            self.assertTrue(eligible("4"))
+            self.assertFalse(eligible("3"))
+            self.assertFalse(eligible("4", commits="1"))
+            self.assertFalse(eligible("4", expected=base))
+
     def test_web_accepts_functional_results_only_for_local_checks(self):
         plan = dict(profile="web", tests=[], changes=["apps/web/src/App.tsx"])
         with (tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {}, clear=True),
@@ -246,6 +431,14 @@ class ImpactTests(unittest.TestCase):
         result = report(run, dict(total_count=3, jobs=jobs))
         self.assertEqual((result["elapsed_seconds"], result["runner_seconds"], result["rounded_job_minutes"]),
                          (70, 122, 4))
+        cancelled = dict(job, id=4, name="pending", conclusion="cancelled", runner_id=None,
+                         runner_name=None, steps=[], started_at="2026-01-01T00:01:07Z")
+        assigned = dict(job, id=5, name="running", conclusion="cancelled", runner_id=1, runner_name="runner")
+        partial = report(run, dict(total_count=2, jobs=[assigned, cancelled]))
+        self.assertEqual(partial["runner_seconds"], 61)
+        for invalid in (dict(cancelled, runner_id=1), dict(cancelled, steps=[{"name": "checkout"}])):
+            with self.assertRaises(ValueError):
+                report(run, dict(total_count=2, jobs=[assigned, invalid]))
         for invalid in (jobs[:-1], [*jobs[:2], jobs[0]], [*jobs[:2], dict(jobs[2], run_attempt=1)]):
             with self.assertRaises(ValueError):
                 report(run, dict(total_count=3, jobs=invalid))
@@ -281,6 +474,10 @@ class ImpactTests(unittest.TestCase):
         check = parallel["verify_window"]
         self.assertEqual(check(groups, master), 60)
         self.assertEqual(parallel["native_runner_seconds"](groups), 60 * len(groups))
+        for name in ("pdf", "deadlines"):
+            late = dict(groups[name], finished_at="2026-02-01T00:05:01+00:00")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "PDF group deadline"):
+                check({**groups, name: late}, master)
         # Browser builds cannot stand in for the API dry run and package
         # builds. The document group also needs both clean-scan owners.
         for host, flow in (("checks", "build-and-entry-budget"),
@@ -352,10 +549,12 @@ class ImpactTests(unittest.TestCase):
                     INSERT INTO sample VALUES('original');
                 """)
                 digest = native["browser_database_digest"]
-                receipts = {name: {"database": digest(root)} for name in (*plan["FAST_SEED"], "quality")}
+                receipts = {name: {"database": digest(root)} for name in (*plan["FAST_SEED"], plan["CLI_SEED"])}
                 connection.executescript("UPDATE d1_migrations SET applied_at = 'later';")
                 receipts["browsers"]["database"] = digest(root)
                 parallel["verify_databases"](receipts)
+                with self.assertRaisesRegex(ValueError, "canonical"):
+                    parallel["verify_databases"]({**receipts, plan["CLI_SEED"]: {}})
                 for sql in ("UPDATE sample SET state = 'changed';",
                             "UPDATE sample SET state = 'original'; CREATE INDEX lookup ON sample(state);"):
                     connection.executescript(sql)
@@ -439,6 +638,11 @@ class ImpactTests(unittest.TestCase):
             self.assertEqual(selection["mocked"], [isolated.removeprefix("e2e/")])
             self.assertEqual(set(selection), {"mocked", "stateful-source"})
             self.assertIn("provider-session.spec.ts", selection["stateful-source"])
+            provider = "e2e/provider-portfolio-mac-agent.spec.ts"
+            renewal = "e2e/sydecar-session-renewal.spec.ts"
+            providers = impact.browser_selection([provider, renewal], registry)
+            self.assertEqual(providers["mocked-development"], [provider.removeprefix("e2e/")])
+            self.assertIn("portfolio-watch.visual.spec.ts", providers["stateful-development"])
             plan = dict(profile=profile, changes=[isolated, image], tests=tests, revision="head")
             _, cases = impact.coverage(plan)
             self.assertEqual({case.split(" :: ")[1] for case in cases}, {"mobile-chromium", "chromium"})

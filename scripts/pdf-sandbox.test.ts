@@ -656,6 +656,23 @@ describe("PDF sandbox byte transport", () => {
     await vi.advanceTimersByTimeAsync(10);
     await failure;
     expect(next.child.kill).toHaveBeenCalledWith("SIGKILL");
+
+    // The CLI exited, but a plugin still has the other end of its pipe.
+    // Model Node's close notification only after our read end is gone.
+    const plugin = childProcess().child;
+    plugin.kill.mockReturnValue(false);
+    plugin.stdout.on("close", () => plugin.emit("close", 0));
+    const build = dockerCommand(config.socket, "/tmp/synthetic-empty-config")(
+      ["build", "--target", "probe"],
+      { timeoutMs: 10 },
+    );
+    const stalled = expect(build).rejects.toMatchObject({
+      diagnostic: { stage: "engine", reason: "control_timeout" },
+    });
+    plugin.emit("exit", 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(plugin.stdout.destroyed).toBe(true);
+    await stalled;
   });
   it("distinguishes a startup failure from a document execution limit", async () => {
     vi.useFakeTimers();

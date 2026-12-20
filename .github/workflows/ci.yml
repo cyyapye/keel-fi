@@ -149,8 +149,60 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'pull_request' && 32 || 0 }}
           persist-credentials: false
+      - name: Prove the complete PR history before scanning
+        id: history
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          COMMITS: ${{ github.event.pull_request.commits }}
+        run: |
+          python3 -I - <<'PYTHON'
+          import os, pathlib, re, subprocess
+          def git(*args):
+              return subprocess.check_output(["git", "--no-replace-objects", *args], text=True).strip()
+          def complete():
+              base, head = os.environ["BASE"], os.environ["HEAD_SHA"]
+              if not all(re.fullmatch("[a-f0-9]{40}", sha) for sha in (base, head)):
+                  return False
+              if git("rev-list", "-1", "--parents", "HEAD").split() != [os.environ["GITHUB_SHA"], base, head]:
+                  return False
+              commits = git("rev-list", "--boundary", base + ".." + head).splitlines()
+              topics = {c for c in commits if not c.startswith("-")}
+              parents = {c[1:] for c in commits if c.startswith("-")}
+              if not parents or not topics or str(len(topics)) != os.environ["COMMITS"]:
+                  return False
+              shallow = pathlib.Path(git("rev-parse", "--git-path", "shallow"))
+              cuts = set(shallow.read_text().splitlines()) if shallow.exists() else set()
+              if cuts & topics:
+                  return False
+              # Include the parent of the oldest change and every intermediate
+              # commit even across merges. Never infer coverage from a tip diff.
+              return all(not cuts.intersection(git("rev-list", p + ".." + head).splitlines())
+                         for p in parents)
+          try:
+              if complete():
+                  with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                      print("complete=true", file=output)
+          except (OSError, subprocess.CalledProcessError):
+              print("Full history required")
+          PYTHON
+      # The selector requires complete ancestry. Retain the first checkout's
+      # full PR objects and omit only older blobs outside the proven range.
+      - name: Complete PR ancestry for the scan and selector
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter:
+            ${{ steps.history.outputs.complete == 'true' && 'blob:none' || '' }}
+          persist-credentials: false
+      - name: Require complete history and exact revision
+        run: |
+          test "$(git rev-parse --is-shallow-repository)" = false
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -163,7 +215,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v11
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v20
         run: |
           set -euo pipefail
           if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&

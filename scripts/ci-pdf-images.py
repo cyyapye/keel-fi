@@ -1,0 +1,202 @@
+"""Bounded, same-day Docker image transport for isolated GitHub runners only."""
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+REPO = "cyyapye/keel-fi"
+MAIN = "refs/heads/main"
+NAMESPACE = "keel-pdf-"
+ARCHIVE = Path(".keel-local/ci-pdf-images.tar")
+MIB = 1024 * 1024
+MAX_BYTES = 768 * MIB
+RESERVE = MAX_BYTES + 8 * MIB
+HEX = r"[a-f0-9]{64}"
+TARGETS = ("reader", "probe", "scanner")
+
+
+def today():
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def prefix(day):
+    # Hash committed modes and blobs, including every file in the build context.
+    tree = subprocess.check_output([
+        "git", "ls-tree", "-rz", "HEAD", "--", "scripts/pdf-sandbox", "scripts/pdf-sandbox.ts",
+        "scripts/pdf-sandbox-build.ts", "scripts/pdf-sandbox-verify.ts", "scripts/ci-pdf-images.py",
+        "scripts/test-support/ci-pdf-images.ts", "scripts/provider-document-runtime-verify.ts",
+        "scripts/ci-disposable-linux.py", ".github/workflows/native-verification.yml", "pnpm-lock.yaml",
+    ])
+    return f"{NAMESPACE}ubuntu24-x64-v1-{day}-{hashlib.sha256(tree).hexdigest()}-"
+
+
+def api(endpoint):
+    return json.loads(subprocess.check_output(
+        ["gh", "api", f"repos/{REPO}/actions/{endpoint}"], timeout=8))
+
+
+def inventory():
+    listing = api("caches?per_page=100")
+    entries = listing["actions_caches"]
+    if listing["total_count"] != len(entries) or any(
+            type(row["size_in_bytes"]) is not int or row["size_in_bytes"] < 0 for row in entries):
+        raise ValueError("Incomplete cache inventory")
+    return entries
+
+
+def can_save(entries, day):
+    # Sum the complete Actions cache inventory. The workflow's read-only
+    # token cannot read administrative storage settings. Fixed limits stay
+    # below included capacity even if the configured ceiling increases.
+    total = sum(row["size_in_bytes"] for row in entries)
+    pdf = [row for row in entries if row["key"].startswith(NAMESPACE)]
+    oldest = (datetime.fromisoformat(day) - timedelta(days=7)).date().isoformat()
+    return (total + RESERVE <= 7 * 1024 * MIB
+            and sum(row["size_in_bytes"] for row in pdf) + RESERVE <= 4 * 1024 * MIB
+            and all(oldest < row["created_at"][:10] <= day for row in pdf))
+
+
+def match(key, base):
+    # Independently anchor the three immutable image IDs and archive checksum in
+    # the exact Actions key. No manifest or commands are read from the archive.
+    return re.fullmatch(re.escape(base) + r"([1-9][0-9]{0,19})-([1-9][0-9]{0,5})" + (f"-({HEX})" * 4), key)
+
+
+def producer(run, ref, day):
+    if (run["conclusion"] != "success" or run["head_repository"]["full_name"] != REPO
+            or run["run_started_at"][:10] != day):
+        return False
+    if ref == MAIN:
+        return (run["event"] == "push" and run["head_branch"] == "main"
+                and run["path"] == ".github/workflows/post-merge.yml")
+    return (run["event"] == "pull_request" and run["path"] == ".github/workflows/ci.yml"
+            and any(f"refs/pull/{pr['number']}/merge" == ref for pr in run["pull_requests"]))
+
+
+def binding(key):
+    return hashlib.sha256(key.encode("ascii")).hexdigest()
+
+
+def recorded(attempt, key):
+    # A cache entry cannot attest its own provenance. Require the independent
+    # Actions job record of the exact key emitted after this run's live proof.
+    jobs = api(f"{attempt}/jobs?per_page=100")["jobs"]
+    return any(job["name"].endswith(" / Compose and live PDF isolation")
+               and job["conclusion"] == "success"
+               and any(step["name"] == "Save daily PDF images " + binding(key)
+                       and step["conclusion"] == "success" for step in job["steps"])
+               for job in jobs)
+
+
+def choose(entries, ref, day, base):
+    checked = set()
+    for row in sorted(entries, key=lambda entry: entry["ref"] != MAIN):
+        if (row["ref"] not in (MAIN, ref) or row["created_at"][:10] != day
+                or not 0 < row["size_in_bytes"] <= RESERVE):
+            continue
+        found = match(row["key"], base)
+        if found and row["ref"] not in checked:
+            checked.add(row["ref"])
+            attempt = f"runs/{found[1]}/attempts/{found[2]}"
+            if producer(api(attempt), row["ref"], day) and recorded(attempt, row["key"]):
+                return row["key"]
+    return ""
+
+
+def digest(path):
+    info = path.lstat()
+    if (path.resolve() != path.absolute() or not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid() or not 0 < info.st_size <= MAX_BYTES):
+        raise ValueError("Unsafe or oversized PDF archive")
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify(path, key, base, day):
+    found = match(key, base)
+    if not found or digest(path) != found[6]:
+        raise ValueError("PDF archive does not match the selected cache key")
+    return dict(day=day, **{name: "sha256:" + found[i] for i, name in enumerate(TARGETS, 3)})
+
+
+def export_images():
+    # Only images from the directory promoted by the successful capture. Keep
+    # credentials, configurations, documents and test results off the transport.
+    socket = f"/run/user/{os.getuid()}/docker.sock"
+    ids = []
+    for target in TARGETS:
+        suffix = "" if target == "reader" else "." + target
+        path = Path(".keel-local/ci-pdf-verified/pdf-sandbox.json" + suffix)
+        config = json.loads(path.read_bytes())
+        if (config["version"] != 1 or config["socket"] != socket
+                or not re.fullmatch("sha256:" + HEX, config["image"])):
+            raise ValueError("Invalid verified PDF image")
+        ids.append(config["image"])
+    with tempfile.TemporaryDirectory() as directory, ARCHIVE.open("xb") as archive:
+        # Stream with a hard cap, even if a future Docker layer grows unexpectedly.
+        with subprocess.Popen(["docker", "--config", directory, "--host", f"unix://{socket}",
+                               "image", "save", *ids], cwd=directory, stdout=subprocess.PIPE,
+                              env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}) as child:
+            while chunk := child.stdout.read(MIB):
+                if archive.tell() + len(chunk) > MAX_BYTES:
+                    child.kill()
+                    raise ValueError("PDF archive exceeds budget")
+                archive.write(chunk)
+            if child.wait() != 0:
+                raise ValueError("PDF image export failed")
+    return "-".join([*(image[7:] for image in ids), digest(ARCHIVE)])
+
+
+def output(name, value):
+    with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+        print(f"{name}={value}", file=stream)
+
+
+def main(mode):
+    env = os.environ
+    ref, day = env["GITHUB_REF"], today()
+    if (env["GITHUB_REPOSITORY"] != REPO or env["RUNNER_ENVIRONMENT"] != "github-hosted"
+            or env["ImageOS"] != "ubuntu24" or env["RUNNER_ARCH"] != "X64"
+            or env["GROUP"] not in ("pdf", "deadlines")):
+        return
+    if ref != MAIN or env["GITHUB_EVENT_NAME"] != "push":
+        if (env["GITHUB_EVENT_NAME"] != "pull_request" or not re.fullmatch(r"refs/pull/[1-9]\d*/merge", ref)
+                or json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]["head"]["repo"]["full_name"] != REPO):
+            return
+    base = prefix(day)
+    if mode == "select":
+        key = choose(inventory(), ref, day, base)
+        output("key", key)
+        output("day", day)
+        print("Selected exact daily PDF cache" if key else "Building fresh PDF images")
+    elif mode == "verify":
+        if env["BUILD_DAY"] != day:
+            return
+        images = verify(ARCHIVE, env["IMAGE_KEY"], base, day)
+        with open(env["GITHUB_ENV"], "a") as stream:
+            print("KEEL_CI_PDF_IMAGES=" + json.dumps(images), file=stream)
+    elif mode == "save" and env["GROUP"] == "pdf" and env["BUILD_DAY"] == day:
+        if not can_save(inventory(), day):
+            print("Skipping PDF cache save due to storage limits")
+            return
+        payload = export_images()
+        print(f"Prepared {ARCHIVE.stat().st_size} bytes of verified PDF images")
+        key = f"{base}{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}-{payload}"
+        if match(key, base) and day == today():
+            output("binding", binding(key))
+            output("key", key)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1])
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        if sys.argv[1] == "verify":
+            raise
+        print(f"::warning::PDF cache unavailable ({type(error).__name__}). Live verification remains required.")

@@ -83,6 +83,7 @@ async function build() {
       : (["reader", "probe", "scanner"] as const)) {
       const iidfile = join(temporary, `${target}.id`);
       buildStarted = true;
+      console.log(`Building PDF sandbox ${target}`);
       const result = await command(
         [
           "build",
@@ -120,6 +121,9 @@ async function build() {
       // A failed refresh leaves the last working image configured; its own
       // freshness gate still prevents stale signatures from releasing bytes.
       if (target === "scanner") {
+        console.log(
+          "Checking the PDF scanner on the plain synthetic agreement",
+        );
         const proof = await runDocumentScan(
           config,
           syntheticAgreementPdf(),

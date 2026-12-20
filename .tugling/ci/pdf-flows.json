@@ -16,19 +16,27 @@
     },
     {
       "id": "pdf-sandbox-build",
-      "description": "Build the daily-refreshed isolated PDF reader, adversarial probe and malware scanner images on the provisioned rootless daemon.",
-      "argv": ["make", "pdf-sandbox-build"],
+      "description": "Stage the daily reader, probe and scanner for the required live clean preflight.",
+      "argv": [
+        "node",
+        "--import",
+        "tsx",
+        "scripts/test-support/ci-pdf-images.ts",
+        "--ci-candidate"
+      ],
       "timeout_seconds": 1200,
       "sources": [
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
-        "scripts/ci-shards.py"
+        "scripts/ci-shards.py",
+        "scripts/test-support/ci-pdf-images.ts",
+        "scripts/ci-pdf-images.py"
       ],
       "runtime": {
         "owner": "native-command",
-        "launch": "The native command builds immutable reader, probe and scanner targets on the provisioned rootless socket, retaining the daily security-package and malware-signature refresh.",
-        "health": "Rootless engine policy, immutable image digests and a clean synthetic scanner preflight must pass before owner-only runtime configurations are atomically replaced.",
-        "cleanup": "The builder removes its bounded temporary iid files; the immutable images and owner-only digest configurations remain for dependent verification flows."
+        "launch": "Build fresh images or load the exact same-day archive on the attested rootless engine.",
+        "health": "Stage private candidate digests exclusively for the following Chromium capture.",
+        "cleanup": "Remove temporary files and leave candidate configs only on this disposable runner."
       },
       "depends_on": []
     },
@@ -47,6 +55,8 @@
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
         "scripts/ci-shards.py",
+        "scripts/test-support/ci-pdf-images.ts",
+        "scripts/ci-pdf-images.py",
         "scripts/test-support/scanner-documents.ts"
       ],
       "runtime": {
@@ -72,6 +82,8 @@
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
         "scripts/ci-shards.py",
+        "scripts/test-support/ci-pdf-images.ts",
+        "scripts/ci-pdf-images.py",
         "scripts/pdf-sandbox-verify.ts"
       ],
       "runtime": {

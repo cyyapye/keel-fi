@@ -26,25 +26,36 @@ import {
   readExpectedFixtureStore,
 } from "./populated-migration-fixture-store";
 
-const cell = z.union([z.string(), z.number().finite(), z.null()]);
+// Validate each complete row once at the fixture boundary. Millions of
+// numeric and null cells would otherwise allocate failed string-union issues.
+type Cell = string | number | null;
+const fixtureRow = z.custom<Cell[]>(
+  (value) =>
+    Array.isArray(value) &&
+    value.every(
+      (item: unknown) =>
+        item === null ||
+        typeof item === "string" ||
+        (typeof item === "number" && Number.isFinite(item)),
+    ),
+);
 const SchemaObject = z.object({
   type: z.string(),
   name: z.string(),
   sql: z.string().nullable(),
+});
+const Table = z.object({
+  name: z.string(),
+  columns: z.array(z.string()),
+  rows: z.array(fixtureRow),
+  sha256: z.string(),
 });
 const FixtureSchema = z.object({
   frontier: PopulatedFixtureFrontierSchema,
   history: z.number().int().min(12).max(24),
   mainPositions: z.literal(120),
   unrelatedPositions: z.literal(120),
-  tables: z.array(
-    z.object({
-      name: z.string(),
-      columns: z.array(z.string()),
-      rows: z.array(z.array(cell)),
-      sha256: z.string(),
-    }),
-  ),
+  tables: z.array(Table),
   objects: z.array(SchemaObject),
   foreignKeys: z.array(
     z.object({
@@ -680,7 +691,7 @@ async function buildFixture(
           `SELECT ${columns.map(identifier).join(",")} FROM ${identifier(name)}`,
         )
         .all()
-        .map((row) => columns.map((column) => cell.parse(row[column])));
+        .map((row) => columns.map((column) => row[column]));
       return {
         name,
         columns,
@@ -778,13 +789,63 @@ async function fixtureOutput(history: 12 | 24, frontier: Frontier | "both") {
   return stdout;
 }
 
-function packFixture(fixture: PopulatedMigrationFixture) {
-  const json = JSON.stringify(fixture) + "\n";
-  if (Buffer.byteLength(json) > fixtureByteLimit)
+// The public inventory frontier contains the large ledgers and evidence
+// used in subsequent cases. Share only byte-identical expected tables within
+// one history. Each D1 clone still inserts all rows and runs its own checks.
+const basis = "0092";
+const Reference = z
+  .object({ from0092: z.string().regex(/^[a-f0-9]{64}$/u) })
+  .strict();
+const PackedFixture = FixtureSchema.extend({
+  tables: z.array(z.union([Reference, Table])),
+});
+type Basis = Map<string, { table: z.infer<typeof Table>; bytes: number }>;
+
+function indexTables(fixture: PopulatedMigrationFixture): Basis {
+  return new Map(
+    fixture.tables.map((table) => {
+      const text = JSON.stringify(table);
+      for (const row of table.rows) Object.freeze(row);
+      Object.freeze(table.rows);
+      Object.freeze(table.columns);
+      Object.freeze(table);
+      return [migrationDigest(text), { table, bytes: Buffer.byteLength(text) }];
+    }),
+  );
+}
+
+function packFixture(fixture: PopulatedMigrationFixture, tables?: Basis) {
+  let saved = 0;
+  const encoded = fixture.tables.map((table) => {
+    if (!tables || table.rows.length === 0) return table;
+    const ref = { from0092: migrationDigest(JSON.stringify(table)) };
+    const same = tables.get(ref.from0092);
+    if (!same) return table;
+    saved += same.bytes - Buffer.byteLength(JSON.stringify(ref));
+    return ref;
+  });
+  const json = JSON.stringify({ ...fixture, tables: encoded }) + "\n";
+  if (Buffer.byteLength(json) + saved > fixtureByteLimit)
     throw new Error("Populated migration fixture exceeds its size limit");
   return brotliCompressSync(json, {
     params: { [constants.BROTLI_PARAM_QUALITY]: 4 },
   }).toString("base64");
+}
+
+function unpack(
+  packed: string | undefined,
+  history: number,
+  frontier: Frontier,
+) {
+  if (packed === undefined)
+    throw new Error("Missing populated migration fixture boundary");
+  const data = brotliDecompressSync(Buffer.from(packed, "base64"), {
+    maxOutputLength: fixtureByteLimit,
+  });
+  const fixture = PackedFixture.parse(JSON.parse(data.toString("utf8")));
+  if (fixture.history !== history || fixture.frontier !== frontier)
+    throw new Error("Unexpected populated migration fixture boundary");
+  return { fixture, bytes: data.length };
 }
 
 export async function preparePopulatedMigrationFixtureStore(root: string) {
@@ -799,6 +860,7 @@ export function populatedMigrationFixtures(selectedFrontier?: Frontier) {
     Promise<Partial<Record<Frontier, string>>>
   >();
 
+  const bases = new Map<number, Basis>();
   return async (history: 12 | 24, frontier: Frontier) => {
     if (selectedFrontier !== undefined && frontier !== selectedFrontier)
       throw new Error("Requested a boundary outside the selected fixture");
@@ -811,7 +873,10 @@ export function populatedMigrationFixtures(selectedFrontier?: Frontier) {
               const packed = readExpectedFixtureStore(store, history);
               return selectedFrontier === undefined
                 ? packed
-                : { [selectedFrontier]: packed[selectedFrontier] };
+                : {
+                    [selectedFrontier]: packed[selectedFrontier],
+                    [basis]: packed[basis],
+                  };
             })
           : fixtureOutput(history, selectedFrontier ?? "both").then(
               (stdout) => {
@@ -824,20 +889,32 @@ export function populatedMigrationFixtures(selectedFrontier?: Frontier) {
             );
       fixtures.set(history, result);
     }
-    const packed = (await result)[frontier];
-    if (packed === undefined)
-      throw new Error("Missing populated migration fixture boundary");
-    const text = brotliDecompressSync(Buffer.from(packed, "base64"), {
-      maxOutputLength: fixtureByteLimit,
-    }).toString("utf8");
-    const fixture = FixtureSchema.parse(JSON.parse(text));
-    if (fixture.history !== history || fixture.frontier !== frontier)
-      throw new Error("Unexpected populated migration fixture boundary");
-    return fixture;
+    const bundle = await result;
+    const { fixture, bytes } = unpack(bundle[frontier], history, frontier);
+    let expanded = bytes;
+    const tables = fixture.tables.map((entry) => {
+      if (!("from0092" in entry)) return entry;
+      if (frontier === basis) throw new Error("Recursive fixture reference");
+      let index = bases.get(history);
+      if (!index) {
+        index = indexTables(
+          FixtureSchema.parse(unpack(bundle[basis], history, basis).fixture),
+        );
+        bases.set(history, index);
+      }
+      const shared = index.get(entry.from0092);
+      if (!shared)
+        throw new Error("Missing expected table in the same history");
+      expanded += shared.bytes - Buffer.byteLength(JSON.stringify(entry));
+      if (expanded > fixtureByteLimit)
+        throw new Error("Expanded fixture exceeds its size limit");
+      return shared.table;
+    });
+    return { ...fixture, tables };
   };
 }
 
-const quote = (value: z.infer<typeof cell>) =>
+const quote = (value: Cell) =>
   value === null
     ? "NULL"
     : typeof value === "number"
@@ -878,8 +955,13 @@ function fixtureInsertionOrder(fixture: PopulatedMigrationFixture) {
   }
 }
 
+// Only the deeply frozen, validated reference tables can reuse SQL text.
+// The table order and actual inserts are still evaluated per database.
+const sharedInserts = new WeakMap<z.infer<typeof Table>, string[]>();
 function fixtureInserts(fixture: PopulatedMigrationFixture): string[] {
   return fixtureInsertionOrder(fixture).flatMap((table) => {
+    const existing = sharedInserts.get(table);
+    if (existing) return existing;
     const prefix = `INSERT INTO ${identifier(table.name)} (${table.columns.map(identifier).join(",")}) VALUES `;
     const statements: string[] = [];
     let values: string[] = [];
@@ -895,6 +977,13 @@ function fixtureInserts(fixture: PopulatedMigrationFixture): string[] {
       bytes += next.length + 1;
     }
     if (values.length) statements.push(prefix + values.join(","));
+    if (
+      Object.isFrozen(table) &&
+      Object.isFrozen(table.rows) &&
+      table.rows.every(Object.isFrozen) &&
+      Object.isFrozen(table.columns)
+    )
+      sharedInserts.set(table, statements);
     return statements;
   });
 }
@@ -1436,10 +1525,14 @@ if (
     .parse(process.argv[4]);
   if (frontier === "both") {
     const fixtures: Partial<Record<Frontier, string>> = {};
+    let tables: Basis | undefined;
     const terminal = await buildFixture(history, "0101", (fixture) => {
-      fixtures[fixture.frontier] = packFixture(fixture);
+      fixtures[fixture.frontier] = packFixture(fixture, tables);
+      if (fixture.frontier === basis) tables = indexTables(fixture);
     });
-    console.log(JSON.stringify({ ...fixtures, "0101": packFixture(terminal) }));
+    console.log(
+      JSON.stringify({ ...fixtures, "0101": packFixture(terminal, tables) }),
+    );
   } else {
     console.log(JSON.stringify(await buildFixture(history, frontier)));
   }

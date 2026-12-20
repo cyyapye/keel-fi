@@ -167,6 +167,30 @@ it("rejects stale, changed, unowned and incomplete expected migration inputs bef
     });
     vi.stubEnv("KEEL_TEST_POPULATED_MIGRATION_FIXTURES", inflated);
     await expect(populatedMigrationFixtures()(12, "0088")).rejects.toThrow();
+
+    const shared = directory();
+    await prepareExpectedFixtureStore(shared, (history) => {
+      const packed = JSON.parse(bundle(history)) as Record<string, string>;
+      const digest = createHash("sha256")
+        .update(JSON.stringify(fixture(history, "0092").tables[0]))
+        .digest("hex");
+      for (const frontier of ["0093", "0094"]) {
+        const from0092 = frontier === "0093" ? digest : "0".repeat(64);
+        packed[frontier] = brotliCompressSync(
+          JSON.stringify({
+            ...fixture(history, frontier),
+            tables: [{ from0092 }],
+          }),
+        ).toString("base64");
+      }
+      return Promise.resolve(JSON.stringify(packed));
+    });
+    vi.stubEnv("KEEL_TEST_POPULATED_MIGRATION_FIXTURES", shared);
+    const load = populatedMigrationFixtures();
+    const restored = await load(12, "0093");
+    expect(restored).toEqual(fixture(12, "0093"));
+    expect(() => restored.tables[0]!.rows[0]!.push("changed")).toThrow();
+    await expect(load(12, "0094")).rejects.toThrow("Missing expected table");
   } finally {
     source.digest = "a".repeat(64);
     vi.unstubAllEnvs();

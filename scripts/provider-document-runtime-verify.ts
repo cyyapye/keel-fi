@@ -1,16 +1,24 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { rename } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { ProviderLegalDocumentCaptureSchema } from "../packages/domain/src/provider-legal-documents";
+import {
+  assertPdfHost,
+  pending,
+  verified,
+  candidateConfig,
+} from "./test-support/ci-pdf-images";
 import { syntheticAgreementPdf } from "./test-support/legal-documents";
 import { syntheticManyStreamPdf } from "./test-support/scanner-documents";
 
 const args = z
   .union([z.tuple([]), z.tuple([z.literal("--streams")])])
   .parse(process.argv.slice(2));
+if (args.length) assertPdfHost("pdf");
 const expected = args.length
   ? syntheticManyStreamPdf(512)
   : syntheticAgreementPdf();
@@ -25,7 +33,13 @@ const { stdout } = await promisify(execFile)(
     resolve("scripts/test-support/provider-documents-runtime-smoke.ts"),
     ...args,
   ],
-  { timeout: 50_000, maxBuffer: 128 * 1024 },
+  {
+    timeout: 50_000,
+    maxBuffer: 128 * 1024,
+    env: args.length
+      ? { ...process.env, KEEL_PDF_SANDBOX_CONFIG: candidateConfig }
+      : process.env,
+  },
 );
 const report = z
   .object({
@@ -57,6 +71,8 @@ assert.deepEqual(
   extraction.citations.map(({ legalName, page }) => ({ legalName, page })),
   [{ legalName: "Synthetic Atlas SPV LLC", page: 1 }],
 );
+// Only this exact capture can promote all three candidate digests together.
+if (args.length) await rename(pending, verified);
 console.log(
   `PASS: production tsx/Chromium capture scans and reads the exact ${args.length ? "512-stream" : "plain"} synthetic agreement (${expected.byteLength.toString()} input bytes)`,
 );

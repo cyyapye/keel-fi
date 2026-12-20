@@ -194,6 +194,16 @@ pool; they remain mandatory in local and CI release verification. Never skip
 these tests or replace the reader with a mock to make CI green. Browser capture
 tests also use the real isolated reader on synthetic provider pages.
 
+On disposable GitHub hosts the clean 512-stream Chromium capture is the staged
+scanner preflight. The directory becomes available to document isolation only
+after the exact digest, verdict, issuer and page pass. The compressed marker
+must be absent from the outer bytes and detected by name in stream 512. The
+independent expanded-size block must report a scan limit. Local builds and
+refreshes retain their separate preflight and local verification retains the raw
+marker.
+[Daily image reuse](../engineering/github-storage-budget.md#daily-pdf-images)
+does not change the scanner's own signature-age check.
+
 The watchdog proof attests the probe's 32-second entrypoint, then registers two
 passive Docker waits (`next-exit` and `removed`) on the validated rootless
 socket. Both response headers must acknowledge registration before the worker
