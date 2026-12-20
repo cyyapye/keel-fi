@@ -55,6 +55,7 @@ jobs:
           export KEEL_BROWSER_LANE=stateful-a
           export KEEL_LOCAL_PERSIST_TO="$PWD/.keel-local/e2e-lanes/stateful-a"
           cp -a .keel-local/pilot-browser-seed "$KEEL_LOCAL_PERSIST_TO"
+          pnpm exec playwright test --project=mobile-chromium --reporter=list --update-snapshots=changed e2e/plan-actual-monitoring.visual.spec.ts
           pnpm exec playwright test --project=mobile-chromium --reporter=list --update-snapshots=none e2e/plan-actual-monitoring.visual.spec.ts
           python3 -I - <<'PY'
           import base64,hashlib,os,pathlib
@@ -62,9 +63,14 @@ jobs:
           source = pathlib.Path(os.environ['SOURCE_ROOT']) / root
           expected = ["portfolio-snapshot-chromium-linux.png","portfolio-performance-empty-mobile-chromium-linux.png","portfolio-performance-basis-chromium-linux.png"]
           assert set(p.name for p in root.iterdir() if p.read_bytes()!=(source/p.name).read_bytes()) == set(expected)
+          plan = pathlib.Path('e2e/plan-actual-monitoring.visual.spec.ts-snapshots')
+          prior = pathlib.Path(os.environ['SOURCE_ROOT']) / plan
+          expectedPlan = ["plan-actual-actions-mobile-chromium-linux.png"]
+          assert set(p.name for p in plan.iterdir() if p.read_bytes()!=(prior/p.name).read_bytes()) == set(expectedPlan)
+          expected += expectedPlan
           size = 0
           for name in expected:
-              path = root/name
+              path = (plan if name in expectedPlan else root)/name
               assert path.is_file() and not path.is_symlink()
               data = path.read_bytes()
               assert data.startswith(bytes.fromhex('89504e470d0a1a0a'))
