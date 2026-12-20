@@ -84,10 +84,14 @@ def projection(config, mapping, group):
         if name == "source-quality":
             tasks = SHARDS["SOURCE_GROUPS"]
             require(flow["argv"][:2] == ["make", "-j2"] and
-                    sorted(flow["argv"][2:]) == sorted(t for ts in tasks.values() for t in ts)
+                    sorted(flow["argv"][2:]) == sorted(t for host, ts in tasks.items() if host != "frontend" for t in ts)
                     and len(set(flow["argv"][2:])) == len(flow["argv"]) - 2,
                     "missing or repeated source quality task")
+            require(tasks.get("quality") == ("lint-typecheck",)
+                    and tasks.get("frontend") == ("lint-typecheck-projects",), "missing typed quality owner")
             data["argv"] = [*flow["argv"][:2], *tasks[group]]
+            if group in ("quality", "frontend"):
+                data["argv"].append("KEEL_CI_QUALITY_PART=" + group)
             data["description"] = "Run the assigned source checks: " + ", ".join(tasks[group]) + "."
         if name == "migration-and-seed":
             require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", "migration-seed"],

@@ -581,13 +581,13 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
         if lanes["catalogue"] != ["ui-catalogue.visual.spec.ts"]:
             raise ValueError("unexpected catalogue ownership")
         execution = {**execution, "catalogue": dict(execution["catalogue"], workers=4 if shard == "gallery" else 2)}
-    # A dedicated mock host has no D1 writer. Use its other two slots only
-    # for the complete pair of API-blocked suites, never for mixed scopes.
-    if set(required) == {"mocked", "mocked-development"} and all(
+    # Dedicate workers only to complete API-blocked suites, never mixed scopes.
+    dedicated = shard in ("mocked", "simulated")
+    if (dedicated or set(required) == {"mocked", "mocked-development"}) and all(
             lanes[lane] == manifest["lanes"][lane] for lane in required):
         if any(execution[lane]["server"] != "mocked" for lane in required):
             raise ValueError("parallel mocks require API isolation")
-        execution = {**execution, **{lane: dict(execution[lane], workers=2) for lane in required}}
+        execution = {**execution, **{lane: dict(execution[lane], workers=3 if dedicated else 2) for lane in required}}
     if shard:
         # The local worker dependency only reserves slots on the same host.
         schedule = {lane: [] for lane in schedule}

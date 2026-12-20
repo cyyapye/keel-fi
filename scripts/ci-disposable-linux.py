@@ -526,7 +526,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     if start_index:
         group = os.environ.get("GROUP")
         rootless = group in ("pdf", "deadlines")
-        if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked", "gallery",
+        if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked", "simulated", "gallery",
                                            *SCOPED_BROWSERS):
             raise ValueError("Unexpected host for package refresh")
         if not rootless:

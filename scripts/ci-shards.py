@@ -14,13 +14,15 @@ BROWSER_GROUPS = {
     # Mobile source captures depend on the earlier desktop account history.
     "sources": {"stateful-source": None, "stateful-carry": DESKTOP},
     "gallery": {"catalogue": None},
-    "mocked": {"mocked": None, "mocked-development": None},
+    "mocked": {"mocked": None},
+    "simulated": {"mocked-development": None},
 }
 FAST_SEED = ("browsers", "positions", "sources", "development")
 MOCK_HOSTS = frozenset(BROWSER_GROUPS) - set(FAST_SEED)
 CLI_SEED = "replay"
 SOURCE_GROUPS = {
     "quality": ("lint-typecheck",),
+    "frontend": ("lint-typecheck-projects",),
     "formatting": ("data-scan", "format-check", "d1-migration-check"),
 }
 GROUP_NAMES = (*UNIT_GROUPS, *BROWSER_GROUPS, CLI_SEED, *SOURCE_GROUPS, "pdf", "deadlines")

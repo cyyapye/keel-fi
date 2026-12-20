@@ -156,12 +156,22 @@ async function run(fixture: Fixture = {}) {
   });
 }
 
-function cli(cwd: string, args: string[] = []) {
+function cli(
+  cwd: string,
+  args: string[] = [],
+  group = "quality",
+  part?: string,
+) {
   const result = spawnSync(process.execPath, [command, ...args], {
     cwd,
     // The CLI exercises the isolated hosted workers. FixtureProcess checks
     // in-process serial execution and stale program rejection separately.
-    env: { ...process.env, GITHUB_ACTIONS: "true", GROUP: "quality" },
+    env: {
+      ...process.env,
+      GITHUB_ACTIONS: "true",
+      GROUP: group,
+      KEEL_CI_QUALITY_PART: part,
+    },
     encoding: "utf8",
     timeout: 20_000,
     maxBuffer: 1024 * 1024,
@@ -335,6 +345,17 @@ it("requires every canonical workspace context and rejects command drift", async
       const clean = await owned.request(cwd);
       expect(clean.status, clean.stdout + clean.stderr).toBe(0);
       expect(clean.stdout).toContain('"contexts":3');
+      expect(cli(cwd, [], "quality", "frontend").output).toContain(
+        "Invalid hosted compiler partition",
+      );
+      for (const [host, count] of [
+        ["quality", 2],
+        ["frontend", 1],
+      ] as const) {
+        const result = cli(cwd, [], host, host);
+        expect(result.status, result.output).toBe(0);
+        expect(result.output).toContain(`"contexts":${count}`);
+      }
       for (const name of [
         "new-root.js",
         "apps/synthetic[team]/new-workspace.js",

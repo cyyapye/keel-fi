@@ -72,6 +72,9 @@ class DisposableSetupTests(unittest.TestCase):
         day = "2026-01-10"
         entries = [{"key": "keel-pdf-previous", "size_in_bytes": 1024 * images.MIB, "created_at": day}]
         self.assertTrue(images.can_save(entries, day))
+        at_limit = dict(entries[0], size_in_bytes=4 * 1024 * images.MIB - images.RESERVE)
+        self.assertTrue(images.can_save([at_limit], day))
+        self.assertFalse(images.can_save([dict(at_limit, size_in_bytes=at_limit["size_in_bytes"] + 1)], day))
         self.assertFalse(images.can_save(entries * 4, day))
         other = {"key": "other-cache", "size_in_bytes": 6 * 1024 * images.MIB}
         self.assertFalse(images.can_save([*entries, other], day))

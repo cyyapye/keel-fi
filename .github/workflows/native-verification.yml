@@ -124,7 +124,8 @@ jobs:
       - name: Prepare signed system packages while setting up Node
         if:
           contains(fromJSON('["units", "browsers", "positions", "development",
-          "sources", "mocked", "gallery", "pdf", "deadlines"]'), env.GROUP)
+          "sources", "mocked", "simulated", "gallery", "pdf", "deadlines"]'),
+          env.GROUP)
         run: python3 -I scripts/ci-disposable-linux.py --start-index
       - name: Select same-day PDF images from a successful run
         id: images
@@ -176,7 +177,7 @@ jobs:
       - name: Check dedicated CI browser ports before expensive verification
         if:
           contains(fromJSON('["browsers", "positions", "development", "sources",
-          "mocked", "gallery"]'), env.GROUP)
+          "mocked", "simulated", "gallery"]'), env.GROUP)
         run: |
           node --import tsx --input-type=module <<'JS'
           import { readFileSync } from "node:fs";
@@ -405,6 +406,28 @@ jobs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
 
+  simulated:
+    name: Isolated provider mocks
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: simulated
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  frontend:
+    name: Web and contract quality
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: frontend
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
   quality:
     name: Source quality
     if: inputs.parallel
@@ -446,6 +469,8 @@ jobs:
         development,
         sources,
         mocked,
+        simulated,
+        frontend,
         quality,
         pdf,
       ]

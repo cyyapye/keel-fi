@@ -113,6 +113,8 @@ describe("post-merge preview deployment workflow", () => {
         "development",
         "sources",
         "mocked",
+        "simulated",
+        "frontend",
         "quality",
         "pdf",
         "required",
