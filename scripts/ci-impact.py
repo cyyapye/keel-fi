@@ -33,8 +33,8 @@ FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]}
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "1d19d8fdc7d51f425de584146bb6ba8a2b2548e63e081db87a94c44eda59c126"
-SERVER_PARTITION = "1354f9c4069571653ae51aeaf8acb6ff821aa656f57f70ea5e6b7e7ae17f0a19"
+APP_PARTITION = "d1ed46ea9d5f3cfd491f99588287a16ac9bfa3d711035b3cbd32713a10b4845d"
+SERVER_PARTITION = "07c8b60f78ecbd6cfcf5d0636bd49823e84d47a0722b090c9060f212f8693ce5"
 FEATURE_PARTITIONS = [
     "953cedb385eae754f7b103ed7805f4023862b4798835c9408f5b779bb93480da",
     "2b324c754372d8caa2847170d92084e9e4b2e55c5748059e5d5337fd40fea2c7",
@@ -68,7 +68,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "a30f7f051dc4f64ac808039e7d292af3f48b059f89db4d198065b07c35b10df6"
+PARTITION = "a463d2d96bbbc3ac6eb46553723682a0a483bec30510ddb2e7a7a3b1a1dcecfe"
 
 
 def require(condition, reason):

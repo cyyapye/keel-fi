@@ -12,10 +12,10 @@ discover = runpy.run_path(str(Path(__file__).with_name("agent-context.py")))["di
 
 
 class Discovery(unittest.TestCase):
-    def lookup(self, topic, expected=0, *, task=False):
+    def lookup(self, topic, expected=0, *, task=False, source_lines=False):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            status = discover(topic, task=task)
+            status = discover(topic, task=task, source_lines=source_lines)
         self.assertEqual(status, expected, output.getvalue())
         return output.getvalue()
 
@@ -36,11 +36,19 @@ class Discovery(unittest.TestCase):
             "make verify (unfiltered)",
         ):
             self.assertIn(reference, result)
+        detailed = self.lookup("holdings", source_lines=True)
+        self.assertIn("Start material work with `make ui-evidence-source`", detailed)
+        self.assertIn("`make verify` through `make ui-evidence-checks`", detailed)
+        self.assertNotIn("The first command runs", detailed)
 
     def test_spelling_only_keeps_snapshot_check_without_material_gates(self):
-        result = self.lookup("Fix a typo in a Holdings heading", task=True)
-        self.assertIn("inspect and replay", result)
-        self.assertNotIn("make ui-handoff", result)
+        for detailed in (False, True):
+            result = self.lookup(
+                "Fix a typo in a Holdings heading", task=True, source_lines=detailed
+            )
+            self.assertIn("inspect and replay", result)
+            self.assertNotIn("ui-handoff", result)
+            self.assertNotIn("ui-evidence-source", result)
 
     def test_material_edits_survive_a_mechanical_or_diagnostic_clause(self):
         for task in (
@@ -89,10 +97,16 @@ class Discovery(unittest.TestCase):
             self.assertNotIn("Focused", result)
 
     def test_ambiguous_description_keeps_both_owners_conditional(self):
-        result = self.lookup("Investigate the holdings migration", 2, task=True)
-        self.assertIn("Which scope", result)
-        self.assertIn("InvestmentHoldings.tsx:", result)
-        self.assertIn("d1-migration-safety.ts:", result)
+        for detailed in (False, True):
+            result = self.lookup(
+                "Investigate the holdings migration",
+                2,
+                task=True,
+                source_lines=detailed,
+            )
+            self.assertIn("Which scope", result)
+            self.assertIn("InvestmentHoldings.tsx:", result)
+            self.assertIn("d1-migration-safety.ts:", result)
 
     def test_unsupported_descriptions_do_not_prescribe_checks(self):
         for task in (
@@ -117,10 +131,62 @@ class Discovery(unittest.TestCase):
 
         with patch.object(Path, "read_text", edited):
             result = self.lookup("provider-ingestion")
+            detailed = self.lookup("provider-ingestion", source_lines=True)
         self.assertIn("original synthetic evidence first", result)
         path = Path("docs/architecture/source-update-policy.md")
         offset = edited(path).index("Importing still records")
         self.assertIn(f"{path}:{edited(path)[:offset].count(chr(10)) + 1},", result)
+        start = edited(path)[:offset].count("\n") + 1
+        end = edited(path).split("never a GET.")[0].count("\n") + 1
+        self.assertIn(f"{start}-{end}  Importing still records", detailed)
+        self.assertIn("original synthetic evidence first", detailed)
+
+    def test_source_lines_match_current_code_tests_and_targets(self):
+        read = Path.read_text
+
+        def edited(path, **kwargs):
+            text = read(path, **kwargs)
+            if path.name == "holding-imports.test.ts":
+                return "\n" + text.replace(
+                    "AngelList holding import persistence",
+                    "AngelList holding import retry",
+                )
+            return text
+
+        with patch.object(Path, "read_text", edited):
+            result = self.lookup("provider-ingestion", source_lines=True)
+        for name, symbol in (
+            (
+                "packages/database/src/holding-imports.ts",
+                "export class D1HoldingImportRepository",
+            ),
+            (
+                "packages/database/src/holding-imports.test.ts",
+                'describe("AngelList holding import retry',
+            ),
+            ("Makefile", "test:"),
+        ):
+            lines = edited(Path(name)).splitlines()
+            n, line = next(
+                (n, s) for n, s in enumerate(lines, 1) if s.lstrip().startswith(symbol)
+            )
+            self.assertIn(f"{name}:{n}  {line.strip()}", result)
+        self.assertIn("recorded human or deterministic", result)
+
+    def test_stale_source_excerpt_withholds_even_valid_commands(self):
+        read = Path.read_text
+
+        def duplicate(path, **kwargs):
+            text = read(path, **kwargs)
+            if path.name == "source-update-policy.md":
+                return text + "\nA reviewed amount correction"
+            return text
+
+        with patch.object(Path, "read_text", duplicate):
+            result = self.lookup("provider-ingestion", 1, source_lines=True)
+        self.assertIn("STALE:", result)
+        self.assertNotIn("Focused:", result)
+        self.assertNotIn("D1HoldingImportRepository", result)
 
     def test_missing_focused_argument_blocks_misleading_command(self):
         read = Path.read_text

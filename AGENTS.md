@@ -50,13 +50,21 @@ the GitHub workflow inventory check for jobs and schedules.
 
 ## Focused discovery
 
-For owners, tests and cited safeguards, start with
-`python3 -I scripts/agent-context.py TOPIC`. Use `holdings` for investment UI,
-`migration` for D1 schema upgrades or `provider-ingestion` for private holding
-imports. Use `--task "synthetic description"` for tentative matches. Resolve
-ambiguity and stale references against the sources. Apply all matching
-instructions below. The separate `scripts/astra-discovery.py` client consumes
-signed-in model quota and requires explicit permission and synthetic input.
+For Keel owners, tests and safeguards, start with
+`python3 -I scripts/agent-context.py --sources TOPIC`. Use `holdings` for
+investment UI, `migration` for D1 schema upgrades or `provider-ingestion` for
+private holding imports. Use `--task "synthetic description"` for tentative
+matches. Skip this lookup for clearly unrelated requests.
+
+Read applicable skills alongside the command. For discovery alone, cite the
+returned source lines and contract excerpts directly. Avoid reopening files just
+to confirm the same lines. Inspect missing, stale or conflicting evidence and
+clarify ambiguous scope before choosing. When summarizing private import
+safeguards, quote this file's recorded decision rule and state source and
+ownership eligibility and exceptions. Apply all matching guidance below and
+inspect affected code before changes. The separate `scripts/astra-discovery.py`
+client consumes signed-in model quota and requires explicit permission and
+synthetic input.
 
 ## Apply guidance by task
 
