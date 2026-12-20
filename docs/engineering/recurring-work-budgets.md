@@ -126,6 +126,17 @@ oversized read-back, and exact-attempt release evidence. A successful local
 check is not activation: deployment must retain and read back the actual
 encrypted export before its first migration.
 
+## Overview history and UI Journeys
+
+The wealth chart's one-shot timer calls a stable loader. Overview still makes
+one history request on mount, on each range change or on an explicit retry.
+Cleanup clears the timer and aborts the request. After success or failure an
+idle tab makes zero further requests or writes over 24 hours. The catalogue uses
+an in-memory loader for every range and inspection, with zero API calls. The
+timer inventory reflects the loader parameter. The Overview browser test checks
+the request sequence including a manual retry, and the Journeys browser test
+rejects any API request.
+
 ## Holding detail interactions
 
 Cash balance history adds no polling, provider reads, object-storage operations
