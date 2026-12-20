@@ -157,10 +157,8 @@ SOURCE_PASSAGES = {
         ("PRs and releases require", "workflows/README.md)."),
         ("Require unfiltered", "migration publication."),
     ],
-    WORKFLOW: [
-        ("Start material work", "make ui-evidence-source`."),
-        ("The first command runs", "unfiltered `make verify`."),
-    ],
+    UI + "SKILL.md": [("Collect one full", "make ui-evidence-checks`.")],
+    WORKFLOW: [("Start material work", "make ui-evidence-source`.")],
     MIGRATION: [
         ("Register new SQL", "preservation assertions."),
         ("Keep necessary index", "making indexes permanent."),

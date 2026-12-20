@@ -36,6 +36,10 @@ class Discovery(unittest.TestCase):
             "make verify (unfiltered)",
         ):
             self.assertIn(reference, result)
+        detailed = self.lookup("holdings", source_lines=True)
+        self.assertIn("Start material work with `make ui-evidence-source`", detailed)
+        self.assertIn("`make verify` through `make ui-evidence-checks`", detailed)
+        self.assertNotIn("The first command runs", detailed)
 
     def test_spelling_only_keeps_snapshot_check_without_material_gates(self):
         for detailed in (False, True):
