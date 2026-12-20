@@ -1,3 +1,7 @@
+import {
+  wealthRange,
+  historyStart,
+} from "../packages/domain/src/wealth-history";
 import { expect, test, type Page } from "@playwright/test";
 import type {
   Holding,
@@ -271,10 +275,47 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(widths.scroll).toBe(widths.client);
 }
 
+const through = "2026-08-23T12:00:00.000Z";
+function recordedHistory(range: string) {
+  const start = historyStart(
+    wealthRange.parse(range),
+    new Date(through),
+    new Date("2025-10-02T12:00:00.000Z"),
+  );
+  const samples = [
+    234000000, 240000000, 253000000, 245000000, 264000000, 272000000, 268000000,
+    291000000, 312000000, 309000000, 318000000, 321000000, 329000000,
+  ];
+  const points = samples.map((netMinor, index) => ({
+    recordedAt: new Date(
+      start.valueOf() +
+        Math.floor(
+          ((Date.parse(through) - start.valueOf()) * index) /
+            (samples.length - 1),
+        ),
+    ).toISOString(),
+    assetsMinor: Number(BigInt(netMinor) + 31000000n),
+    netMinor,
+    reasons: [] as string[],
+  }));
+  return {
+    range,
+    start: start.toISOString(),
+    through,
+    points: points.map((point) => ({
+      ...point,
+      assetsRecordedAt: point.recordedAt,
+    })),
+  };
+}
+
 test.beforeEach(async ({ page }) => {
   holdingsRequestCount = 0;
   baselineRequestCount = 0;
   await page.clock.setFixedTime(new Date("2026-08-23T12:00:00.000Z"));
+  await page.route("**/api/wealth-history?range=All", (route) =>
+    route.fulfill({ json: recordedHistory("All") }),
+  );
   await page.route("**/api/investment-holdings", async (route) => {
     holdingsRequestCount += 1;
     await route.fulfill({ json: holdingsView });
@@ -312,11 +353,16 @@ test(
     const headline = snapshot.locator(".portfolio-snapshot__metrics");
     await expect(headline).not.toContainText("Mapped");
     await expect(headline).not.toContainText("concentration");
-    await expect(headline).toContainText("+76.8%");
-    await expect(headline).toContainText("11 of 12 holdings");
+    // Public cost of $1,184,000 plus $780,000 paid in, with $1,232,000 gain.
+    await expect(headline).toContainText("+62.7%");
+    await expect(headline).not.toContainText("+76.8%");
+    await expect(
+      headline.getByText("Cost basis", { exact: false }),
+    ).toContainText("Cost basis $1.8M for 11 of 12 holdings");
+    await expect(headline).toContainText("Open holdings return");
     await expect(headline).toContainText("2.20×");
     await expect(headline).toContainText("0.20×");
-    await expect(snapshot).toContainText("Excludes closed positions and cash");
+    await expect(snapshot).toContainText("Cash counts toward portfolio value");
     await expect(snapshot).toContainText("$3.6M");
     await expect(snapshot).toContainText("$3.0M");
     await expect(snapshot).toContainText("61.8%");
@@ -359,7 +405,12 @@ test(
         .locator("ol.visually-hidden li")
         .filter({ hasText: "Juniper Mobility: −$60k" }),
     ).toHaveCount(1);
-    await expect(snapshot.locator(".recharts-wrapper")).toHaveCount(4);
+    await expect(
+      snapshot.locator(".portfolio-snapshot__grid .recharts-wrapper"),
+    ).toHaveCount(4);
+    await expect(
+      snapshot.locator(".wealth-history .recharts-wrapper"),
+    ).toBeVisible();
     expect(holdingsRequestCount).toBe(1);
     expect(baselineRequestCount).toBe(1);
     await expectNoHorizontalOverflow(page);
@@ -374,10 +425,13 @@ test(
     const basis = snapshot.getByRole("button", { name: "Performance basis" });
     await basis.press("Enter");
     await expect(basis).toHaveAttribute("aria-expanded", "true");
-    await expect(snapshot).toContainText("$780k paid in");
+    await expect(snapshot).toContainText("$780,000 paid in");
     const calculationDetail = snapshot.locator(
       ".portfolio-snapshot__basis-content",
     );
+    await expect(calculationDetail).toContainText("$1,964,000 invested");
+    await expect(calculationDetail).toContainText("+76.8% · 11 of 12 holdings");
+    await expect(calculationDetail).toContainText("$1,808,000 basis");
     // The calculation detail should be scannable, not the former prose manual.
     expect(
       (await calculationDetail.innerText()).trim().split(/\s+/).length,
@@ -433,21 +487,31 @@ test(
     fail = false;
     await snapshot.getByRole("button", { name: "Try again" }).click();
     const recoveredMetrics = snapshot.locator(".portfolio-snapshot__metrics");
-    await expect(recoveredMetrics).toContainText("+25.0%");
-    await expect(recoveredMetrics).toContainText("5 of 12 holdings");
+    const openReturn = recoveredMetrics
+      .locator("[data-slot='data-item']")
+      .filter({ hasText: "Open holdings return" });
+    await expect(openReturn).toContainText("+50.5%");
+    await expect(openReturn).toContainText("Estimated · 11 of 12");
+    await expect(recoveredMetrics).not.toContainText("+25.0%");
     await expect(
       recoveredMetrics
         .locator("[data-slot='data-item']")
         .filter({ hasText: "Private TVPI" }),
     ).toContainText("1.89×");
-    await expect(recoveredMetrics).toContainText("1 at cost");
-    await expect(recoveredMetrics).toContainText("Carry unknown for 5");
+    await expect(recoveredMetrics).not.toContainText("at cost");
+    await expect(recoveredMetrics).not.toContainText("Carry unknown");
+    await expect(recoveredMetrics).toContainText("Estimated · 6 of 7");
     await expect(recoveredMetrics).toContainText("0.20×");
     await expect(recoveredMetrics).not.toContainText("0.00×");
     await snapshot.getByRole("button", { name: "Performance basis" }).click();
-    await expect(snapshot).toContainText(
-      "invested amount as their estimated remaining value",
-    );
+    await expect(
+      snapshot
+        .locator("[data-slot='data-item']")
+        .filter({ hasText: "Strict return" }),
+    ).toContainText("+25.0% · 5 of 12 holdings");
+    await expect(snapshot).toContainText("1 at cost");
+    await expect(snapshot).toContainText("Carry unknown for 5");
+    await expect(snapshot).toContainText("Cost basis covers 11 of 12 holdings");
     await expect(snapshot).toContainText("DPI requires reviewed paid-in cash");
     await expect(snapshot).toContainText(
       "reported funded amount for 1 holding",
@@ -483,8 +547,14 @@ test(
         },
       }),
     );
+    await page.route("**/api/wealth-history?range=All", (route) =>
+      route.fulfill({
+        json: { range: "All", through, start: null, points: [] },
+      }),
+    );
     await page.reload();
     const metrics = snapshot.locator(".portfolio-snapshot__metrics");
+    await expect(snapshot).toContainText("History starts with the first saved");
     await expect(metrics).toContainText("No investment holdings");
     await expect(
       metrics.getByText("No private holdings", { exact: true }),
@@ -604,3 +674,91 @@ test(
     }
   },
 );
+
+test("filters recorded wealth and keeps incomplete history distinct from returns", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  let fail = true;
+  await page.route("**/api/wealth-history?*", async (route) => {
+    const range = new URL(route.request().url()).searchParams.get("range")!;
+    requests.push(range);
+    if (range === "3M" && fail) {
+      fail = false;
+      await route.fulfill({ status: 503, json: { error: "Unavailable" } });
+      return;
+    }
+    const history = recordedHistory(range);
+    if (range === "1D") history.points = history.points.slice(-1);
+    if (range === "1W") {
+      await route.fulfill({
+        json: {
+          ...history,
+          points: history.points.map((point) => ({
+            ...point,
+            netMinor: null,
+            reasons: ["no_reviewed_debt"],
+          })),
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: history });
+  });
+  await page.goto("/");
+  const chart = page.getByRole("region", { name: "Portfolio history" });
+  const filters = chart.getByRole("group", { name: "History range" });
+  await expect(filters.getByRole("button", { name: "All" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  for (const button of await filters.getByRole("button").all()) {
+    await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(button).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  }
+  await expect(filters.getByRole("button", { name: "All" })).toHaveCSS(
+    "text-decoration-line",
+    "underline",
+  );
+  await expect(chart).toContainText("+$950,000.00 since Oct 2, 2025");
+  const plotted = chart.locator(".recharts-surface").first();
+  await expect(plotted).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole("button", { name: "Performance basis" }).press("Tab");
+  await expect(filters.getByRole("button", { name: "1D" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(chart).toContainText("Only one recorded value");
+  await expect(chart.locator("[data-slot='chart']")).toHaveCount(0);
+  for (const range of ["1W", "1M", "3M", "YTD", "All"]) {
+    const button = filters.getByRole("button", { name: range, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(button).toHaveCSS("text-decoration-line", "underline");
+    if (range === "3M") {
+      await expect(chart).toContainText("Portfolio history unavailable");
+      await expect(page.locator(".portfolio-snapshot__metrics")).toBeVisible();
+      await chart.getByRole("button", { name: "Retry history" }).click();
+    }
+    if (range === "1W") {
+      await expect(chart).toContainText("Known assets");
+      await expect(chart).toContainText("No reviewed debt balance");
+      await expect(chart).toContainText("$3,600,000.00");
+      await expect(chart).toContainText("Net worth unavailable");
+    } else {
+      await expect(chart).toContainText("Net worth");
+      await expect(chart).toContainText("$3,290,000.00");
+    }
+    await expect(plotted).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  }
+  // Tabbing scrolls the graph under the previous click on a phone. Park the
+  // pointer outside the graph so a hover cannot replace keyboard selection.
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("Tab");
+  await expect(chart.getByRole("application")).toBeFocused();
+  const tooltip = chart.locator(".keel-chart-tooltip");
+  await expect(tooltip).toContainText("$2,340,000.00");
+  await page.keyboard.press("ArrowRight");
+  await expect(tooltip).toContainText("$2,400,000.00");
+  expect(requests).toEqual(["All", "1D", "1W", "1M", "3M", "3M", "YTD", "All"]);
+});

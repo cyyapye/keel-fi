@@ -1,3 +1,4 @@
+import { wealthHistory, type WealthRange } from "@keel/domain/wealth-history";
 import { requestKeel } from "./api-request";
 import {
   CashBalanceHistoryPageSchema,
@@ -582,6 +583,19 @@ export async function downloadLegalEntityExport(
   const filename =
     /filename="([^"]+)"/u.exec(disposition)?.[1] ?? "keel-legal-entities.csv";
   return { blob: await response.blob(), filename };
+}
+
+export async function loadWealthHistory(
+  range: WealthRange,
+  signal: AbortSignal,
+) {
+  const response = await requestKeel(`/api/wealth-history?range=${range}`, {
+    signal,
+  });
+  if (!response.ok) throw new Error("Portfolio history unavailable.");
+  const history = wealthHistory.parse(await response.json());
+  if (history.range !== range) throw new Error("Unexpected history range.");
+  return history;
 }
 
 export async function loadPortfolioBaseline(

@@ -1,3 +1,5 @@
+import { historyQuery } from "@keel/domain/wealth-history";
+import { readWealthHistory } from "./wealth-history";
 import { registerMarketCloseRoutes } from "./market-close";
 import { bodyLimit } from "hono/body-limit";
 import {
@@ -1391,6 +1393,32 @@ export function createApp(options: AppOptions = {}) {
       return context.json(
         { error: "Keel could not load the household view." },
         500,
+      );
+    }
+  });
+
+  app.get("/api/wealth-history", async (context) => {
+    const headers = { "Cache-Control": "private, no-store" };
+    const query = historyQuery.safeParse(context.req.query());
+    if (!query.success || context.req.queries("range")?.length !== 1)
+      return context.json(
+        { error: "Choose a valid history range." },
+        400,
+        headers,
+      );
+    try {
+      const history = await readWealthHistory(
+        context.env.DB,
+        context.get("identity").subject,
+        query.data.range,
+        new Date(),
+      );
+      return context.json(history, 200, headers);
+    } catch {
+      return context.json(
+        { error: "Portfolio history unavailable." },
+        503,
+        headers,
       );
     }
   });
