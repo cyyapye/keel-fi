@@ -29,15 +29,22 @@ import {
   formatSavedAt,
 } from "./format";
 
-const explanations = {
-  no_accepted_baseline: "No saved portfolio values.",
-  ambiguous_baseline_date: "Multiple portfolios were saved at the same time.",
-  incomplete_asset_values: "Some asset values are missing.",
-  overlapping_positions: "Some positions may overlap.",
-  no_reviewed_debt: "No reviewed debt balance.",
-  unknown_debt_balance: "A debt balance is missing.",
-  debt_history_limit: "Debt history exceeds the review limit.",
+const changeLabels: Record<WealthRange, string> = {
+  "1D": "1-day change",
+  "1W": "1-week change",
+  "1M": "1-month change",
+  "3M": "3-month change",
+  YTD: "Year-to-date change",
+  All: "All-time change",
 };
+
+function percentageChange(change: bigint, opening: bigint) {
+  const magnitude = change < 0n ? -change : change;
+  const hundredths = (magnitude * 10_000n + opening / 2n) / opening;
+  const sign = change < 0n ? "−" : change > 0n ? "+" : "";
+  if (hundredths === 0n && magnitude > 0n) return `${sign}<0.01%`;
+  return `${sign}${hundredths / 100n}.${(hundredths % 100n).toString().padStart(2, "0")}%`;
+}
 
 function Series({ history, net }: { history: WealthHistory; net: boolean }) {
   const title = net ? "Net worth" : "Known assets";
@@ -63,9 +70,15 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
   const last = rows[rows.length - 1]!;
   const gaps = rows.some((row) => row.value === null);
   const count = rows.filter((row) => row.value !== null).length;
-  const change =
+  // Compare exactly the two endpoints plotted for this window, including
+  // any opening balance carried forward from before the selected start.
+  const comparison =
     count > 1 && first.value !== null && last.value !== null
-      ? BigInt(last.value) - BigInt(first.value)
+      ? {
+          opening: BigInt(first.value),
+          closing: BigInt(last.value),
+          change: BigInt(last.value) - BigInt(first.value),
+        }
       : null;
   const dates = new Intl.DateTimeFormat(
     "en-US",
@@ -86,7 +99,6 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
     { length: intervals + 1 },
     (_, i) => firstTime + Math.floor(((end - firstTime) * i) / intervals),
   );
-  const latest = history.points.at(-1)!;
   const axisMoney = (amount: number) =>
     formatCompactCurrency(amount, "USD").replace("USD ", "$");
   const labelWidth = Math.max(
@@ -98,33 +110,61 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
 
   return (
     <>
-      <div className="wealth-history__readout" role="status">
-        {last.value !== null && <strong>{formatMoney(last.value)}</strong>}
-        {change !== null && (
-          <span>
-            {change > 0n ? "+" : ""}
-            {formatMoney(change)} since{" "}
-            {history.range === "1D"
-              ? formatSavedAt(history.start!)
-              : formatDate(history.start!)}
-          </span>
+      <div role="status">
+        {comparison ? (
+          <>
+            <div className="wealth-history__readout">
+              <strong>
+                {comparison.change > 0n ? "+" : ""}
+                {formatMoney(comparison.change).replace(/^-/, "−")}
+              </strong>
+              {comparison.opening > 0n && (
+                <span>
+                  {percentageChange(comparison.change, comparison.opening)}
+                </span>
+              )}
+              <span>{changeLabels[history.range]}</span>
+            </div>
+            <p className="wealth-history__note">
+              <span>
+                {formatMoney(comparison.opening)} to{" "}
+                {formatMoney(comparison.closing)}
+              </span>
+              <span>
+                {new Intl.DateTimeFormat(
+                  "en-US",
+                  days <= 1
+                    ? {
+                        month: "short",
+                        day: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      }
+                    : { dateStyle: "medium", timeZone: "UTC" },
+                ).formatRange(first.time, last.time)}
+              </span>
+            </p>
+          </>
+        ) : (
+          <div className="wealth-history__readout">
+            {last.value !== null && <strong>{formatMoney(last.value)}</strong>}
+            <span>
+              {last.value === null
+                ? "Latest value unavailable"
+                : `Last recorded ${formatSavedAt(last.recordedAt)}`}
+            </span>
+          </div>
         )}
-        <span>
-          {last.value === null
-            ? "Latest value unavailable"
-            : `Last recorded ${formatSavedAt(last.recordedAt)}`}
-        </span>
+        {(gaps || count === 1) && (
+          <p className="wealth-history__note">
+            {gaps && "Gaps indicate incomplete records."}
+            {count === 1 &&
+              (Date.parse(last.recordedAt) < firstTime
+                ? " No updates in this period."
+                : " Only one recorded value in this period.")}
+          </p>
+        )}
       </div>
-      <p className="wealth-history__note">
-        {net
-          ? "Recorded assets including cash, less reviewed debt."
-          : `Before debt. Net worth unavailable. ${latest.reasons.map((reason) => explanations[reason]).join(" ")}`}
-        {gaps && " Gaps indicate incomplete records."}
-        {count === 1 &&
-          (Date.parse(last.recordedAt) < firstTime
-            ? " No updates in this period."
-            : " Only one recorded value in this period.")}
-      </p>
       {count > 1 && (
         <ChartContainer
           aria-label={`${title} in USD from ${formatDate(history.start!)} to ${formatDate(history.through)}. Use arrow keys to inspect values.`}
