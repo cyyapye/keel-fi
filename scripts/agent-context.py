@@ -1,7 +1,8 @@
 """Print a local discovery brief for one Keel scope, without running checks.
 
-Use --task with a synthetic description for tentative matches. Resolve an unclear
-scope before acting. Exit 1 means stale evidence, 2 means no unique route.
+Use --sources for line-level evidence and --task with a synthetic description
+for tentative matches. Resolve an unclear scope before acting. Exit 1 means
+stale evidence, 2 means no unique route.
 """
 
 import argparse
@@ -150,6 +151,22 @@ ROOT_PASSAGES = {
         ("Preserve recorded policies", "planning exceptions."),
     ],
 }
+# Additional context for direct citation. Keep the compact brief unchanged.
+SOURCE_PASSAGES = {
+    "AGENTS.md": [
+        ("PRs and releases require", "workflows/README.md)."),
+        ("Require unfiltered", "migration publication."),
+    ],
+    UI + "SKILL.md": [("Collect one full", "make ui-evidence-checks`.")],
+    WORKFLOW: [("Start material work", "make ui-evidence-source`.")],
+    MIGRATION: [
+        ("Register new SQL", "preservation assertions."),
+        ("Keep necessary index", "making indexes permanent."),
+    ],
+    POLICY: [
+        ("A reviewed amount correction", "unrelated review decisions preserve it."),
+    ],
+}
 CONDITIONAL = {
     UI + "SKILL.md": [("Require actual receipts", "completing the task.")],
     D1 + "SKILL.md": PASSAGES[D1 + "SKILL.md"],
@@ -213,10 +230,11 @@ def candidates(task):
 
 
 class Sources:
-    def __init__(self, root, scopes, limited_ui):
+    def __init__(self, root, scopes, limited_ui, source_lines):
         self.root = root
+        self.source_lines = source_lines
         self.passages = (
-            CONDITIONAL
+            dict(CONDITIONAL)
             if len(scopes) > 1
             else {**PASSAGES, "AGENTS.md": ROOT_PASSAGES.get(scopes[0], [])}
         )
@@ -231,6 +249,10 @@ class Sources:
                 WORKFLOW: [],
             }
         self.limited_ui = limited_ui
+        if source_lines:
+            for path, extra in SOURCE_PASSAGES.items():
+                if path == "AGENTS.md" or (len(scopes) == 1 and not limited_ui):
+                    self.passages[path] = [*self.passages.get(path, []), *extra]
         self.tracked = set(
             subprocess.check_output(
                 ["git", "ls-files", "-z"], cwd=root, text=True
@@ -254,7 +276,7 @@ class Sources:
             self.errors.append(f"missing, untracked or unreadable: {path}")
             return []
 
-    def cite(self, path, *anchors):
+    def cite(self, path, *anchors, show_matches=False):
         lines = self.read(path)
         if not lines:
             return ""
@@ -272,7 +294,11 @@ class Sources:
             if len(hits) != 1:
                 self.errors.append(f"{path}: {len(hits)} matches for {anchor!r}")
             else:
-                locations.append(str(hits[0]))
+                locations.append(hits[0])
+        if self.source_lines and show_matches:
+            for n in sorted(locations):
+                self.output.append(f"{path}:{n}  {lines[n - 1].strip()}")
+            return "\n".join(lines)
         quotes = []
         if path in self.passages:
             numbered = "\n".join(line.strip() for line in lines)
@@ -288,10 +314,17 @@ class Sources:
                 ):
                     self.errors.append(f"{path}: check passage {first!r} to {last!r}")
                     continue
-                locations.append(str(numbered[:start].count("\n") + 1))
-                quotes.append(flat[start : end + len(last)])
-        self.output.append(path + ":" + ",".join(sorted(set(locations), key=int)))
-        self.output.extend(quotes)
+                line = numbered.count("\n", 0, start) + 1
+                locations.append(line)
+                stop = end + len(last)
+                prefix = ""
+                if self.source_lines:
+                    final = numbered.count("\n", 0, stop) + 1
+                    span = str(line) if line == final else f"{line}-{final}"
+                    prefix = f"  {span}  "
+                quotes.append((start, prefix + flat[start:stop]))
+        self.output.append(path + ":" + ",".join(map(str, sorted(set(locations)))))
+        self.output.extend(quote for _, quote in sorted(quotes))
         return "\n".join(lines)
 
     def scope(self, topic):
@@ -304,9 +337,9 @@ class Sources:
             }[topic]
         )
         for path, anchors in OWNERS[topic].items():
-            self.cite(path, *anchors)
+            self.cite(path, *anchors, show_matches=True)
         test, *anchors = TESTS[topic]
-        self.cite(test, *anchors)
+        self.cite(test, *anchors, show_matches=True)
         contracts = "\n".join(
             self.cite(path, *spans) for path, spans in CONTRACTS[topic].items()
         )
@@ -315,7 +348,9 @@ class Sources:
         )
         label, gates = GATES[topic]
         makefile = self.cite(
-            "Makefile", *(name + ":" for name in [target, *gates, "verify"])
+            "Makefile",
+            *(name + ":" for name in [target, *gates, "verify"]),
+            show_matches=not self.limited_ui,
         )
         recipe = makefile.partition("\n" + target + ":\n")[2].split("\n\n")[0]
         if (
@@ -340,7 +375,9 @@ class Sources:
             )
 
 
-def discover(topic, root=ROOT, *, task=False, description="", unrelated=False):
+def discover(
+    topic, root=ROOT, *, task=False, description="", unrelated=False, source_lines=False
+):
     words = topic.split()
     scopes = (
         list(dict.fromkeys(words))
@@ -376,7 +413,7 @@ def discover(topic, root=ROOT, *, task=False, description="", unrelated=False):
                 request,
             )
         )
-        src = Sources(root, scopes, limited_ui)
+        src = Sources(root, scopes, limited_ui, source_lines)
     except (OSError, subprocess.CalledProcessError, UnicodeError):
         print("STALE: cannot verify tracked paths")
         return 1
@@ -417,8 +454,13 @@ def discover(topic, root=ROOT, *, task=False, description="", unrelated=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, epilog=", ".join(OWNERS))
     parser.add_argument(
+        "--sources", action="store_true", help="show matching lines and passage ranges"
+    )
+    parser.add_argument(
         "--task", action="store_true", help="suggest scopes and include live excerpts"
     )
     parser.add_argument("topic", nargs="+", help="exact topic or synthetic task")
     args = parser.parse_args()
-    raise SystemExit(discover(" ".join(args.topic), task=args.task))
+    raise SystemExit(
+        discover(" ".join(args.topic), task=args.task, source_lines=args.sources)
+    )
