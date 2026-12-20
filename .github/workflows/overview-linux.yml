@@ -10,8 +10,6 @@ jobs:
     timeout-minutes: 15
     env:
       KEEL_SCREENSHOT_MODE: canonical
-      KEEL_BROWSER_LANE: stateful-b
-      KEEL_E2E_ISOLATED: "1"
     steps:
       - uses: actions/checkout@v5
         with:
@@ -43,6 +41,7 @@ jobs:
           make build
           python3 -I scripts/pilot_native.py migration-seed
           python3 -I scripts/pilot_native.py browser-fixture
+          export KEEL_BROWSER_LANE=stateful-b KEEL_E2E_ISOLATED=1
           mkdir -p .keel-local/e2e-lanes
           export KEEL_LOCAL_PERSIST_TO="$PWD/.keel-local/e2e-lanes/stateful-b"
           cp -a .keel-local/pilot-browser-seed "$KEEL_LOCAL_PERSIST_TO"
