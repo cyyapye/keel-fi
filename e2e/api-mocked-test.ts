@@ -17,6 +17,18 @@ export const test = base.extend({
         `Mocked browser test made an unhandled application API request: ${request.method()} ${url.pathname}${url.search}`,
       );
     });
+    await context.route("**/api/wealth-history?range=All", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({
+            json: {
+              range: "All",
+              through: "2026-09-01T12:00:00.000Z",
+              start: null,
+              points: [],
+            },
+          })
+        : route.fallback(),
+    );
     await context.route("**/api/exposure-closes?observations=1", (route) =>
       route.fulfill({ json: { reviews: [], observations: [] } }),
     );

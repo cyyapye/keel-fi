@@ -1,3 +1,4 @@
+import { wealthReason as statusReason } from "@keel/domain/wealth-history";
 import { z } from "zod";
 
 const id = z.string().min(1).max(256);
@@ -89,15 +90,6 @@ export const debtRow = z.object({
   effectiveDate: date,
 });
 const nullableAmount = integer.nullable();
-const statusReason = z.enum([
-  "no_accepted_baseline",
-  "ambiguous_baseline_date",
-  "incomplete_asset_values",
-  "overlapping_positions",
-  "no_reviewed_debt",
-  "unknown_debt_balance",
-  "debt_history_limit",
-]);
 const goal = goalRow
   .omit({
     cursor: true,

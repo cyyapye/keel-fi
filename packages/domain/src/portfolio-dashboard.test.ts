@@ -485,6 +485,11 @@ describe("current-holdings portfolio performance", () => {
       });
       const result = calculatePortfolioPerformance(view, "USD");
       expect(result.holdingReturn).toMatchObject({
+        gainMinor: 1520000,
+        basisMinor: 3000000,
+        returnPpm: 506666,
+      });
+      expect(result.strictReturn).toMatchObject({
         valueMinor: 3620000,
         distributionsMinor: 900000,
         basisMinor: 2700000,
@@ -534,6 +539,7 @@ describe("current-holdings portfolio performance", () => {
       position.reviewedInvestment!.distributionReview!.provider.inclusion =
         "unknown";
       const unknown = calculatePortfolioPerformance(view, "USD");
+      expect(unknown.strictReturn.returnPpm).toBeNull();
       expect(unknown.holdingReturn.returnPpm).toBeNull();
       expect(unknown.privateDpi.multiplePpm).toBeNull();
       expect(unknown.privateTvpi.multiplePpm).toBeNull();
@@ -592,6 +598,7 @@ describe("current-holdings portfolio performance", () => {
       });
       expect(result.privateTvpi.multiplePpm).toBeNull();
       expect(result.holdingReturn.returnPpm).toBeNull();
+      expect(result.strictReturn.returnPpm).toBeNull();
     },
   );
 
@@ -673,10 +680,20 @@ describe("current-holdings portfolio performance", () => {
       multiplePpm: 250000,
     });
   });
-  it("weights summed capital and keeps paid-in multiples separate from net-capital return", () => {
+  it("weights public cost and private paid-in together while retaining the net-capital return", () => {
     const { view } = performanceFixture();
     const result = calculatePortfolioPerformance(view, "USD");
     expect(result.holdingReturn).toMatchObject({
+      totalCount: 3,
+      eligibleCount: 2,
+      estimatedCount: 0,
+      valueMinor: 38_000,
+      distributionsMinor: 4_000,
+      basisMinor: 22_000,
+      gainMinor: 20_000,
+      returnPpm: 909_090,
+    });
+    expect(result.strictReturn).toMatchObject({
       totalCount: 3,
       eligibleCount: 2,
       estimatedCount: 0,
@@ -727,6 +744,11 @@ describe("current-holdings portfolio performance", () => {
       estimatedCount: 1,
     });
     expect(result.holdingReturn).toMatchObject({
+      gainMinor: 19_800,
+      returnPpm: 900_000,
+      estimatedCount: 1,
+    });
+    expect(result.strictReturn).toMatchObject({
       gainMinor: 21_800,
       returnPpm: 1_147_368,
       estimatedCount: 1,
@@ -758,7 +780,12 @@ describe("current-holdings portfolio performance", () => {
         missing === "value" ? 0 : 1,
       );
       expect(result.privateDpi.multiplePpm).toBe(250_000);
-      expect(result.holdingReturn.eligibleCount).toBe(1);
+      expect(result.holdingReturn).toMatchObject({
+        eligibleCount: missing === "value" ? 1 : 2,
+        estimatedCount: missing === "value" ? 0 : 1,
+        returnPpm: missing === "value" ? 1_100_000 : 909_090,
+      });
+      expect(result.strictReturn.eligibleCount).toBe(1);
     },
   );
 
@@ -780,6 +807,7 @@ describe("current-holdings portfolio performance", () => {
       const result = calculatePortfolioPerformance(view, "USD");
       expect(result.privateDpi.multiplePpm).toBeNull();
       expect(result.privateTvpi.multiplePpm).toBeNull();
+      expect(result.holdingReturn.eligibleCount).toBe(1);
     },
   );
 
@@ -804,14 +832,26 @@ describe("current-holdings portfolio performance", () => {
     expect(empty.privateDpi.multiplePpm).toBeNull();
   });
 
-  it("includes the invested-amount estimate in private TVPI and keeps market return unavailable", () => {
+  it("shares TVPI estimates with the headline, preserves losses and withholds an unsupported strict return", () => {
     const { view } = performanceFixture();
     const position = view.exposureView.positions.find((p) => p.id === "beta")!;
     position.valueSource = "invested_amount";
     position.valueMinor = position.reviewedInvestment!.netCapitalMinor;
     view.exposureView.positions = [position];
     const result = calculatePortfolioPerformance(view, "USD");
-    expect(result.holdingReturn.eligibleCount).toBe(0);
+    expect(result.strictReturn.returnPpm).toBeNull();
+    expect(result.holdingReturn).toMatchObject({
+      eligibleCount: 1,
+      estimatedCount: 1,
+      basisMinor: 12_000,
+      gainMinor: 0,
+      returnPpm: 0,
+    });
+    expect(result.costBasis).toEqual({
+      eligibleCount: 1,
+      estimatedCount: 0,
+      basisMinor: 9_000,
+    });
     expect(result.privateTvpi).toMatchObject({
       atCostCount: 1,
       estimatedCount: 1,
@@ -824,6 +864,11 @@ describe("current-holdings portfolio performance", () => {
     position.reviewedInvestment!.cashPaidMinor = null;
     position.investedMinor = 15_000;
     const funded = calculatePortfolioPerformance(view, "USD");
+    expect(funded.holdingReturn).toMatchObject({
+      basisMinor: 15_000,
+      estimatedCount: 1,
+      returnPpm: -200_000,
+    });
     expect(funded.privateTvpi).toMatchObject({
       atCostCount: 1,
       fundedAmountCount: 1,
@@ -832,6 +877,10 @@ describe("current-holdings portfolio performance", () => {
       multiplePpm: 800_000,
     });
     expect(funded.privateDpi.multiplePpm).toBeNull();
+    position.reviewedInvestment!.cashPaidMinor = 0;
+    const zeroPaid = calculatePortfolioPerformance(view, "USD");
+    expect(zeroPaid.holdingReturn.returnPpm).toBeNull();
+    expect(zeroPaid.privateTvpi.multiplePpm).toBeNull();
     position.reviewedInvestment!.cashPaidMinor = 12_000;
     const record =
       view.positionView.connections[0]!.containers[0]!.positions.find(
@@ -843,9 +892,10 @@ describe("current-holdings portfolio performance", () => {
     position.valueState = "locked";
     position.valueMinor = null;
     position.valueSource = "provider";
-    expect(
-      calculatePortfolioPerformance(view, "USD").privateTvpi,
-    ).toMatchObject({
+    const locked = calculatePortfolioPerformance(view, "USD");
+    expect(locked.holdingReturn.returnPpm).toBe(500_000);
+    expect(locked.strictReturn.returnPpm).toBeNull();
+    expect(locked.privateTvpi).toMatchObject({
       atCostCount: 1,
       valueMinor: 15_000,
       multiplePpm: 1_500_000,
@@ -853,9 +903,9 @@ describe("current-holdings portfolio performance", () => {
     position.valueState = "reported";
     position.valueSource = "provider";
     position.valueMinor = 0;
-    expect(
-      calculatePortfolioPerformance(view, "USD").privateTvpi,
-    ).toMatchObject({
+    const loss = calculatePortfolioPerformance(view, "USD");
+    expect(loss.holdingReturn.returnPpm).toBe(-750_000);
+    expect(loss.privateTvpi).toMatchObject({
       atCostCount: 0,
       valueMinor: 0,
       paidInMinor: 12_000,
@@ -893,6 +943,11 @@ describe("current-holdings portfolio performance", () => {
     historical.snapshot.realizedValueMinor = 900_000_000;
     container.positions.push(historical);
     const result = calculatePortfolioPerformance(view, "USD");
+    expect(result.costBasis).toEqual({
+      eligibleCount: 120,
+      estimatedCount: 0,
+      basisMinor: 1_200_000,
+    });
     expect(result.holdingReturn).toMatchObject({
       totalCount: 120,
       eligibleCount: 120,
@@ -900,6 +955,7 @@ describe("current-holdings portfolio performance", () => {
       gainMinor: 1_320_000,
       returnPpm: 1_100_000,
     });
+    expect(result.strictReturn).toEqual(result.holdingReturn);
   });
 
   it("rejects totals beyond safe integer money rather than rounding them", () => {
