@@ -136,17 +136,20 @@ def main():
     if args.local or args.explain:
         base = os.environ.get("BASE", "origin/main")
         plan = selector["local_plan"](base)
+        profile = plan["profile"]
+        impact = runpy.run_path(str(root / "scripts/ci-impact.py"))
+        distributed = impact["DISTRIBUTED"]
         if args.explain:
-            profile = plan["profile"]
-            impact = runpy.run_path(str(root / "scripts/ci-impact.py"))
-            browsers = "all" if profile in ("full", "application", "api", "web") else "none"
+            browsers = "all" if profile in ("full", "web", *distributed) else "none"
+            omitted = distributed.get(profile, set() if profile == "full" else {"pdf", "deadlines", "upgrades"})
             if profile in ("browser-tests", "catalogue", "feature"):
                 registry = impact["registered"](plan["merge_base"])
                 selection = impact["browser_selection"](impact["scope_specs"](
                     dict(profile=profile, changes=plan["changed_files"])), registry)
                 browsers = dict(lanes=list(selection), cases=len(impact["selected_cases"](selection, registry)))
             print(json.dumps(dict(base=base, profile=profile, reason=plan.get("reason", "reviewed-dependencies"),
-                                  live_pdf=profile == "full", populated_upgrades=profile in ("application", "full"),
+                                  live_pdf="pdf" not in omitted, live_watchdog="deadlines" not in omitted,
+                                  populated_upgrades="upgrades" not in omitted,
                                   browser_checks=browsers), indent=2))
             return
         if plan["profile"] == "full":
@@ -157,8 +160,8 @@ def main():
             os.execvpe("make", ["make", "verify"], env)
         for key in ("BASE", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
             os.environ.pop(key, None)
-        if plan["profile"] in ("api", "application"):
-            print("Local application verification without live PDF checks. No release receipt.", flush=True)
+        if profile in distributed:
+            print(f"Local {profile} verification. No release receipt.", flush=True)
             native = runpy.run_path(str(root / "scripts/pilot_native.py"))
             native["load_module"]("tugling-pilot").require_unfiltered_environment()
             if plan["profile"] == "api":
@@ -171,9 +174,14 @@ def main():
                     source.result()
             else:
                 subprocess.run(["make", "-j2", "local-source", "local-units"], check=True)
+            if profile in ("documents", "watchdog"):
+                subprocess.run(["make", "pdf-sandbox-check"], check=True)
+                if profile == "documents":
+                    subprocess.run(["make", "provider-document-runtime-verify"], check=True)
+                subprocess.run(["node", "--import", "tsx", "scripts/pdf-sandbox-verify.ts",
+                                "--local-" + profile], check=True)
             subprocess.run([sys.executable, "-I", "scripts/pilot_native.py", "playwright"], check=True)
         elif plan["profile"] in ("browser-tests", "catalogue", "feature", "web"):
-            impact = runpy.run_path(str(root / "scripts/ci-impact.py"))
             print("Local functional browser checks. Canonical screenshot comparisons require Linux CI.", flush=True)
             impact["execute"](dict(profile=plan["profile"], tests=plan["test_files"], changes=plan["changed_files"],
                                    revision=plan["merge_base"]), canonical=False)

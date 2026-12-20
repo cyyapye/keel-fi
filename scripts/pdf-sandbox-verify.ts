@@ -109,12 +109,25 @@ async function main() {
   const layoutDraft = args.length === 1 && args[0] === "--layout-draft";
   const deadlines = args.length === 1 && args[0] === "--ci-deadlines";
   const documents = args.length === 1 && args[0] === "--ci-documents";
+  // Local verification uses the registered images and a single daemon. It
+  // cannot substitute for the hosted candidate build or supply a receipt.
+  const localDocuments = args.length === 1 && args[0] === "--local-documents";
+  const localWatchdog = args.length === 1 && args[0] === "--local-watchdog";
+  const checkDocuments = !deadlines && !localWatchdog;
+  const checkDeadlines = !documents && !localDocuments;
   if (deadlines || documents) {
     assertPdfHost(deadlines ? "deadlines" : "pdf");
     if (documents)
       process.env.KEEL_PDF_SANDBOX_CONFIG = join(verified, "pdf-sandbox.json");
-  } else if (args.length > 0 && !layoutDraft) {
-    console.error("Usage: pdf-sandbox-verify.ts [--layout-draft]");
+  } else if (
+    args.length > 0 &&
+    !layoutDraft &&
+    !localDocuments &&
+    !localWatchdog
+  ) {
+    console.error(
+      "Usage: pdf-sandbox-verify.ts [--layout-draft|--local-documents|--local-watchdog]",
+    );
     process.exitCode = 1;
     return;
   }
@@ -248,7 +261,7 @@ async function main() {
   }
 
   try {
-    if (!deadlines) await verifyReaders();
+    if (checkDocuments) await verifyReaders();
     // The scanner/reader fixtures and kernel boundary probes share the same
     // cross-process capacity owner and unchanged resource budgets. Await both branches
     // even after failure so their finally blocks finish before shared cleanup.
@@ -256,6 +269,7 @@ async function main() {
       (async () => {
         if (deadlines)
           return verifyConcurrentTimeout(probe, temporary, command);
+        if (!checkDocuments) return;
         // Standard inert antivirus test string, never a live malware sample. It
         // exists only in memory in this synthetic proof and never reaches R2.
         const eicar = Buffer.from(
@@ -383,7 +397,7 @@ async function main() {
         }
       })(),
       (async () => {
-        if (!deadlines) {
+        if (checkDocuments) {
           const access = await invoke("access");
           const checks = z
             .object({
@@ -410,18 +424,16 @@ async function main() {
           );
           console.log("PASS: process limit enforced by the kernel");
         }
-        const limits = deadlines
-          ? []
-          : documents
-            ? ["memory", "output"]
-            : ["memory", "output", "timeout"];
+        const limits = checkDocuments ? ["memory", "output"] : [];
+        // Hosted timeouts run in parallel on the independent daemon above.
+        if (checkDeadlines && !deadlines) limits.push("timeout");
         for (const mode of limits) {
           await assert.rejects(invoke(mode), { message: "limit_reached" });
           console.log(
             `PASS: ${mode} limit terminates the sandbox and cleans up`,
           );
         }
-        if (!deadlines) {
+        if (checkDocuments) {
           // Independent worker-side negative control: bypass the launcher's inspect
           // guard with a synthetic test only. The kernel handshake must still refuse
           // an incorrectly configured CPU limit, before consuming any input.
@@ -453,7 +465,7 @@ async function main() {
             await unsafeOwner.release();
           }
         }
-        if (documents) return;
+        if (!checkDeadlines) return;
         // Killing only the attached CLI simulates a lost caller. Deliberately leave
         // the worker running: the attested 32s PID-1 watchdog must terminate it.
         const orphan = `keel-pdf-${randomUUID()}`;

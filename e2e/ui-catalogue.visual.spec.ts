@@ -26,6 +26,8 @@ import { expectWatchUnreadEmpty } from "./ui-catalogue-controls";
 const importStepMs = 650;
 const goalSaveMs = 350;
 const reportDecisionMs = 350;
+const watchDecisionMs = 250;
+const cashHistoryMs = 250;
 const valuationSaveMs = 600;
 const baselineRefreshMs = 350;
 
@@ -666,14 +668,21 @@ test("Journeys component references resolve to real examples and recover safely"
   page,
 }) => {
   const { componentPage } = await import("./ui-catalogue/journey-spec");
-  const { buildJourneyComponentIndex } =
-    await import("../scripts/journey-component-index");
-  const components = new Set(
-    Object.values(buildJourneyComponentIndex()).flatMap((parts) =>
-      parts.flatMap((part) => part.components),
-    ),
-  );
-  for (const destination of new Set([...components].map(componentPage))) {
+  await page.goto("/ui/#forms");
+  const encoded = await page
+    .locator('meta[name="journey-components"]')
+    .getAttribute("content");
+  if (!encoded) throw new Error("Missing compiled journey components.");
+  const components = decodeURIComponent(encoded).split(" ");
+  const targets = new Map<string, string[]>();
+  for (const name of components) {
+    const destination = componentPage(name);
+    if (!destination) throw new Error("No live example page for " + name);
+    const names = targets.get(destination) ?? [];
+    names.push(name);
+    targets.set(destination, names);
+  }
+  for (const [destination, names] of targets) {
     await page.goto(`/ui/#${destination}`);
     await page.locator(".catalogue-example").first().waitFor();
     const live = await page
@@ -684,9 +693,7 @@ test("Journeys component references resolve to real examples and recover safely"
         ),
       );
     expect(
-      [...components].filter(
-        (name) => componentPage(name) === destination && !live.includes(name),
-      ),
+      names.filter((name) => !live.includes(name)),
       `Every journey component on ${destination} has a live target`,
     ).toEqual([]);
   }
@@ -2052,7 +2059,9 @@ test("Planning target meter preserves measured runway, saved readback and scenar
   await target.fill("15");
   await expect(meter).toHaveAttribute("aria-valuenow", "60");
   await expect(meter).toHaveAttribute("aria-valuetext", "9 of 15 months");
-  for (const value of ["", "0", "-1", "1.5", "9007199254740992"]) {
+  // Exercise absent, zero and invalid states in the browser. The catalogue
+  // contract checks the full parsing matrix, including the safe-integer boundary.
+  for (const value of ["", "0", "1.5"]) {
     await target.fill(value);
     await expect(meter).toHaveCount(0);
   }
@@ -2360,6 +2369,7 @@ test("Watch opens the selected report and offers decisions for its claim", async
     name: "Scenario workspace excerpt",
   });
   await clinicCard.getByRole("button", { name: "Scenario only" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await expect(scenario.getByRole("status")).toContainText(
     "no valuation or forecast estimate",
   );
@@ -2494,11 +2504,13 @@ test("Watch opens the selected report and offers decisions for its claim", async
   await capture("financing", selected);
   await page.getByRole("button", { name: "Fail next review" }).click();
   await selected.getByRole("button", { name: "Scenario only" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await expect(page.getByText("Evidence review returned 503.")).toBeVisible();
   await expect(
     selected.getByText("pending review", { exact: true }),
   ).toBeVisible();
   await selected.getByRole("button", { name: "Scenario only" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await expect(
     scenario.getByRole("heading", { name: "Scenarios", exact: true }),
   ).toBeVisible();
@@ -2536,12 +2548,15 @@ test("Watch opens the selected report and offers decisions for its claim", async
   ).toBeVisible();
   await capture("mapped-preview", mark);
   await mark.getByRole("button", { name: "Accept without applying" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await mark.getByRole("button", { name: "Apply accepted evidence" }).click();
   await mark.getByRole("button", { name: "Confirm & apply" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await expect(
     mark.getByText("Accepted and applied to External mark."),
   ).toBeVisible();
   await clinicCard.getByRole("button", { name: "Reject" }).click();
+  await page.clock.runFor(watchDecisionMs);
   await expect(clinicCard.getByText("rejected", { exact: true })).toBeVisible();
   await expect(
     selected.getByText("scenario only", { exact: true }),
@@ -3016,6 +3031,7 @@ test("reconciles fund attribution and a missing position value independently", a
 test("Cash history keeps the account and visible page through a failed read", async ({
   page,
 }, testInfo) => {
+  await page.clock.install();
   const requests: string[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/"))
@@ -3055,10 +3071,12 @@ test("Cash history keeps the account and visible page through a failed read", as
   await capture("controls", picker);
   await choose("Older page fails once");
   await savings.press("Enter");
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash.getByText("Latest 5 of 12 entries")).toBeVisible();
   await capture("recent");
   await full.press("Enter");
   await expect(back).toBeFocused();
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash.getByText("1–10 of 12 entries")).toBeVisible();
   const latestChange = cash
     .getByRole("list", { name: "Recorded balance history" })
@@ -3071,11 +3089,13 @@ test("Cash history keeps the account and visible page through a failed read", as
   await capture("full");
   const older = cash.getByRole("button", { name: "Older", exact: true });
   await older.click();
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash).toContainText(
     "Older entries could not be loaded. Showing 1–10 of 12 entries.",
   );
   await capture("failure");
   await retry.press("Enter");
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash.getByText("11–12 of 12 entries")).toBeVisible();
   await expect(cash.getByText("First recorded balance")).toBeVisible();
   await expect(older).toBeDisabled();
@@ -3083,16 +3103,20 @@ test("Cash history keeps the account and visible page through a failed read", as
   await expect(full).toBeFocused();
   await savings.click();
   await cash.getByRole("button", { name: /Capital One.*Checking/ }).click();
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash.getByText("First recorded balance")).toBeVisible();
   await expect(cash.getByText("Latest 5 of 12 entries")).toHaveCount(0);
   await choose("Recent history fails once");
   await savings.click();
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash).toContainText("Balance history could not be loaded.");
   await retry.click();
+  await page.clock.runFor(cashHistoryMs);
   await expect(full).toBeFocused();
   await expect(cash.getByText("Latest 5 of 12 entries")).toBeVisible();
   await choose("No recorded history");
   await savings.click();
+  await page.clock.runFor(cashHistoryMs);
   await expect(cash.getByText("No recorded balance history.")).toBeVisible();
   await capture("empty");
   await expect

@@ -7,7 +7,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as journeys from "./journey-component-index";
 import {
   buildUiGuide,
   guideIndex,
@@ -106,8 +107,28 @@ describe("agent UI guide", () => {
     );
   });
 
-  it("ships the same searchable guide and standalone catalogue in the preview asset set", async () => {
+  it("ships the same searchable guide and standalone catalogue in the preview asset set", async ({
+    onTestFinished,
+  }) => {
+    // Compare with the TypeScript-derived references from this build. Do not
+    // start another compiler to check the serialized browser input.
+    const analysis = vi.spyOn(journeys, "buildJourneyComponentIndex");
+    onTestFinished(() => analysis.mockRestore());
     const assets = await catalogueAssets();
+    const index = analysis.mock.results[0]!.value as ReturnType<
+      typeof journeys.buildJourneyComponentIndex
+    >;
+    const targets = new Set(
+      Object.values(index).flatMap((parts) =>
+        parts.flatMap((part) => part.components),
+      ),
+    );
+    const encoded = /<meta name="journey-components" content="([^"]+)">/u.exec(
+      String(assets.get("/ui/index.html")),
+    )?.[1];
+    expect(decodeURIComponent(encoded ?? "").split(" ")).toEqual(
+      [...targets].sort(),
+    );
     const expected = buildUiGuide();
     expect(assets.get("/ui/index.html")).toContain("Theme &amp; components");
     expect(JSON.parse(assets.get("/ui/agent-index.json")!.toString())).toEqual(

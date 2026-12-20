@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -325,6 +326,7 @@ class NativeAccountingTests(unittest.TestCase):
     def test_browser_execution_rejects_oversubscription_and_unsafe_ports(self):
         lanes = {lane: [f"{lane}.spec.ts"] for lane in native.BROWSER_LANES}
         execution = {
+            "sessions": {"server": "standalone", "frontend": "none", "workers": 1, "webPort": None, "apiPort": None},
             "catalogue": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31038, "apiPort": None},
             "mocked": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31031, "apiPort": None},
             "mocked-development": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31034, "apiPort": None},
@@ -343,6 +345,7 @@ class NativeAccountingTests(unittest.TestCase):
             "catalogue": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
+            "sessions": ["mocked-development"],
         }
         self.assertEqual(
             native.validate_browser_execution(lanes, execution, schedule),
@@ -352,6 +355,8 @@ class NativeAccountingTests(unittest.TestCase):
             ("mocked", "workers", 2),
             ("mocked-development", "workers", 4),
             ("mocked-development", "frontend", "development"),
+            ("sessions", "webPort", 31039),
+            ("sessions", "apiPort", 32039),
             ("stateful-a", "webPort", 40000),
             ("stateful-b", "apiPort", 32032),
             ("stateful-source", "frontend", "development"),
@@ -380,6 +385,7 @@ class NativeAccountingTests(unittest.TestCase):
             "catalogue": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
+            "sessions": ["mocked-development"],
         }
         execution = {lane: {"workers": 1} for lane in native.BROWSER_LANES}
 
@@ -1431,11 +1437,56 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
                 with self.assertRaises(ValueError):
                     native.compare_cases(runner, restored + fault, inventory)
 
+    def test_parallel_python_cleanup_finishes_before_coordinator_exit(self):
+        with tempfile.TemporaryDirectory() as root:
+            scripts = Path(root) / "scripts"
+            scripts.mkdir()
+            runner = scripts / "pilot_native.py"
+            runner.write_bytes(Path(native.__file__).read_bytes())
+            for name in ("one", "two"):
+                (scripts / f"{name}.py").write_text(
+                    "import unittest\nclass Probe(unittest.TestCase):\n    def test_case(self): pass\n"
+                )
+            probe = """
+import runpy
+collect = runpy.run_path("scripts/pilot_native.py")["collect_python_observations"]
+rows = collect([("one",), ("two",)])
+assert [(name, state) for name, state, _ in rows] == [
+    ("one.Probe.test_case", "passed"), ("two.Probe.test_case", "passed")]
+"""
+            # Pipes would hide a lingering helper by waiting for its EOF.
+            with tempfile.TemporaryFile() as output:
+                process = subprocess.Popen([sys.executable, "-I", "-c", probe], cwd=root, start_new_session=True,
+                                           stdout=output, stderr=output)
+                try:
+                    status = process.wait(timeout=10)
+                    with self.assertRaises(ProcessLookupError):
+                        os.killpg(process.pid, 0)
+                    output.seek(0)
+                    self.assertEqual(status, 0, output.read().decode(errors="replace"))
+                finally:
+                    if process.poll() is None or native.browser_process_group_alive(process.pid):
+                        native.cleanup_browser_processes([process])
+
     def test_rejects_replacement_identity_duplicates_and_unexpected_success(self):
         inventory = {"python": ["accepted"], "exclusions": []}
         for observed in ([('replacement', 'passed')], [('accepted', 'passed')] * 2, [('accepted', 'skipped')]):
             with self.assertRaises(ValueError):
                 native.compare_cases("python", observed, inventory)
+
+        class BrokenCleanup(unittest.TestCase):
+            def test_passes(self):
+                pass
+
+            @classmethod
+            def tearDownClass(cls):
+                raise RuntimeError("synthetic cleanup failure")
+
+        with (patch.object(native, "load_module", return_value=SimpleNamespace(Case=BrokenCleanup)),
+              patch("sys.stderr", new_callable=io.StringIO) as diagnostics):
+            with self.assertRaisesRegex(ValueError, "native Python tests failed"):
+                native.python_observations(("fixture",))
+            self.assertIn("synthetic cleanup failure", diagnostics.getvalue())
 
         measured = unittest.FunctionTestCase(lambda: None)
         with patch.object(native.time, "monotonic_ns", side_effect=(1_000, 3_500)):
@@ -1497,8 +1548,8 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v21", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v21", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

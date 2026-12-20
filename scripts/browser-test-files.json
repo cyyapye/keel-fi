@@ -1,6 +1,7 @@
 {
   "mocked": [
     "automatic-investment-review.visual.spec.ts",
+    "cash-holdings.visual.spec.ts",
     "company-names.visual.spec.ts",
     "holdings-detail.visual.spec.ts",
     "holdings-import.visual.spec.ts",
@@ -17,23 +18,21 @@
     "app-recovery.visual.spec.ts",
     "navigation.visual.spec.ts",
     "portfolio-watch.visual.spec.ts",
-    "provider-reconnect-access.spec.ts",
-    "provider-session.spec.ts",
-    "sydecar-session-renewal.spec.ts"
+    "provider-reconnect-access.spec.ts"
   ],
   "stateful-a": [
     "app-access.spec.ts",
     "cash-accounts.visual.spec.ts",
     "goals.visual.spec.ts",
+    "legal-name-resolution.visual.spec.ts",
     "observed-cash-flow.visual.spec.ts",
     "plan-actual-monitoring.visual.spec.ts",
+    "position-links.visual.spec.ts",
     "provider-browser-lifecycle.spec.ts",
     "provider-legal-documents.spec.ts",
     "share-basis.spec.ts"
   ],
   "stateful-b": [
-    "cash-holdings.visual.spec.ts",
-    "legal-name-resolution.visual.spec.ts",
     "purchase-details.visual.spec.ts",
     "legal-entities.visual.spec.ts",
     "manual-holdings.spec.ts",
@@ -41,7 +40,6 @@
     "overview-links.visual.spec.ts",
     "portfolio-baseline.visual.spec.ts",
     "portfolio-dashboard.visual.spec.ts",
-    "position-links.visual.spec.ts",
     "private-alpha.spec.ts"
   ],
   "stateful-source": [
@@ -49,5 +47,6 @@
     "public-source-updates.spec.ts"
   ],
   "stateful-carry": ["carry-distributions.spec.ts"],
-  "catalogue": ["ui-catalogue.visual.spec.ts"]
+  "catalogue": ["ui-catalogue.visual.spec.ts"],
+  "sessions": ["provider-session.spec.ts", "sydecar-session-renewal.spec.ts"]
 }

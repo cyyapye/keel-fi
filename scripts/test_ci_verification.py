@@ -204,6 +204,39 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 with self.assertRaises(subprocess.CalledProcessError):
                     setup.bootstrap_dependencies()
 
+        # No successful build can mask browser provisioning failure or vice versa.
+        for group in ("positions", "development"):
+            for failure in ("packages", "build", "install", "install-deps", "docker", None):
+                completed = set()
+                def event(name):
+                    if name == failure:
+                        raise subprocess.CalledProcessError(1, name)
+                    if name == "install-deps":
+                        self.assertTrue({"packages", "install"} <= completed)
+                    if name == "docker":
+                        self.assertTrue({"build", "install-deps"} <= completed)
+                    completed.add(name)
+
+                def command(*args, **kwargs):
+                    if args[0] == "pnpm":
+                        self.assertEqual(args[1:], ("--filter", "@keel/web", "build"))
+                        event("build")
+                    else:
+                        if args[2] == "install":
+                            self.assertEqual("--only-shell" in args, group != "development")
+                        event(args[2])
+
+                with (self.subTest(group=group, failure=failure),
+                      patch.object(setup, "run", side_effect=command),
+                      patch.object(setup, "install_system_packages", side_effect=lambda **kw: event("packages")),
+                      patch.object(setup, "assert_rootful_docker_disabled", side_effect=lambda: event("docker"))):
+                    if failure:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            setup.browser_build(group)
+                    else:
+                        setup.browser_build(group)
+                        self.assertIn("docker", completed)
+
         for browser, rootless, shell, target in (
             (True, True, True, "bootstrap-shell-ci"),
             (False, True, False, "bootstrap-workspace-ci"),
@@ -306,21 +339,46 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                                        text=True, capture_output=True, timeout=5)
                 self.assertEqual((probe.returncode, probe.stdout.splitlines()), (17 if fail else 0, expected))
 
-        # Only a refresh for the same engine and required extras may admit
-        # installation. Never fetch the key a second time on the consumer.
+        # A completed install changes the local extras discovery result.
+        # Consume only the original transaction for this engine and host.
         with (patch.object(setup, "run", return_value="5:28.0") as install,
-              patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, ""))):
-            setup.start_package_index(rootless=True)
+              patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "")),
+              patch.dict(os.environ, {}, clear=True)):
+            requested = setup.start_package_index(rootless=True, browser=False)
+            self.assertTrue(requested)
+            with self.assertRaisesRegex(ValueError, "extras selection"):
+                setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
+            os.environ["KEEL_CI_INSTALL_EXTRAS"] = str(int(requested))
             setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
             commands = [call.args for call in install.call_args_list]
             started, = [cmd for cmd in commands if "--no-block" in cmd]
             waited, = [cmd for cmd in commands if "--wait" in cmd]
             self.assertIn("--unit=" + waited[-1], started)
             self.assertEqual(sum(cmd[:2] == ("sudo", "curl") for cmd in commands), 1)
-            packages, = [cmd for cmd in commands if cmd[:2] == ("sudo", "apt-get")]
-            self.assertIn("docker-ce-rootless-extras=5:28.0", packages)
+            self.assertFalse(any(cmd[:2] == ("sudo", "apt-get") for cmd in commands))
+            self.assertIn("docker-ce-rootless-extras=5:28.0", started[-1])
+            self.assertIn("uidmap", started[-1])
+            self.assertNotIn("xvfb", started[-1])
+            self.assertNotEqual(setup.package_plan(True, browser=True, prepare=False)[-1], waited[-1])
+            os.environ["KEEL_CI_INSTALL_EXTRAS"] = "0"
+            self.assertNotEqual(setup.package_plan(True, browser=False, prepare=False)[-1], waited[-1])
+            os.environ["KEEL_CI_INSTALL_EXTRAS"] = "1"
             install.return_value = "5:28.1"
-            self.assertNotEqual(setup.package_plan(True, prepare=False)[-1], waited[-1])
+            self.assertNotEqual(setup.package_plan(True, browser=False, prepare=False)[-1], waited[-1])
+            install.return_value = "5:28.0; false"
+            with self.assertRaisesRegex(ValueError, "engine version"):
+                setup.start_package_index(rootless=True)
+        with (patch.object(setup, "run", return_value="5:28.0") as install,
+              patch.object(setup, "rootless_extras", return_value=()),
+              patch.dict(os.environ, {"KEEL_CI_INSTALL_EXTRAS": "0"})):
+            self.assertFalse(setup.start_package_index(rootless=True))
+            started = install.call_args.args
+            self.assertIn("xvfb", started[-1])
+            self.assertIn("uidmap", started[-1])
+            self.assertNotIn("docker-ce-rootless-extras=", started[-1])
+            setup.bootstrap_dependencies(rootless=True, early_index=True)
+            waited, = [call.args for call in install.call_args_list if "--wait" in call.args]
+            self.assertIn("--unit=" + waited[-1], started)
 
     def test_preserves_subordinate_ranges_and_allocates_only_unused_ids(self):
         self.assertEqual(setup.subordinate_options("runner", 1001, "runner:100000:65536\n", "1001:200000:65536\n"), [])
@@ -496,6 +554,13 @@ class ImpactTests(unittest.TestCase):
             late = dict(groups[name], finished_at="2026-02-01T00:05:01+00:00")
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "PDF group deadline"):
                 check({**groups, name: late}, master)
+            omitted = {"pdf", "deadlines"} - {name}
+            selected = {k: v for k, v in groups.items() if k not in omitted}
+            self.assertEqual(check(selected, master, omitted=omitted), 60)
+            with self.assertRaisesRegex(ValueError, "PDF group deadline"):
+                check({**selected, name: late}, master, omitted=omitted)
+            with self.assertRaisesRegex(ValueError, "missing required group"):
+                check(selected, master, omitted={name})
         # Browser builds cannot stand in for the API dry run and package
         # builds. The document group also needs both clean-scan owners.
         for host, flow in (("checks", "build-and-entry-budget"),
@@ -602,7 +667,10 @@ class ImpactTests(unittest.TestCase):
                     self.assertEqual(commands["build-and-entry-budget"],
                                      ["pnpm", "-r", "--filter", "!keel", "--filter", "!@keel/web", "build"])
                 elif suite == "playwright":
-                    self.assertEqual(commands["build-and-entry-budget"], ["pnpm", "--filter", "@keel/web", "build"])
+                    self.assertEqual(commands["build-and-entry-budget"],
+                                     ["python3", "-I", "scripts/ci-disposable-linux.py", "--build-browser", group])
+                    flow = next(f for f in projected["flows"] if f["id"] == owner)
+                    self.assertIn("build-and-entry-budget", flow["depends_on"])
         def project_owners(lane):
             return {group for group, shard in browsers.items()
                     if any(case.startswith(f"e2e/{lane}.spec.ts :: ") for case in shard["playwright"])}
@@ -665,8 +733,10 @@ class ImpactTests(unittest.TestCase):
             renewal = "e2e/sydecar-session-renewal.spec.ts"
             providers = impact.browser_selection([provider, renewal], registry)
             self.assertEqual(providers["mocked-development"], [provider.removeprefix("e2e/")])
-            self.assertIn("portfolio-watch.visual.spec.ts", providers["stateful-development"])
-            self.assertIn("provider-session.spec.ts", providers["stateful-development"])
+            self.assertEqual(set(providers), {"mocked-development", "sessions"})
+            self.assertEqual(providers["sessions"], ["provider-session.spec.ts", renewal.removeprefix("e2e/")])
+            recovery = impact.browser_selection(["e2e/navigation.visual.spec.ts"], registry)
+            self.assertIn("portfolio-watch.visual.spec.ts", recovery["stateful-development"])
             plan = dict(profile=profile, changes=[isolated, image], tests=tests, revision="head")
             _, cases = impact.coverage(plan)
             self.assertEqual({case.split(" :: ")[1] for case in cases}, {"mobile-chromium", "chromium"})
@@ -701,6 +771,8 @@ class ImpactTests(unittest.TestCase):
         def classify(*paths):
             return impact.classify(dict.fromkeys(paths, "M"), "base", "head")[0]
         def fingerprint(_, owners=None):
+            if owners == impact.BACKEND | impact.PDF_REVIEWED:
+                return impact.PDF_PARTITION
             return (impact.SERVER_PARTITION if owners == impact.API else
                     impact.APP_PARTITION if owners == impact.BACKEND else impact.PARTITION)
         with (patch.object(impact, "registered", return_value=registry),
@@ -718,24 +790,48 @@ class ImpactTests(unittest.TestCase):
             self.assertFalse(any("company-names.visual.spec.ts" in c for c in coverage))
             with patch.object(impact, "feature_partition", return_value="new importer"):
                 self.assertEqual(classify(view), "web")
+            document = "scripts/pdf-sandbox/reader.py"
+            watchdog = "scripts/test-support/watchdog-removal.ts"
+            for path in (document, "scripts/provider-legal-document-capture.ts", "scripts/pdf-sandbox/scanner.py",
+                         "scripts/legal-document-extraction.ts"):
+                self.assertEqual(classify(api, path, view), "documents")
+            self.assertEqual(classify(database, watchdog), "watchdog")
+            self.assertEqual(classify("scripts/ci-run-timing.py"), "application")
+            self.assertEqual(classify("scripts/subscription-issuer.ts",
+                                      "scripts/legal-document-extraction.test.ts"), "application")
+            with self.assertRaises(ValueError):
+                classify(document, watchdog)
+            with self.assertRaises(ValueError):
+                impact.classify({document: "A"}, "base", "head")
             for path in ("scripts/pdf-sandbox/probe.py", "scripts/pdf-sandbox-owner.py",
-                         "scripts/provider-legal-document-capture.ts", "scripts/subscription-issuer.ts",
+                         "scripts/pdf-sandbox.ts", "scripts/pdf-sandbox/boundary.py",
+                         "scripts/test-support/pdf-orphan-client.ts", "scripts/ci-disposable-linux.py",
+                         "scripts/pdf-sandbox/Dockerfile", "scripts/pdf-sandbox-verify.ts",
                          "packages/domain/src/agreement-economics.ts", "packages/database/src/schema.ts",
                          "apps/api/src/auth.ts", "apps/api/src/provider-legal-documents.ts",
                          "apps/api/src/index.ts", "packages/database/migrations/0102_new.sql",
                          "scripts/ci-owners.json", "apps/api/src/unknown.ts", "pnpm-lock.yaml"):
-                with self.subTest(path=path), self.assertRaises(ValueError):
-                    classify(api, path)
+                for mix in ((api, path), (api, path, document)):
+                    with self.subTest(paths=mix), self.assertRaises(ValueError):
+                        classify(*mix)
             with patch.object(impact, "partition", return_value="drift"), self.assertRaises(ValueError):
                 classify(api)
+            with patch.object(impact, "partition", return_value="drift"), self.assertRaises(ValueError):
+                classify(watchdog)
         for profile, omitted in (("api", {"pdf", "deadlines", "upgrades"}),
-                                 ("application", {"pdf", "deadlines"})):
+                                 ("application", {"pdf", "deadlines"}),
+                                 ("documents", {"deadlines"}), ("watchdog", {"pdf"})):
             self.assertEqual(impact.DISTRIBUTED[profile], omitted)
             jobs = {name: dict(result="skipped", outputs={}) if name in omitted else
                     dict(result="success", outputs={"receipt": ci.encode_receipt({"group": name})})
                     for name in parallel["GROUPS"]}
             verify = parallel["group_receipts"]
             self.assertEqual(set(verify(jobs, forwarded=False, omitted=omitted)), set(jobs) - omitted)
+            self.assertEqual(set(verify(jobs, forwarded=True, omitted=omitted)), set(jobs) - omitted)
+            for excluded in omitted:
+                stale = dict(jobs, **{excluded: dict(result="skipped", outputs={"receipt": "stale"})})
+                with self.assertRaises(ValueError):
+                    verify(stale, forwarded=True, omitted=omitted)
             with self.assertRaises(ValueError):
                 verify(jobs, forwarded=False)
             for key in jobs:

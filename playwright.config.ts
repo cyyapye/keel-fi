@@ -41,7 +41,7 @@ const webPort =
   browserLane.lane === "all"
     ? localPorts.webPort
     : BROWSER_TEST_EXECUTION[browserLane.lane].webPort;
-const baseURL = `http://127.0.0.1:${webPort}`;
+const baseURL = webPort === null ? undefined : `http://127.0.0.1:${webPort}`;
 const readinessURL =
   browserLane.lane === "all"
     ? `${baseURL}/api/alpha`
@@ -64,7 +64,7 @@ export default defineConfig({
   snapshotPathTemplate:
     "{testDir}/{testFilePath}-snapshots/{arg}-{projectName}-{platform}{ext}",
   use: {
-    baseURL,
+    ...(baseURL && { baseURL }),
     screenshot: "only-on-failure",
     serviceWorkers: browserLane.server === "mocked" ? "block" : "allow",
     trace: "on-first-retry",
@@ -81,18 +81,20 @@ export default defineConfig({
       use: { ...devices["Pixel 7"] },
     },
   ],
-  webServer: {
-    // Developer profiles can read a live provider key from the OS keychain.
-    env: testServerEnvironment,
-    command:
-      browserLane.lane === "all"
-        ? "pnpm dev"
-        : "node --import tsx scripts/browser-test-server.ts",
-    reuseExistingServer: false,
-    timeout: 120_000,
-    // Development lanes finish Vite's module graph before Playwright starts a
-    // browser. Every stateful lane also waits for its synthetic API projection
-    // through the same web proxy the browser consumes.
-    url: readinessURL,
-  },
+  ...(readinessURL && {
+    webServer: {
+      // Developer profiles can read a live provider key from the OS keychain.
+      env: testServerEnvironment,
+      command:
+        browserLane.lane === "all"
+          ? "pnpm dev"
+          : "node --import tsx scripts/browser-test-server.ts",
+      reuseExistingServer: false,
+      timeout: 120_000,
+      // Development lanes finish Vite's module graph before Playwright starts a
+      // browser. Every stateful lane also waits for its synthetic API projection
+      // through the same web proxy the browser consumes.
+      url: readinessURL,
+    },
+  }),
 });

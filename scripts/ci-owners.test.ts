@@ -66,6 +66,40 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
   expect(pdf).toContain(
     "packages/connectors/src/provider-holdings-template-csv.ts",
   );
+  // The document host also starts a separate client to prove caller death.
+  // Its orphan transport is shared with the watchdog, so a change to it
+  // must never be admitted by either narrower profile.
+  const shared = await dependencies([
+    "scripts/pdf-sandbox.ts",
+    "scripts/test-support/ci-pdf-images.ts",
+    "scripts/test-support/pdf-orphan-client.ts",
+    "scripts/test-support/sandbox-proof-diagnostics.ts",
+  ]);
+  const documentInputs = await dependencies([
+    ...owners.pdfDocuments.filter((p) => p.endsWith(".ts")),
+    "scripts/test-support/pdf-sandbox-caller.ts",
+  ]);
+  const deadlineInputs = await dependencies(owners.pdfDeadlines);
+  for (const file of [
+    ...owners.pdfDocuments,
+    ...owners.pdfDeadlines,
+    ...owners.pdfIndependent,
+  ]) {
+    expect(readFileSync(file).length, file).toBeGreaterThan(0);
+    expect(shared.has(file), file).toBe(false);
+    if (owners.pdfDeadlines.includes(file)) {
+      expect(documentInputs.has(file), file).toBe(false);
+    } else {
+      expect(deadlineInputs.has(file), file).toBe(false);
+    }
+  }
+  expect(owners.pdfIndependent.filter((p) => pdf.has(p))).toEqual([
+    "scripts/subscription-issuer.ts",
+  ]);
+  const issuer = await dependencies(["scripts/subscription-issuer.ts"]);
+  expect([...issuer].filter((p) => p.startsWith("scripts/"))).toEqual([
+    "scripts/subscription-issuer.ts",
+  ]);
   const migrations = await dependencies([
     "scripts/populated-migration-d1-cost.test.ts",
     "scripts/public-source-reviews-d1-cost.test.ts",
