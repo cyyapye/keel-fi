@@ -67,6 +67,14 @@ const byId: Readonly<Record<string, StepStatus | undefined>> = {
     "Inspect an account’s recorded balance changes in Holdings.",
     "apps/web/src/CashHoldings.tsx",
   ),
+  "portfolio-performance": shipped(
+    "Compare open holdings and strict returns, private TVPI and DPI.",
+    "apps/web/src/PortfolioSnapshot.tsx",
+  ),
+  "net-worth": shipped(
+    "Inspect a recorded balance and its change since the selected range began.",
+    "apps/web/src/WealthChart.tsx",
+  ),
   portfolio: shipped(
     "Open a company exposure from Overview.",
     "apps/web/src/PortfolioSnapshot.tsx",

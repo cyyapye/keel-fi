@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import { approvedCash, approvedDiscoveryWatch, canonical } from "./recipes.mjs";
 import {
+  performance,
   ownership,
   history,
   reconciliation,
@@ -18,6 +19,9 @@ import { queued } from "./queued-recipes.mjs";
 
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const documents = {
+  performance: [
+    "5f4ab29b16ca1419712acd6247144d139acb65f5bcc9e3e3afe81da29ae0fd4f",
+  ],
   holdingDetail: [
     "f1714963d36bf7dc5cb8692cb742155510e10f234ff892a25fbafdacdd1d936e",
   ],
@@ -221,6 +225,7 @@ try {
     {
       canonical,
       queued,
+      performance,
       ownership,
       history,
       exposures,

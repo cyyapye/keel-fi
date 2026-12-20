@@ -276,14 +276,18 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
   );
 }
 
-export function WealthChart() {
+export function WealthChart({
+  loadHistory = loadWealthHistory,
+}: {
+  loadHistory?: typeof loadWealthHistory;
+}) {
   const [range, setRange] = useState<WealthRange>("All");
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<WealthHistory | "error" | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void loadWealthHistory(range, controller.signal)
+      void loadHistory(range, controller.signal)
         .then((history) => {
           if (!controller.signal.aborted) setResult(history);
         })
@@ -295,7 +299,7 @@ export function WealthChart() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [range, retry]);
+  }, [loadHistory, range, retry]);
   const history = result === "error" ? null : result;
   const latest = history?.points.at(-1);
   const net = latest?.netMinor != null;

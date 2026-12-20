@@ -469,6 +469,58 @@ test(
   },
 );
 
+test("Journeys compares portfolio returns and inspects net worth without live reads", async ({
+  page,
+  isMobile,
+}) => {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/"))
+      requests.push(request.url());
+  });
+  await page.goto("/ui/#journeys");
+  await page.getByRole("searchbox", { name: "Search journeys" }).fill("TVPI");
+  await page.getByRole("link", { name: "Review performance" }).click();
+  const snapshot = page.getByRole("region", { name: "Portfolio snapshot" });
+  await expect(snapshot).toContainText("Cost basis $248k");
+  await expect(snapshot).toContainText("+44.0%");
+  await expect(snapshot).toContainText("Estimated · 3 of 3");
+  await expect(snapshot).toContainText("1.50×");
+  await expect(snapshot).toContainText("0.10×");
+  await snapshot
+    .getByRole("button", { name: "Performance basis" })
+    .press("Enter");
+  await expect(snapshot).toContainText("+49.6% · 2 of 3 holdings");
+  await expect(snapshot).toContainText("1 at cost for missing valuations");
+  await expect(snapshot).toContainText("DPI requires reviewed paid-in cash");
+
+  await page
+    .getByRole("navigation", { name: "Journey steps" })
+    .getByRole("link", { name: "Explore net worth" })
+    .click();
+  const chart = page.getByRole("region", { name: "Portfolio history" });
+  const readout = chart.getByRole("status");
+  await expect(readout).toContainText("+$155,180.55");
+  await chart.getByRole("button", { name: "1W" }).click();
+  await expect(readout).toContainText("−$6,319.45");
+  await chart.getByRole("button", { name: "1D" }).click();
+  await expect(readout).toContainText("+$6,680.55 (+1.36%)");
+  const graph = chart.getByRole("application");
+  if (isMobile) await graph.tap();
+  else await graph.hover();
+  await expect(chart.locator("time")).toBeVisible();
+  await expect(readout).toHaveText("$494,100.00 +$3,100.00 (+0.63%)", {
+    useInnerText: true,
+  });
+  if (isMobile) await readout.tap();
+  else await readout.hover();
+  await expect(chart.locator("time")).toBeHidden();
+  await expect(readout).toHaveText("$497,680.55 +$6,680.55 (+1.36%)", {
+    useInnerText: true,
+  });
+  expect(requests).toEqual([]);
+});
+
 test("Journeys preserves company scope, lot uncertainty and component round trips", async ({
   page,
 }) => {

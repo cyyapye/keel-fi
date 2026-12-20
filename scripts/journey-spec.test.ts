@@ -148,6 +148,12 @@ describe("catalogue journey reference contract", () => {
       }
     }
     const select = stepsUsing(["Select"], index);
+    expect(stepsUsing(["Collapsible"], index).map((s) => s.id)).toContain(
+      "portfolio-performance",
+    );
+    expect(stepsUsing(["ChartContainer"], index).map((s) => s.id)).toContain(
+      "net-worth",
+    );
     expect(select.find((s) => s.id === "gp-choice-review")?.states).toEqual([
       "Choose a source",
     ]);
@@ -302,6 +308,10 @@ it("finds each former area and alternative journey by its search terms", () => {
     ["Evidence Inbox", ["evidence-review"]],
     ["Forecast History", ["planning-history"]],
     ["Company ownership journey", ["portfolio"]],
+    ["Performance basis", ["portfolio-performance"]],
+    ["TVPI", ["portfolio-performance"]],
+    ["Net worth", ["net-worth"]],
+    ["Wealth chart", ["net-worth"]],
     ["Valuation sources", ["closing-price"]],
     ["Reconcile holdings", ["holdings-total"]],
     ["IPO filing to first close", ["closing-price-watch"]],

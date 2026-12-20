@@ -44,6 +44,12 @@ map and add their WebPs. Keep each output's `capture-receipt.json` with the
 local evidence. It records the source checksum, browser version, anchors and
 asset digests.
 
+The `performance` capture uses the standalone `buildUiCatalogue("/")` document.
+Run
+`node e2e/ui-catalogue/journey-thumbnails/capture.mjs performance <html> <output>`
+to render the portfolio value and return pair and the All range of the net worth
+chart. Install `portfolio-performance.webp` and `net-worth.webp` from that run.
+
 The updated ownership steps have a two-image capture. Build the standalone
 document with `buildUiCatalogue("/")` and run
 `node e2e/ui-catalogue/journey-thumbnails/capture.mjs ownership <html> <output>`.

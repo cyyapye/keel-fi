@@ -62,6 +62,18 @@ const fixed: Record<string, JourneyScope | undefined> = {
     "Evidence Inbox",
     "evidence",
   ),
+  "portfolio-performance": capture(
+    "Component excerpt",
+    "Portfolio snapshot, open holdings return and Performance basis",
+    "Overview",
+    "dashboard",
+  ),
+  "net-worth": capture(
+    "Component excerpt",
+    "Inspect net worth history by timeframe",
+    "Overview",
+    "dashboard",
+  ),
   portfolio: capture(
     "Component excerpt",
     "Select a company bar in Top 10 holdings",
