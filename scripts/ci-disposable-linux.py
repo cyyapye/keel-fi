@@ -242,14 +242,20 @@ def apt_sources(*, docker, prepare=True):
             "-o", "APT::Get::List-Cleanup=false")
 
 
+# Recover idle connections inside the single 120s package transaction.
+# Never retry the service, reuse a failed refresh, or relax signature checks.
+TRANSPORT_OPTIONS = (
+    "-o", "Acquire::http::Timeout=10", "-o", "Acquire::https::Timeout=10",
+    "-o", "Acquire::Retries=2",
+)
 # Headless runners need the signed package and security indexes. Desktop
 # AppStream metadata and command-not-found suggestions serve no apt install.
 UPDATE_OPTIONS = (
-    "-qq", "-o", "Acquire::Languages=none", "-o", "APT::Update::Error-Mode=any",
+    *TRANSPORT_OPTIONS, "-qq", "-o", "Acquire::Languages=none", "-o", "APT::Update::Error-Mode=any",
     "-o", "Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false",
     "-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
 )
-INSTALL_OPTIONS = ("-y", "--no-install-recommends")
+INSTALL_OPTIONS = (*TRANSPORT_OPTIONS, "-y", "--no-install-recommends")
 
 
 def package_plan(rootless, *, browser, prepare):
@@ -277,19 +283,37 @@ def start_package_index(*, rootless=False, browser=True):
     _, extras, sources, packages, unit = package_plan(rootless, browser=browser, prepare=True)
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
     install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *packages)
-    command = ("/bin/sh", "-ec", shlex.join(command) + " && exec " + shlex.join(install))
+    command = ("/bin/sh", "-ec", "echo keel-apt-update >&2 && " + shlex.join(command)
+               + " && echo keel-apt-install >&2 && exec " + shlex.join(install))
     run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={unit}",
         "--property=Type=oneshot", "--property=RemainAfterExit=yes", "--property=TimeoutStartSec=120",
         *command)
     return extras
 
 
+def last_package_phase(unit):
+    # Never print package logs or let missing diagnostics mask a setup failure.
+    try:
+        result = subprocess.run(
+            ["sudo", "-n", "journalctl", "--quiet", "--no-pager", "--boot", "--unit", unit,
+             "--output=cat", "--grep=^keel-apt-(update|install)$", "--lines=1"],
+            capture_output=True, check=True, timeout=5)
+        return {b"keel-apt-update": "update", b"keel-apt-install": "install"}.get(
+            result.stdout.strip(), "unknown")
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
 def require_package_index(unit):
     # After orders the check behind a pending refresh without starting it
     # again. Only a successful oneshot remains active. Missing, failing and
     # timed-out jobs all fail closed, even if apt has old lists on disk.
-    run("sudo", "systemd-run", "--quiet", "--wait", "--collect", f"--property=After={unit}",
-        "/usr/bin/systemctl", "is-active", "--quiet", unit)
+    try:
+        run("sudo", "systemd-run", "--quiet", "--wait", "--collect", f"--property=After={unit}",
+            "/usr/bin/systemctl", "is-active", "--quiet", unit)
+    except subprocess.CalledProcessError:
+        print(f"Signed package service failed. Last phase was {last_package_phase(unit)}.", flush=True)
+        raise
     run("sudo", "systemctl", "stop", unit)
 
 

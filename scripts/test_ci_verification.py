@@ -311,7 +311,8 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
 
         # A failed background refresh may have left old indexes on disk.
         # Installation must neither consume them nor start a second refresh.
-        with patch.object(setup, "run") as install:
+        with (patch.object(setup, "run") as install,
+              patch.object(setup.subprocess, "run", side_effect=subprocess.TimeoutExpired("journalctl", 5))):
             def reject_index(*args):
                 if args[:2] == ("sudo", "systemd-run") and "--wait" in args:
                     raise subprocess.CalledProcessError(1, args)
@@ -361,7 +362,12 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
         # reach the service manager even if Node setup succeeded.
         with tempfile.TemporaryDirectory() as cwd, patch.object(setup, "run") as install:
             apt = Path(cwd) / "apt-get"
-            apt.write_text('#!/bin/sh\necho "$1"\nif [ "$1" = "$FAIL" ]; then exit 17; fi\n')
+            apt.write_text(
+                '#!/bin/sh\necho "$1"\n'
+                'for bound in Acquire::http::Timeout=10 Acquire::https::Timeout=10 Acquire::Retries=2; do\n'
+                '  case " $* " in *" -o $bound "*) ;; *) exit 19 ;; esac\n'
+                'done\n'
+                'if [ "$1" = "$FAIL" ]; then exit 17; fi\n')
             apt.chmod(0o700)
             setup.start_package_index()
             command = install.call_args.args[-1].replace("/usr/bin/apt-get", "./apt-get")
@@ -370,6 +376,11 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 probe = subprocess.run(["/bin/sh", "-ec", command], cwd=cwd, env={"FAIL": fail},
                                        text=True, capture_output=True, timeout=5)
                 self.assertEqual((probe.returncode, probe.stdout.splitlines()), (17 if fail else 0, expected))
+                marker = probe.stderr.splitlines()[-1].encode()
+                with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, marker)):
+                    self.assertEqual(setup.last_package_phase("synthetic.service"), expected[-1])
+            with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"private")):
+                self.assertEqual(setup.last_package_phase("synthetic.service"), "unknown")
 
         # A completed install changes the local extras discovery result.
         # Consume only the original transaction for this engine and host.
