@@ -39,7 +39,6 @@ import { loadInvestmentHoldings, loadPortfolioBaseline } from "./api";
 import {
   formatCompactCurrency,
   formatCompactMoney,
-  formatDate,
   formatProbability,
   formatPositionCurrency,
 } from "./format";
@@ -100,6 +99,13 @@ function PerformanceSummary({
 }) {
   const { costBasis, holdingReturn, strictReturn, privateTvpi, privateDpi } =
     snapshot.performance;
+  const hasPerformance =
+    holdingReturn.eligibleCount > 0 ||
+    strictReturn.eligibleCount > 0 ||
+    privateDpi.eligibleCount > 0;
+  const missingInputs = [holdingReturn, privateTvpi, privateDpi].some(
+    ({ eligibleCount, totalCount }) => eligibleCount < totalCount,
+  );
   const money = (value: number) => formatChartMoney(value, snapshot.currency);
   const exact = (value: number) =>
     formatPositionCurrency(value, snapshot.currency).replace(/\.00$/u, "");
@@ -319,19 +325,10 @@ function PerformanceSummary({
                 refunds.
               </p>
             )}
-            {holdingReturn.eligibleCount > 0 ||
-            strictReturn.eligibleCount > 0 ||
-            privateDpi.eligibleCount > 0 ? (
-              <p>
-                Headline {snapshot.currency} amounts are rounded. Returns
-                exclude closed positions and cash and are not annualized.
-                {(holdingReturn.eligibleCount < holdingReturn.totalCount ||
-                  privateTvpi.eligibleCount < privateTvpi.totalCount ||
-                  privateDpi.eligibleCount < privateDpi.totalCount) &&
-                  " Missing inputs limit coverage."}
-              </p>
-            ) : (
+            {!hasPerformance ? (
               <p>Performance needs more information in Holdings.</p>
+            ) : (
+              missingInputs && <p>Missing inputs limit coverage.</p>
             )}
             {(privateTvpi.eligibleCount !== privateDpi.eligibleCount ||
               privateTvpi.fundedAmountCount > 0) && (
@@ -820,13 +817,15 @@ export function PortfolioSnapshot({
         <>
           <PerformanceSummary snapshot={snapshot} />
 
-          <p className="portfolio-snapshot__trust">
-            Reviewed values as of {formatDate(snapshot.asOf)}.
-            {snapshot.unknownValueCount > 0 &&
-              ` ${snapshot.unknownValueCount} ${snapshot.unknownValueCount === 1 ? "value is" : "values are"} unavailable and excluded.`}
-            {snapshot.otherCurrencyCount > 0 &&
-              ` ${snapshot.otherCurrencyCount} other ${snapshot.otherCurrencyCount === 1 ? "currency is" : "currencies are"} shown separately in Holdings.`}
-          </p>
+          {(snapshot.unknownValueCount > 0 ||
+            snapshot.otherCurrencyCount > 0) && (
+            <p className="portfolio-snapshot__trust">
+              {snapshot.unknownValueCount > 0 &&
+                `${snapshot.unknownValueCount} ${snapshot.unknownValueCount === 1 ? "value is" : "values are"} unavailable and excluded.`}{" "}
+              {snapshot.otherCurrencyCount > 0 &&
+                `${snapshot.otherCurrencyCount} other ${snapshot.otherCurrencyCount === 1 ? "currency is" : "currencies are"} shown separately in Holdings.`}
+            </p>
+          )}
 
           <WealthChart />
           <div className="portfolio-snapshot__grid">
