@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager, ExitStack
 from datetime import datetime
 import fcntl
@@ -10,6 +11,7 @@ import hashlib
 import importlib.util
 import json
 import math
+import multiprocessing
 import os
 import re
 from pathlib import Path
@@ -28,7 +30,11 @@ ROOT = Path(__file__).resolve().parent.parent
 INVENTORY = ROOT / ".tugling/pilot-cases.json"
 ARTIFACTS = ROOT / ".tugling/local/pilot"
 SHARED_MEMORY = Path("/dev/shm")
-PYTHON_SUITES = ("test_agent_context", "test_linux_test_run", "test_tugling_pilot", "test_pdf_sandbox_owner", "test_ci_diagnostics", "test_ci_verification", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test")
+PYTHON_GROUPS = (
+    ("test_tugling_pilot",),
+    ("test_agent_context", "test_linux_test_run", "test_pdf_sandbox_owner", "test_ci_diagnostics",
+     "test_ci_verification", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test"),
+)
 BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry", "catalogue", "sessions")
 BROWSER_MAX_ACTIVE_WORKERS = 4
 BROWSER_RUNTIME = ROOT / ".keel-local/e2e-lanes"
@@ -1212,6 +1218,15 @@ def export_ui_report(runner, report):
         json.dump(report, output)
 
 
+def python_observations(modules):
+    suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(load_module(name)) for name in modules)
+    result = unittest.TextTestRunner(verbosity=2, resultclass=AccountedResult).run(suite)
+    # A module or class teardown can fail even when every case passed.
+    if not result.wasSuccessful():
+        raise ValueError("native Python tests failed")
+    return [(name, state, result.durations_ms.get(name)) for name, state in result.observed]
+
+
 def run_suite(runner, *, record_timings=False, shard=None):
     if runner == "migration-seed":
         prepare_browser_seed(shard)
@@ -1221,14 +1236,14 @@ def run_suite(runner, *, record_timings=False, shard=None):
         return
     inventory = json.loads(INVENTORY.read_text())
     if runner == "python":
-        suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(load_module(name)) for name in PYTHON_SUITES)
-        result = unittest.TextTestRunner(verbosity=2, resultclass=AccountedResult).run(suite)
-        compare_cases(runner, result.observed, inventory)
-        if not result.wasSuccessful():
-            raise ValueError("native Python tests failed")
+        # Browser cancellation and native CLI probes dominate the pilot suite.
+        # Keep its environment, signals and patched globals in a fresh process.
+        # Both groups run under the same lease, after the strict CPU checks.
+        with ProcessPoolExecutor(max_workers=2, mp_context=multiprocessing.get_context("spawn")) as pool:
+            observations = [case for batch in pool.map(python_observations, PYTHON_GROUPS) for case in batch]
+        compare_cases(runner, [(name, state) for name, state, _ in observations], inventory)
         if record_timings:
-            log_timings("python", ((name, state, result.durations_ms.get(name))
-                                   for name, state in result.observed), inventory)
+            log_timings("python", observations, inventory)
         return
     if runner in ("vitest", "vitest-main", "preflight"):
         if runner == "preflight":

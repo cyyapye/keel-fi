@@ -147,25 +147,28 @@ successful completion.
 
 The full path starts twelve standard Ubuntu VMs after secret scanning. Four
 share the unit inventory, including a single owner for Python and strict
-preflight. The workspace unit host runs the compiler fixtures separately from
-Wrangler. The tooling host discovers new unit files and checks the unfiltered
-Playwright project list against the full registry. Five hosts own nine browser
-lanes. Separate desktop and mobile hosts each run two API-isolated catalogue
-workers and one writer per isolated database. Legal name resolution and the
-mobile-only position link test run with the access tests. Cash holdings already
-stubs all API requests and runs on the mock host. Both platforms check every
-live journey reference from the compiled catalogue. Integration checks compare
-that list to the TypeScript source graph. Sources retain desktop and mobile on
-the same profile to preserve the synthetic account history. Each distribution
-test imports a unique position. Desktop runs on the sources host and mobile runs
-on the recovery host, both against production web assets and independent
-database copies. On the recovery host a third worker exercises real Chrome
-restarts in private temporary profiles alongside the two app workers. It needs
-no web server, API or D1 seed. Each app lane owns its ports and mutable state.
-The mock host runs two workers per API-blocked suite and rejects database
-access. All production browser hosts build only the web workspace and check the
-entry budget. The tooling host runs non-web builds and the API deployment dry
-run alongside its tests and the complete Wrangler CLI migration and scenario
+preflight. After the strict single-worker cases finish, two Python processes run
+the native accounting probes and the remaining suites independently. Both must
+finish cleanly and their combined results must match the full registry before
+workspace units can start. Compiler fixtures run separately from Wrangler. The
+tooling host discovers new unit files and checks the unfiltered Playwright
+project list against the full registry. Five hosts own nine browser lanes.
+Separate desktop and mobile hosts each run two API-isolated catalogue workers
+and one writer per isolated database. Legal name resolution and the mobile-only
+position link test run with the access tests. Cash holdings already stubs all
+API requests and runs on the mock host. Both platforms check every live journey
+reference from the compiled catalogue. Integration checks compare that list to
+the TypeScript source graph. Sources retain desktop and mobile on the same
+profile to preserve the synthetic account history. Each distribution test
+imports a unique position. Desktop runs on the sources host and mobile runs on
+the recovery host, both against production web assets and independent database
+copies. On the recovery host a third worker exercises real Chrome restarts in
+private temporary profiles alongside the two app workers. It needs no web
+server, API or D1 seed. Each app lane owns its ports and mutable state. The mock
+host runs two workers per API-blocked suite and rejects database access. All
+production browser hosts build only the web workspace and check the entry
+budget. The tooling host runs non-web builds and the API deployment dry run
+alongside its tests and the complete Wrangler CLI migration and scenario
 verification. The development lane still uses Vite. The source host owns the
 full compiler, lint, formatting, data and migration policy checks. All four
 stateful browser hosts replay the migrations in order on a single fresh local

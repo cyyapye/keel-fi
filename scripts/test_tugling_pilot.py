@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -1441,6 +1442,20 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
         for observed in ([('replacement', 'passed')], [('accepted', 'passed')] * 2, [('accepted', 'skipped')]):
             with self.assertRaises(ValueError):
                 native.compare_cases("python", observed, inventory)
+
+        class BrokenCleanup(unittest.TestCase):
+            def test_passes(self):
+                pass
+
+            @classmethod
+            def tearDownClass(cls):
+                raise RuntimeError("synthetic cleanup failure")
+
+        with (patch.object(native, "load_module", return_value=SimpleNamespace(Case=BrokenCleanup)),
+              patch("sys.stderr", new_callable=io.StringIO) as diagnostics):
+            with self.assertRaisesRegex(ValueError, "native Python tests failed"):
+                native.python_observations(("fixture",))
+            self.assertIn("synthetic cleanup failure", diagnostics.getvalue())
 
         measured = unittest.FunctionTestCase(lambda: None)
         with patch.object(native.time, "monotonic_ns", side_effect=(1_000, 3_500)):
