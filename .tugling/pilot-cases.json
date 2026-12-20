@@ -2157,6 +2157,7 @@
     "test_ci_verification.ImpactTests.test_parallel_gate_rejects_omissions_new_dependencies_and_combined_overruns",
     "test_ci_verification.ImpactTests.test_scope_cannot_hide_a_missing_case_or_reuse_a_receipt",
     "test_ci_verification.ImpactTests.test_scoped_bases_require_unbroken_ancestry_and_successful_delivery",
+    "test_ci_verification.ImpactTests.test_secret_scan_requires_complete_pr_range_before_filtering_history",
     "test_ci_verification.ImpactTests.test_timing_counts_parallel_jobs_once_and_rejects_incomplete_attempts",
     "test_ci_verification.ImpactTests.test_web_accepts_functional_results_only_for_local_checks",
     "test_ci_verification.ReceiptTransportTests.test_browser_budget_rejects_a_late_success_after_original_verification",

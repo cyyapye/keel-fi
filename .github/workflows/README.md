@@ -24,16 +24,23 @@ allowance.
 
 ## Pull request checks
 
-Every PR and merge group runs the secret scan. On the full parallel path,
-`native-verification.yml` runs once at the exact event SHA. The complete gate,
-Quality, D1 migration and synthetic seed, and Critical browser flows receive the
-same twelve job results directly. Each independently validates the pinned
-proofs, deadlines and matching databases. Only the complete gate can upload the
-combined PR receipt. Single-host and scoped executions pass their receipt to
-those same four checks. Post-merge verification still assembles the receipt
-before making any delivery decision. A failed or cancelled native run cannot
-supply a passing receipt. The separate Tugling candidate workflow runs on manual
-dispatch. See [CI performance](../../docs/engineering/ci-performance.md).
+Every PR and merge group runs the secret scan. PRs fetch 32 levels with full
+file contents first. Only after proving the candidate parents, commit count,
+range and boundary objects may checkout omit older file contents while
+completing the commit graph. An inconclusive proof requires full history with
+all objects. Merge groups always fetch full history. Both paths require the
+exact revision and complete ancestry before scanning and selecting work.
+
+On the full parallel path, `native-verification.yml` runs once at the exact
+event SHA. The complete gate, Quality, D1 migration and synthetic seed, and
+Critical browser flows receive the same twelve job results directly. Each
+independently validates the pinned proofs, deadlines and matching databases.
+Only the complete gate can upload the combined PR receipt. Single-host and
+scoped executions pass their receipt to those same four checks. Post-merge
+verification still assembles the receipt before making any delivery decision. A
+failed or cancelled native run cannot supply a passing receipt. The separate
+Tugling candidate workflow runs on manual dispatch. See
+[CI performance](../../docs/engineering/ci-performance.md).
 
 ### Change-based verification
 
@@ -321,14 +328,15 @@ call the native setup helper or consume its Docker daemon. See the
 [PDF sandbox runbook](../../docs/deployment/pdf-sandbox.md).
 
 The dedicated quality host runs typed lint and compiler diagnostics across three
-groups of complete projects. Every project and file keeps a single owner. Local
-and single-host verification process the same projects serially. Stateful
-browser hosts copy the verified seed only for assigned lanes. The catalogue uses
+groups of complete projects. Every project and file keeps a single owner. Each
+hosted worker keeps the parser warm only during its own invocation. Local and
+single-host verification process the same projects serially. Stateful browser
+hosts copy the verified seed only for assigned lanes. The catalogue uses
 Playwright's clock for synthetic delays after exercising pending states. Real
 browser interactions and screenshot comparisons remain required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v19` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v20` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

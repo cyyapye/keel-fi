@@ -59,7 +59,7 @@ TESTS = {
         "scripts/populated-migration-d1-cost.test.ts",
         'describe("populated OLD-schema',
         "test(`certifies ${review.id}",
-        "it(`certifies the unchanged applied-schema baseline",
+        "test(`certifies the unchanged applied-schema baseline",
     ),
     "provider-ingestion": (
         DB + "holding-imports.test.ts",

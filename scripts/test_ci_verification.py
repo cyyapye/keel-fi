@@ -9,6 +9,7 @@ import sqlite3
 from pathlib import Path
 import subprocess
 import tempfile
+import textwrap
 import threading
 import unittest
 from unittest.mock import patch
@@ -355,6 +356,49 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
 
 
 class ImpactTests(unittest.TestCase):
+    def test_secret_scan_requires_complete_pr_range_before_filtering_history(self):
+        workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text()
+        script = textwrap.dedent(workflow.split("python3 -I - <<'PYTHON'\n", 1)[1].split("\n          PYTHON", 1)[0])
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp, "source")
+            source.mkdir()
+
+            def git(*args):
+                return subprocess.check_output([
+                    "git", "-c", "user.name=Synthetic", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args,
+                ], cwd=source, text=True).strip()
+
+            git("init", "-q", "-b", "main")
+            git("commit", "-qm", "start", "--allow-empty")
+            git("commit", "-qm", "base", "--allow-empty")
+            base = git("rev-parse", "HEAD")
+            git("switch", "-qc", "topic")
+            (source / "temporary").write_text("synthetic\n")
+            git("add", "temporary")
+            git("commit", "-qm", "add")
+            git("rm", "-q", "temporary")
+            git("commit", "-qm", "remove")
+            head = git("rev-parse", "HEAD")
+            git("switch", "-q", "main")
+            git("merge", "-q", "--no-ff", "topic", "-m", "candidate")
+            merge = git("rev-parse", "HEAD")
+
+            def eligible(depth, commits="2", expected=head):
+                clone = Path(temp, "clone-" + depth + commits + expected)
+                git("clone", "-q", "--no-local", "--depth", depth, ".", str(clone))
+                output = clone / "output"
+                output.touch()
+                subprocess.run(["python3", "-I", "-"], cwd=clone, input=script, text=True, check=True,
+                               env=dict(os.environ, BASE=base, HEAD_SHA=expected, COMMITS=commits,
+                                        GITHUB_SHA=merge, GITHUB_OUTPUT=str(output)))
+                return output.read_text().strip() == "complete=true"
+
+            self.assertTrue(eligible("4"))
+            self.assertFalse(eligible("3"))
+            self.assertFalse(eligible("4", commits="1"))
+            self.assertFalse(eligible("4", expected=base))
+
     def test_web_accepts_functional_results_only_for_local_checks(self):
         plan = dict(profile="web", tests=[], changes=["apps/web/src/App.tsx"])
         with (tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {}, clear=True),

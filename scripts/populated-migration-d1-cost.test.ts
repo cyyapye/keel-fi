@@ -217,7 +217,8 @@ afterAll(async () => {
 
 describe("populated OLD-schema D1 migration safety", () => {
   for (const history of [12, 24] as const) {
-    it(`measures the historical foreign-key amplification and indexed correction at ${history} captures`, async () => {
+    const test = it.concurrent;
+    test(`measures the historical foreign-key amplification and indexed correction at ${history} captures`, async () => {
       const probe = new DatabaseSync(":memory:");
       try {
         probe.exec(`
@@ -1139,7 +1140,8 @@ describe("populated OLD-schema D1 migration safety", () => {
   }
 
   for (const history of registry.baseline.histories) {
-    it(`certifies the unchanged applied-schema baseline with no pending SQL at ${history} captures`, async () => {
+    const test = it.concurrent;
+    test(`certifies the unchanged applied-schema baseline with no pending SQL at ${history} captures`, async () => {
       if (
         registry.baseline.fixture !== "public-holding-history-v1" ||
         registry.baseline.frontier !== "0101_daily_close_source.sql" ||

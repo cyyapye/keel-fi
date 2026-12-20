@@ -291,7 +291,10 @@ async function lintProjects(cwd, expected, group) {
         ...batch.map((result) => Object.fromEntries(Object.entries(result))),
       );
     } finally {
-      parser.clearCaches();
+      // On the dedicated quality host the worker owns one immutable
+      // checkout for its entire lifetime. Keep the project service warm
+      // across its partitions. Local callers still release each program.
+      if (!group) parser.clearCaches();
     }
   }
   return { results, seen, diagnosticOutput, typeDiagnostics };
@@ -301,12 +304,17 @@ async function performChecks(cwd, parallel) {
   const expected = compilerContexts(cwd);
   // Only the dedicated hosted quality VM has the memory and CPU budget.
   // Keep one process for local verification and the shared fallback host.
+  const owners = new Set(
+    [...expected.keys()].map((path) =>
+      groupFor(relative(cwd, dirname(path)).split(sep).join("/") || "."),
+    ),
+  );
   const groups = parallel
-    ? [
-        runWorker(cwd, expected, "react"),
-        runWorker(cwd, expected, "data"),
-        lintProjects(cwd, expected, "root"),
-      ]
+    ? [...owners].map((owner) =>
+        owner === "root"
+          ? lintProjects(cwd, expected, owner)
+          : runWorker(cwd, expected, owner),
+      )
     : [lintProjects(cwd, expected)];
   // Finish the local parser work before releasing the shared cache guard,
   // even when a worker fails first.
