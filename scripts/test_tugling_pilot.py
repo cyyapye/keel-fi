@@ -325,6 +325,7 @@ class NativeAccountingTests(unittest.TestCase):
     def test_browser_execution_rejects_oversubscription_and_unsafe_ports(self):
         lanes = {lane: [f"{lane}.spec.ts"] for lane in native.BROWSER_LANES}
         execution = {
+            "sessions": {"server": "standalone", "frontend": "none", "workers": 1, "webPort": None, "apiPort": None},
             "catalogue": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31038, "apiPort": None},
             "mocked": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31031, "apiPort": None},
             "mocked-development": {"server": "mocked", "frontend": "production", "workers": 1, "webPort": 31034, "apiPort": None},
@@ -343,6 +344,7 @@ class NativeAccountingTests(unittest.TestCase):
             "catalogue": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
+            "sessions": ["mocked-development"],
         }
         self.assertEqual(
             native.validate_browser_execution(lanes, execution, schedule),
@@ -352,6 +354,8 @@ class NativeAccountingTests(unittest.TestCase):
             ("mocked", "workers", 2),
             ("mocked-development", "workers", 4),
             ("mocked-development", "frontend", "development"),
+            ("sessions", "webPort", 31039),
+            ("sessions", "apiPort", 32039),
             ("stateful-a", "webPort", 40000),
             ("stateful-b", "apiPort", 32032),
             ("stateful-source", "frontend", "development"),
@@ -380,6 +384,7 @@ class NativeAccountingTests(unittest.TestCase):
             "catalogue": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
+            "sessions": ["mocked-development"],
         }
         execution = {lane: {"workers": 1} for lane in native.BROWSER_LANES}
 
@@ -1497,8 +1502,8 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v24", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v24", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

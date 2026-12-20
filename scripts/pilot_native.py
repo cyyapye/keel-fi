@@ -29,7 +29,7 @@ INVENTORY = ROOT / ".tugling/pilot-cases.json"
 ARTIFACTS = ROOT / ".tugling/local/pilot"
 SHARED_MEMORY = Path("/dev/shm")
 PYTHON_SUITES = ("test_agent_context", "test_linux_test_run", "test_tugling_pilot", "test_pdf_sandbox_owner", "test_ci_diagnostics", "test_ci_verification", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test")
-BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry", "catalogue")
+BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry", "catalogue", "sessions")
 BROWSER_MAX_ACTIVE_WORKERS = 4
 BROWSER_RUNTIME = ROOT / ".keel-local/e2e-lanes"
 BROWSER_SEED = ROOT / ".keel-local/pilot-browser-seed"
@@ -156,6 +156,7 @@ def validate_browser_execution(lanes, execution, schedule):
         "catalogue": [],
         "stateful-b": [],
         "stateful-source": ["mocked"],
+        "sessions": ["mocked-development"],
         "stateful-carry": ["catalogue", "stateful-development"],
     }
     if schedule != expected_schedule:
@@ -164,6 +165,7 @@ def validate_browser_execution(lanes, execution, schedule):
     expected = {
         "mocked": ("mocked", "production"),
         "catalogue": ("mocked", "production"),
+        "sessions": ("standalone", "none"),
         "mocked-development": ("mocked", "production"),
         "stateful-development": ("stateful", "development"),
         "stateful-a": ("stateful", "production"),
@@ -177,6 +179,10 @@ def validate_browser_execution(lanes, execution, schedule):
         if (config["server"], config["frontend"], config["workers"]) != (
                 expected_server, expected_frontend, 1):
             raise ValueError(f"{lane} browser lane exceeds its reviewed resource budget")
+        if expected_server == "standalone":
+            if config["webPort"] is not None or config["apiPort"] is not None:
+                raise ValueError("standalone browser probes must not allocate servers")
+            continue
         lane_ports = [config["webPort"]]
         if expected_server == "stateful":
             lane_ports.append(config["apiPort"])
@@ -481,9 +487,7 @@ def cleanup_browser_processes(processes):
 
 def wait_for_browser_lane_teardown(lane, process, execution, timeout_seconds=5):
     process.wait(timeout=1)
-    ports = [execution[lane]["webPort"]]
-    if execution[lane]["apiPort"] is not None:
-        ports.append(execution[lane]["apiPort"])
+    ports = [execution[lane][key] for key in ("webPort", "apiPort") if execution[lane][key] is not None]
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         if not browser_process_group_alive(process.pid):
@@ -592,9 +596,10 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
         signal.signal(name, interrupt)
     original_failure = None
     try:
-        if shard == "mocked" or (selection and all(execution[lane]["server"] == "mocked" for lane in required)):
-            if any(execution[lane]["server"] != "mocked" for lane in required):
-                raise ValueError("stateful lane cannot use a mock-only host")
+        if shard == "mocked" and any(execution[lane]["server"] != "mocked" for lane in required):
+            raise ValueError("stateful lane cannot use a mock-only host")
+        if shard == "mocked" or (selection and all(
+                execution[lane]["server"] in ("mocked", "standalone") for lane in required)):
             remove_browser_profiles()
             BROWSER_RUNTIME.mkdir(mode=0o700, parents=True)
             for lane in required:

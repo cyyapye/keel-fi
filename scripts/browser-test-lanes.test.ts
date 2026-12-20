@@ -261,6 +261,17 @@ describe("browser test lanes", () => {
         ),
     ).toBe(4);
     expect(BROWSER_TEST_EXECUTION["mocked-development"].workers).toBe(1);
+    expect(
+      resolveBrowserTestLane({ e2eDirectory: "e2e", lane: "sessions" }),
+    ).toMatchObject({
+      files: [
+        "**/provider-session.spec.ts",
+        "**/sydecar-session-renewal.spec.ts",
+      ],
+      server: "standalone",
+      frontend: "none",
+      workers: 1,
+    });
 
     const root = mkdtempSync(path.join(tmpdir(), "keel-browser-build-"));
     const dist = path.join(root, "dist");
@@ -286,7 +297,7 @@ describe("browser test lanes", () => {
 
   it("gives concurrent lanes distinct non-ephemeral runtime ports", () => {
     const ports = Object.values(BROWSER_TEST_EXECUTION).flatMap((lane) =>
-      lane.apiPort === null ? [lane.webPort] : [lane.webPort, lane.apiPort],
+      [lane.webPort, lane.apiPort].filter((port) => port !== null),
     );
     expect(new Set(ports).size).toBe(ports.length);
     expect(ports.every((port) => port >= 31_000 && port < 32_768)).toBe(true);

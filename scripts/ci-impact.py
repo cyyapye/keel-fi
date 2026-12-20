@@ -19,7 +19,7 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v24"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {
@@ -37,13 +37,13 @@ BACKEND = API | DATABASE | DOMAIN
 DOCUMENTS = set(OWNERS["pdfDocuments"])
 DEADLINES = set(OWNERS["pdfDeadlines"])
 PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
-PDF_PARTITION = "fee3404def9822e0a7f7d1381c618b4d74af7b5d688f9c81f3e467cdc5ab1c30"
+PDF_PARTITION = "41eefd756c3804d62f96838f22983bddccbbf47f0dd645047b36bec3f4d025c9"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "a9300e726e028ff266ae5c23039c44c84208177ad79fb50322259f16c6d44e5b"
-SERVER_PARTITION = "1166a90aac312b6fd3cd83958ab236a8bbb92175fc816ae57f218dbf27ab3b12"
+APP_PARTITION = "ad4a1c7c0bde9f3ee9e1d08a4f00cede162b9dd4c979fb372a965acfa91e2a95"
+SERVER_PARTITION = "4fa10a7e5c80ec9eb376e5aed0fb8f3033f4eb17a2a064b445568774bfd154a4"
 FEATURE_PARTITIONS = [
     "a4039eed4a6d1ceea477be83a89fe497af0892869e9050c7849d299d41e4d772",
     "e44d805ffe57eb88ca40facbcb5656cc87879282552ac25a76b80288c2f3f2a3",
@@ -77,7 +77,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "2d6923f35037f1f75bab707772193fb76dabe30e723f81af4c1d7e8934dcba24"
+PARTITION = "aba6263ff901937de93c8cbc65fa1676c0e43083ad044c4fc757b24034a38b6d"
 
 
 def require(condition, reason):
@@ -479,7 +479,7 @@ def verify_browser_edits(paths, registry, *, canonical, catalogue=False):
             lint = pool.submit(command, "node_modules/.bin/eslint", "--max-warnings=0", *sources)
             command("node_modules/.bin/tsc", "--noEmit", "-p", "tsconfig.json")
             lint.result()
-        if set(selection) != {"stateful-development"}:
+        if set(selection) - {"stateful-development", "sessions"}:
             # Match Makefile's local pin, including machines without global pnpm.
             pnpm = ["pnpm"] if os.environ.get("GITHUB_ACTIONS") == "true" else ["npx", "--yes", "pnpm@11.9.0"]
             command(*pnpm, "--filter", "@keel/web", "build")

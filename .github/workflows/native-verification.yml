@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v24
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25
 
 defaults:
   run:
@@ -125,7 +125,7 @@ jobs:
           import { BROWSER_TEST_EXECUTION } from "./scripts/browser-test-lanes.ts";
 
           const [low, high] = readFileSync("/proc/sys/net/ipv4/ip_local_port_range", "utf8").trim().split(/\s+/).map(Number);
-          const ports = Object.values(BROWSER_TEST_EXECUTION).flatMap(({ webPort, apiPort }) => apiPort === null ? [webPort] : [webPort, apiPort]);
+          const ports = Object.values(BROWSER_TEST_EXECUTION).flatMap(({ webPort, apiPort }) => [webPort, apiPort].filter(port => port !== null));
           if (new Set(ports).size !== ports.length) throw new Error("Browser lanes share ports");
           const servers = [];
           try {
@@ -461,7 +461,7 @@ jobs:
           import { BROWSER_TEST_EXECUTION } from "./scripts/browser-test-lanes.ts";
 
           const [low, high] = readFileSync("/proc/sys/net/ipv4/ip_local_port_range", "utf8").trim().split(/\s+/).map(Number);
-          const ports = Object.values(BROWSER_TEST_EXECUTION).flatMap(({ webPort, apiPort }) => apiPort === null ? [webPort] : [webPort, apiPort]);
+          const ports = Object.values(BROWSER_TEST_EXECUTION).flatMap(({ webPort, apiPort }) => [webPort, apiPort].filter(port => port !== null));
           if (new Set(ports).size !== ports.length) throw new Error("Browser lanes share ports");
           const servers = [];
           try {

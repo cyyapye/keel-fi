@@ -18,9 +18,7 @@
     "app-recovery.visual.spec.ts",
     "navigation.visual.spec.ts",
     "portfolio-watch.visual.spec.ts",
-    "provider-reconnect-access.spec.ts",
-    "provider-session.spec.ts",
-    "sydecar-session-renewal.spec.ts"
+    "provider-reconnect-access.spec.ts"
   ],
   "stateful-a": [
     "app-access.spec.ts",
@@ -49,5 +47,6 @@
     "public-source-updates.spec.ts"
   ],
   "stateful-carry": ["carry-distributions.spec.ts"],
-  "catalogue": ["ui-catalogue.visual.spec.ts"]
+  "catalogue": ["ui-catalogue.visual.spec.ts"],
+  "sessions": ["provider-session.spec.ts", "sydecar-session-renewal.spec.ts"]
 }

@@ -13,7 +13,12 @@ import { DEV_HOST } from "./dev-ports";
 const rootDir = fileURLToPath(new URL("..", import.meta.url));
 const lane = process.env.KEEL_BROWSER_LANE as BrowserTestLane | undefined;
 
-if (lane === undefined || lane === "all" || !(lane in BROWSER_TEST_EXECUTION)) {
+if (
+  lane === undefined ||
+  lane === "all" ||
+  lane === "sessions" ||
+  !(lane in BROWSER_TEST_EXECUTION)
+) {
   throw new Error("The isolated browser server requires a named browser lane.");
 }
 
