@@ -135,38 +135,39 @@ preflight. The workspace unit host runs the compiler fixtures separately from
 Wrangler. The tooling host discovers new unit files and checks the unfiltered
 Playwright project list against the full registry. Five hosts own eight browser
 lanes. Separate desktop and mobile hosts each run two API-isolated catalogue
-workers and one writer per isolated database. Legal name resolution runs with
-the access tests. Cash holdings already stubs all API requests and runs on the
-mock host. Both platforms check every live journey reference from the compiled
-catalogue. Integration checks compare that list to the TypeScript source graph.
-Sources retain desktop and mobile on the same profile to preserve the synthetic
-account history. Each distribution test imports a unique position. Desktop runs
-on the sources host and mobile runs on the recovery host, both against
-production web assets and independent database copies. The recovery host also
-owns the standalone Chrome restart probes. Each lane has its own ports and
-mutable state. The mock host runs two workers per API-blocked suite and rejects
-database access. All production browser hosts build only the web workspace and
-check the entry budget. The tooling host runs non-web builds and the API
-deployment dry run alongside its tests and the complete Wrangler CLI migration
-and scenario verification. The development lane still uses Vite. The source host
-owns the full compiler, lint, formatting, data and migration policy checks. All
-four stateful browser hosts replay the migrations in order on a single fresh
-local Wrangler binding per host. All five verify the closed fixture using
-Wrangler. The gate and each receipt consumer require identical schema and row
-digests, ignoring only the migration clock and whitespace in Wrangler's
-bookkeeping DDL. Two hosts run PDF verification. The deadline host copies one
-daily probe by image ID to a second rootless daemon on that disposable VM. The
-30-second caller timeout and 32-second orphan watchdog run concurrently with
-separate sockets, data roots, admission locks and one-container limits. Both
-engines and both cleanup paths must pass. Each PDF group has 300 seconds of
-native execution and eight minutes including provisioning. A failure requires a
-fresh complete attempt, since receipts cannot cross attempts. The document host
-runs Compose and stages the reader, probe and scanner in a private candidate
-directory. Chromium must download the exact 512-stream agreement, prove a clean
-scan tied to its digest and read the expected issuer and page before promoting
-that directory. The other live scans must distinguish an expansion limit from an
-antivirus signature compressed in stream 512. The plain reader, caller death,
-contention and kernel probes remain mandatory.
+workers and one writer per isolated database. Legal name resolution and the
+mobile-only position link test run with the access tests. Cash holdings already
+stubs all API requests and runs on the mock host. Both platforms check every
+live journey reference from the compiled catalogue. Integration checks compare
+that list to the TypeScript source graph. Sources retain desktop and mobile on
+the same profile to preserve the synthetic account history. Each distribution
+test imports a unique position. Desktop runs on the sources host and mobile runs
+on the recovery host, both against production web assets and independent
+database copies. The recovery host also owns the standalone Chrome restart
+probes. Each lane has its own ports and mutable state. The mock host runs two
+workers per API-blocked suite and rejects database access. All production
+browser hosts build only the web workspace and check the entry budget. The
+tooling host runs non-web builds and the API deployment dry run alongside its
+tests and the complete Wrangler CLI migration and scenario verification. The
+development lane still uses Vite. The source host owns the full compiler, lint,
+formatting, data and migration policy checks. All four stateful browser hosts
+replay the migrations in order on a single fresh local Wrangler binding per
+host. All five verify the closed fixture using Wrangler. The gate and each
+receipt consumer require identical schema and row digests, ignoring only the
+migration clock and whitespace in Wrangler's bookkeeping DDL. Two hosts run PDF
+verification. The deadline host copies one daily probe by image ID to a second
+rootless daemon on that disposable VM. The 30-second caller timeout and
+32-second orphan watchdog run concurrently with separate sockets, data roots,
+admission locks and one-container limits. Both engines and both cleanup paths
+must pass. Each PDF group has 300 seconds of native execution and eight minutes
+including provisioning. A failure requires a fresh complete attempt, since
+receipts cannot cross attempts. The document host runs Compose and stages the
+reader, probe and scanner in a private candidate directory. Chromium must
+download the exact 512-stream agreement, prove a clean scan tied to its digest
+and read the expected issuer and page before promoting that directory. The other
+live scans must distinguish an expansion limit from an antivirus signature
+compressed in stream 512. The plain reader, caller death, contention and kernel
+probes remain mandatory.
 
 Both PDF hosts can load the exact same-day image archive under the
 [cache budget](../../docs/engineering/github-storage-budget.md#daily-pdf-images).

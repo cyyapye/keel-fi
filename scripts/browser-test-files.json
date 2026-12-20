@@ -29,6 +29,7 @@
     "legal-name-resolution.visual.spec.ts",
     "observed-cash-flow.visual.spec.ts",
     "plan-actual-monitoring.visual.spec.ts",
+    "position-links.visual.spec.ts",
     "provider-browser-lifecycle.spec.ts",
     "provider-legal-documents.spec.ts",
     "share-basis.spec.ts"
@@ -41,7 +42,6 @@
     "overview-links.visual.spec.ts",
     "portfolio-baseline.visual.spec.ts",
     "portfolio-dashboard.visual.spec.ts",
-    "position-links.visual.spec.ts",
     "private-alpha.spec.ts"
   ],
   "stateful-source": [
