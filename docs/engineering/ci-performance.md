@@ -290,14 +290,22 @@ Playwright discovery needs the pinned package but never launches Chromium. The
 isolated mock host can therefore start both API-blocked suites as soon as the
 web build finishes, with two workers per suite and four slots in total.
 
-The hosted PDF group requires the scanner build to check a plain synthetic
-agreement before Chromium captures the 512-stream clean agreement. The parent
-checks the document size, independently generated SHA-256, scanner digest, clean
-verdict and exact issuer and page. The document probes retain plain extraction,
-the expansion limit, raw and last-stream malware detection, and kernel checks.
-Local and standalone checks keep both complete paths. Both PDF hosts provision
-Docker extras in the same apt transaction as their other prerequisites and
-verify both versions against the initial engine.
+The document host stages three immutable image IDs. A real Chromium capture of
+the 512-stream clean agreement checks the document size, independently generated
+SHA-256, scanner digest, clean verdict and exact issuer and page before
+promotion. Isolation checks plain extraction, the expansion limit, the
+compressed antivirus marker in the final stream and the kernel boundaries. These
+three scanner starts cover distinct outcomes. Local and standalone checks keep
+their separate preflight and raw marker. Both PDF hosts provision Docker extras
+in the same apt transaction as their other prerequisites and verify both
+versions against the initial engine.
+
+On the [cold run](https://github.com/cyyapye/keel-fi/actions/runs/50574961173),
+PR Checks took 171 seconds and 1,361 runner-seconds. The document host took 137
+seconds including 52 seconds of setup, 73 seconds of native work and 6 seconds
+to export and save the daily images. The independent deadline host took 110
+seconds. The 223,617,112-byte cache is scoped to this PR. Both hosts still have
+to prove isolation on every full attempt.
 
 The
 [first green twelve-runner run](https://github.com/cyyapye/keel-fi/actions/runs/50454572311)
