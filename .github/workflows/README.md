@@ -136,14 +136,17 @@ Wrangler. The tooling host discovers new unit files and checks the unfiltered
 Playwright project list against the full registry. Five hosts own eight browser
 lanes. Separate desktop and mobile hosts each run two API-isolated catalogue
 workers and one writer per cash and positions database. Sources retain desktop
-and mobile on the same profile to preserve the synthetic account history.
-Distribution tests have a separate database on the same host. Each lane has its
-own ports and mutable state. The mock host runs two workers per API-blocked
-suite and rejects database access. All production browser hosts build only the
-web workspace and check the entry budget. The tooling host runs non-web builds
-and the API deployment dry run alongside its tests and the complete Wrangler CLI
-migration and scenario verification. Development uses Vite. The source host owns
-the full compiler, lint, formatting, data and migration policy checks. All four
+and mobile on the same profile to preserve the synthetic account history. Each
+distribution test imports a unique position. Desktop runs on the sources host
+and mobile runs on the recovery host, both against production web assets and
+independent database copies. The recovery host also owns the standalone Chrome
+restart probes. Each lane has its own ports and mutable state. The mock host
+runs two workers per API-blocked suite and rejects database access. All
+production browser hosts build only the web workspace and check the entry
+budget. The tooling host runs non-web builds and the API deployment dry run
+alongside its tests and the complete Wrangler CLI migration and scenario
+verification. The development lane still uses Vite. The source host owns the
+full compiler, lint, formatting, data and migration policy checks. All four
 stateful browser hosts replay the migrations in order on a single fresh local
 Wrangler binding per host. All five verify the closed fixture using Wrangler.
 The gate and each receipt consumer require identical schema and row digests,
@@ -303,23 +306,24 @@ Native verification receives no preview secrets.
 manual pilot VMs. It rejects other runner environments, operating systems,
 architectures and root execution before provisioning. All hosts mask the
 preinstalled rootful daemon and refuse a remaining rootful socket. The
-workspace, mock, both catalogue and PDF capture hosts install the pinned
-headless shell. Tooling uses Playwright discovery without browser installation.
-Browser hosts that launch provider Chrome install both Chromium builds. Browser
-and PDF VMs refresh the signed package indexes once during Node setup. The six
-non-PDF browser hosts immediately install the reviewed libraries and fonts in
-the same service after a successful refresh. Both PDF hosts select rootless
-prerequisites again before installing them with the browser dependencies. The
-dependency step checks the result for its exact source selection, engine and
-extras requirement before running tests. Both PDF hosts verify the engine and
-extras versions after installation. Playwright checks the resulting system
-dependencies with `install-deps chromium --dry-run`. A missing package fails
-verification. Only PDF hosts provision rootless Docker with a user systemd
-session and delegated cgroup-v2 controllers. On the dedicated capture VM, Docker
-startup requires the frozen workspace and verified system packages. It can
-overlap the headless Chromium download and dependency check. Both branches must
-succeed before the job exposes the socket to verification. Missing prerequisites
-fail the job. The helper never changes a developer or provider runtime registry.
+workspace, sources, mock, both catalogue and PDF capture hosts install the
+pinned headless shell. Tooling uses Playwright discovery without browser
+installation. Browser hosts that launch provider Chrome install both Chromium
+builds. Browser and PDF VMs refresh the signed package indexes once during Node
+setup. The six non-PDF browser hosts immediately install the reviewed libraries
+and fonts in the same service after a successful refresh. Both PDF hosts select
+rootless prerequisites again before installing them with the browser
+dependencies. The dependency step checks the result for its exact source
+selection, engine and extras requirement before running tests. Both PDF hosts
+verify the engine and extras versions after installation. Playwright checks the
+resulting system dependencies with `install-deps chromium --dry-run`. A missing
+package fails verification. Only PDF hosts provision rootless Docker with a user
+systemd session and delegated cgroup-v2 controllers. On the dedicated capture
+VM, Docker startup requires the frozen workspace and verified system packages.
+It can overlap the headless Chromium download and dependency check. Both
+branches must succeed before the job exposes the socket to verification. Missing
+prerequisites fail the job. The helper never changes a developer or provider
+runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -336,7 +340,7 @@ Playwright's clock for synthetic delays after exercising pending states. Real
 browser interactions and screenshot comparisons remain required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v20` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v21` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.
@@ -349,9 +353,12 @@ complete. Follow the
 [private CI migration procedure](../../docs/deployment/disposable-ci.md).
 
 `post-merge.yml` runs the selected native checks, the exact pinned Tugling
-project contract, and a full-history secret scan on the exact commit pushed to
-`main`. The small secret-scan and Tugling contract jobs run before native
-verification, so they cannot queue behind another long native run after
+project contract, and Gitleaks on the exact commit pushed to `main`. For a
+non-forced push whose sole parent matches the event base, checkout retains the
+complete change and parent contents and fetches older ancestry without older
+blobs. Multi-commit pushes, merges, manual runs and uncertain ranges fetch all
+history and blobs. The small secret-scan and Tugling contract jobs run before
+native verification, so they cannot queue behind another long native run after
 verification finishes. After all three jobs pass, a deployable change publishes
 that same SHA to the protected Cloudflare preview. A verified docs-only or
 test-only push leaves the running versions unchanged. A missing delivery

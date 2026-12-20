@@ -18,6 +18,7 @@
     "navigation.visual.spec.ts",
     "portfolio-watch.visual.spec.ts",
     "provider-reconnect-access.spec.ts",
+    "provider-session.spec.ts",
     "sydecar-session-renewal.spec.ts"
   ],
   "stateful-a": [
@@ -45,8 +46,7 @@
   ],
   "stateful-source": [
     "agreement-security.visual.spec.ts",
-    "public-source-updates.spec.ts",
-    "provider-session.spec.ts"
+    "public-source-updates.spec.ts"
   ],
   "stateful-carry": ["carry-distributions.spec.ts"],
   "catalogue": ["ui-catalogue.visual.spec.ts"]

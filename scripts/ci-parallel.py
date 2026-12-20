@@ -29,7 +29,6 @@ GROUPS = {
     **{name: (UNIT,) for name in UNIT_GROUPS if name not in ("units", "checks")},
     **{name: (*BROWSER_SETUP, BROWSER) for name in BROWSER_GROUPS},
     "mocked": ("build-and-entry-budget", BROWSER),
-    "development": ("migration-and-seed", "browser-fixture-preparation", BROWSER),
     "quality": ("source-quality",),
     "pdf": ("compose-configuration", "pdf-sandbox-build", "provider-document-runtime", "pdf-isolation"),
     "deadlines": ("pdf-isolation",),
@@ -71,10 +70,9 @@ def projection(config, mapping, group):
             continue
         local = [p for p in flow["depends_on"] if p in ids]
         for parent in flow["depends_on"]:
-            # Mock servers reject D1 paths, development uses Vite directly,
+            # Mock servers reject D1 paths,
             # and the deadline proof builds the kernel probe on its own VM.
             standalone = {(BROWSER, "browser-fixture-preparation", "mocked"),
-                          (BROWSER, "build-and-entry-budget", "development"),
                           ("pdf-isolation", "pdf-sandbox-build", "deadlines"),
                           ("pdf-isolation", "provider-document-runtime", "deadlines")}
             require(parent in ids or (name, parent) in RESOURCE_EDGES or (name, parent, group) in standalone,
@@ -164,7 +162,7 @@ def check_maps(sync=False):
                 assigned.count(name) == (len(UNIT_GROUPS) if name == UNIT else
                                          len(BROWSER_GROUPS) if name == BROWSER else
                                          len(SHARDS["FAST_SEED"]) + 1 if name == "migration-and-seed" else
-                                         len(BROWSER_GROUPS) if name == "build-and-entry-budget" else
+                                         len(BROWSER_GROUPS) + 1 if name == "build-and-entry-budget" else
                                          len(BROWSER_GROUPS) - 1 if name in BROWSER_SETUP else
                                          2 if name == "pdf-isolation" else 1)
                 for name in expected), "incomplete native partition")
@@ -195,17 +193,18 @@ def contract(config):
             and master["verification_budget_seconds"] == 900
             and set(pinned["required_flow_ids"](master["verification"])) ==
             {name for ids in GROUPS.values() for name in ids}, "incomplete master contract")
-    return helper, source, master
+    return helper, source, master, pinned["validate_project"]
 
 
-def command(helper, source, group, mode, receipt=None):
-    args = PILOT["helper_command"](helper, source, mode, receipt)
+def command(helper, source, group):
+    args = PILOT["helper_command"](helper, source, "required")
     args[args.index("--config") + 1] = str(config_path(group))
     return args
 
 
-def check_group(helper, source, group, evidence, directory=None):
-    # Always re-run the original pinned required checker on the recipient VM.
+def check_group(validate, source, group, evidence, directory=None):
+    # Reuse only the already authenticated helper module. Every call reads
+    # its own receipt and revalidates the project, pin and required evidence.
     if directory is None:
         TRANSPORT["write_receipt"](evidence)
         relative = TRANSPORT["RECEIPT"]
@@ -214,22 +213,21 @@ def check_group(helper, source, group, evidence, directory=None):
         with path.open("x") as stream:
             json.dump(evidence, stream, allow_nan=False)
         relative = path.relative_to(ROOT).as_posix()
-    args = command(helper, source, group, "evidence", relative)
-    report = json.loads(subprocess.check_output(args, cwd=ROOT))
+    report = validate(root=ROOT, config_path=config_path(group), source_root=source,
+                      source_mode="pinned", check_required_evidence=relative)
     proof = report["flow_verification"]
     require(report["status"] == "PASS" and proof["state"] == "REQUIRED_PASS"
             and proof["evidence"] == evidence, "invalid required group receipt")
 
 
-def check_groups(helper, source, groups):
-    # Each checker reads one private input. Join every child before removing
-    # the inputs, including when a subprocess rejects its proof.
+def check_groups(validate, source, groups):
+    # Join every checker before removing its private input, including on failure.
     parent = (ROOT / TRANSPORT["RECEIPT"]).parent
     require(parent.resolve() == parent, "unsafe receipt directory")
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(dir=parent, prefix="checks-") as directory:
         with ThreadPoolExecutor(max_workers=3) as pool:
-            pending = [pool.submit(check_group, helper, source, g, groups[g], Path(directory)) for g in groups]
+            pending = [pool.submit(check_group, validate, source, g, groups[g], Path(directory)) for g in groups]
             for task in pending:
                 task.result()
 
@@ -281,15 +279,15 @@ def verify_databases(receipts):
             "browser databases disagree with the canonical CLI replay")
 
 
-def run(group, helper, source):
+def run(group, helper, source, validate):
     local = ROOT / ".tugling/local"
     local.mkdir(parents=True, exist_ok=True)
     require(local.resolve() == local, "invalid output directory")
     report = local / "pilot-required.json"
     with report.open("x") as output:
-        subprocess.run(command(helper, source, group, "required"), cwd=ROOT, check=True, stdout=output)
+        subprocess.run(command(helper, source, group), cwd=ROOT, check=True, stdout=output)
     evidence = json.loads(report.read_bytes())["flow_verification"]["evidence"]
-    check_group(helper, source, group, evidence)
+    check_group(validate, source, group, evidence)
     receipt = {"evidence": evidence}
     if "migration-and-seed" in GROUPS[group]:
         receipt["database"] = (local / "pilot/browser-db.sha256").read_text()
@@ -328,14 +326,14 @@ def main():
     config = check_maps(mode == "sync")
     if mode == "sync":
         return
-    helper, source, master = contract(config)
+    helper, source, master, validate = contract(config)
     if mode == "validate":
         return
     require(os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform == "linux"
             and os.uname().machine == "x86_64", "native Linux required")
     if mode in GROUPS:
         require(os.environ["KEEL_SCREENSHOT_MODE"] == "canonical", "canonical renderer required")
-        run(mode, helper, source)
+        run(mode, helper, source, validate)
         return
     publishing = mode in ("publish", "publish-pr")
     scope = None
@@ -353,7 +351,7 @@ def main():
         receipts = TRANSPORT["decode_receipt"](receipt[len(PREFIX):])
     groups = {name: data["evidence"] for name, data in receipts.items()}
     verify_databases(receipts)
-    check_groups(helper, source, groups)
+    check_groups(validate, source, groups)
     elapsed = verify_window(groups, master, omitted=omitted)
     if publishing:
         packet = dict(scope=scope, receipts=receipts) if scope else receipts

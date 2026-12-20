@@ -47,6 +47,19 @@
       "depends_on": ["migration-and-seed"]
     },
     {
+      "id": "build-and-entry-budget",
+      "description": "Build the production web assets and check the entry budget.",
+      "argv": ["pnpm", "--filter", "@keel/web", "build"],
+      "timeout_seconds": 300,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py"
+      ],
+      "runtime": null,
+      "depends_on": []
+    },
+    {
       "id": "browser-workflows",
       "description": "Run and account for the development partition of browser-workflows.",
       "argv": [
@@ -69,7 +82,7 @@
         "health": "Match every assigned case to the registry and reviewed platform exclusions.",
         "cleanup": "Owned lane process groups are terminated on completion, failure or cancellation before profile removal. Per-suite leases prevent duplicate report and runtime writers."
       },
-      "depends_on": ["browser-fixture-preparation"]
+      "depends_on": ["browser-fixture-preparation", "build-and-entry-budget"]
     }
   ],
   "requirements": [
@@ -80,6 +93,7 @@
       "flows": [
         "migration-and-seed",
         "browser-fixture-preparation",
+        "build-and-entry-budget",
         "browser-workflows"
       ]
     }

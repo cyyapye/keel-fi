@@ -313,7 +313,7 @@ def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, ea
         install_system_packages(rootless=rootless, browser=browser, early_index=early_index)
         tools.result()
     if browser:
-        run("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run")
+        run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run")
 
 
 ROOTFUL_SERVICES = ("docker.service", "docker.socket", "containerd.service")
@@ -395,9 +395,9 @@ def prepare_rootless_engine(user, uid):
 def prepare_capture_browser(packages, env):
     # The download only needs the frozen workspace. Playwright's dry-run also
     # needs the final Ubuntu package set. Keep Docker's environment separate.
-    run("pnpm", "exec", "playwright", "install", "--only-shell", "chromium", env=env)
+    run("node", "node_modules/@playwright/test/cli.js", "install", "--only-shell", "chromium", env=env)
     packages.result()
-    run("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run", env=env)
+    run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run", env=env)
 
 
 def prepare_capture_runtime(user, uid):
@@ -447,7 +447,7 @@ def main(*, tests_only=False, start_index=False, parallel=False):
             # Only the Python guard on the units host launches a browser.
             browser=group in browser_hosts or group == "units",
             early_index=early_browser,
-            shell_only=group in ("units", "mocked", "positions", "browsers", "catalogue"))
+            shell_only=group in ("units", "mocked", "positions", "browsers", "sources", "catalogue"))
         if early_browser:
             assert_rootful_docker_disabled()
         if group in plan["UNIT_GROUPS"]:

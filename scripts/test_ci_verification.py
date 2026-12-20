@@ -195,7 +195,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             provision.assert_not_called()
         # A successful package-index refresh cannot hide a failed browser
         # download, and a successful workspace install cannot hide stale apt.
-        for failing in ("make", "sudo", "pnpm"):
+        for failing in ("make", "sudo", "node"):
             def fail_one(command, *args):
                 if command == failing:
                     raise subprocess.CalledProcessError(1, command)
@@ -223,9 +223,9 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     self.assertEqual("uidmap" in apt[-1], rootless)
                     self.assertEqual("docker-ce-rootless-extras=5:28.0" in apt[-1], rootless)
                 if browser:
-                    self.assertEqual(commands[-1], ("pnpm", "exec", "playwright", "install-deps", "chromium", "--dry-run"))
+                    self.assertEqual(commands[-1], ("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run"))
                 else:
-                    self.assertFalse(any("playwright" in cmd for cmd in commands))
+                    self.assertFalse(any("playwright" in arg for cmd in commands for arg in cmd))
 
         # Neither the browser nor the daemon can admit capture by itself.
         # A failed package install must keep Docker off.
@@ -399,6 +399,24 @@ class ImpactTests(unittest.TestCase):
             self.assertFalse(eligible("4", commits="1"))
             self.assertFalse(eligible("4", expected=base))
 
+            post = (ci.ROOT / ".github/workflows/post-merge.yml").read_text()
+            proof = post.split("id: history", 1)[1].split("run: |\n", 1)[1].split("\n      - name:", 1)[0]
+
+            def main_push(before, forced="false"):
+                output = Path(temp, "main-output")
+                output.write_text("")
+                subprocess.run(["bash", "-c", textwrap.dedent(proof)], cwd=source, check=True,
+                               env=dict(os.environ, BASE_SHA=before, FORCED=forced,
+                                        GITHUB_SHA=git("rev-parse", "HEAD"), GITHUB_OUTPUT=str(output)))
+                return output.read_text().strip() == "complete=true"
+
+            self.assertFalse(main_push(base))  # two parents
+            git("switch", "-q", "topic")
+            parent = git("rev-parse", "HEAD^")
+            self.assertTrue(main_push(parent))
+            self.assertFalse(main_push(parent, "true"))
+            self.assertFalse(main_push(base))  # more than one change
+
     def test_web_accepts_functional_results_only_for_local_checks(self):
         plan = dict(profile="web", tests=[], changes=["apps/web/src/App.tsx"])
         with (tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {}, clear=True),
@@ -494,18 +512,18 @@ class ImpactTests(unittest.TestCase):
         # Concurrent rechecks must never overwrite another group's input or
         # turn an individual rejection into a combined success.
         seen = {}
-        def inspect(args, *, cwd):
-            name = Path(args[args.index("--config") + 1]).stem
-            path = cwd / args[-1]
+        def inspect(*, root, config_path, source_root, source_mode, check_required_evidence):
+            self.assertEqual((root, source_root, source_mode), (ci.ROOT, "source", "pinned"))
+            name = config_path.stem
+            path = root / check_required_evidence
             seen[name] = path
             data = json.loads(path.read_bytes())
             self.assertEqual(data, groups[name])
-            return json.dumps({"status": "PASS", "flow_verification": {
+            return {"status": "PASS", "flow_verification": {
                 "state": "REQUIRED_PASS" if name != "quality" else "REQUIRED_FAIL", "evidence": data,
-            }})
-        with patch.object(subprocess, "check_output", side_effect=inspect):
-            with self.assertRaisesRegex(ValueError, "invalid required group"):
-                parallel["check_groups"]("helper", "source", groups)
+            }}
+        with self.assertRaisesRegex(ValueError, "invalid required group"):
+            parallel["check_groups"](inspect, "source", groups)
         self.assertEqual(set(seen), set(groups))
         self.assertEqual(len(set(seen.values())), len(groups))
         self.assertFalse(any(path.exists() for path in seen.values()))
@@ -583,8 +601,13 @@ class ImpactTests(unittest.TestCase):
                 if group == "checks":
                     self.assertEqual(commands["build-and-entry-budget"],
                                      ["pnpm", "-r", "--filter", "!keel", "--filter", "!@keel/web", "build"])
-                elif suite == "playwright" and group != "development":
+                elif suite == "playwright":
                     self.assertEqual(commands["build-and-entry-budget"], ["pnpm", "--filter", "@keel/web", "build"])
+        def project_owners(lane):
+            return {group for group, shard in browsers.items()
+                    if any(case.startswith(f"e2e/{lane}.spec.ts :: ") for case in shard["playwright"])}
+        self.assertEqual(len(project_owners("stateful-carry")), 2)
+        self.assertEqual(len(project_owners("stateful-source")), 1)
         with self.assertRaisesRegex(ValueError, "unowned"):
             plan["browser_shards"](dict(fixture, playwright=[*cases, cases[0].replace("chromium", "new")]), lanes)
         with self.assertRaisesRegex(ValueError, "repeated browser file"):
@@ -637,12 +660,13 @@ class ImpactTests(unittest.TestCase):
             selection = impact.browser_selection([isolated, image], registry)
             self.assertEqual(selection["mocked"], [isolated.removeprefix("e2e/")])
             self.assertEqual(set(selection), {"mocked", "stateful-source"})
-            self.assertIn("provider-session.spec.ts", selection["stateful-source"])
+            self.assertIn("agreement-security.visual.spec.ts", selection["stateful-source"])
             provider = "e2e/provider-portfolio-mac-agent.spec.ts"
             renewal = "e2e/sydecar-session-renewal.spec.ts"
             providers = impact.browser_selection([provider, renewal], registry)
             self.assertEqual(providers["mocked-development"], [provider.removeprefix("e2e/")])
             self.assertIn("portfolio-watch.visual.spec.ts", providers["stateful-development"])
+            self.assertIn("provider-session.spec.ts", providers["stateful-development"])
             plan = dict(profile=profile, changes=[isolated, image], tests=tests, revision="head")
             _, cases = impact.coverage(plan)
             self.assertEqual({case.split(" :: ")[1] for case in cases}, {"mobile-chromium", "chromium"})

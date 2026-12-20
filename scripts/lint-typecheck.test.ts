@@ -69,6 +69,9 @@ async function withFixture<T>(
   };
   const options = {
     target: "ES2023",
+    // Keep the real compiler and its core declarations. Only cases that
+    // exercise a particular global need to load its additional library.
+    lib: ["ES5"],
     module: "ESNext",
     moduleResolution: "Bundler",
     strict: true,
@@ -102,7 +105,6 @@ async function withFixture<T>(
         JSON.stringify({
           compilerOptions: {
             ...options,
-            lib: ["ES2023"],
             ...fixture.options,
           },
           files: fixture.rootFiles ?? ["main.ts"],
@@ -116,7 +118,7 @@ async function withFixture<T>(
     write(
       "e2e/ui-catalogue/tsconfig.json",
       JSON.stringify({
-        compilerOptions: { ...options, lib: ["ES2023"] },
+        compilerOptions: options,
         files: ["index.ts"],
       }),
     );
@@ -189,8 +191,8 @@ async function refusesWorker(
 it("preserves compiler diagnostics and the complete lint failure contract", async () => {
   await withFixture(
     {
-      source: "export const title: string = document.title;\n",
-      options: { lib: ["ES2023", "DOM"] },
+      source: "export const titles = new Map<string, string>();\n",
+      options: { lib: ["ES5", "ES2015.Collection"] },
     },
     (cwd) => {
       const clean = cli(cwd);
@@ -212,7 +214,6 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
   // diagnostic in the serial path used by local verification as well.
   const bad = await run({
     source: "export const value: string = 1;\n",
-    options: { lib: ["ES2023", "DOM"] },
   });
   expect(bad.status, bad.output).toBe(1);
   expect(bad.output).toMatch(/(?:^|\n)main\.ts\(\d+,\d+\): error TS2322:/u);
@@ -245,7 +246,7 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
     [
       {
         source: 'console.info("synthetic"); export const value = 1;\n',
-        options: { lib: ["ES2023", "DOM"] },
+        options: { lib: ["ES5", "DOM"] },
         rules: { "no-console": "warn" },
       },
       '"warnings":1',
@@ -267,7 +268,7 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
   await withFixture(
     {
       source: "export const title: string = document.title;\n",
-      options: { lib: ["ES2023", "DOM"] },
+      options: { lib: ["ES5", "DOM"] },
       rootFiles: ["main.ts", "hidden.ts"],
       files: { "hidden.ts": 'export const hidden: string = "synthetic";\n' },
       ignores: ["hidden.ts"],
