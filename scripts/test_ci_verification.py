@@ -68,12 +68,13 @@ class DisposableSetupTests(unittest.TestCase):
                 images.digest(link)
 
     def test_pdf_cache_reserves_aggregate_headroom_and_refuses_incomplete_accounting(self):
-        entries = [{"key": "keel-pdf-previous", "size_in_bytes": 1024 * images.MIB}]
-        self.assertTrue(images.can_save(entries, 0, 10, 7))
-        self.assertFalse(images.can_save(entries * 4, 0, 10, 7))
-        self.assertFalse(images.can_save(entries, 7 * 1024 * images.MIB, 10, 7))
-        self.assertFalse(images.can_save(entries, 0, 11, 7))
-        self.assertFalse(images.can_save(entries, 0, 10, 8))
+        day = "2026-01-10"
+        entries = [{"key": "keel-pdf-previous", "size_in_bytes": 1024 * images.MIB, "created_at": day}]
+        self.assertTrue(images.can_save(entries, day))
+        self.assertFalse(images.can_save(entries * 4, day))
+        other = {"key": "other-cache", "size_in_bytes": 6 * 1024 * images.MIB}
+        self.assertFalse(images.can_save([*entries, other], day))
+        self.assertFalse(images.can_save(entries, "2026-01-17"))
         with patch.object(images, "api", return_value={"total_count": 2, "actions_caches": entries}):
             with self.assertRaises(ValueError):
                 images.inventory()

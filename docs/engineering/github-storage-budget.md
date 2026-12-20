@@ -152,16 +152,21 @@ and at most seven days of retention. Reuse expires at midnight UTC even if an
 older entry remains in storage.
 
 Before exporting, [the admission check](../../scripts/ci-pdf-images.py) requires
-a complete cache inventory, the usage reading and both repository limits.
-Reserve 768 MiB for the raw tar and 8 MiB for overhead. Refuse writes above 4
-GiB across PDF keys or 7 GiB across all caches, including this reservation. That
-leaves over 2 GB of headroom below 10 GB for concurrent writes and lag. An
-incomplete inventory or unreadable budget disables the save. No job changes
-limits, deletes existing entries or requests paid space.
+a complete repository cache inventory. Sum every entry across refs and refuse
+new saves if any PDF entry is seven UTC days old. The repository owner checks
+the 10 GB and seven-day settings separately. Keep workflow access read-only even
+when the settings API refuses the job token. Reserve 768 MiB for the raw tar and
+8 MiB for overhead. Refuse writes above 4 GiB across PDF keys or 7 GiB across
+all caches, including this reservation. That leaves over 2 GB of headroom below
+10 GB for concurrent writes and lag. An incomplete or unreadable inventory
+disables the save. No job changes limits, deletes existing entries or requests
+paid space.
 
 The exact key binds the Ubuntu architecture, UTC day, committed build context
 and tooling, producer run and attempt, three immutable image IDs and SHA-256 of
-the archive. Only a successful main push or the same repository's own successful
-PR attempt can supply images to that PR. Main accepts only main. Forks, merge
-groups and dispatches build cold. An exact hit must pass checksum and rootless
-image inspection before use. Both hosts run fresh live proofs.
+the archive. The successful document job must have recorded the key digest in
+its save step before either host can select it. Only a successful main push or
+the same repository's own successful PR attempt can supply images to that PR.
+Main accepts only main. Forks, merge groups and dispatches build cold. An exact
+hit must pass checksum and rootless image inspection before use. Both hosts run
+fresh live proofs.

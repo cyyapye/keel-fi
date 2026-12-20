@@ -1,5 +1,5 @@
 """Bounded, same-day Docker image transport for isolated GitHub runners only."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -50,12 +50,16 @@ def inventory():
     return entries
 
 
-def can_save(entries, usage, limit, retention):
+def can_save(entries, day):
+    # Sum the complete Actions cache inventory. The workflow's read-only
+    # token cannot read administrative storage settings. Fixed limits stay
+    # below included capacity even if the configured ceiling increases.
     total = sum(row["size_in_bytes"] for row in entries)
-    pdf = sum(row["size_in_bytes"] for row in entries if row["key"].startswith(NAMESPACE))
-    return (0 < limit <= 10 and 0 < retention <= 7 and 0 <= usage
-            and max(usage, total) + RESERVE <= min(limit * 10**9, 7 * 1024 * MIB)
-            and pdf + RESERVE <= 4 * 1024 * MIB)
+    pdf = [row for row in entries if row["key"].startswith(NAMESPACE)]
+    oldest = (datetime.fromisoformat(day) - timedelta(days=7)).date().isoformat()
+    return (total + RESERVE <= 7 * 1024 * MIB
+            and sum(row["size_in_bytes"] for row in pdf) + RESERVE <= 4 * 1024 * MIB
+            and all(oldest < row["created_at"][:10] <= day for row in pdf))
 
 
 def match(key, base):
@@ -178,13 +182,12 @@ def main(mode):
         with open(env["GITHUB_ENV"], "a") as stream:
             print("KEEL_CI_PDF_IMAGES=" + json.dumps(images), file=stream)
     elif mode == "save" and env["GROUP"] == "pdf" and env["BUILD_DAY"] == day:
-        entries = inventory()
-        if not can_save(entries, api("cache/usage")["active_caches_size_in_bytes"],
-                        api("cache/storage-limit")["max_cache_size_gb"],
-                        api("cache/retention-limit")["max_cache_retention_days"]):
+        if not can_save(inventory(), day):
             print("Skipping PDF cache save due to storage limits")
             return
-        key = f"{base}{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}-{export_images()}"
+        payload = export_images()
+        print(f"Prepared {ARCHIVE.stat().st_size} bytes of verified PDF images")
+        key = f"{base}{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}-{payload}"
         if match(key, base) and day == today():
             output("binding", binding(key))
             output("key", key)
