@@ -116,10 +116,12 @@ three calendar months clamped to month end, or January 1 UTC. Use the last
 record available at the start, retaining its actual timestamp in the tooltip.
 Lead with the latest total. Directly below, show the selected window’s dollar
 change and, for a positive opening balance, its percentage change. The active
-filter and chart axis identify the period. Keep the opening value in the
-tooltip. A single observation or missing endpoint cannot establish a change.
-Changes in recorded wealth can include transfers, deposits and changes in
-coverage.
+filter and chart axis identify the period. While inspecting a point by mouse,
+touch or keyboard, show that record’s total and change from the same window
+opening. Place its actual timestamp above the guide. Leaving the chart,
+dismissing the selection or choosing another window restores the latest total. A
+single observation or missing endpoint cannot establish a change. Changes in
+recorded wealth can include transfers, deposits and changes in coverage.
 
 Use the owner outlook calculation at each cutoff. Accepted liquid assets
 (including cash) plus private paper less the latest accepted balance per debt

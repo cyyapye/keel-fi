@@ -678,6 +678,22 @@ h1,
   text-underline-offset: 6px;
 }
 
+.wealth-history__plot {
+  touch-action: pan-y pinch-zoom;
+}
+
+.wealth-history__plot .recharts-surface:focus-visible {
+  outline-offset: var(--space-2);
+}
+
+.wealth-history__timestamp {
+  display: block;
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
 .wealth-history__note {
   display: flex;
   flex-wrap: wrap;
