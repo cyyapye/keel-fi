@@ -115,8 +115,17 @@ export async function prepareImages(group: "pdf" | "deadlines") {
     if (group === "pdf") {
       await mkdir(dirname(pending), { recursive: true });
       await mkdir(pending, { mode: 0o700 });
+      // Build the common base once. The two remaining targets have
+      // independent image IDs and config files. Join both before cleanup,
+      // including on failure. Container admission is still serialized.
       await prepare("reader");
-      await prepare("scanner");
+      const [scanner, probe] = await Promise.allSettled([
+        prepare("scanner"),
+        prepare("probe"),
+      ]);
+      if (scanner.status === "rejected") throw scanner.reason;
+      if (probe.status === "rejected") throw probe.reason;
+      return probe.value;
     }
     return await prepare("probe");
   } finally {

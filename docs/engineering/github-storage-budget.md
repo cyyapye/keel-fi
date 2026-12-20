@@ -158,10 +158,12 @@ new saves if any PDF entry is seven UTC days old. The repository owner checks
 the 10 GB and seven-day settings separately. Keep workflow access read-only even
 when the settings API refuses the job token. Reserve 448 MiB for the raw tar and
 8 MiB for overhead. Refuse writes above 4 GiB across PDF keys or 7 GiB across
-all caches, including this reservation. That leaves over 2 GB of headroom below
-10 GB for concurrent writes and lag. An incomplete or unreadable inventory
-disables the save. No job changes limits, deletes existing entries or requests
-paid space.
+all caches, including this reservation. For PR writes, also refuse a total above
+2 GiB across non-main PDF keys including the reservation. This leaves half the
+PDF allowance available for main images reusable across PRs. That leaves over 2
+GB of headroom below 10 GB for concurrent writes and lag. An incomplete or
+unreadable inventory disables the save. No job changes limits, deletes existing
+entries or requests paid space.
 
 The exact key binds the Ubuntu architecture, UTC day, committed build context
 and tooling, producer run and attempt, three immutable image IDs and SHA-256 of
@@ -169,5 +171,7 @@ the archive. The successful document job must have recorded the key digest in
 its save step before either host can select it. Only a successful main push or
 the same repository's own successful PR attempt can supply images to that PR.
 Main accepts only main. Forks, merge groups and dispatches build cold. An exact
-hit must pass checksum and rootless image inspection before use. Both hosts run
-fresh live proofs.
+hit must pass checksum and rootless image inspection before use. Try the first
+candidate on each eligible ref before considering a second on either ref. All
+lookups together get at most four producer and job requests per host, in
+addition to the inventory request. Both hosts run fresh live proofs.

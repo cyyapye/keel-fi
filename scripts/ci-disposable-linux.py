@@ -477,13 +477,22 @@ def stage_browser(*, shell_only):
     print(json.dumps({"stageBrowser": round(time.monotonic()-start, 3)}), flush=True)
 
 
+def install_browser_workspace(*, shell_only):
+    # The independently pinned installer never reads node_modules. Both jobs
+    # must finish before the workspace CLI can recheck its own browser.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        browser = pool.submit(stage_browser, shell_only=shell_only)
+        run("make", "bootstrap-workspace-ci")
+        browser.result()
+
+
 def prepare_capture_runtime(user, uid):
     # Only the dedicated PDF capture VM needs both Chromium and a daemon.
     # Start Docker after both installs and the engine version checks. Join the
     # browser before publishing any socket, environment or verification input.
     with ThreadPoolExecutor(max_workers=2) as pool:
         packages = pool.submit(install_system_packages, rootless=True, browser=True, early_index=True)
-        run("make", "bootstrap-workspace-ci")
+        install_browser_workspace(shell_only=True)
         browser = pool.submit(prepare_browser, packages, os.environ.copy())
         packages.result()
         engine = prepare_rootless_engine(user, uid)
@@ -544,16 +553,14 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
             raise ValueError("unexpected test host")
         if parallel and group in plan["BROWSER_GROUPS"]:
             assert_rootful_docker_disabled()
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                browser = pool.submit(stage_browser, shell_only=group != "development")
-                run("make", "bootstrap-workspace-ci")
-                browser.result()
+            install_browser_workspace(shell_only=group != "development")
             return
         early_browser = parallel and (group in browser_hosts or group == "units")
         if not early_browser:
             disable_rootful_docker()
         if parallel and group == "units":
-            run("make", "bootstrap-shell-ci")
+            install_browser_workspace(shell_only=True)
+            run("node", "node_modules/@playwright/test/cli.js", "install", "--only-shell", "chromium")
         else:
             bootstrap_dependencies(
                 browser=group in browser_hosts or group == "units",

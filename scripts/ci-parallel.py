@@ -392,6 +392,13 @@ def main():
              "", "| Runner | Flow | Seconds |", "| --- | --- | ---: |"]
     for group, evidence in groups.items():
         lines.extend(f"| {group} | {r['id']} | {r['duration_seconds']:.1f} |" for r in evidence["results"])
+    if not scope:
+        # Lower bounds only. The completed run also includes provisioning,
+        # cleanup, orchestration and independent consumers.
+        occupied = native_runner_seconds(groups)
+        if elapsed >= 60 or occupied >= 1000:
+            lines += ["", "Native work alone exceeds the full PR target of under 60 seconds and "
+                      "1,000 runner-seconds. Inspect the slowest flows before adding runners."]
     print("\n".join(lines))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
         print("\n".join(lines), file=output)
