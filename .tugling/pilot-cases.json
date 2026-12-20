@@ -1316,6 +1316,7 @@
     "scripts/investment-history-sync.test.ts :: bounds history discovery in the real sync path, retains lots and last successful activity through an outage, and admits a fixed virtual-day capacity atomically",
     "scripts/investment-history.test.ts :: keeps corrected investment activity and reported lots scoped, paginated, read-only and independent of growing history through HTTP and MCP",
     "scripts/journey-spec.test.ts :: aggregates synthetic parent return using total basis rather than averaging rounded returns",
+    "scripts/journey-spec.test.ts :: catalogue journey reference contract > distinguishes an omitted runway target from zero and unsafe months",
     "scripts/journey-spec.test.ts :: catalogue journey reference contract > keeps stable connected steps and real component references",
     "scripts/journey-spec.test.ts :: catalogue journey reference contract > keeps the area inventory unique and source-based",
     "scripts/journey-spec.test.ts :: catalogue journey reference contract > links each screen to the shared controls rendered in its own states",

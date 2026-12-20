@@ -204,6 +204,39 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 with self.assertRaises(subprocess.CalledProcessError):
                     setup.bootstrap_dependencies()
 
+        # No successful build can mask browser provisioning failure or vice versa.
+        for group in ("positions", "development"):
+            for failure in ("packages", "build", "install", "install-deps", "docker", None):
+                completed = set()
+                def event(name):
+                    if name == failure:
+                        raise subprocess.CalledProcessError(1, name)
+                    if name == "install-deps":
+                        self.assertTrue({"packages", "install"} <= completed)
+                    if name == "docker":
+                        self.assertTrue({"build", "install-deps"} <= completed)
+                    completed.add(name)
+
+                def command(*args, **kwargs):
+                    if args[0] == "pnpm":
+                        self.assertEqual(args[1:], ("--filter", "@keel/web", "build"))
+                        event("build")
+                    else:
+                        if args[2] == "install":
+                            self.assertEqual("--only-shell" in args, group != "development")
+                        event(args[2])
+
+                with (self.subTest(group=group, failure=failure),
+                      patch.object(setup, "run", side_effect=command),
+                      patch.object(setup, "install_system_packages", side_effect=lambda **kw: event("packages")),
+                      patch.object(setup, "assert_rootful_docker_disabled", side_effect=lambda: event("docker"))):
+                    if failure:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            setup.browser_build(group)
+                    else:
+                        setup.browser_build(group)
+                        self.assertIn("docker", completed)
+
         for browser, rootless, shell, target in (
             (True, True, True, "bootstrap-shell-ci"),
             (False, True, False, "bootstrap-workspace-ci"),
@@ -602,7 +635,10 @@ class ImpactTests(unittest.TestCase):
                     self.assertEqual(commands["build-and-entry-budget"],
                                      ["pnpm", "-r", "--filter", "!keel", "--filter", "!@keel/web", "build"])
                 elif suite == "playwright":
-                    self.assertEqual(commands["build-and-entry-budget"], ["pnpm", "--filter", "@keel/web", "build"])
+                    self.assertEqual(commands["build-and-entry-budget"],
+                                     ["python3", "-I", "scripts/ci-disposable-linux.py", "--build-browser", group])
+                    flow = next(f for f in projected["flows"] if f["id"] == owner)
+                    self.assertIn("build-and-entry-budget", flow["depends_on"])
         def project_owners(lane):
             return {group for group, shard in browsers.items()
                     if any(case.startswith(f"e2e/{lane}.spec.ts :: ") for case in shard["playwright"])}

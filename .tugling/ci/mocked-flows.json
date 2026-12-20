@@ -3,13 +3,20 @@
   "flows": [
     {
       "id": "build-and-entry-budget",
-      "description": "Build the production web assets and check the entry budget.",
-      "argv": ["pnpm", "--filter", "@keel/web", "build"],
+      "description": "Build the production web assets, check the entry budget and verify Chromium.",
+      "argv": [
+        "python3",
+        "-I",
+        "scripts/ci-disposable-linux.py",
+        "--build-browser",
+        "mocked"
+      ],
       "timeout_seconds": 300,
       "sources": [
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
-        "scripts/ci-shards.py"
+        "scripts/ci-shards.py",
+        "scripts/ci-disposable-linux.py"
       ],
       "runtime": null,
       "depends_on": []

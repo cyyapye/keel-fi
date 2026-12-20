@@ -101,8 +101,10 @@ def projection(config, mapping, group):
                 data["argv"] = ["pnpm", "-r", "--filter", "!keel", "--filter", "!@keel/web", "build"]
                 data["description"] = "Build every non-web workspace, including the API deployment dry run."
             else:
-                data["argv"] = ["pnpm", "--filter", "@keel/web", "build"]
-                data["description"] = "Build the production web assets and check the entry budget."
+                require(group in BROWSER_GROUPS, "unexpected web build owner")
+                data["argv"] = ["python3", "-I", "scripts/ci-disposable-linux.py", "--build-browser", group]
+                data["sources"].append("scripts/ci-disposable-linux.py")
+                data["description"] = "Build the production web assets, check the entry budget and verify Chromium."
         if name in (UNIT, BROWSER):
             original = "vitest-main" if name == UNIT else "playwright-prepared"
             require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", original],

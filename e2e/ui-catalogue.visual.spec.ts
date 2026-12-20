@@ -666,14 +666,21 @@ test("Journeys component references resolve to real examples and recover safely"
   page,
 }) => {
   const { componentPage } = await import("./ui-catalogue/journey-spec");
-  const { buildJourneyComponentIndex } =
-    await import("../scripts/journey-component-index");
-  const components = new Set(
-    Object.values(buildJourneyComponentIndex()).flatMap((parts) =>
-      parts.flatMap((part) => part.components),
-    ),
-  );
-  for (const destination of new Set([...components].map(componentPage))) {
+  await page.goto("/ui/#forms");
+  const encoded = await page
+    .locator('meta[name="journey-components"]')
+    .getAttribute("content");
+  if (!encoded) throw new Error("Missing compiled journey components.");
+  const components = decodeURIComponent(encoded).split(" ");
+  const targets = new Map<string, string[]>();
+  for (const name of components) {
+    const destination = componentPage(name);
+    if (!destination) throw new Error("No live example page for " + name);
+    const names = targets.get(destination) ?? [];
+    names.push(name);
+    targets.set(destination, names);
+  }
+  for (const [destination, names] of targets) {
     await page.goto(`/ui/#${destination}`);
     await page.locator(".catalogue-example").first().waitFor();
     const live = await page
@@ -684,9 +691,7 @@ test("Journeys component references resolve to real examples and recover safely"
         ),
       );
     expect(
-      [...components].filter(
-        (name) => componentPage(name) === destination && !live.includes(name),
-      ),
+      names.filter((name) => !live.includes(name)),
       `Every journey component on ${destination} has a live target`,
     ).toEqual([]);
   }
@@ -2052,7 +2057,9 @@ test("Planning target meter preserves measured runway, saved readback and scenar
   await target.fill("15");
   await expect(meter).toHaveAttribute("aria-valuenow", "60");
   await expect(meter).toHaveAttribute("aria-valuetext", "9 of 15 months");
-  for (const value of ["", "0", "-1", "1.5", "9007199254740992"]) {
+  // Exercise absent, zero and invalid states in the browser. The catalogue
+  // contract checks the full parsing matrix, including the safe-integer boundary.
+  for (const value of ["", "0", "1.5"]) {
     await target.fill(value);
     await expect(meter).toHaveCount(0);
   }

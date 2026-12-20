@@ -135,33 +135,36 @@ preflight. The workspace unit host runs the compiler fixtures separately from
 Wrangler. The tooling host discovers new unit files and checks the unfiltered
 Playwright project list against the full registry. Five hosts own eight browser
 lanes. Separate desktop and mobile hosts each run two API-isolated catalogue
-workers and one writer per cash and positions database. Sources retain desktop
-and mobile on the same profile to preserve the synthetic account history. Each
-distribution test imports a unique position. Desktop runs on the sources host
-and mobile runs on the recovery host, both against production web assets and
-independent database copies. The recovery host also owns the standalone Chrome
-restart probes. Each lane has its own ports and mutable state. The mock host
-runs two workers per API-blocked suite and rejects database access. All
-production browser hosts build only the web workspace and check the entry
-budget. The tooling host runs non-web builds and the API deployment dry run
-alongside its tests and the complete Wrangler CLI migration and scenario
-verification. The development lane still uses Vite. The source host owns the
-full compiler, lint, formatting, data and migration policy checks. All four
-stateful browser hosts replay the migrations in order on a single fresh local
-Wrangler binding per host. All five verify the closed fixture using Wrangler.
-The gate and each receipt consumer require identical schema and row digests,
-ignoring only the migration clock and whitespace in Wrangler's bookkeeping DDL.
-Two hosts run PDF verification. The deadline host copies one daily probe by
-image ID to a second rootless daemon on that disposable VM. The 30-second caller
-timeout and 32-second orphan watchdog run concurrently with separate sockets,
-data roots, admission locks and one-container limits. Both engines and both
-cleanup paths must pass. Each PDF group has 300 seconds of native execution and
-eight minutes including provisioning. A failure requires a fresh complete
-attempt, since receipts cannot cross attempts. The document host runs Compose
-and stages the reader, probe and scanner in a private candidate directory.
-Chromium must download the exact 512-stream agreement, prove a clean scan tied
-to its digest and read the expected issuer and page before promoting that
-directory. The other live scans must distinguish an expansion limit from an
+workers and one writer per isolated database. Legal name resolution runs with
+the access tests. Cash holdings already stubs all API requests and runs on the
+mock host. Both platforms check every live journey reference from the compiled
+catalogue. Integration checks compare that list to the TypeScript source graph.
+Sources retain desktop and mobile on the same profile to preserve the synthetic
+account history. Each distribution test imports a unique position. Desktop runs
+on the sources host and mobile runs on the recovery host, both against
+production web assets and independent database copies. The recovery host also
+owns the standalone Chrome restart probes. Each lane has its own ports and
+mutable state. The mock host runs two workers per API-blocked suite and rejects
+database access. All production browser hosts build only the web workspace and
+check the entry budget. The tooling host runs non-web builds and the API
+deployment dry run alongside its tests and the complete Wrangler CLI migration
+and scenario verification. The development lane still uses Vite. The source host
+owns the full compiler, lint, formatting, data and migration policy checks. All
+four stateful browser hosts replay the migrations in order on a single fresh
+local Wrangler binding per host. All five verify the closed fixture using
+Wrangler. The gate and each receipt consumer require identical schema and row
+digests, ignoring only the migration clock and whitespace in Wrangler's
+bookkeeping DDL. Two hosts run PDF verification. The deadline host copies one
+daily probe by image ID to a second rootless daemon on that disposable VM. The
+30-second caller timeout and 32-second orphan watchdog run concurrently with
+separate sockets, data roots, admission locks and one-container limits. Both
+engines and both cleanup paths must pass. Each PDF group has 300 seconds of
+native execution and eight minutes including provisioning. A failure requires a
+fresh complete attempt, since receipts cannot cross attempts. The document host
+runs Compose and stages the reader, probe and scanner in a private candidate
+directory. Chromium must download the exact 512-stream agreement, prove a clean
+scan tied to its digest and read the expected issuer and page before promoting
+that directory. The other live scans must distinguish an expansion limit from an
 antivirus signature compressed in stream 512. The plain reader, caller death,
 contention and kernel probes remain mandatory.
 
@@ -313,17 +316,19 @@ builds. Browser and PDF VMs refresh the signed package indexes once during Node
 setup. The six non-PDF browser hosts immediately install the reviewed libraries
 and fonts in the same service after a successful refresh. Both PDF hosts select
 rootless prerequisites again before installing them with the browser
-dependencies. The dependency step checks the result for its exact source
-selection, engine and extras requirement before running tests. Both PDF hosts
-verify the engine and extras versions after installation. Playwright checks the
-resulting system dependencies with `install-deps chromium --dry-run`. A missing
-package fails verification. Only PDF hosts provision rootless Docker with a user
-systemd session and delegated cgroup-v2 controllers. On the dedicated capture
-VM, Docker startup requires the frozen workspace and verified system packages.
-It can overlap the headless Chromium download and dependency check. Both
-branches must succeed before the job exposes the socket to verification. Missing
-prerequisites fail the job. The helper never changes a developer or provider
-runtime registry.
+dependencies. On the five parallel browser hosts, the frozen workspace install
+finishes first. The native web build then overlaps the browser download and wait
+for the signed package service. A failed download, package service, dependency
+check, Docker isolation check or build blocks browser startup. Other hosts
+verify their package selection during setup. Both PDF hosts verify the engine
+and extras versions after installation. Playwright checks the resulting system
+dependencies with `install-deps chromium --dry-run`. A missing package fails
+verification. Only PDF hosts provision rootless Docker with a user systemd
+session and delegated cgroup-v2 controllers. On the dedicated capture VM, Docker
+startup requires the frozen workspace and verified system packages. It can
+overlap the headless Chromium download and dependency check. Both branches must
+succeed before the job exposes the socket to verification. Missing prerequisites
+fail the job. The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -340,7 +345,7 @@ Playwright's clock for synthetic delays after exercising pending states. Real
 browser interactions and screenshot comparisons remain required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v21` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v22` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

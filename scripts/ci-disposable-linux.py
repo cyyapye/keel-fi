@@ -392,10 +392,11 @@ def prepare_rootless_engine(user, uid):
     return runtime, controllers, socket
 
 
-def prepare_capture_browser(packages, env):
+def prepare_browser(packages, env, shell_only=True):
     # The download only needs the frozen workspace. Playwright's dry-run also
     # needs the final Ubuntu package set. Keep Docker's environment separate.
-    run("node", "node_modules/@playwright/test/cli.js", "install", "--only-shell", "chromium", env=env)
+    flags = ("--only-shell",) if shell_only else ()
+    run("node", "node_modules/@playwright/test/cli.js", "install", *flags, "chromium", env=env)
     packages.result()
     run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run", env=env)
 
@@ -407,14 +408,26 @@ def prepare_capture_runtime(user, uid):
     with ThreadPoolExecutor(max_workers=2) as pool:
         packages = pool.submit(install_system_packages, rootless=True, browser=True, early_index=True)
         run("make", "bootstrap-workspace-ci")
-        browser = pool.submit(prepare_capture_browser, packages, os.environ.copy())
+        browser = pool.submit(prepare_browser, packages, os.environ.copy())
         packages.result()
         engine = prepare_rootless_engine(user, uid)
         browser.result()
         return engine
 
 
-def main(*, tests_only=False, start_index=False, parallel=False):
+def browser_build(group):
+    # The frozen workspace is installed before the native group starts. This
+    # flow blocks browser execution until the web build, download and signed
+    # package service have all succeeded. Keep one writer per build directory.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        packages = pool.submit(install_system_packages, rootless=False, browser=True, early_index=True)
+        browser = pool.submit(prepare_browser, packages, os.environ.copy(), group != "development")
+        run("pnpm", "--filter", "@keel/web", "build")
+        browser.result()
+    assert_rootful_docker_disabled()
+
+
+def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
     require_hosted_vm(os.environ, platform.system(), platform.machine(), release, uid)
@@ -424,6 +437,13 @@ def main(*, tests_only=False, start_index=False, parallel=False):
     if run("stat", "-fc", "%T", "/sys/fs/cgroup", capture=True) != "cgroup2fs":
         raise ValueError("Native setup requires cgroup v2")
     user = run("id", "-un", capture=True)
+    if build_browser is not None:
+        groups = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
+        if (build_browser not in groups or build_browser != os.environ.get("GROUP")
+                or tests_only or start_index or parallel):
+            raise ValueError("Unexpected browser build host")
+        browser_build(build_browser)
+        return
     if start_index:
         group = os.environ.get("GROUP")
         rootless = group in ("pdf", "deadlines")
@@ -439,6 +459,10 @@ def main(*, tests_only=False, start_index=False, parallel=False):
         browser_hosts = (*plan["BROWSER_GROUPS"], "web", "catalogue", "browser-tests", "feature")
         if group not in (*plan["UNIT_GROUPS"], *browser_hosts, "quality"):
             raise ValueError("unexpected test host")
+        if parallel and group in plan["BROWSER_GROUPS"]:
+            assert_rootful_docker_disabled()
+            run("make", "bootstrap-workspace-ci")
+            return
         early_browser = parallel and (group in browser_hosts or group == "units")
         if not early_browser:
             disable_rootful_docker()
@@ -483,6 +507,7 @@ def main(*, tests_only=False, start_index=False, parallel=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--build-browser")
     parser.add_argument("--tests-only", action="store_true")
     parser.add_argument("--start-index", action="store_true")
     parser.add_argument("--parallel", action="store_true")
