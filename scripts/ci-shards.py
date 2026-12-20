@@ -1,7 +1,7 @@
 """Deterministic owners for disposable hosted jobs. No test result cache."""
 
 UNIT_GROUPS = ("units", "checks", "upgrades", "costs")
-# Each worker owns one server and (when stateful) a private mutable D1 copy.
+# Each app lane owns one server and (when stateful) a private mutable D1 copy.
 # Split production lanes only between independent desktop and mobile projects.
 DESKTOP = "chromium"
 MOBILE = "mobile-chromium"
@@ -10,7 +10,7 @@ BROWSER_GROUPS = {
     "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE, "catalogue": MOBILE},
     # Each carry case imports its own position. Give each platform its own
     # production server and D1 copy, alongside a different single writer.
-    "development": {"stateful-development": None, "stateful-carry": MOBILE},
+    "development": {"stateful-development": None, "stateful-carry": MOBILE, "sessions": None},
     # Mobile source captures depend on the earlier desktop account history.
     "sources": {"stateful-source": None, "stateful-carry": DESKTOP},
     "mocked": {"mocked": None, "mocked-development": None},

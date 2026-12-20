@@ -407,6 +407,32 @@ describe("local legal document extraction", () => {
     },
   );
   it("keeps scans and safety limits explicit", async () => {
+    // The live page and byte limit probes both deliver this complete page
+    // before truncation. Exercise the issuer rule without starting Poppler.
+    const quote = "Accepted by: Synthetic Atlas SPV LLC, Class B";
+    const prefix = extractLegalNameFromPages(
+      [
+        "Subscription Agreement",
+        [
+          quote,
+          "Management fee: 2%",
+          "Underlying Company: Synthetic Orchard Inc.",
+        ].join("\n"),
+      ],
+      true,
+    );
+    expect(prefix.partial).toBe(true);
+    expect(prefix.companyCitations).toBeUndefined();
+    expect(prefix.economicsCitations).toBeUndefined();
+    expect(prefix.citations).toEqual([
+      {
+        role: "subscription_issuer",
+        legalName: "Synthetic Atlas SPV LLC",
+        interestClass: "Class B",
+        page: 2,
+        quote,
+      },
+    ]);
     for (const page of [
       "Issuer: Synthetic Atlas, a Series of Synthetic Parent LLC",
       "Management fee: 2%",

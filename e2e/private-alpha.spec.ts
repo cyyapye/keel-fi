@@ -55,6 +55,8 @@ test("loads the database-backed dashboard and primary views", async ({
     }),
   ).toHaveCount(0);
 
+  // Let portfolio history finish loading before clicking through the dashboard.
+  await expect(page.locator(".wealth-history__note")).toBeVisible();
   await page
     .getByRole("button", { name: /2031 liquidity range/ })
     .first()

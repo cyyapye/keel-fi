@@ -66,6 +66,16 @@ export async function buildUiCatalogue(returnUrl = "/"): Promise<string> {
   )) {
     if (name && value) tokens[name] = value.trim();
   }
+  // Publish exactly the references compiled into this catalogue. Browser
+  // projects can verify the rendered examples without rebinding the TSX graph.
+  const index = buildJourneyComponentIndex();
+  const components = new Set(
+    Object.values(index).flatMap((parts) =>
+      parts.flatMap((part) => part.components),
+    ),
+  );
+  if (!components.size) throw new Error("Missing journey components.");
+  const targets = encodeURIComponent([...components].sort().join(" "));
   const result = await build({
     absWorkingDir: fixture,
     entryPoints: [join(fixture, "keel-ui-catalogue.tsx")],
@@ -83,9 +93,7 @@ export async function buildUiCatalogue(returnUrl = "/"): Promise<string> {
       CATALOGUE_RETURN_URL: JSON.stringify(returnUrl),
       CATALOGUE_REVISION: JSON.stringify("local sources"),
       CATALOGUE_TOKENS: JSON.stringify(tokens),
-      CATALOGUE_JOURNEY_COMPONENTS: JSON.stringify(
-        buildJourneyComponentIndex(),
-      ),
+      CATALOGUE_JOURNEY_COMPONENTS: JSON.stringify(index),
     },
     nodePaths: [join(repository, "apps/web/node_modules")],
     alias: {
@@ -102,7 +110,7 @@ export async function buildUiCatalogue(returnUrl = "/"): Promise<string> {
     .find((file) => file.path.endsWith(".js"))
     ?.text.replaceAll("</script", "<\\/script");
   if (!script) throw new Error("Catalogue bundle is empty.");
-  return `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>Keel · Theme &amp; components</title><style>${styles.join("\n")}</style></head><body><div id="root"></div><script>${script}</script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="journey-components" content="${targets}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>Keel · Theme &amp; components</title><style>${styles.join("\n")}</style></head><body><div id="root"></div><script>${script}</script></body></html>`;
 }
 
 if (

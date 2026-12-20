@@ -19,26 +19,35 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v21"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
-DISTRIBUTED = {"api": {"pdf", "deadlines", "upgrades"}, "application": {"pdf", "deadlines"}}
+DISTRIBUTED = {
+    "api": {"pdf", "deadlines", "upgrades"},
+    "application": {"pdf", "deadlines"},
+    "documents": {"deadlines"},
+    "watchdog": {"pdf"},
+}
 NO_DEPLOY = {"docs", "tests", "browser-tests"}
 OWNERS = json.loads((SCRIPTS / "ci-owners.json").read_bytes())
 API = {"apps/api/src/" + item + ".ts" for item in OWNERS["api"]}
 DATABASE = {"packages/database/src/" + item + ".ts" for item in OWNERS["database"]}
 DOMAIN = {p for p in DRAFT["MODULES"] if p.startswith("packages/domain/src/")}
 BACKEND = API | DATABASE | DOMAIN
+DOCUMENTS = set(OWNERS["pdfDocuments"])
+DEADLINES = set(OWNERS["pdfDeadlines"])
+PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
+PDF_PARTITION = "15aa3662ded18c6f22585218c98921cc2187a04aa47c4fbd1c74c61c23d3663d"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "201dc48afd735933c470ce9ac8f657eae079b0a41f568b7b472822e35dd47a5d"
-SERVER_PARTITION = "28f4ccf1eb3d497be13066805144430d07eaa73d87783444b5a4d8f802716e0d"
+APP_PARTITION = "e45d69d93aab13a87b9dedc9ffb80fa49d052da5c72105d7e31091ef8dd53833"
+SERVER_PARTITION = "e68d2a170a17a325238f135c02ca14aca5f0fd5dcdb7fc0583342ced295028df"
 FEATURE_PARTITIONS = [
-    "5175af6576316bf387259cb611cc2c6c4e6a4f46a07de760301acab21b764097",
-    "274cc2e20ac896a3b64f99963093d0033c1a6bede7a79c451008ee4bca63c060",
-    "5d04b069b97e6348ad3497e7de30c8a9f759b49679c4452fbae36720d44ad654",
+    "73ae77b103071442df79f403d9866f6f101d2bb2f236c9858925bd72bd8b209d",
+    "742e69cba05069021f72685ceecfc534af9bba41493e4faa17f083f1ed92fc91",
+    "b44841e067e277584cb944dc7cf682d34fd1a255bc71a86bd2582db30feef576",
 ]
 MAX_SCOPED_BASES = 4
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
@@ -68,7 +77,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "a3a00e60852659934463afb51c282778b6cba9e5ecf430b54c898d458da483f1"
+PARTITION = "d673f8b3765f3085c1e10313e8474e021337c0b7813e1e4562bded9b1d169df6"
 
 
 def require(condition, reason):
@@ -131,7 +140,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "e4ab2db09e9978be066419737827adde20f543600a6f2f6b76e0dadef306e9ae"
+CATALOGUE_PARTITION = "bf13dcd25bf8fb5cfa6b56c2ece68ac3e54b8cf7a1b321b1d112d95245ae5e92"
 
 
 def catalogue_partition(revision):
@@ -238,7 +247,8 @@ def classify(changes, base, revision):
         if REGISTRY in paths:
             tests.add("scripts/test-layering.test.ts")
         return "tests", sorted(tests)
-    owned = paths & BACKEND
+    reviewed = paths & PDF_REVIEWED
+    owned = paths & (BACKEND | PDF_REVIEWED)
     require(all(WEB_PATH.fullmatch(p) or p in WEB_DOCS or p == REGISTRY or p in owned
                 or (owned and p in tests) for p in paths)
             and (owned or any(WEB_PATH.fullmatch(p) for p in paths)), "unowned files")
@@ -247,7 +257,22 @@ def classify(changes, base, revision):
     if owned:
         require(all(changes[p] == "M" for p in owned), "new backend owner")
         # Newly registered test cases are checked by the same pinned unit hosts.
-        require(tests <= checked_inventory(base, revision, paths), "unregistered mixed unit suite")
+        files = checked_inventory(base, revision, paths)
+        require(tests <= files, "unregistered mixed unit suite")
+        if reviewed:
+            # These profiles keep every non-PDF group. Pin all shared inputs,
+            # including the probe, engine, supervisor and verification harness.
+            require(partition(revision, BACKEND | PDF_REVIEWED) == PDF_PARTITION,
+                    "PDF dependency review has changed")
+            require({p for p in reviewed if p.endswith(".test.ts")} <= files,
+                    "unregistered PDF tests")
+            require(not (reviewed & DOCUMENTS and reviewed & DEADLINES),
+                    "both PDF hosts required")
+            if reviewed & DOCUMENTS:
+                return "documents", []
+            if reviewed & DEADLINES:
+                return "watchdog", []
+            return "application", []
         return backend_profile(paths, revision), []
     if partition(revision) != PARTITION:
         # A previously reviewed server change can introduce new consumers of
@@ -454,7 +479,7 @@ def verify_browser_edits(paths, registry, *, canonical, catalogue=False):
             lint = pool.submit(command, "node_modules/.bin/eslint", "--max-warnings=0", *sources)
             command("node_modules/.bin/tsc", "--noEmit", "-p", "tsconfig.json")
             lint.result()
-        if set(selection) != {"stateful-development"}:
+        if set(selection) - {"stateful-development", "sessions"}:
             # Match Makefile's local pin, including machines without global pnpm.
             pnpm = ["pnpm"] if os.environ.get("GITHUB_ACTIONS") == "true" else ["npx", "--yes", "pnpm@11.9.0"]
             command(*pnpm, "--filter", "@keel/web", "build")

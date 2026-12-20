@@ -75,15 +75,31 @@ rejects results after a 24-second lookup budget.
 
 #### Expensive checks
 
-- **Live PDF** includes the scanner and reader builds, Chromium capture, kernel
-  isolation, caller timeout and orphan watchdog. Both PDF hosts run together on
-  full verification. Changing the sandbox, extraction, capture, agreement
-  schemas, transitive dependencies, fixtures, Docker configuration, toolchain,
-  lockfile or verification policy always selects full verification. An unknown
-  dependency also selects full verification. The audit checks draft module
-  shortcuts too, including domain exports pulled in through the package index.
-  The PDF host owns Compose configuration, which can only be skipped with
-  unchanged inputs.
+The [reviewed file lists](../../scripts/ci-owners.json) separate the two live
+PDF jobs. These routes require a verified main anchor and an unchanged
+fingerprint for shared inputs. They retain Python, all unit tests, populated
+upgrades, builds and every browser group. The gate rejects both a missing
+required result and an unexpected receipt for a skipped host.
+
+| Existing files changed                                                                                                                                  | Document isolation | Timeout and watchdog |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | -------------------- |
+| Reader, scanner, signature configuration, document capture, extraction across the reader boundary or listed document fixtures                           | Run                | Skip                 |
+| Standalone watchdog exit and removal observer                                                                                                           | Skip               | Run                  |
+| Pure issuer rules after text extraction, listed tests or CI timing reports                                                                              | Skip               | Skip                 |
+| Changes requiring both groups, shared sandbox code, caller helper, owner, probe, Dockerfile, toolchain, lockfile, verification policy or unknown inputs | Run                | Run                  |
+
+The document job includes Compose, real Chromium capture, scanner and reader
+checks, kernel isolation and caller-death cleanup. Timeout and watchdog tests
+exercise the real deadlines. The orphan client participates in both proofs. The
+pure issuer rule has a corresponding partial-page unit check. Unclassified
+changes fail closed to the complete suite, as do new or removed PDF owners, a
+missing anchor or ambiguous history. Unfiltered runs always require both jobs.
+
+`make verify-plan` shows separate `live_pdf` and `live_watchdog` decisions.
+`make verify-changed` uses the registered local sandbox for the selected proofs.
+Local timeouts use one daemon and execute sequentially. Full `make verify` and
+publication requirements are unchanged.
+
 - **Populated D1 upgrades** run for every migration and every reviewed database
   implementation change. API edits mixed with database, domain or connector
   tests also keep this job because the migration source digest reads those
@@ -131,17 +147,25 @@ successful completion.
 
 The full path starts twelve standard Ubuntu VMs after secret scanning. Four
 share the unit inventory, including a single owner for Python and strict
-preflight. The workspace unit host runs the compiler fixtures separately from
-Wrangler. The tooling host discovers new unit files and checks the unfiltered
-Playwright project list against the full registry. Five hosts own eight browser
-lanes. Separate desktop and mobile hosts each run two API-isolated catalogue
-workers and one writer per cash and positions database. Sources retain desktop
-and mobile on the same profile to preserve the synthetic account history. Each
-distribution test imports a unique position. Desktop runs on the sources host
-and mobile runs on the recovery host, both against production web assets and
-independent database copies. The recovery host also owns the standalone Chrome
-restart probes. Each lane has its own ports and mutable state. The mock host
-runs two workers per API-blocked suite and rejects database access. All
+preflight. After the strict single-worker cases finish, two Python processes run
+the native accounting probes and the remaining suites independently. Both must
+finish cleanly and their combined results must match the full registry before
+workspace units can start. Compiler fixtures run separately from Wrangler. The
+tooling host discovers new unit files and checks the unfiltered Playwright
+project list against the full registry. Five hosts own nine browser lanes.
+Separate desktop and mobile hosts each run two API-isolated catalogue workers
+and one writer per isolated database. Legal name resolution and the mobile-only
+position link test run with the access tests. Cash holdings already stubs all
+API requests and runs on the mock host. Both platforms check every live journey
+reference from the compiled catalogue. Integration checks compare that list to
+the TypeScript source graph. Sources retain desktop and mobile on the same
+profile to preserve the synthetic account history. Each distribution test
+imports a unique position. Desktop runs on the sources host and mobile runs on
+the recovery host, both against production web assets and independent database
+copies. On the recovery host a third worker exercises real Chrome restarts in
+private temporary profiles alongside the two app workers. It needs no web
+server, API or D1 seed. Each app lane owns its ports and mutable state. The mock
+host runs two workers per API-blocked suite and rejects database access. All
 production browser hosts build only the web workspace and check the entry
 budget. The tooling host runs non-web builds and the API deployment dry run
 alongside its tests and the complete Wrangler CLI migration and scenario
@@ -168,10 +192,10 @@ contention and kernel probes remain mandatory.
 Both PDF hosts can load the exact same-day image archive under the
 [cache budget](../../docs/engineering/github-storage-budget.md#daily-pdf-images).
 Cache misses build the daily targets on each rootless host. No result, scanner
-process or configuration crosses runs. Both hosts are mandatory. The early
-routing decision admits distributed scopes only on a verified baseline. The
-receipt consumers reconstruct the scope from the checked-out merge. A missing
-baseline selects the complete gate.
+process or configuration crosses runs. Both hosts are mandatory for a full run.
+The early routing decision admits distributed scopes only on a verified
+baseline. The receipt consumers reconstruct the scope from the checked-out
+merge. A missing baseline selects the complete gate.
 
 Each VM runs the pinned Tugling checker with a distinct committed configuration.
 [The verifier](../../scripts/ci-parallel.py) compares every command and
@@ -310,20 +334,23 @@ workspace, sources, mock, both catalogue and PDF capture hosts install the
 pinned headless shell. Tooling uses Playwright discovery without browser
 installation. Browser hosts that launch provider Chrome install both Chromium
 builds. Browser and PDF VMs refresh the signed package indexes once during Node
-setup. The six non-PDF browser hosts immediately install the reviewed libraries
-and fonts in the same service after a successful refresh. Both PDF hosts select
-rootless prerequisites again before installing them with the browser
-dependencies. The dependency step checks the result for its exact source
-selection, engine and extras requirement before running tests. Both PDF hosts
-verify the engine and extras versions after installation. Playwright checks the
-resulting system dependencies with `install-deps chromium --dry-run`. A missing
-package fails verification. Only PDF hosts provision rootless Docker with a user
-systemd session and delegated cgroup-v2 controllers. On the dedicated capture
-VM, Docker startup requires the frozen workspace and verified system packages.
-It can overlap the headless Chromium download and dependency check. Both
-branches must succeed before the job exposes the socket to verification. Missing
-prerequisites fail the job. The helper never changes a developer or provider
-runtime registry.
+setup. The same service immediately installs the reviewed packages after a
+successful refresh. Its identity binds the exact sources, package selection and
+original Docker version on PDF hosts. The timeout host installs only rootless
+prerequisites. The capture host includes Chromium libraries and fonts. On the
+five parallel browser hosts, the frozen workspace install finishes first. The
+native web build then overlaps the browser download and wait for the signed
+package service. A failed download, package service, dependency check, Docker
+isolation check or build blocks browser startup. Other hosts verify their
+package selection during setup. Both PDF hosts verify the engine and extras
+versions after installation. Playwright checks the resulting system dependencies
+with `install-deps chromium --dry-run`. A missing package fails verification.
+Only PDF hosts provision rootless Docker with a user systemd session and
+delegated cgroup-v2 controllers. On the dedicated capture VM, Docker startup
+requires the frozen workspace and verified system packages. It can overlap the
+headless Chromium download and dependency check. Both branches must succeed
+before the job exposes the socket to verification. Missing prerequisites fail
+the job. The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -340,7 +367,7 @@ Playwright's clock for synthetic delays after exercising pending states. Real
 browser interactions and screenshot comparisons remain required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v21` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v25` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

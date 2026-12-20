@@ -1,3 +1,4 @@
+import { parsePlanningTarget } from "./planning-target";
 import {
   GoalHeroContent,
   RunwayComparison,
@@ -39,12 +40,7 @@ export function PlanningWalkthrough({
   const [name, N] = useState("Demo reserve goal");
   const [metric, M] = useState("Protected runway");
   const [target, T] = useState("12");
-  const parsedTarget =
-    target.trim() === ""
-      ? null
-      : /^\d+$/.test(target.trim()) && Number.isSafeInteger(Number(target))
-        ? Number(target)
-        : undefined;
+  const parsedTarget = parsePlanningTarget(target);
   const [note, Q] = useState("");
   const [saved, S] = useState(false);
   const [versions, setVersions] = useState<

@@ -1,4 +1,26 @@
 {
+  "pdfDocuments": [
+    "scripts/legal-document-extraction.ts",
+    "scripts/pdf-sandbox/freshclam.conf",
+    "scripts/pdf-sandbox/reader.py",
+    "scripts/pdf-sandbox/scanner.py",
+    "scripts/provider-document-runtime-verify.ts",
+    "scripts/provider-legal-document-capture.ts",
+    "scripts/test-support/legal-documents.ts",
+    "scripts/test-support/provider-documents-runtime-smoke.ts",
+    "scripts/test-support/scanner-documents.ts"
+  ],
+  "pdfDeadlines": ["scripts/test-support/watchdog-removal.ts"],
+  "pdfIndependent": [
+    "scripts/ci-case-timings.py",
+    "scripts/ci-run-timing.py",
+    "scripts/legal-document-economics.test.ts",
+    "scripts/legal-document-extraction.test.ts",
+    "scripts/provider-legal-document-capture.test.ts",
+    "scripts/scanner-documents.test.ts",
+    "scripts/subscription-issuer.ts",
+    "scripts/watchdog-removal.test.ts"
+  ],
   "api": [
     "agent-api/goals",
     "agent-api/investment-history",

@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, ExitStack
 from datetime import datetime
 import fcntl
@@ -28,8 +29,12 @@ ROOT = Path(__file__).resolve().parent.parent
 INVENTORY = ROOT / ".tugling/pilot-cases.json"
 ARTIFACTS = ROOT / ".tugling/local/pilot"
 SHARED_MEMORY = Path("/dev/shm")
-PYTHON_SUITES = ("test_agent_context", "test_linux_test_run", "test_tugling_pilot", "test_pdf_sandbox_owner", "test_ci_diagnostics", "test_ci_verification", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test")
-BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry", "catalogue")
+PYTHON_GROUPS = (
+    ("test_tugling_pilot",),
+    ("test_agent_context", "test_linux_test_run", "test_pdf_sandbox_owner", "test_ci_diagnostics",
+     "test_ci_verification", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test"),
+)
+BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry", "catalogue", "sessions")
 BROWSER_MAX_ACTIVE_WORKERS = 4
 BROWSER_RUNTIME = ROOT / ".keel-local/e2e-lanes"
 BROWSER_SEED = ROOT / ".keel-local/pilot-browser-seed"
@@ -156,6 +161,7 @@ def validate_browser_execution(lanes, execution, schedule):
         "catalogue": [],
         "stateful-b": [],
         "stateful-source": ["mocked"],
+        "sessions": ["mocked-development"],
         "stateful-carry": ["catalogue", "stateful-development"],
     }
     if schedule != expected_schedule:
@@ -164,6 +170,7 @@ def validate_browser_execution(lanes, execution, schedule):
     expected = {
         "mocked": ("mocked", "production"),
         "catalogue": ("mocked", "production"),
+        "sessions": ("standalone", "none"),
         "mocked-development": ("mocked", "production"),
         "stateful-development": ("stateful", "development"),
         "stateful-a": ("stateful", "production"),
@@ -177,6 +184,10 @@ def validate_browser_execution(lanes, execution, schedule):
         if (config["server"], config["frontend"], config["workers"]) != (
                 expected_server, expected_frontend, 1):
             raise ValueError(f"{lane} browser lane exceeds its reviewed resource budget")
+        if expected_server == "standalone":
+            if config["webPort"] is not None or config["apiPort"] is not None:
+                raise ValueError("standalone browser probes must not allocate servers")
+            continue
         lane_ports = [config["webPort"]]
         if expected_server == "stateful":
             lane_ports.append(config["apiPort"])
@@ -481,9 +492,7 @@ def cleanup_browser_processes(processes):
 
 def wait_for_browser_lane_teardown(lane, process, execution, timeout_seconds=5):
     process.wait(timeout=1)
-    ports = [execution[lane]["webPort"]]
-    if execution[lane]["apiPort"] is not None:
-        ports.append(execution[lane]["apiPort"])
+    ports = [execution[lane][key] for key in ("webPort", "apiPort") if execution[lane][key] is not None]
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         if not browser_process_group_alive(process.pid):
@@ -592,9 +601,10 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
         signal.signal(name, interrupt)
     original_failure = None
     try:
-        if shard == "mocked" or (selection and all(execution[lane]["server"] == "mocked" for lane in required)):
-            if any(execution[lane]["server"] != "mocked" for lane in required):
-                raise ValueError("stateful lane cannot use a mock-only host")
+        if shard == "mocked" and any(execution[lane]["server"] != "mocked" for lane in required):
+            raise ValueError("stateful lane cannot use a mock-only host")
+        if shard == "mocked" or (selection and all(
+                execution[lane]["server"] in ("mocked", "standalone") for lane in required)):
             remove_browser_profiles()
             BROWSER_RUNTIME.mkdir(mode=0o700, parents=True)
             for lane in required:
@@ -1207,6 +1217,39 @@ def export_ui_report(runner, report):
         json.dump(report, output)
 
 
+def python_observations(modules):
+    suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(load_module(name)) for name in modules)
+    result = unittest.TextTestRunner(verbosity=2, resultclass=AccountedResult).run(suite)
+    # A module or class teardown can fail even when every case passed.
+    if not result.wasSuccessful():
+        raise ValueError("native Python tests failed")
+    return [(name, state, result.durations_ms.get(name)) for name, state in result.observed]
+
+
+def run_python_group(modules):
+    # The spawn pool's resource tracker can outlive its parent. Use a direct,
+    # waited child in the existing process group so cancellation and immediate
+    # teardown checks still cover it. Keep reports separate from test output.
+    worker = """
+import json, os, runpy, sys
+observe = runpy.run_path(sys.argv[1])["python_observations"]
+with os.fdopen(int(sys.argv[2]), "w") as report:
+    os.set_inheritable(report.fileno(), False)
+    json.dump(observe(sys.argv[3:]), report)
+"""
+    with tempfile.TemporaryFile() as report:
+        fd = report.fileno()
+        subprocess.run([sys.executable, "-I", "-c", worker, str(Path(__file__).resolve()), str(fd), *modules],
+                       cwd=ROOT, check=True, pass_fds=(fd,))
+        report.seek(0)
+        return json.load(report)
+
+
+def collect_python_observations(groups):
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return [case for batch in pool.map(run_python_group, groups) for case in batch]
+
+
 def run_suite(runner, *, record_timings=False, shard=None):
     if runner == "migration-seed":
         prepare_browser_seed(shard)
@@ -1216,14 +1259,13 @@ def run_suite(runner, *, record_timings=False, shard=None):
         return
     inventory = json.loads(INVENTORY.read_text())
     if runner == "python":
-        suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(load_module(name)) for name in PYTHON_SUITES)
-        result = unittest.TextTestRunner(verbosity=2, resultclass=AccountedResult).run(suite)
-        compare_cases(runner, result.observed, inventory)
-        if not result.wasSuccessful():
-            raise ValueError("native Python tests failed")
+        # Browser cancellation and native CLI probes dominate the pilot suite.
+        # Keep its environment, signals and patched globals in a fresh process.
+        # Both groups run under the same lease, after the strict CPU checks.
+        observations = collect_python_observations(PYTHON_GROUPS)
+        compare_cases(runner, [(name, state) for name, state, _ in observations], inventory)
         if record_timings:
-            log_timings("python", ((name, state, result.durations_ms.get(name))
-                                   for name, state in result.observed), inventory)
+            log_timings("python", observations, inventory)
         return
     if runner in ("vitest", "vitest-main", "preflight"):
         if runner == "preflight":

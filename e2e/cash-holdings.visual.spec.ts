@@ -87,7 +87,7 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   const initialHistory = new Promise<void>((resolve) => {
     releaseInitialHistory = resolve;
   });
-  const fixture = () => {
+  const buildFixture = () => {
     let data = brokerageBalances(mode === "unknown", mode === "zero");
     if (mode === "reviewed")
       data.exposureView.positions[0] = {
@@ -140,6 +140,14 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
       pendingImports: [],
       investmentHoldings: data,
     };
+  };
+  // Both endpoints must expose the same synthetic snapshot for a state.
+  let snapshot:
+    { key: string; value: ReturnType<typeof buildFixture> } | undefined;
+  const fixture = () => {
+    const key = JSON.stringify([mode, emptyHistory]);
+    if (snapshot?.key !== key) snapshot = { key, value: buildFixture() };
+    return snapshot.value;
   };
   await routeHoldingsPage(page, fixture);
   await page.route("**/api/portfolio-baseline", (route) =>
@@ -281,30 +289,27 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   };
 
   const capture = async (state: string, baseline = false) => {
+    // Check the entire viewport and every tap target on the same frame.
     await expect
       .poll(() =>
-        page.evaluate(
-          () =>
-            document.documentElement.scrollWidth <=
-            document.documentElement.clientWidth,
-        ),
+        cash.locator(".cash-holdings__account-summary").evaluateAll((nodes) => {
+          const root = document.documentElement;
+          return (
+            root.scrollWidth <= root.clientWidth &&
+            nodes.every((node) => {
+              const name = node.children[0]!.getBoundingClientRect();
+              const value = node.children[1]!.getBoundingClientRect();
+              return (
+                name.right <= value.left &&
+                node.getBoundingClientRect().height >= 44
+              );
+            })
+          );
+        }),
       )
       .toBe(true);
-    const geometry = await cash
-      .locator(".cash-holdings__account-summary")
-      .evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const name = node.children[0]!.getBoundingClientRect();
-          const value = node.children[1]!.getBoundingClientRect();
-          return {
-            separate: name.right <= value.left,
-            height: node.getBoundingClientRect().height,
-          };
-        }),
-      );
-    expect(geometry.every((row) => row.separate && row.height >= 44)).toBe(
-      true,
-    );
+    const out = process.env.KEEL_CASH_REVIEW_DIR;
+    if (!baseline && !out) return;
     const chrome = await page.addStyleTag({
       content: ".topbar, .mobile-nav { visibility: hidden !important; }",
     });
@@ -314,7 +319,6 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
           animations: "disabled",
           scale: "css",
         });
-      const out = process.env.KEEL_CASH_REVIEW_DIR;
       if (out) {
         await mkdir(out, { recursive: true });
         await cash.screenshot({

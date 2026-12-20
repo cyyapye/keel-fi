@@ -125,13 +125,22 @@ export const BROWSER_TEST_EXECUTION = {
     webPort: 31_038 + portOffset,
     workers: 1,
   },
+  // These probes launch Chromium with private temporary profiles. They never
+  // need a web server, API, or copy of the fixture database.
+  sessions: {
+    apiPort: null,
+    frontend: "none",
+    server: "standalone",
+    webPort: null,
+    workers: 1,
+  },
 } as const satisfies Record<
   keyof typeof BROWSER_TEST_LANES,
   {
     readonly apiPort: number | null;
-    readonly frontend: "development" | "production";
-    readonly server: "mocked" | "stateful";
-    readonly webPort: number;
+    readonly frontend: "development" | "production" | "none";
+    readonly server: "mocked" | "stateful" | "standalone";
+    readonly webPort: number | null;
     readonly workers: number;
   }
 >;
@@ -145,6 +154,7 @@ export const BROWSER_TEST_SCHEDULE = {
   "stateful-b": [],
   // Reuse completed worker slots; never overlap more than four browsers.
   "stateful-source": ["mocked"],
+  sessions: ["mocked-development"],
   // Reuse the catalogue's slot after development has released its API.
   "stateful-carry": ["catalogue", "stateful-development"],
 } as const satisfies Record<
@@ -156,9 +166,9 @@ export type BrowserTestLane = keyof typeof BROWSER_TEST_LANES | "all";
 
 export interface BrowserTestLaneConfig {
   readonly files: string[];
-  readonly frontend: "development" | "production";
+  readonly frontend: "development" | "production" | "none";
   readonly lane: BrowserTestLane;
-  readonly server: "mocked" | "stateful";
+  readonly server: "mocked" | "stateful" | "standalone";
   readonly workers: number;
 }
 

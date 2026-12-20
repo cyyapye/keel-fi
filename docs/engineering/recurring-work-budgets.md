@@ -52,15 +52,16 @@ storage budgets alone do not reserve D1 account capacity.
 
 GitHub Actions owns verification. On a PR, merge group or main verification, the
 existing native workflow can schedule twelve disposable Ubuntu jobs
-concurrently. The deadline host builds or restores the daily PDF probe and
-copies the exact image locally to a second rootless daemon for the caller
-timeout. The original daemon checks the orphan independently. Each runs one
-probe at a time. The extra service starts once, has a 30-second startup
-deadline, stops after the proof and has a 420-second lifetime limit if cleanup
-is interrupted. It has no scheduled work, application requests or retries. The
-document host owns the only scanner refresh, caller races and production
-extraction. Each PDF job may restore one same-day image archive. Only the
-document host can save one archive after a successful proof, with the
+concurrently. Reviewed distributed changes can omit either or both PDF jobs. The
+deadline host builds or restores the daily PDF probe and copies the exact image
+locally to a second rootless daemon for the caller timeout. The original daemon
+checks the orphan independently. Each runs one probe at a time. The extra
+service starts once, has a 30-second startup deadline, stops after the proof and
+has a 420-second lifetime limit if cleanup is interrupted. It has no scheduled
+work, application requests or retries. The document host owns the only scanner
+refresh, caller races and production extraction. Each PDF job may restore one
+same-day image archive. Only the document host can save one archive after a
+successful proof, with the
 [storage limit](github-storage-budget.md#daily-pdf-images) enforced before
 export. The three live scans cover a clean capture, an expansion limit and an
 embedded signature. No daemon runs more than one admitted container. Each group
@@ -68,18 +69,20 @@ runs once per attempt. Each PDF group has a 300-second native budget, six-minute
 execution step and eight-minute job deadline including setup. The other groups
 retain 16-minute execution steps and 32-minute job deadlines. Both PDF hosts and
 the six other hosts that launch Chromium start their existing apt index refresh
-once as a transient systemd service. On the six non-PDF hosts the service also
-runs the single dependency install after a successful refresh. PDF hosts install
-after rechecking the Docker version. The service limit remains 120 seconds. The
-dependency step waits for that exact operation and checks its result without
-polling or retrying. No package refresh runs outside verification. The receipts
-enforce the original 900-second combined execution span, 300-second browser
-limit and individual command limits. Each host samples its own process tree
-every five seconds for at most 1,800 seconds. No new schedule, credential, paid
-runner or cache is needed. Diagnostics share the
-[existing aggregate storage budget](github-storage-budget.md). Verify all twelve
-group jobs and the complete gate's per-command summary on the exact Actions run
-and attempt. Failure of any group or receipt prevents deployment.
+once as a transient systemd service. The same service installs the selected
+packages only after a successful refresh. Both PDF hosts check the engine
+version and installed extras against the original selection before starting
+Docker. The service limit remains 120 seconds. The dependency step waits for
+that exact operation and checks its result without polling or retrying. No
+package refresh runs outside verification. The receipts enforce the original
+900-second combined execution span, 300-second browser limit and individual
+command limits. Each host samples its own process tree every five seconds for at
+most 1,800 seconds. No new schedule, credential, paid runner or cache is needed.
+Diagnostics share the
+[existing aggregate storage budget](github-storage-budget.md). Verify all
+selected group jobs, the exact skipped set and the gate's per-command summary on
+the exact Actions run and attempt. Failure of any group or receipt prevents
+deployment.
 
 ## Preview release storage
 

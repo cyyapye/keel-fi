@@ -1,3 +1,4 @@
+import { parsePlanningTarget } from "../e2e/ui-catalogue/planning-target";
 import {
   discoveryGroups,
   searchJourneys,
@@ -34,6 +35,17 @@ import { readFileSync } from "node:fs";
 import { journeyStepStatus } from "../e2e/ui-catalogue/journey-status";
 import { valuationDestinations } from "../e2e/ui-catalogue/valuation-scenarios";
 describe("catalogue journey reference contract", () => {
+  it("distinguishes an omitted runway target from zero and unsafe months", () => {
+    for (const text of ["", "  "]) expect(parsePlanningTarget(text)).toBeNull();
+    for (const text of ["-1", "1.5", "1e2", "9007199254740992", "Infinity"]) {
+      expect(parsePlanningTarget(text), text).toBeUndefined();
+    }
+    expect(parsePlanningTarget("0")).toBe(0);
+    expect(parsePlanningTarget(" 15 ")).toBe(15);
+    expect(parsePlanningTarget("9007199254740991")).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+  });
   it("keeps stable connected steps and real component references", () => {
     expect(validateJourney).not.toThrow();
     const valuationIds = valuationDestinations.map((v) => v.id);
