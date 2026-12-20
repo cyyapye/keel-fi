@@ -130,8 +130,16 @@ function compilerContexts(cwd) {
 // The root group also owns every newly discovered workspace by default.
 function groupFor(directory) {
   if (["apps/web", "packages/ui"].includes(directory)) return "react";
-  if (["apps/api", "packages/database", "e2e/ui-catalogue"].includes(directory))
-    return "data";
+  if (["apps/api", "packages/database"].includes(directory)) return "data";
+  if (
+    [
+      "e2e/ui-catalogue",
+      "packages/connectors",
+      "packages/evidence",
+      "packages/domain",
+    ].includes(directory)
+  )
+    return "contracts";
   return "root";
 }
 
@@ -255,6 +263,7 @@ async function lintProjects(cwd, expected, group) {
   const seenFiles = new Set();
   for (const partition of partitions) {
     if (group && groupFor(partition.directory) !== group) continue;
+    const start = performance.now();
     const eslint = new ESLint({
       cwd,
       ignorePatterns: partition.ignorePatterns,
@@ -295,6 +304,17 @@ async function lintProjects(cwd, expected, group) {
       // checkout for its entire lifetime. Keep the project service warm
       // across its partitions. Local callers still release each program.
       if (!group) parser.clearCaches();
+      else if (
+        process.env.GITHUB_ACTIONS === "true" &&
+        process.env.GROUP === "quality"
+      )
+        console.error(
+          JSON.stringify({
+            compilerGroup: group,
+            project: partition.directory,
+            elapsedMs: Math.round(performance.now() - start),
+          }),
+        );
     }
   }
   return { results, seen, diagnosticOutput, typeDiagnostics };

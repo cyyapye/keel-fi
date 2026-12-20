@@ -225,28 +225,56 @@ jobs:
         run: |
           test "$(git rev-parse --is-shallow-repository)" = false
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
-          HOME: ${{ runner.temp }}
-      - name: Schedule independent runners for complete verification
-        id: partition
+      - name: Prepare the verified base route during secret scanning
+        id: route
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v27
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v28
         run: |
           set -euo pipefail
-          if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
-             git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- \
-               scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py scripts/ci-owners.json scripts/browser-test-files.json scripts/pilot_native.py; then
-            python3 -I scripts/ci-impact.py partition
-          else
-            echo 'parallel=true' >> "$GITHUB_OUTPUT"
-          fi
+          dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")
+          echo "root=$dir" >> "$GITHUB_OUTPUT"
+          mkfifo "$dir/ready"
+          (
+            files=(scripts/{ci-impact.py,ci-draft-plan.py,ci-verification.py,ci-owners.json,browser-test-files.json,pilot_native.py})
+            unchanged() {
+              [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] || return 1
+              git --no-replace-objects diff --quiet --no-ext-diff --no-textconv "$BASE_SHA" HEAD -- "${files[@]}" || return 1
+              for file in "${files[@]}"; do
+                [[ -f "$file" && ! -L "$file" ]] || return 1
+                actual=$(git hash-object --no-filters "$file") || return 1
+                expected=$(git --no-replace-objects rev-parse "$BASE_SHA:$file") || return 1
+                [[ "$actual" == "$expected" ]] || return 1
+              done
+            }
+            if unchanged; then
+              GITHUB_OUTPUT="$dir/plan" timeout 50 python3 -I scripts/ci-impact.py partition || {
+                echo failed > "$dir/ready"
+                exit 1
+              }
+            else
+              echo 'parallel=true' > "$dir/plan"
+            fi
+            echo ok > "$dir/ready"
+          ) </dev/null > "$dir/log" 2>&1 &
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+          HOME: ${{ runner.temp }}
+      - name: Publish the route only after the secret scan passes
+        id: partition
+        env:
+          ROUTE: ${{ steps.route.outputs.root }}
+        run: |
+          set -euo pipefail
+          test "$(timeout 60 cat "$ROUTE/ready")" = ok
+          grep -Eq '^parallel=(true|false)$' "$ROUTE/plan"
+          cat "$ROUTE/plan" >> "$GITHUB_OUTPUT"
+          cat "$ROUTE/log"
       - name: Select checks for an eligible draft
         id: draft
         continue-on-error: true

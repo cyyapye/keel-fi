@@ -3,15 +3,8 @@
   "flows": [
     {
       "id": "source-quality",
-      "description": "Reject non-synthetic repository inputs, formatting errors, lint violations and invalid types.",
-      "argv": [
-        "make",
-        "-j2",
-        "data-scan",
-        "format-check",
-        "lint-typecheck",
-        "d1-migration-check"
-      ],
+      "description": "Run the assigned source checks: lint-typecheck.",
+      "argv": ["make", "-j2", "lint-typecheck"],
       "timeout_seconds": 600,
       "sources": [
         ".tugling/pilot-verification.json",

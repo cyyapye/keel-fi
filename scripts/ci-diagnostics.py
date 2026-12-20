@@ -15,6 +15,12 @@ import zlib
 
 GROUPS = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["GROUP_NAMES"]
 MIB = 1024 * 1024
+# Preserve the existing success upload fanout. Additional groups report
+# success to the job log. Every group retains bounded failure diagnostics.
+SUCCESS_UPLOADS = frozenset({
+    "units", "checks", "upgrades", "costs", "browsers", "positions", "development",
+    "sources", "mocked", "quality", "pdf", "deadlines",
+})
 LIMITS = {"success": MIB, "failure": 12 * MIB, "cancelled": 12 * MIB}
 REPORTS = (
     "pilot-required.json", "pilot-probe-required.json", "pilot-probe-summary.json",
@@ -265,7 +271,10 @@ def diagnostic_limit(status, group):
         raise ValueError("unknown diagnostic group")
     # Reserve one extra 64 KiB outer ZIP per additional job, including
     # mixed outcomes. Successful groups may log omissions for large reports.
-    return (LIMITS[status] - (len(GROUPS) - 1) * 65536) // len(GROUPS)
+    owners = SUCCESS_UPLOADS if status == "success" else GROUPS
+    if group not in owners:
+        return 0
+    return (LIMITS[status] - (len(owners) - 1) * 65536) // len(owners)
 
 
 def prepare(root, status, group=None):
@@ -362,6 +371,11 @@ if __name__ == "__main__":
     parser.add_argument("--status", choices=LIMITS, required=True)
     parser.add_argument("--group", choices=GROUPS)
     args = parser.parse_args()
+    if not diagnostic_limit(args.status, args.group):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("log_only=true", file=output)
+        print(json.dumps({"summary": diagnostic_summary(args.root)}, allow_nan=False))
+        raise SystemExit(0)
     output = prepare(args.root, args.status, args.group)
     print(json.dumps({"path": str(output), "bytes": output.stat().st_size,
                       "summary": diagnostic_summary(args.root)}, allow_nan=False))

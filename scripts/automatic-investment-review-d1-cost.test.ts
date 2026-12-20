@@ -6,12 +6,15 @@ import {
   resolveInvestmentReviews,
 } from "../apps/web/src/api";
 import type { Env } from "../apps/api/src/types";
+import { costSuiteSeed } from "./test-support/cost-suite-seed";
 import { measureD1 } from "./test-support/d1-cost";
 import { D1AutomaticInvestmentReviewRepository } from "../packages/database/src/automatic-investment-review";
 import { createAutomaticInvestmentCostDatabase } from "./test-support/automatic-investment-cost-database";
 
+const seed = costSuiteSeed();
+
 it("bounds exact Wefunder entity links with current-name history and unrelated households", async () => {
-  const fixture = await createAutomaticInvestmentCostDatabase();
+  const fixture = await createAutomaticInvestmentCostDatabase(seed());
   try {
     const identity = await fixture.database
       .prepare(
@@ -145,7 +148,7 @@ it("bounds exact Wefunder entity links with current-name history and unrelated h
 }, 120_000);
 
 it("bounds automatic review, unchanged page visits, history and an outage through the real client, proxy, auth and D1", async () => {
-  const fixture = await createAutomaticInvestmentCostDatabase();
+  const fixture = await createAutomaticInvestmentCostDatabase(seed());
   try {
     const ids = await fixture.seed({ count: 120 });
     const measured = measureD1(fixture.database);
@@ -383,7 +386,7 @@ it("bounds automatic review, unchanged page visits, history and an outage throug
 }, 90_000);
 
 it("keeps normal source acceptance plus automatic review within the existing capture write budget", async () => {
-  const fixture = await createAutomaticInvestmentCostDatabase();
+  const fixture = await createAutomaticInvestmentCostDatabase(seed());
   try {
     // The capture boundary admits at most 24 documents per provider run.
     // Every setup, capture and review write remains measured inside workerd.

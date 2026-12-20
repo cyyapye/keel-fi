@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "flows": [
+    {
+      "id": "migration-and-seed",
+      "description": "Replay all migrations and verify canonical synthetic scenario invariants in owned local D1.",
+      "argv": [
+        "python3",
+        "-I",
+        "scripts/pilot_native.py",
+        "migration-seed",
+        "--shard",
+        "replay"
+      ],
+      "timeout_seconds": 300,
+      "sources": [
+        ".tugling/pilot-verification.json",
+        "scripts/ci-parallel.py",
+        "scripts/ci-shards.py",
+        "scripts/pilot_native.py",
+        "scripts/ci-browser-seed.ts"
+      ],
+      "runtime": {
+        "owner": "native-command",
+        "launch": "The native seed runner resets the default synthetic scenario and replays every migration. After the base synthetic seed closes, it exports an isolated browser copy before applying default-only additions and checking all canonical invariants. It then verifies the browser binding/readback and seals all source inputs and persisted bytes.",
+        "health": "Scenario readback assertions check migrations, seeds and relationships.",
+        "cleanup": "Wrangler exits; disposable synthetic state remains under ignored .keel-local."
+      },
+      "depends_on": []
+    }
+  ],
+  "requirements": [
+    {
+      "id": "replay",
+      "description": "Run every assigned native flow for the complete gate.",
+      "sources": [".tugling/pilot-verification.json"],
+      "flows": ["migration-and-seed"]
+    }
+  ],
+  "execution": {
+    "max_parallel": 3
+  }
+}

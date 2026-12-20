@@ -19,15 +19,15 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v27"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v28"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {
-    "api": {"pdf", "deadlines", "upgrades"},
-    "application": {"pdf", "deadlines"},
-    "documents": {"deadlines"},
-    "documents-only": {"deadlines", "upgrades"},
-    "watchdog": {"pdf"},
+    "api": {"pdf", "deadlines", "upgrades", "replay"},
+    "application": {"pdf", "deadlines", "replay"},
+    "documents": {"deadlines", "replay"},
+    "documents-only": {"deadlines", "upgrades", "replay"},
+    "watchdog": {"pdf", "replay"},
 }
 NO_DEPLOY = {"docs", "tests", "browser-tests"}
 OWNERS = json.loads((SCRIPTS / "ci-owners.json").read_bytes())
@@ -41,18 +41,18 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # The populated fixture digest covers the entire test-support tree, including
 # non-SQL files. Do not move those inputs into the upgrade-independent set.
 UPGRADE_INDEPENDENT = API | {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")}
-UPGRADE_PARTITION = "3bfbfcb1d1a82541419b6edae85d46ca478c71514a410c43927105047c9c63ba"
-PDF_PARTITION = "1556a53b9ffc2a1647793401110dfbb1a8fc2d75b4821d6367277689a71bd1ac"
+UPGRADE_PARTITION = "abbff108acdfbf45967b8e2a208162318724e92414fc6d5c33264ca9d878930a"
+PDF_PARTITION = "d0913c1d758e99b84693c9181331d46850da63267532ac88a5e33742bfb962d9"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "3d13d7fb3e77bec713ef45f6f8c6729f446ff471dd83d0c6b7ab38724284a437"
-SERVER_PARTITION = "eaa74d46db613aba2feaed247951db131e48b8dc5a69a12698bbcafcc71263fe"
+APP_PARTITION = "024ba8d81775d90e7bdd12bea78bacc72d31b4eaade98f4f123dec800adf7561"
+SERVER_PARTITION = "7132cc878288e97ca6a29979c727fb691c8c33e1f9f4f4c3409e26319802d7c5"
 FEATURE_PARTITIONS = [
-    "1c27cd79bfc9bc347104cda7cf8c6da4c9c5aad90091c1d3959cda495d8bf160",
-    "e5096e83f2495caee42cb5497e69aa88581b772808abdba39fc1b33b0cd23866",
-    "2dffde89747820e4bb91272047287a1e216469e85e454e5ddc6a19ff973754e4",
+    "317be788ea9efc30642c591968548a1e266d6f40daddfd2b22d10c69648c7626",
+    "a2685b0d67d4fcb90ea65ac79cd93ac91c7286d4e3fcfaaca7daef449b284a8b",
+    "b86a60084ccad0f46fcf02730b02f17586ab56acc82c15827740a957e13a5720",
 ]
 MAX_SCOPED_BASES = 4
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
@@ -82,7 +82,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "3de66dd33c44de97b56877c3ec0c0a6331657755d2e2948ad2b853ac36aded75"
+PARTITION = "2f6449fcad88b3768761e1687177fae3eb5f6d195e3a077c9903854290a89bae"
 
 
 def require(condition, reason):
@@ -97,7 +97,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "09486c029f226ff52499e85a309b88c4c179fd88dae62da38b4536a163efd92c"
+SEED_INPUT = "93d19ef46ac636107084a368f7a3239ddfd9d94f84fb8c46995e77bef18aeefb"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -160,7 +160,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "b69110f58f504b33a405fcd14b87d63949e73422ae3b211533f9944ee6930c46"
+CATALOGUE_PARTITION = "81f9bda0b22c3ef5cf660ca27a56a68a8edaf246a9d3ae35b4c2e368c7635121"
 
 
 def catalogue_partition(revision):
@@ -400,7 +400,7 @@ def verified_base(base, *, require_cli=False):
             if require_cli:
                 # A single-host fallback cannot certify the reference used by
                 # the distributed gate. Require the actual full CLI owner.
-                replay = by_name["Exact merged commit / Tooling and canonical migration replay"]
+                replay = by_name["Exact merged commit / Canonical migration replay"]
                 require(replay["conclusion"] == "success" and any(
                     s["name"] == "Execute the pinned native group" and s["conclusion"] == "success"
                     for s in replay["steps"]), "no successful CLI replay in the anchor")

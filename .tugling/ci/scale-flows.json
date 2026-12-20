@@ -3,14 +3,14 @@
   "flows": [
     {
       "id": "native-unit-and-cost",
-      "description": "Run and account for the checks partition of native-unit-and-cost.",
+      "description": "Run and account for the scale partition of native-unit-and-cost.",
       "argv": [
         "python3",
         "-I",
         "scripts/pilot_native.py",
         "vitest",
         "--shard",
-        "checks"
+        "scale"
       ],
       "timeout_seconds": 1500,
       "sources": [
@@ -25,35 +25,14 @@
         "cleanup": "Native teardown disposes workerd and synthetic fixture files. The disposable hosted VM owns unit bytecode until job disposal; local runs disable the cache. The helper rejects lingering owned descendants before accepting a receipt."
       },
       "depends_on": []
-    },
-    {
-      "id": "build-and-entry-budget",
-      "description": "Build every non-web workspace, including the API deployment dry run.",
-      "argv": [
-        "pnpm",
-        "-r",
-        "--filter",
-        "!keel",
-        "--filter",
-        "!@keel/web",
-        "build"
-      ],
-      "timeout_seconds": 300,
-      "sources": [
-        ".tugling/pilot-verification.json",
-        "scripts/ci-parallel.py",
-        "scripts/ci-shards.py"
-      ],
-      "runtime": null,
-      "depends_on": []
     }
   ],
   "requirements": [
     {
-      "id": "checks-scoped",
-      "description": "Build and verify tooling against an anchored migration reference.",
+      "id": "scale",
+      "description": "Run every assigned native flow for the complete gate.",
       "sources": [".tugling/pilot-verification.json"],
-      "flows": ["native-unit-and-cost", "build-and-entry-budget"]
+      "flows": ["native-unit-and-cost"]
     }
   ],
   "execution": {

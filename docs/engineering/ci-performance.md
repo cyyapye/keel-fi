@@ -41,14 +41,14 @@ path as `make verify`. Its log includes elapsed time and CPU seconds consumed by
 child processes (user plus system). Separate daemons and VM work can fall
 outside that CPU measure. Keep local and hosted measures separate.
 
-The catalogue blocks API traffic and can use two workers on dedicated project
-hosts. Stateful browsers keep one writer per profile. Screenshot checks wait for
-fonts, scrolling and target geometry to settle. Synthetic Chrome restarts
-discard the old debugger endpoint and attach to the new browser's socket.
-Populated migration proofs use up to two independent D1 instances at once. Each
-case starts with its own copy of an empty schema and loads its own OLD data.
-Complete the smaller history before testing growth on the larger one. The
-historical regression can run both sizes concurrently. The independent
+The catalogue blocks API traffic and can use four workers across both projects
+on a dedicated host. Stateful browsers keep one writer per profile. Screenshot
+checks wait for fonts, scrolling and target geometry to settle. Synthetic Chrome
+restarts discard the old debugger endpoint and attach to the new browser's
+socket. Populated migration proofs use up to two independent D1 instances at
+once. Each case starts with its own copy of an empty schema and loads its own
+OLD data. Complete the smaller history before testing growth on the larger one.
+The historical regression can run both sizes concurrently. The independent
 applied-schema baseline runs at 24 captures. Within one history, expected tables
 identical to those from frontier 0092 share immutable data and prepared insert
 text. The key covers the full serialized table. Reject unresolved references,

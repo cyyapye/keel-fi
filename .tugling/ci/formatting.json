@@ -12,7 +12,7 @@
     "canonical_verify": ["make", "pilot-verify"],
     "ci_workflow": ".github/workflows/ci.yml",
     "dogfood_case": ".tugling/dogfood.json",
-    "verification": ".tugling/ci/checks-scoped-flows.json",
+    "verification": ".tugling/ci/formatting-flows.json",
     "receipt_retention": {
       "max_age_seconds": 604800,
       "max_files": 64,

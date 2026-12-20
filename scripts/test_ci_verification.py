@@ -204,6 +204,19 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 with self.assertRaises(subprocess.CalledProcessError):
                     setup.bootstrap_dependencies()
 
+        # Unverified code must never be extracted or executed, even if the
+        # workspace install would have supplied its own working browser.
+        with patch.object(setup, "run") as install:
+            def corrupt(*args):
+                self.assertEqual(args[0], "curl")
+                Path(args[-1]).write_bytes(b"corrupt browser installer")
+            install.side_effect = corrupt
+            with self.assertRaisesRegex(ValueError, "integrity mismatch"):
+                setup.stage_browser(shell_only=True)
+            with patch.object(setup, "CORE_VERSION", "unreviewed"):
+                with self.assertRaisesRegex(ValueError, "lockfile"):
+                    setup.stage_browser(shell_only=False)
+
         # No successful build can mask browser provisioning failure or vice versa.
         for group in ("positions", "development"):
             for failure in ("packages", "build", "install", "install-deps", "docker", None):
@@ -592,12 +605,15 @@ class ImpactTests(unittest.TestCase):
                 decode(invalid, forwarded=True)
         check = parallel["verify_window"]
         self.assertEqual(check(groups, master), 60)
+        for name in parallel["SHARDS"]["SOURCE_GROUPS"]:
+            broken = json.loads(json.dumps(mapping))
+            source = next(f for f in broken["flows"] if f["id"] == "source-quality")
+            source["argv"].append("unassigned-check")
+            with self.assertRaisesRegex(ValueError, "source quality"):
+                parallel["projection"](config, broken, name)
         # A scoped tooling receipt can never establish a fresh CLI replay.
-        tooling = groups["checks"]
-        fast = dict(groups, checks=dict(
-            tooling, requested_flows=[i for i in tooling["requested_flows"] if i != "migration-and-seed"],
-            results=[r for r in tooling["results"] if r["id"] != "migration-and-seed"]))
-        self.assertEqual(check(fast, master, scoped=True), 60)
+        fast = {k: v for k, v in groups.items() if k != "replay"}
+        self.assertEqual(check(fast, master, omitted={"replay"}, scoped=True), 60)
         with self.assertRaises(ValueError):
             check(fast, master)
         with self.assertRaises(ValueError):
@@ -665,8 +681,13 @@ class ImpactTests(unittest.TestCase):
             parallel["projection"](config, mapping, "browsers")
         diagnostics = runpy.run_path(str(Path(__file__).with_name("ci-diagnostics.py")))
         for status, limit in diagnostics["LIMITS"].items():
-            total = sum(diagnostics["diagnostic_limit"](status, g) for g in groups)
-            self.assertLessEqual(total + (len(groups) - 1) * 65536, limit)
+            limits = [diagnostics["diagnostic_limit"](status, g) for g in groups]
+            if status != "success":
+                self.assertTrue(all(n > 0 for n in limits))
+            else:
+                self.assertEqual({g for g in groups if diagnostics["diagnostic_limit"](status, g)},
+                                 diagnostics["SUCCESS_UPLOADS"])
+            self.assertLessEqual(sum(limits) + (sum(n > 0 for n in limits) - 1) * 65536, limit)
 
         native = runpy.run_path(str(ci.ROOT / "scripts/pilot_native.py"))
         plan = parallel["SHARDS"]
@@ -690,7 +711,7 @@ class ImpactTests(unittest.TestCase):
                 receipts["browsers"]["database"] = digest(root)
                 parallel["verify_databases"](receipts)
                 reference = digest(root)
-                scoped = {**receipts, plan["CLI_SEED"]: {}}
+                scoped = {key: value for key, value in receipts.items() if key != plan["CLI_SEED"]}
                 verify = parallel["verify_databases"]
                 verify(scoped, scoped=True, reference=reference)
                 # Agreement among the fast hosts cannot replace independent
@@ -772,7 +793,7 @@ class ImpactTests(unittest.TestCase):
                 self.assertEqual(impact.select({})[0], expected)
         for pin, status, profile in ((None, "success", "full"), ("a" * 64, "skipped", "full"),
                                      ("a" * 64, "success", "api")):
-            replay = dict(job, name="Exact merged commit / Tooling and canonical migration replay",
+            replay = dict(job, name="Exact merged commit / Canonical migration replay",
                           steps=[dict(name="Execute the pinned native group", conclusion=status)])
             jobs = [native, deploy, replay]
             with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}]),
@@ -903,6 +924,7 @@ class ImpactTests(unittest.TestCase):
                                  ("application", {"pdf", "deadlines"}),
                                  ("documents-only", {"deadlines", "upgrades"}),
                                  ("documents", {"deadlines"}), ("watchdog", {"pdf"})):
+            omitted.add("replay")
             self.assertEqual(impact.DISTRIBUTED[profile], omitted)
             jobs = {name: dict(result="skipped", outputs={}) if name in omitted else
                     dict(result="success", outputs={"receipt": ci.encode_receipt({"group": name})})
