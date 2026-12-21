@@ -69,22 +69,26 @@ def summarize(run, listing):
                 jobs=sorted(active, key=lambda j: -j["seconds"]))
 
 
-def measure(run_id):
+def measure(run_id, attempt=None):
     def api(suffix):
         return json.loads(subprocess.check_output(
             ["gh", "api", f"repos/{REPO}/actions/runs/{run_id}{suffix}"], timeout=20,
             stdin=subprocess.DEVNULL))
-    run = api("")
-    if run["id"] != run_id or run["run_attempt"] < 1:
-        raise ValueError("wrong run")
+    if attempt is not None and (type(attempt) is not int or attempt < 1):
+        raise ValueError("expected a positive attempt number")
+    run = api("" if attempt is None else f"/attempts/{attempt}")
+    if (run["id"] != run_id or run["run_attempt"] < 1
+            or (attempt is not None and run["run_attempt"] != attempt)):
+        raise ValueError("wrong run or attempt")
     return summarize(run, api(f'/attempts/{run["run_attempt"]}/jobs?per_page=100'))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=int, nargs="+", help="numeric workflow run ID")
+    parser.add_argument("--attempt", type=int, help="attempt number for each run (default: latest)")
     args = parser.parse_args()
     try:
-        print(json.dumps([measure(run) for run in args.run], indent=2))
+        print(json.dumps([measure(run, args.attempt) for run in args.run], indent=2))
     except (OSError, KeyError, TypeError, ValueError, AttributeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Missing or invalid Actions timing data. {error}\n")

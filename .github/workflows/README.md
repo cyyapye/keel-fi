@@ -183,12 +183,17 @@ when capacity admits the concurrent fixtures. Otherwise they select disk before
 opening D1. An execution or integrity failure cannot trigger a storage retry.
 
 Five jobs share the unit inventory, including a single owner for Python and
-strict preflight. After the strict single-worker cases finish, two Python
-processes run the native accounting probes and the remaining suites
-independently. Both must finish cleanly and their combined results must match
-the full registry before workspace units can start. Isolated compiler fixtures
-run on the provider and investment scale host, away from Wrangler, the real
-project compilers and the sequential Python checks. The tooling host discovers
+strict preflight. After the strict single-worker cases finish, four Python
+processes share the existing suite lease. The Vitest and Playwright omission
+probes run in private projects apart from live Chromium and cancellation checks.
+Sandbox ownership and the remaining policy checks have separate processes. All
+must exit cleanly and their combined results must match the full registry before
+workspace units can start.
+
+Isolated compiler fixtures run on the provider and investment scale host, away
+from Wrangler, the real project compilers and Python checks.
+
+To catch missing tests before accepting a receipt, the tooling host discovers
 new unit files and checks the unfiltered Playwright project list against the
 full registry. Seven hosts own nine browser lanes. Four API-isolated workers
 share the catalogue across desktop and mobile. Each stateful lane keeps one
@@ -249,7 +254,8 @@ time. A missing or failed job, another revision or attempt, a combined browser
 span over 300 seconds or a native span over 900 seconds blocks release. The
 standalone pilot retains all single-VM barriers and complete inventory checks.
 
-Use `python3 -I scripts/ci-run-timing.py RUN_ID` for a completed attempt. It
+Use `python3 -I scripts/ci-run-timing.py RUN_ID` for the latest attempt once it
+finishes. Add `--attempt 3` to measure the third attempt even after a rerun. It
 sums each assigned job once and separates each native job's setup, verification
 and cleanup at the execution step boundaries. The full PR targets are under 60
 seconds elapsed and under 1,000 runner-seconds. They are advisory. The earlier

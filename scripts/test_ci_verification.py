@@ -573,7 +573,8 @@ class ImpactTests(unittest.TestCase):
             self.assertGreater(impact.execute(plan), 0)
 
     def test_timing_counts_parallel_jobs_once_and_rejects_incomplete_attempts(self):
-        report = runpy.run_path(str(Path(__file__).with_name("ci-run-timing.py")))["summarize"]
+        timing = runpy.run_path(str(Path(__file__).with_name("ci-run-timing.py")))
+        report = timing["summarize"]
         run = dict(id=3, run_attempt=2, head_sha="1" * 40, status="completed", conclusion="failure",
                    run_started_at="2026-01-01T00:00:00Z", updated_at="2026-01-01T00:01:10Z")
         job = dict(run_id=3, run_attempt=2, head_sha=run["head_sha"], status="completed", conclusion="success",
@@ -584,6 +585,17 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual((result["elapsed_seconds"], result["runner_seconds"], result["rounded_job_minutes"]),
                          (70, 122, 4))
         self.assertIsNone(result["below_full_pr_targets"])
+        # A later rerun must not replace either side of a historical measurement.
+        for attempt, path in [(None, "/runs/3"), (2, "/runs/3/attempts/2")]:
+            replies = [json.dumps(run), json.dumps(dict(total_count=3, jobs=jobs))]
+            with patch.object(subprocess, "check_output", side_effect=replies) as api:
+                self.assertEqual(timing["measure"](3, attempt), result)
+                self.assertTrue(api.call_args_list[0].args[0][-1].endswith(path))
+                self.assertTrue(api.call_args_list[1].args[0][-1].endswith("/runs/3/attempts/2/jobs?per_page=100"))
+        with patch.object(subprocess, "check_output", return_value=json.dumps(run)):
+            for wrong in (0, 1):
+                with self.assertRaises(ValueError):
+                    timing["measure"](3, wrong)
         step = dict(name="Execute the pinned native group", conclusion="success",
                     started_at="2026-01-01T00:00:15Z", completed_at="2026-01-01T00:01:00Z")
         full = dict(run, event="pull_request", conclusion="success")

@@ -31,9 +31,15 @@ ARTIFACTS = ROOT / ".tugling/local/pilot"
 SHARED_MEMORY = Path("/dev/shm")
 PYTHON_GROUPS = (
     ("test_tugling_pilot",),
-    ("test_agent_context", "test_linux_test_run", "test_pdf_sandbox_owner", "test_ci_diagnostics",
-     "test_ci_verification", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test"),
+    ("test_agent_context", "test_linux_test_run", "test_ci_diagnostics", "test_ci_verification"),
+    ("test_pdf_sandbox_owner", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test"),
 )
+# These runner fault probes use private temporary projects and reports.
+# Leave cancellation and live Chromium ownership in the other process.
+PILOT_FAULT_PROBES = frozenset({
+    "test_native_vitest_removed_skipped_and_filtered_cases_fail_accounting",
+    "test_native_playwright_removed_skipped_and_filtered_cases_fail_accounting",
+})
 BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry", "catalogue", "sessions")
 BROWSER_MAX_ACTIVE_WORKERS = 4
 BROWSER_RUNTIME = ROOT / ".keel-local/e2e-lanes"
@@ -1252,8 +1258,21 @@ def export_ui_report(runner, report):
         json.dump(report, output)
 
 
-def python_observations(modules):
-    suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(load_module(name)) for name in modules)
+def python_observations(modules, part="all"):
+    # Both halves discover the real module. New cases default to the main
+    # group, and the parent still verifies the entire registry exactly once.
+    if part not in ("all", "faults", "main") or (part != "all" and tuple(modules) != ("test_tugling_pilot",)):
+        raise ValueError("unexpected Python test partition")
+
+    class Loader(unittest.TestLoader):
+        def getTestCaseNames(self, testCaseClass):
+            names = super().getTestCaseNames(testCaseClass)
+            if part == "all":
+                return names
+            return [name for name in names if (name in PILOT_FAULT_PROBES) == (part == "faults")]
+
+    loader = Loader()
+    suite = unittest.TestSuite(loader.loadTestsFromModule(load_module(name)) for name in modules)
     result = unittest.TextTestRunner(verbosity=2, resultclass=AccountedResult).run(suite)
     # A module or class teardown can fail even when every case passed.
     if not result.wasSuccessful():
@@ -1261,7 +1280,7 @@ def python_observations(modules):
     return [(name, state, result.durations_ms.get(name)) for name, state in result.observed]
 
 
-def run_python_group(modules):
+def run_python_group(modules, part):
     # The spawn pool's resource tracker can outlive its parent. Use a direct,
     # waited child in the existing process group so cancellation and immediate
     # teardown checks still cover it. Keep reports separate from test output.
@@ -1270,19 +1289,22 @@ import json, os, runpy, sys
 observe = runpy.run_path(sys.argv[1])["python_observations"]
 with os.fdopen(int(sys.argv[2]), "w") as report:
     os.set_inheritable(report.fileno(), False)
-    json.dump(observe(sys.argv[3:]), report)
+    json.dump(observe(sys.argv[4:], sys.argv[3]), report)
 """
     with tempfile.TemporaryFile() as report:
         fd = report.fileno()
-        subprocess.run([sys.executable, "-I", "-c", worker, str(Path(__file__).resolve()), str(fd), *modules],
+        subprocess.run([sys.executable, "-I", "-c", worker, str(Path(__file__).resolve()), str(fd), part, *modules],
                        cwd=ROOT, check=True, pass_fds=(fd,))
         report.seek(0)
         return json.load(report)
 
 
 def collect_python_observations(groups):
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        return [case for batch in pool.map(run_python_group, groups) for case in batch]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = [pool.submit(run_python_group, modules, part)
+                for modules in groups
+                for part in (("main", "faults") if modules == ("test_tugling_pilot",) else ("all",))]
+        return [case for job in jobs for case in job.result()]
 
 
 def run_suite(runner, *, record_timings=False, shard=None):
@@ -1296,7 +1318,7 @@ def run_suite(runner, *, record_timings=False, shard=None):
     if runner == "python":
         # Browser cancellation and native CLI probes dominate the pilot suite.
         # Keep its environment, signals and patched globals in a fresh process.
-        # Both groups run under the same lease, after the strict CPU checks.
+        # All groups run under the same lease, after the strict CPU checks.
         observations = collect_python_observations(PYTHON_GROUPS)
         compare_cases(runner, [(name, state) for name, state, _ in observations], inventory)
         if record_timings:
