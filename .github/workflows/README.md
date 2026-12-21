@@ -282,11 +282,17 @@ fresh complete attempt, since receipts cannot cross attempts. The document host
 runs Compose and stages the reader, probe and scanner in a private candidate
 directory. Chromium must download the exact 512-stream agreement, prove a clean
 scan tied to its digest and read the expected issuer and page before promoting
-that directory. After that clean proof, a second network-isolated rootless
-engine imports the exact scanner image by ID for the compressed signature in
-stream 512. The original engine proves the expansion limit. Each engine must
-attest its own container limits and cleanup. Both verdicts are required. The
-plain reader, caller death, contention and kernel probes remain mandatory.
+that directory. A Linux child subreaper owns just this capture. After Node
+succeeds it waits up to two seconds for any adopted helpers to exit, inside the
+same 60-second deadline. It keeps the original process group for cancellation
+and the verifier's independent cleanup check. A failed capture or a surviving
+helper blocks the remaining proof.
+
+After that clean proof, a second network-isolated rootless engine imports the
+exact scanner image by ID for the compressed signature in stream 512. The
+original engine proves the expansion limit. Each engine must attest its own
+container limits and cleanup. Both verdicts are required. The plain reader,
+caller death, contention and kernel probes remain mandatory.
 
 Both PDF hosts can load the exact same-day image archive under the
 [cache budget](../../docs/engineering/github-storage-budget.md#daily-pdf-images).
@@ -501,7 +507,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v32` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v33` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

@@ -9,6 +9,7 @@ import socket
 import sqlite3
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import textwrap
 import threading
@@ -34,6 +35,47 @@ images_spec.loader.exec_module(images)
 
 
 class DisposableSetupTests(unittest.TestCase):
+    def test_capture_waits_for_its_own_descendants_without_masking_errors(self):
+        script = Path(__file__).with_name("ci-pdf-capture.py")
+        capture = runpy.run_path(str(script))
+        # The wrapper may run only the existing fixed command. Even failure to
+        # install the subreaper must abort before starting a capture.
+        with (patch.object(sys, "platform", "linux"), patch.object(os, "getpgrp", return_value=os.getpid()),
+              patch.object(capture["ctypes"], "CDLL") as library, patch.object(subprocess, "run") as run,
+              patch("builtins.print"),
+              patch.object(capture["signal"], "signal"), patch.object(capture["signal"], "alarm") as alarm,
+              patch.object(os, "waitpid", side_effect=[(11, 0), (12, 0), ChildProcessError()]) as wait):
+            library.return_value.prctl.return_value = -1
+            with self.assertRaises(OSError):
+                capture["capture"]()
+            run.assert_not_called()
+            library.return_value.prctl.return_value = 0
+            capture["capture"]()
+            run.assert_called_once_with(("node", "--import", "tsx", "scripts/provider-document-runtime-verify.ts",
+                                         "--streams"), check=True)
+            self.assertEqual([call.args for call in wait.call_args_list], [(-1, 0)] * 3)
+            self.assertEqual([call.args for call in alarm.call_args_list], [(2,), (0,)])
+            wait.side_effect = TimeoutError("still alive")
+            with self.assertRaises(TimeoutError):
+                capture["capture"]()
+            alarm.assert_called_with(0)
+            run.side_effect = subprocess.CalledProcessError(7, "capture")
+            with self.assertRaises(subprocess.CalledProcessError):
+                capture["capture"]()
+        if sys.platform == "linux":
+            # Use a separate process so the test runner never adopts children.
+            # The synthetic parent exits without waiting for its child.
+            wrapper = textwrap.dedent("""
+                import runpy, sys
+                capture = runpy.run_path(sys.argv[1])["capture"]
+                capture.__globals__["CAPTURE"] = (sys.executable, "-I", "-c", sys.argv[2])
+                capture()
+            """)
+            fork = "import os, time\nif os.fork() == 0:\n    time.sleep(0.05)\nos._exit(0)"
+            result = subprocess.run([sys.executable, "-I", "-c", wrapper, str(script), fork],
+                                    start_new_session=True, text=True, capture_output=True, timeout=8, check=True)
+            self.assertIn("no remaining children (1 adopted)", result.stdout)
+
     def test_parallel_pdf_engines_require_both_owned_sockets(self):
         for failure in (None, "primary", "probe", "symlink", "wrong-owner", "existing"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:

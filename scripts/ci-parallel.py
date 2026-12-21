@@ -139,9 +139,13 @@ def projection(config, mapping, group):
         if name == "provider-document-runtime":
             require(flow["argv"] == ["make", "provider-document-runtime-verify"] and
                     local == ["pdf-sandbox-build"], "capture requires the staged sandbox")
-            data["argv"] = ["node", "--import", "tsx", "scripts/provider-document-runtime-verify.ts", "--streams"]
+            data["argv"] = ["python3", "-I", "scripts/ci-pdf-capture.py"]
             data["description"] = "Prove real Chromium capture, clean scan and exact extraction of the 512-stream PDF."
-            data["sources"].append("scripts/test-support/scanner-documents.ts")
+            data["sources"].extend(["scripts/ci-pdf-capture.py", "scripts/provider-document-runtime-verify.ts",
+                                    "scripts/test-support/scanner-documents.ts"])
+            data["runtime"] = dict(flow["runtime"], cleanup=(
+                "Wait for Node and any adopted descendants in the original process group. "
+                "The native verifier independently checks group cleanup before isolation."))
         if name == "pdf-isolation":
             require(flow["argv"] == ["make", "pdf-sandbox-verify"], "review the PDF proof command")
             if group == "pdf":

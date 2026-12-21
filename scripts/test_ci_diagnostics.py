@@ -126,7 +126,12 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(summary["native"], {"status": "available-unverified", "state": "FLOWS_FAIL",
             "active_seconds": 900.1, "budget_seconds": 900, "within_budget": False,
             "invalid_flow_rows": 1, "flows": [{"id": "unit", "started_offset_seconds": 4,
-                "duration_seconds": 50, "exit_code": -15, "failure_present": True}]})
+                "duration_seconds": 50, "exit_code": -15, "failure_present": True, "cleanup_incomplete": False}]})
+        evidence["results"][0].update(exit_code=0, failure="native-cleanup-incomplete")
+        self.write("pilot-required.json", json.dumps({"flow_verification": {"evidence": evidence}}).encode())
+        failed = diagnostics.diagnostic_summary(self.root)["native"]["flows"][0]
+        self.assertEqual(failed["exit_code"], 0)
+        self.assertTrue(failed["cleanup_incomplete"])
         self.assertNotIn("private-secret", json.dumps(summary))
         self.assertNotIn("foreign-secret", json.dumps(summary))
 
