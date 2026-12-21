@@ -16,6 +16,13 @@ If sensitive data enters Git history, stop work and follow
 [the incident response plan](docs/security/incident-response.md). Deleting it in
 a later commit is not sufficient.
 
+Before committing, run `node scripts/check-public-data.mjs --staged` at the
+repository root. This checks the staged contents even when the working copy has
+changed. Review screenshots for synthetic provenance separately. Keep browser
+sessions, database exports and populated configuration outside Git. Use `$HOME`
+in shared commands. Check author, committer and co-author addresses before
+pushing and use your GitHub noreply address to keep email private.
+
 ## Development workflow
 
 1. Create a focused branch.

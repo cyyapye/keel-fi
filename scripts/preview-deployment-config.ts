@@ -535,11 +535,12 @@ if (
   entrypoint !== undefined &&
   import.meta.url === pathToFileURL(resolve(entrypoint)).href
 ) {
-  if (process.argv[2] === "api-secrets") {
-    await writePreviewApiSecrets(process.env);
-    console.info("Generated private API deployment secrets file.");
-  } else {
-    await writePreviewDeploymentFiles(process.env);
-    console.info("Validated preview environment and generated private config.");
-  }
+  const generate =
+    process.argv[2] === "api-secrets"
+      ? writePreviewApiSecrets(process.env)
+      : writePreviewDeploymentFiles(process.env);
+  await generate.catch(() => {
+    console.error("Preview configuration failed. Private details withheld.");
+    process.exitCode = 1;
+  });
 }

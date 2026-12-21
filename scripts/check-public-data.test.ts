@@ -1,5 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
+  mkdirSync,
   mkdtempSync,
   rmSync,
   symlinkSync,
@@ -21,7 +23,7 @@ function withRepository(
     root: string;
     git: (...args: string[]) => void;
     write: (name: string, contents: string) => void;
-    scan: () => ReturnType<typeof spawnSync>;
+    scan: (...args: string[]) => ReturnType<typeof spawnSync>;
   }) => void,
 ) {
   const root = mkdtempSync(path.join(tmpdir(), "keel-public-data-"));
@@ -34,8 +36,8 @@ function withRepository(
       root,
       git,
       write: (name, contents) => writeFileSync(path.join(root, name), contents),
-      scan: () =>
-        spawnSync(process.execPath, [scannerPath], {
+      scan: (...args) =>
+        spawnSync(process.execPath, [scannerPath, ...args], {
           cwd: root,
           encoding: "utf8",
         }),
@@ -46,6 +48,60 @@ function withRepository(
 }
 
 describe("public-data safety scan", () => {
+  it("refuses forced private files and checks the staged bytes even after a clean rewrite", () => {
+    withRepository(({ root, git, write, scan }) => {
+      copyFileSync(".gitignore", path.join(root, ".gitignore"));
+      mkdirSync(path.join(root, "apps/api"), { recursive: true });
+      const privateFiles = [
+        "apps/api/.dev.vars.preview",
+        "apps/api/wrangler.preview.jsonc",
+        "apps/api/.env.local",
+        "backup.sql",
+        "state.sqlite",
+        "state.sqlite3-wal",
+        "state.db-shm",
+        "storageState.json",
+        "cookies.json",
+        "session.har",
+      ];
+      for (const file of privateFiles) {
+        write(file, "synthetic");
+        git("check-ignore", "--", file);
+      }
+      write("notes.md", syntheticSecret);
+      write(".env.example", "PLAID_SECRET=synthetic");
+      write("browser.json", '{"cookies":[],"origins":[]}');
+      write("unknown.bin", "binary\0synthetic");
+      write("renamed.txt", "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;");
+      git(
+        "add",
+        "-f",
+        "--",
+        ...privateFiles,
+        ".env.example",
+        "browser.json",
+        "notes.md",
+        "unknown.bin",
+        "renamed.txt",
+      );
+      write("notes.md", "Clean working copy");
+      const staged = scan("--staged");
+      expect(staged.status).toBe(1);
+      for (const file of [
+        ...privateFiles,
+        ".env.example",
+        "browser.json",
+        "notes.md",
+        "unknown.bin",
+        "renamed.txt",
+      ]) {
+        expect(staged.stderr).toContain(file + ":");
+      }
+      expect(staged.stderr).not.toContain(syntheticSecret);
+      expect(scan().stderr).not.toContain("notes.md:");
+    });
+  });
+
   it("excludes an unstaged deleted asset and scans remaining tracked and untracked files", () => {
     withRepository(({ root, git, write, scan }) => {
       write("deleted.png", "synthetic asset");

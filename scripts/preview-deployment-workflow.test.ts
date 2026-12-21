@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,6 +15,87 @@ import { parse } from "yaml";
 import { z } from "zod";
 
 describe("post-merge preview deployment workflow", () => {
+  it("keeps migration and deployment output private and stops on provider failure", async () => {
+    const workflow = await readFile(".github/workflows/post-merge.yml", "utf8");
+    const steps = z
+      .object({
+        jobs: z.object({
+          "deploy-preview": z.object({
+            steps: z.array(
+              z.object({
+                name: z.string().optional(),
+                run: z.string().optional(),
+              }),
+            ),
+          }),
+        }),
+      })
+      .parse(parse(workflow)).jobs["deploy-preview"].steps;
+    const directory = await mkdtemp(join(tmpdir(), "keel-private-deploy-"));
+    try {
+      const bin = join(directory, "node_modules/.bin");
+      await mkdir(bin, { recursive: true });
+      for (const program of ["node", "pnpm"]) {
+        await writeFile(join(bin, program), "#!/bin/sh\nexit 0\n", {
+          mode: 0o700,
+        });
+      }
+      await writeFile(
+        join(bin, "wrangler"),
+        [
+          "#!/bin/sh",
+          "echo synthetic-private-identifier",
+          "echo synthetic-private-identifier >&2",
+          'if [ "$1" = deploy ]; then echo synthetic-receipt > "$WRANGLER_OUTPUT_FILE_PATH"; fi',
+          'case "$*" in *"$FAIL_COMMAND"*) exit 7 ;; esac',
+        ].join("\n"),
+        { mode: 0o700 },
+      );
+      for (const [name, commands] of [
+        [
+          "Apply forward-only D1 migrations",
+          ["migrations apply", "migrations list"],
+        ],
+        ["Deploy private API Worker", ["deploy"]],
+        ["Build and deploy web Worker", ["deploy"]],
+      ] as const) {
+        const run = steps.find((step) => step.name === name)?.run;
+        expect(run).toBeDefined();
+        for (const failure of ["never", ...commands]) {
+          const receipt = join(directory, "private.jsonl");
+          const result = spawnSync("bash", ["-euc", run!], {
+            cwd: directory,
+            env: {
+              PATH: bin + ":/usr/bin:/bin",
+              GITHUB_SHA: "e".repeat(40),
+              RUNNER_TEMP: directory,
+              KEEL_PREVIEW_D1_NAME: "synthetic-database",
+              WRANGLER_OUTPUT_FILE_PATH: receipt,
+              FAIL_COMMAND: failure,
+            },
+            encoding: "utf8",
+            timeout: 5000,
+          });
+          expect(result.status, name).toBe(failure === "never" ? 0 : 1);
+          expect(result.stdout + result.stderr).not.toContain(
+            "synthetic-private-identifier",
+          );
+          if (failure === "never" && commands[0] === "deploy") {
+            expect(await readFile(receipt, "utf8")).toContain(
+              "synthetic-receipt",
+            );
+            await rm(receipt);
+          }
+        }
+      }
+      expect(workflow).not.toMatch(
+        /steps\.versions\.outputs|KEEL_(?:API|WEB)_VERSION_ID:/u,
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("withholds provider export output on success and failure without hiding failure", async () => {
     const workflow = await readFile(".github/workflows/post-merge.yml", "utf8");
     const exportScript = workflow.match(
