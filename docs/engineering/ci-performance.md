@@ -47,7 +47,8 @@ checks wait for fonts, scrolling and target geometry to settle. Synthetic Chrome
 restarts discard the old debugger endpoint and attach to the new browser's
 socket. Populated migration proofs use up to two independent D1 instances at
 once. Independent 12-capture cases can start alongside the historical
-comparison. Each growth check waits for its smaller history. Private populated
+comparison. The two history sizes can finish in either order. Growth checks
+require both sets of measurements before the complete receipt. Private populated
 copies share setup through 0091 and start from a separate base at 0092. The
 independent applied-schema baseline runs at 24 captures. The SQLite reference
 reads every table at every frontier and reuses a digest only for identical

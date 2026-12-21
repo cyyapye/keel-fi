@@ -24,15 +24,17 @@ STEP = "Save verified web build"
 
 
 def prefix(day):
-    # Conservative reuse boundary. Fresh output equality also covers indirect
-    # imports, toolchain drift and any future inputs outside these directories.
-    tree = subprocess.check_output([
-        "git", "ls-tree", "-rz", "HEAD", "--", "apps/web", "packages", "scripts",
-        "docs", "e2e", ".github/workflows/native-verification.yml",
-        "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json",
-        "tsconfig.base.json", ".nvmrc",
-    ])
-    return f"{NAMESPACE}ubuntu24-x64-{day}-{hashlib.sha256(tree).hexdigest()}-"
+    # Vite imports the catalogue, guide and TS helpers. Keep the full input
+    # trees except for Python orchestration. Require a fresh build in every
+    # attempt, even when verifying just the stateful hosts.
+    digest = CACHE["build_inputs"](
+        "apps/web", "packages", "scripts", "docs", "e2e", "tsconfig.json", "tsconfig.base.json",
+        ignore={b"scripts/" + name for name in (
+            b"ci-shards.py", b"ci-disposable-linux.py", b"ci-parallel.py",
+            b"ci-impact.py", b"test_ci_verification.py", b"test_tugling_pilot.py",
+        )},
+    )
+    return f"{NAMESPACE}ubuntu24-x64-{day}-{digest}-"
 
 
 def match(key, base):

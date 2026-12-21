@@ -23,6 +23,7 @@ import {
 } from "./populated-migration-fixture-store";
 import {
   additionalHistory,
+  incrementalFixtureTriggers,
   populatedMigrationFixtures,
 } from "./populated-migration";
 
@@ -202,6 +203,54 @@ it("rejects stale, changed, unowned and incomplete expected migration inputs bef
     expect(additionalHistory(initial, extended).tables[0]!.rows).toEqual([
       extra,
     ]);
+    // A clone must silence the entire target table during inserts, restore
+    // a reordered view and leave correctly ordered unrelated triggers alone.
+    const delta = additionalHistory(initial, extended);
+    const triggers = ["a", "b", "c", "d", "e", "f"].map((name) => ({
+      type: "trigger",
+      name,
+      sql: null,
+    }));
+    const population = { ...delta, objects: triggers };
+    const inventory = [
+      { name: "b", tbl_name: "other" },
+      { name: "f", tbl_name: "view" },
+      { name: "a", tbl_name: table.name },
+      { name: "d", tbl_name: table.name },
+      { name: "e", tbl_name: "other" },
+      { name: "c", tbl_name: "view" },
+    ];
+    expect(
+      incrementalFixtureTriggers(population, inventory).map((t) => t.name),
+    ).toEqual(["a", "c", "d", "f"]);
+    expect(
+      incrementalFixtureTriggers(
+        { ...population, tables: [] },
+        [...inventory].sort((a, b) => a.name.localeCompare(b.name)),
+      ),
+    ).toEqual([]);
+    expect(
+      incrementalFixtureTriggers(
+        {
+          ...population,
+          objects: [
+            ...triggers,
+            {
+              type: "table",
+              name: table.name,
+              sql: "CREATE TABLE synthetic_rows(id TEXT UNIQUE ON CONFLICT REPLACE)",
+            },
+          ],
+        },
+        inventory,
+      ),
+    ).toEqual(triggers);
+    expect(() =>
+      incrementalFixtureTriggers(population, inventory.slice(1)),
+    ).toThrow("Missing OLD trigger");
+    expect(() =>
+      incrementalFixtureTriggers(population, [...inventory, inventory[0]]),
+    ).toThrow("Unexpected OLD trigger");
     // Early clones may add rows through 0091, but cannot silently cross
     // the public inventory rebuild, even with identical synthetic values.
     const early = { ...initial, frontier: "0089" as const };

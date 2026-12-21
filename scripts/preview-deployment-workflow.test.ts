@@ -14,24 +14,141 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
 
+function deploymentSteps(workflow: string) {
+  return z
+    .object({
+      jobs: z.object({
+        "deploy-preview": z.object({
+          steps: z.array(
+            z.looseObject({
+              name: z.string().optional(),
+              uses: z.string().optional(),
+              run: z.string().optional(),
+              env: z.record(z.string(), z.string()).optional(),
+            }),
+          ),
+        }),
+      }),
+    })
+    .parse(parse(workflow)).jobs["deploy-preview"].steps;
+}
+
 describe("post-merge preview deployment workflow", () => {
+  it("requires both pinned tools and a frozen web build before private configuration", async () => {
+    const [workflow, native] = await Promise.all([
+      readFile(".github/workflows/post-merge.yml", "utf8"),
+      readFile(".github/workflows/native-verification.yml", "utf8"),
+    ]);
+    const steps = deploymentSteps(workflow);
+    const download = steps.find(
+      (step) => step.name === "Start verified Linux toolchain downloads",
+    )!.run!;
+    const install = steps.find(
+      (step) =>
+        step.name === "Verify both tools and install frozen dependencies",
+    )!.run!;
+    const build = steps.findIndex(
+      (step) => step.run === "pnpm --filter @keel/web build",
+    );
+    expect(steps.findIndex((step) => step.run === download)).toBeLessThan(
+      steps.findIndex(
+        (step) => step.name === "Check out the exact verified SHA",
+      ),
+    );
+    expect(build).toBeGreaterThan(
+      steps.findIndex((step) => step.run === install),
+    );
+    expect(JSON.stringify(steps.slice(0, build + 1))).not.toMatch(
+      /secrets\.|preview-deployment-config/u,
+    );
+    // The regular store writer stays on the success-only action, with no
+    // additional paths or fallback keys in the protected job.
+    const cache = steps.filter((step) =>
+      step.uses?.startsWith("actions/cache"),
+    );
+    const nativePin = native.match(
+      /actions\/cache\/restore@([a-f0-9]{40})/u,
+    )?.[1];
+    expect(nativePin).toBeDefined();
+    expect(cache.map(({ uses, with: inputs }) => ({ uses, inputs }))).toEqual([
+      {
+        uses: "actions/cache@" + nativePin,
+        inputs: {
+          key: "node-cache-Linux-x64-pnpm-${{ hashFiles('pnpm-lock.yaml') }}",
+          path: "/home/runner/setup-pnpm/node_modules/.bin/store/v11",
+        },
+      },
+    ]);
+    // Changes to the reviewed archive origins or checksums must travel together.
+    const pins = /fetch (?:node|pnpm) https:\/\/\S+ [a-f0-9]{64} &/gu;
+    expect(download.match(pins)).toEqual(native.match(pins));
+    expect(download.match(pins)).toHaveLength(2);
+    const root = await mkdtemp(join(tmpdir(), "keel-preview-setup-"));
+    try {
+      // Use synthetic archives and commands. A failed checksum must never
+      // reach extraction, even when the other download has already succeeded.
+      const commands = {
+        curl: "exit 0",
+        sha256sum:
+          'read -r hash file; test "$*" = "--check --strict" && test "$file" != "$FAIL.tgz"',
+        tar: [
+          "for dir do :; done",
+          'test "$dir" != "$FAIL" || touch "$RUNNER_TEMP/unsafe-extraction"',
+          'mkdir "$dir/bin"',
+          'case "$dir" in node) cp "$RUNNER_TEMP/fake-node" node/bin/node ;; pnpm) cp "$RUNNER_TEMP/fake-pnpm" pnpm/bin/pnpm.mjs ;; esac',
+        ].join("\n"),
+        "fake-node":
+          'if test "$FAIL" = version; then echo v0; else echo v22.13.0; fi',
+        "fake-pnpm": [
+          'case "$*" in',
+          "  --version) echo 11.9.0 ;;",
+          '  "store path --silent") echo "$PNPM_HOME/store/v11" ;;',
+          '  "install --frozen-lockfile") test "$FAIL" != install && echo installed ;;',
+          "  *) exit 1 ;;",
+          "esac",
+        ].join("\n"),
+        timeout: 'shift; exec "$@"',
+      };
+      for (const [name, body] of Object.entries(commands))
+        await writeFile(join(root, name), `#!/bin/sh\nset -eu\n${body}\n`, {
+          mode: 0o700,
+        });
+      for (const failure of ["node", "pnpm", "version", "install", "none"]) {
+        const result = spawnSync(
+          "bash",
+          ["-euc", `${download}\nsource "$GITHUB_ENV"\n${install}`],
+          {
+            cwd: root,
+            env: {
+              PATH: root + ":/usr/bin:/bin",
+              GITHUB_ENV: join(root, failure + ".env"),
+              GITHUB_PATH: join(root, failure + ".path"),
+              RUNNER_TEMP: root,
+              FAIL: failure,
+            },
+            encoding: "utf8",
+            timeout: 5000,
+          },
+        );
+        expect(result.error).toBeUndefined();
+        expect(result.status, result.stderr).toBe(failure === "none" ? 0 : 1);
+        await expect(
+          readFile(join(root, "unsafe-extraction")),
+        ).rejects.toMatchObject({ code: "ENOENT" });
+        expect(result.stdout.includes("installed")).toBe(failure === "none");
+        if (failure !== "none")
+          await expect(
+            readFile(join(root, failure + ".path")),
+          ).rejects.toMatchObject({ code: "ENOENT" });
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("keeps migration and deployment output private and stops on provider failure", async () => {
     const workflow = await readFile(".github/workflows/post-merge.yml", "utf8");
-    const steps = z
-      .object({
-        jobs: z.object({
-          "deploy-preview": z.object({
-            steps: z.array(
-              z.object({
-                name: z.string().optional(),
-                run: z.string().optional(),
-                env: z.record(z.string(), z.string()).optional(),
-              }),
-            ),
-          }),
-        }),
-      })
-      .parse(parse(workflow)).jobs["deploy-preview"].steps;
+    const steps = deploymentSteps(workflow);
     // Ordinary variables can leak partial identifiers in step headers before
     // any shell redirection. Bind each secret only to its actual consumers.
     expect(workflow).not.toMatch(/vars\.KEEL_PREVIEW_(?:URL|BACKUP_BUCKET)\b/u);
@@ -83,7 +200,7 @@ describe("post-merge preview deployment workflow", () => {
           ["migrations apply", "migrations list"],
         ],
         ["Deploy private API Worker", ["deploy"]],
-        ["Build and deploy web Worker", ["deploy"]],
+        ["Deploy web Worker", ["deploy"]],
       ] as const) {
         const run = steps.find((step) => step.name === name)?.run;
         expect(run).toBeDefined();
@@ -542,7 +659,7 @@ describe("post-merge preview deployment workflow", () => {
     );
     const migrations = deployment.indexOf("wrangler d1 migrations apply");
     const apiDeploy = deployment.indexOf("Deploy private API Worker");
-    const webDeploy = deployment.indexOf("Build and deploy web Worker");
+    const webDeploy = deployment.indexOf("Deploy web Worker");
     const smokes = deployment.indexOf("Run protected post-deploy smokes");
     const evidence = deployment.indexOf("Record exact deployment evidence");
     const evidenceUpload = deployment.indexOf(

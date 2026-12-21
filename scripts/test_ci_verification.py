@@ -236,6 +236,52 @@ class DisposableSetupTests(unittest.TestCase):
                 images.inventory()
 
 
+    def test_build_caches_track_material_inputs_independently_of_scheduling(self):
+        web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+        workflow = ".github/workflows/native-verification.yml"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=Synthetic", "-c", "commit.gpgsign=false",
+                                "-c", "user.email=123+test@users.noreply.github.com", *args],
+                               check=True, cwd=root, capture_output=True, timeout=5)
+
+            git("init", "-q")
+            source = (ci.ROOT / workflow).read_bytes()
+            fixed = {"cwd": tmp}
+            real = subprocess.check_output
+
+            def update(file, data):
+                path = root / file
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+                git("add", "--", file)
+                git("commit", "-qm", "synthetic")
+                with patch.object(subprocess, "check_output", side_effect=lambda args: real(args, **fixed)):
+                    return images.prefix("2026-01-01"), web["prefix"]("2026-01-01")
+
+            initial = update(workflow, source)
+            self.assertEqual(update(workflow, source + b"\n# new scheduling\n"), initial)
+            self.assertEqual(update("scripts/ci-shards.py", b"lane"), initial)
+            self.assertEqual(update("scripts/ci-disposable-linux.py", b"host"), initial)
+            previous = initial
+            for file, pdf, assets in [
+                    ("scripts/pdf-sandbox/Dockerfile", True, True),
+                    ("scripts/pdf-sandbox/reader.py", True, True),
+                    ("scripts/test-support/ci-pdf-images.ts", True, True),
+                    ("scripts/ci-pdf-images.py", True, True),
+                    ("apps/web/src/App.tsx", False, True),
+                    ("e2e/fixture.ts", False, True),
+                    ("scripts/ui-catalogue-plugin.ts", False, True),
+                    ("pnpm-lock.yaml", True, True)]:
+                current = update(file, b"changed")
+                self.assertEqual(tuple(x != y for x, y in zip(previous, current)), (pdf, assets), file)
+                previous = current
+            tools = source.replace(b"fetch node https://", b"fetch node https://example.invalid/")
+            self.assertTrue(all(x != y for x, y in zip(previous, update(workflow, tools))))
+            with self.assertRaisesRegex(ValueError, "build tools"):
+                update(workflow, b"missing pins")
+
     def test_web_reuse_requires_verified_scope_and_bounded_storage(self):
         web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
         day, ref, base = "2026-01-01", "refs/pull/5/merge", "keel-web-v1-test-"
@@ -245,10 +291,6 @@ class DisposableSetupTests(unittest.TestCase):
         job = dict(name="Native execution / " + web["JOB"], conclusion="success", steps=[step])
         run = dict(event="pull_request", conclusion="success", head_repository={"full_name": images.REPO},
                    pull_requests=[{"number": 5}], path=".github/workflows/ci.yml", run_started_at=day, jobs=[job])
-        with patch.object(subprocess, "check_output", return_value=b"catalogue tree") as tree:
-            web["prefix"](day)
-            # The catalogue imports fixtures outside its own directory.
-            self.assertIn("e2e", tree.call_args.args[0])
         with patch.dict(web["CACHE"]["choose"].__globals__, api=lambda _: run):
             self.assertEqual(web["choose"]([row], ref, day, base), key)
             for bad in (dict(ref=images.MAIN), dict(created_at="2025-12-31"), dict(key=key + "0"),
@@ -284,7 +326,9 @@ class DisposableSetupTests(unittest.TestCase):
             hit = dict(web=web["fingerprint"](dest), restored=True)
             verify(dict(mocked=fresh, gallery=hit))
             verify(dict(browsers=fresh, positions=fresh))
-            for wrong in (dict(mocked=hit), dict(mocked=fresh, gallery={}), dict(browsers=fresh, positions=hit)):
+            verify(dict(browsers=fresh, positions=hit, development=hit, sources=hit))
+            for wrong in (dict(mocked=hit), dict(mocked=fresh, gallery={}), dict(browsers=hit, positions=fresh),
+                          dict(browsers=fresh, positions=dict(hit, web="0" * 64))):
                 with self.assertRaises(ValueError):
                     verify(wrong)
             asset.write_bytes(b"changed")
@@ -398,6 +442,27 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.assertRaisesRegex(ValueError, "type"):
                 setup.closed_rootful_socket(regular, os.getuid())
 
+    def test_rootful_service_check_rejects_missing_duplicate_or_unsafe_units(self):
+        units = ("docker.service", "docker.socket", "containerd.service")
+        records = [f"UnitFileState=masked\nId={unit}\nActiveState=inactive" for unit in units]
+        good = "\n\n".join(reversed(records))
+        with (patch.object(setup, "run", return_value=good) as show,
+              patch.object(setup, "closed_rootful_socket", return_value=False) as socket_check,
+              patch.object(os.path, "lexists", return_value=False)):
+            setup.assert_rootful_docker_disabled()
+            self.assertEqual(show.call_count, 1)
+            self.assertTrue(set(units) <= set(show.call_args.args))
+            socket_check.assert_called_once_with("/run/docker.sock", 0)
+            socket_check.reset_mock()
+            for report in ("", records[0], good.replace(units[1], units[0]),
+                           good.replace("inactive", "active", 1), good.replace("masked", "enabled", 1),
+                           good.replace("Id=", "ActiveState=active\nId=", 1),
+                           good.replace("UnitFileState=masked\n", "", 1)):
+                show.return_value = report
+                with self.subTest(report=report), self.assertRaises(ValueError):
+                    setup.assert_rootful_docker_disabled()
+            socket_check.assert_not_called()
+
     def test_requires_hosted_ubuntu_before_any_provisioning(self):
         environment = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
                        "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "ImageOS": "ubuntu24"}
@@ -442,7 +507,21 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     setup.stage_browser(shell_only=False)
 
         # No successful build can mask browser provisioning failure or vice versa.
-        for group in ("positions", "development"):
+        hosts = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
+        for group in ("positions", "development", "browsers"):
+            shell_only = setup.browser_shell_only(group, hosts)
+            with (self.subTest(group=group), tempfile.TemporaryDirectory() as temp,
+                  patch.dict(os.environ, GROUP=group, GITHUB_ENV=str(Path(temp, "env")), RUNNER_TEMP=temp),
+                  patch.object(setup, "require_hosted_vm"),
+                  patch.object(setup, "run", return_value="cgroup2fs"),
+                  patch.object(setup, "assert_rootful_docker_disabled"),
+                  patch.object(setup, "stage_browser") as stage,
+                  patch.object(setup, "install_browser_workspace") as workspace):
+                Path(temp, "env").touch()
+                setup.main(prefetch=True)
+                setup.main(tests_only=True, parallel=True)
+                stage.assert_called_once_with(shell_only=group != "browsers")
+                workspace.assert_called_once_with(shell_only=group != "browsers")
             for failure in ("packages", "build", "install", "install-deps", "docker", None):
                 completed = set()
                 def event(name):
@@ -460,7 +539,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                         event("build")
                     else:
                         if args[2] == "install":
-                            self.assertEqual("--only-shell" in args, group != "development")
+                            self.assertEqual("--only-shell" in args, group != "browsers")
                         event(args[2])
 
                 with (self.subTest(group=group, failure=failure),
@@ -469,9 +548,9 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                       patch.object(setup, "assert_rootful_docker_disabled", side_effect=lambda: event("docker"))):
                     if failure:
                         with self.assertRaises(subprocess.CalledProcessError):
-                            setup.browser_build(group)
+                            setup.browser_build(group, shell_only=shell_only)
                     else:
-                        setup.browser_build(group)
+                        setup.browser_build(group, shell_only=shell_only)
                         self.assertIn("docker", completed)
 
         for browser, rootless, shell, target in (
@@ -622,6 +701,11 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 'Acquire::IndexTargets::deb::CNF::DefaultEnabled=false; do\n'
                 '  case " $* " in *" -o $bound "*) ;; *) exit 19 ;; esac\n'
                 'done\n'
+                'if [ "$1" = update ]; then\n'
+                '  for bound in APT::Update::Error-Mode=any Acquire::CompressionTypes::Order::=gz; do\n'
+                '    case " $* " in *" -o $bound "*) ;; *) exit 20 ;; esac\n'
+                '  done\n'
+                'fi\n'
                 'if [ "$1" = install ]; then printf "%s\\n" "$@" > install.args; fi\n'
                 'if [ "$1" = "$FAIL" ]; then exit 17; fi\n')
             apt.chmod(0o700)
