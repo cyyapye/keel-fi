@@ -1,8 +1,14 @@
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { runPreviewDeploymentSmoke } from "./preview-deployment-smoke";
+import {
+  runPreviewDeploymentSmoke,
+  smokeFromDeployment,
+} from "./preview-deployment-smoke";
 
 const gitSha = "c".repeat(40);
 const applicationHtml = readFileSync(
@@ -141,12 +147,31 @@ function successfulFetch(dashboardHtml = applicationHtml) {
 describe("preview deployment runtime verification", () => {
   it("checks Access, dashboard assets, resources, and both exact Worker versions", async () => {
     const fetchImplementation = successfulFetch();
-
-    await expect(
-      runPreviewDeploymentSmoke(environment(), fetchImplementation, () =>
-        Promise.resolve(),
-      ),
-    ).resolves.toBeUndefined();
+    const directory = await mkdtemp(join(tmpdir(), "keel-smoke-"));
+    try {
+      const env = environment();
+      for (const kind of ["API", "WEB"]) {
+        const file = join(directory, kind + ".jsonl");
+        const worker = "synthetic-" + kind;
+        const versionKey = "KEEL_" + kind + "_VERSION_ID";
+        await writeFile(
+          file,
+          JSON.stringify({
+            type: "deploy",
+            worker_name: worker,
+            version_id: env[versionKey],
+          }),
+        );
+        env["KEEL_" + kind + "_WRANGLER_OUTPUT_PATH"] = file;
+        env["KEEL_PREVIEW_" + kind + "_WORKER"] = worker;
+        delete env[versionKey];
+      }
+      await expect(
+        smokeFromDeployment(env, fetchImplementation),
+      ).resolves.toBeUndefined();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
 
     expect(fetchImplementation).toHaveBeenCalledTimes(17);
     expect(fetchImplementation).toHaveBeenCalledWith(

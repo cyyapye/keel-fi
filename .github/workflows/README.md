@@ -458,6 +458,11 @@ Attempt-specific object keys and conditional PUTs refuse replacement. Bucket
 privacy, retention and the 300 MiB retained-byte budget are checked before each
 publication; missing or malformed storage evidence fails closed.
 
+Wrangler's deployment and migration output stays out of the job log, including
+on failure. Protected smokes and release verification read the exact versions
+from the private runner files. Keep version IDs, object keys, hashes and storage
+usage in private evidence. Public summaries report the revision and outcomes.
+
 ## GitHub `preview` environment
 
 Create a repository environment named `preview`, restrict its deployment branch

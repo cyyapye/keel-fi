@@ -724,6 +724,17 @@ describe("private preview deployment storage", () => {
     expect(store.stored.has(`releases/${gitSha}/123-1/release.json`)).toBe(
       true,
     );
+    const summary = await readFile(env.GITHUB_STEP_SUMMARY, "utf8");
+    expect(summary).toContain(gitSha);
+    expect(summary).toContain("read-back verified");
+    expect(summary).not.toMatch(
+      /api-1|web-1|backups\/|releases\/|Retained bytes|SHA-256/u,
+    );
+    for (const privateValue of [
+      env.KEEL_PREVIEW_BACKUP_BUCKET,
+      evidence.d1.backupEncryptedSha256,
+    ])
+      expect(summary).not.toContain(privateValue);
     const before = store.calls.length;
     await expect(
       storePreviewEvidence(
