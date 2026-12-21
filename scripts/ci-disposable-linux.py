@@ -253,12 +253,15 @@ TRANSPORT_OPTIONS = (
 )
 # Headless runners need the signed package and security indexes. Desktop
 # AppStream metadata and command-not-found suggestions serve no apt install.
-UPDATE_OPTIONS = (
-    *TRANSPORT_OPTIONS, "-qq", "-o", "Acquire::Languages=none", "-o", "APT::Update::Error-Mode=any",
+INDEX_OPTIONS = (
+    *TRANSPORT_OPTIONS, "-o", "Acquire::Languages=none",
     "-o", "Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false",
     "-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
 )
-INSTALL_OPTIONS = (*TRANSPORT_OPTIONS, "-y", "--no-install-recommends")
+# Apply the same filters to both operations. Runner images may retain old
+# indexes for desktop tools even when update does not download them.
+UPDATE_OPTIONS = (*INDEX_OPTIONS, "-qq", "-o", "APT::Update::Error-Mode=any")
+INSTALL_OPTIONS = (*INDEX_OPTIONS, "-y", "--no-install-recommends", "-o", "Dpkg::Use-Pty=0")
 # Disposable VMs never render manual pages. Scope dpkg's path filters to
 # this one signed install, keeping copyright notices, fonts and locale data.
 CI_DOCUMENT_FILTERS = (
@@ -294,7 +297,7 @@ def start_package_index(*, rootless=False, browser=True):
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
     install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS, *packages)
     command = ("/bin/sh", "-ec", "echo keel-apt-update >&2 && " + shlex.join(command)
-               + " && echo keel-apt-install >&2 && exec " + shlex.join(install))
+               + " && echo keel-apt-install >&2 && " + shlex.join(install) + " && echo keel-apt-done >&2")
     run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={unit}",
         "--property=Type=oneshot", "--property=RemainAfterExit=yes", "--property=TimeoutStartSec=120",
         *command)
@@ -314,6 +317,25 @@ def last_package_phase(unit):
         return "unknown"
 
 
+def package_seconds(unit):
+    # Read only the service's phase markers from this boot. Log neither
+    # repository URLs nor arbitrary journal messages. Telemetry grants no trust.
+    try:
+        result = subprocess.run([
+            "sudo", "-n", "journalctl", "--quiet", "--no-pager", "--boot", "--unit", unit,
+            "--output=json", "--output-fields=MESSAGE", "--grep=^keel-apt-(update|install|done)$", "--reverse", "--lines=3",
+        ], capture_output=True, check=True, timeout=2)
+        markers = [json.loads(line) for line in reversed(result.stdout.splitlines())]
+        if [m["MESSAGE"] for m in markers] == ["keel-apt-update", "keel-apt-install", "keel-apt-done"]:
+            begin, install, end = (int(m["__MONOTONIC_TIMESTAMP"]) for m in markers)
+            if 0 <= begin <= install <= end <= begin + 120_000_000:
+                return {"update": round((install - begin) / 1e6, 3),
+                        "install": round((end - install) / 1e6, 3)}
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
 def require_package_index(unit):
     # After orders the check behind a pending refresh without starting it
     # again. Only a successful oneshot remains active. Missing, failing and
@@ -324,7 +346,9 @@ def require_package_index(unit):
     except subprocess.CalledProcessError:
         print(f"Signed package service failed. Last phase was {last_package_phase(unit)}.", flush=True)
         raise
+    seconds = package_seconds(unit)
     run("sudo", "systemctl", "stop", unit)
+    print(json.dumps({"signedPackageSeconds": seconds}), flush=True)
 
 
 def stage_user_delegation(uid):

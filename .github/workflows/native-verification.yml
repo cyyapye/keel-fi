@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v34
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v35
 
 defaults:
   run:
@@ -202,6 +202,24 @@ jobs:
             exit 1
           fi
           echo "$KEEL_TOOLS/node/bin" >> "$GITHUB_PATH"
+      # Only static asset consumers can overlap restore with installation.
+      # Keep rootless setup attached to the worker for its ancestry check.
+      - name: Start locked setup while restoring static assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$GROUP" in pdf|deadlines) exit 0 ;; esac
+          [[ -p "$KEEL_TOOLS/selection" ]] || exit 0
+          mkfifo "$KEEL_TOOLS/provisioned"
+          (
+            export GITHUB_ENV="$KEEL_TOOLS/setup.env"
+            : > "$GITHUB_ENV"
+            if timeout 890 python3 -I scripts/ci-disposable-linux.py --tests-only --parallel; then
+              echo ok > "$KEEL_TOOLS/provisioned"
+            else
+              echo failed > "$KEEL_TOOLS/provisioned"
+            fi
+          ) </dev/null > "$KEEL_TOOLS/setup.log" 2>&1 &
       - name: Collect the optional build selection
         id: images
         shell: bash
@@ -231,14 +249,21 @@ jobs:
         with:
           key: ${{ steps.images.outputs.key }}
           path: keel/.keel-local/web-build.zip
-      - name: Prepare the isolated PDF runtime
-        if: env.GROUP == 'pdf' || env.GROUP == 'deadlines'
+      - name: Require successful locked setup before using the environment
         timeout-minutes: 15
-        run: python3 -I scripts/ci-disposable-linux.py --parallel
-      - name: Prepare locked test dependencies
-        if: env.GROUP != 'pdf' && env.GROUP != 'deadlines'
-        timeout-minutes: 15
-        run: python3 -I scripts/ci-disposable-linux.py --tests-only --parallel
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$GROUP" in
+            pdf|deadlines) exec python3 -I scripts/ci-disposable-linux.py --parallel ;;
+          esac
+          if [[ ! -p "$KEEL_TOOLS/selection" ]]; then
+            exec python3 -I scripts/ci-disposable-linux.py --tests-only --parallel
+          fi
+          result=$(timeout 895 cat "$KEEL_TOOLS/provisioned")
+          cat "$KEEL_TOOLS/setup.log"
+          test "$result" = ok
+          cat "$KEEL_TOOLS/setup.env" >> "$GITHUB_ENV"
       - name: Check dedicated CI browser ports before expensive verification
         if:
           contains(fromJSON('["browsers", "positions", "development", "sources",
@@ -331,7 +356,8 @@ jobs:
       - name: Retain group diagnostics
         if:
           ${{ always() && steps.diagnostics.outcome == 'success' &&
-          steps.diagnostics.outputs.log_only != 'true' }}
+          steps.diagnostics.outputs.log_only != 'true' &&
+          vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}
         uses: ./keel/.github/actions/upload-bounded-artifact
         with:
           paused: ${{ vars.KEEL_PAUSE_ARTIFACT_UPLOADS || 'false' }}
@@ -670,20 +696,9 @@ jobs:
       - name: Require the pinned verifier
         if: inputs.parallel
         run: test "$(timeout 60 cat "$RUNNER_TEMP/verifier-ready")" = ok
-      - uses: pnpm/action-setup@v4
+      - uses: ./keel/.github/actions/setup-verification-tools
         if:
           ${{ !inputs.parallel || vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}
-        with:
-          run_install: false
-          version: 11.9.0
-          package_json_file: keel/package.json
-      - uses: actions/setup-node@v5
-        if:
-          ${{ !inputs.parallel || vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}
-        with:
-          node-version: 22.13.0
-          cache: pnpm
-          cache-dependency-path: keel/pnpm-lock.yaml
       - name: Install only the dependencies for selected checks
         if:
           steps.scope.outputs.profile == 'docs' || steps.scope.outputs.profile
@@ -808,10 +823,16 @@ jobs:
           else
             echo 'decision=deploy' >> "$GITHUB_OUTPUT"
           fi
+      - name: Report paused diagnostic storage
+        if: always() && vars.KEEL_PAUSE_ARTIFACT_UPLOADS == 'true'
+        working-directory: ${{ github.workspace }}
+        run:
+          echo 'Artifact uploads paused. Check job logs and receipt summaries
+          for evidence.' >> "$GITHUB_STEP_SUMMARY"
       - uses: ./keel/.github/actions/upload-bounded-artifact
         if:
-          inputs.layout_plan == '' && (inputs.parallel ||
-          steps.scope.outputs.profile == 'full')
+          vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' && inputs.layout_plan == ''
+          && (inputs.parallel || steps.scope.outputs.profile == 'full')
         with:
           paused: ${{ vars.KEEL_PAUSE_ARTIFACT_UPLOADS || 'false' }}
           kind: receipt
@@ -827,7 +848,7 @@ jobs:
       - name: Retain native diagnostics
         if:
           ${{ always() && inputs.layout_plan == '' && steps.diagnostics.outcome
-          == 'success' }}
+          == 'success' && vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}
         uses: ./keel/.github/actions/upload-bounded-artifact
         with:
           paused: ${{ vars.KEEL_PAUSE_ARTIFACT_UPLOADS || 'false' }}

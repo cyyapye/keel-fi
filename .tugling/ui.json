@@ -63,6 +63,7 @@
     ".github/workflows/post-merge.yml",
     ".github/workflows/native-verification.yml",
     ".github/workflows/tugling-pilot.yml",
+    ".github/actions/setup-verification-tools/action.yml",
     ".github/actions/verify-native-receipt/action.yml",
     "scripts/preview-deployment-workflow.test.ts",
     "vitest.config.ts",

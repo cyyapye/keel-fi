@@ -76,6 +76,46 @@ class DisposableSetupTests(unittest.TestCase):
                                     start_new_session=True, text=True, capture_output=True, timeout=8, check=True)
             self.assertIn("no remaining children (1 adopted)", result.stdout)
 
+    def test_locked_setup_join_rejects_partial_environment(self):
+        workflow = (ci.ROOT / ".github/workflows/native-verification.yml").read_text()
+
+        def step(name):
+            body = workflow.split("      - name: " + name, 1)[1].split("run: |\n", 1)[1]
+            return textwrap.dedent(body.split("\n      - name:", 1)[0])
+
+        start = step("Start locked setup while restoring static assets")
+        join = step("Require successful locked setup before using the environment")
+        for group, restoring in (("positions", True), ("mocked", False), ("pdf", True), ("deadlines", True)):
+            for fail in (False, True):
+                with self.subTest(group=group, fail=fail), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp)
+                    (root / "scripts").mkdir()
+                    (root / "scripts/ci-disposable-linux.py").write_text(textwrap.dedent("""
+                        import os, sys
+                        from pathlib import Path
+                        with Path(os.environ["GITHUB_ENV"]).open("a") as output:
+                            print("INSTALLED=yes", file=output)
+                        Path("args").write_text(" ".join(sys.argv[1:]))
+                        sys.exit(int(os.environ["FAIL"]))
+                    """))
+                    if restoring:
+                        os.mkfifo(root / "selection")
+                    output = root / "env"
+                    output.touch()
+                    args = dict(cwd=root, timeout=10, env=dict(os.environ, KEEL_TOOLS=temp, GROUP=group,
+                                GITHUB_ENV=str(output), FAIL=str(int(fail))))
+                    subprocess.run(["bash", "-c", start], check=True, **args)
+                    self.assertEqual(output.read_text(), "")
+                    foreground = group in ("pdf", "deadlines") or not restoring
+                    if foreground:
+                        self.assertFalse((root / "provisioned").exists())
+                    result = subprocess.run(["bash", "-c", join], **args)
+                    self.assertEqual(result.returncode == 0, not fail)
+                    self.assertEqual((root / "args").read_text(), "--parallel" if group in ("pdf", "deadlines")
+                                     else "--tests-only --parallel")
+                    if not fail or not foreground:
+                        self.assertEqual(output.read_text(), "" if fail else "INSTALLED=yes\n")
+
     def test_parallel_pdf_engines_require_both_owned_sockets(self):
         for failure in (None, "primary", "probe", "symlink", "wrong-owner", "existing"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
@@ -577,7 +617,9 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             apt = Path(cwd) / "apt-get"
             apt.write_text(
                 '#!/bin/sh\necho "$1"\n'
-                'for bound in Acquire::http::Timeout=10 Acquire::https::Timeout=10 Acquire::Retries=2; do\n'
+                'for bound in Acquire::http::Timeout=10 Acquire::https::Timeout=10 Acquire::Retries=2 '
+                'Acquire::Languages=none Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false '
+                'Acquire::IndexTargets::deb::CNF::DefaultEnabled=false; do\n'
                 '  case " $* " in *" -o $bound "*) ;; *) exit 19 ;; esac\n'
                 'done\n'
                 'if [ "$1" = install ]; then printf "%s\\n" "$@" > install.args; fi\n'
@@ -590,7 +632,20 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 probe = subprocess.run(["/bin/sh", "-ec", command], cwd=cwd, env={"FAIL": fail},
                                        text=True, capture_output=True, timeout=5)
                 self.assertEqual((probe.returncode, probe.stdout.splitlines()), (17 if fail else 0, expected))
-                marker = probe.stderr.splitlines()[-1].encode()
+                markers = probe.stderr.splitlines()
+                self.assertEqual("keel-apt-done" in markers, not fail)
+                if not fail:
+                    rows = [dict(MESSAGE=name, __MONOTONIC_TIMESTAMP=str(i * 1_500_000))
+                            for i, name in enumerate(markers)]
+                    for sample, timings in ((rows, {"update": 1.5, "install": 1.5}), (rows[1:], None),
+                                            (rows[::-1], None), ([{}], None)):
+                        def journal(args, **kwargs):
+                            entries = reversed(sample) if "--reverse" in args else sample
+                            output = "\n".join(map(json.dumps, entries)).encode()
+                            return subprocess.CompletedProcess(args, 0, output)
+                        with patch.object(setup.subprocess, "run", side_effect=journal):
+                            self.assertEqual(setup.package_seconds("synthetic.service"), timings)
+                marker = markers[len(expected) - 1].encode()
                 with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, marker)):
                     self.assertEqual(setup.last_package_phase("synthetic.service"), expected[-1])
             # Exercise the shell-expanded filters. Never lose browser fonts,
@@ -702,8 +757,8 @@ class ImpactTests(unittest.TestCase):
                 ], cwd=source, text=True).strip()
 
             git("init", "-q", "-b", "main")
-            git("commit", "-qm", "start", "--allow-empty")
-            git("commit", "-qm", "base", "--allow-empty")
+            for name in ("start", "older", "parent", "base"):
+                git("commit", "-qm", name, "--allow-empty")
             base = git("rev-parse", "HEAD")
             git("switch", "-qc", "topic")
             (source / "temporary").write_text("synthetic\n")
@@ -748,6 +803,33 @@ class ImpactTests(unittest.TestCase):
             self.assertTrue(main_push(parent))
             self.assertFalse(main_push(parent, "true"))
             self.assertFalse(main_push(base))  # more than one change
+
+            # Exercise both public checkout paths against a filtered remote.
+            # Unrelated refs stay out, but even a deleted PR blob must be local.
+            git("config", "uploadpack.allowFilter", "true")
+            git("branch", "other", base)
+            for event, depth, expected in ((workflow, "4", merge), (post, "2", head)):
+                finish = event.split("id: ancestry", 1)[1].split("run: |\n", 1)[1].split("\n      - name:", 1)[0]
+                clone = Path(temp, "fetch-" + depth)
+                git("clone", "-q", "--no-local", "--depth", depth, "--branch",
+                    "main" if expected == merge else "topic", ".", str(clone))
+                output = clone / "output"
+
+                def fetch(sha):
+                    output.write_text("")
+                    subprocess.run(["bash", "-c", textwrap.dedent(finish)], cwd=clone, check=True,
+                                   capture_output=True, timeout=10,
+                                   env=dict(os.environ, GITHUB_SHA=sha, GITHUB_OUTPUT=str(output)))
+                    return output.read_text().strip()
+
+                self.assertEqual(fetch("f" * 40), "")
+                self.assertEqual(git("-C", str(clone), "rev-parse", "--is-shallow-repository"), "true")
+                self.assertEqual(fetch(expected), "complete=true")
+                self.assertEqual(fetch(base), "")
+                self.assertEqual(git("-C", str(clone), "rev-parse", "--is-shallow-repository"), "false")
+                self.assertEqual(git("-C", str(clone), "branch", "-r", "--list", "origin/other"), "")
+                git("-C", str(clone), "remote", "remove", "origin")
+                self.assertEqual(git("-C", str(clone), "show", parent + ":temporary"), "synthetic")
 
     def test_web_accepts_functional_results_only_for_local_checks(self):
         plan = dict(profile="web", tests=[], changes=["apps/web/src/App.tsx"])
@@ -818,6 +900,47 @@ class ImpactTests(unittest.TestCase):
         for invalid in (jobs[:-1], [*jobs[:2], jobs[0]], [*jobs[:2], dict(jobs[2], run_attempt=1)]):
             with self.assertRaises(ValueError):
                 report(run, dict(total_count=3, jobs=invalid))
+
+    def test_parallel_consumer_requires_both_master_and_independent_group_checks(self):
+        parallel = runpy.run_path(str(Path(__file__).with_name("ci-parallel.py")))
+        groups = {name: {"group": name} for name in parallel["GROUPS"]}
+        flows = {flow for ids in parallel["GROUPS"].values() for flow in ids}
+        revision = "a" * 40
+        for failure in (None, "revision", "budget", "coverage", "quality"):
+            with self.subTest(failure=failure):
+                seen = {}
+                overlap = threading.Barrier(2, timeout=5)
+                master = dict(status="PASS", project_revision="b" * 40 if failure == "revision" else revision,
+                              verification_budget_seconds=901 if failure == "budget" else 900,
+                              verification=flows - {"pdf-isolation"} if failure == "coverage" else flows)
+
+                def inspect(*, root, config_path, source_root, source_mode, check_required_evidence=None):
+                    self.assertEqual((root, source_root, source_mode), (ci.ROOT, "source", "pinned"))
+                    if check_required_evidence is None:
+                        self.assertEqual(config_path, Path(parallel["PILOT"]["CONFIG"]))
+                        overlap.wait()
+                        return master
+                    name = config_path.stem
+                    path = root / check_required_evidence
+                    seen[name] = path
+                    if name == "units":
+                        overlap.wait()
+                    data = json.loads(path.read_bytes())
+                    self.assertEqual(data, groups[name])
+                    return {"status": "PASS", "flow_verification": {
+                        "state": "REQUIRED_FAIL" if failure == name else "REQUIRED_PASS", "evidence": data,
+                    }}
+
+                pinned = {"validate_project": inspect, "required_flow_ids": list}
+                if failure:
+                    reason = "invalid required group" if failure == "quality" else "incomplete master contract"
+                    with self.assertRaisesRegex(ValueError, reason):
+                        parallel["check_groups"](pinned, "source", groups, revision)
+                else:
+                    self.assertEqual(parallel["check_groups"](pinned, "source", groups, revision), master)
+                self.assertEqual(set(seen), set(groups))
+                self.assertEqual(len(set(seen.values())), len(groups))
+                self.assertFalse(any(path.exists() for path in seen.values()))
 
     def test_parallel_gate_rejects_omissions_new_dependencies_and_combined_overruns(self):
         parallel = runpy.run_path(str(Path(__file__).with_name("ci-parallel.py")))
@@ -894,24 +1017,6 @@ class ImpactTests(unittest.TestCase):
             isolation["depends_on"].remove(owner)
             with self.assertRaisesRegex(ValueError, "document probes"):
                 parallel["projection"](config, broken, "pdf")
-        # Concurrent rechecks must never overwrite another group's input or
-        # turn an individual rejection into a combined success.
-        seen = {}
-        def inspect(*, root, config_path, source_root, source_mode, check_required_evidence):
-            self.assertEqual((root, source_root, source_mode), (ci.ROOT, "source", "pinned"))
-            name = config_path.stem
-            path = root / check_required_evidence
-            seen[name] = path
-            data = json.loads(path.read_bytes())
-            self.assertEqual(data, groups[name])
-            return {"status": "PASS", "flow_verification": {
-                "state": "REQUIRED_PASS" if name != "quality" else "REQUIRED_FAIL", "evidence": data,
-            }}
-        with self.assertRaisesRegex(ValueError, "invalid required group"):
-            parallel["check_groups"](inspect, "source", groups)
-        self.assertEqual(set(seen), set(groups))
-        self.assertEqual(len(set(seen.values())), len(groups))
-        self.assertFalse(any(path.exists() for path in seen.values()))
         for field, value in (("finished_at", "2026-02-01T00:15:01+00:00"),
                              ("results", groups["browsers"]["results"][:-1]),
                              ("requested_flows", groups["units"]["requested_flows"])):

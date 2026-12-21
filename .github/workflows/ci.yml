@@ -124,22 +124,10 @@ jobs:
       - *checkout-merge
       - *validate-receipt
       # The other three consumers never upload a second copy.
-      - uses: pnpm/action-setup@v4
+      - uses: ./keel/.github/actions/setup-verification-tools
         if:
           needs.secret-scan.outputs.parallel == 'true' &&
           vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true'
-        with:
-          run_install: false
-          version: 11.9.0
-          package_json_file: keel/package.json
-      - uses: actions/setup-node@v5
-        if:
-          needs.secret-scan.outputs.parallel == 'true' &&
-          vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true'
-        with:
-          node-version: 22.13.0
-          cache: pnpm
-          cache-dependency-path: keel/pnpm-lock.yaml
       - name: Install the budget checker for the combined PR receipt
         if:
           needs.secret-scan.outputs.parallel == 'true' &&
@@ -148,8 +136,15 @@ jobs:
         run: |
           node scripts/check-toolchain.mjs
           pnpm --filter keel install --frozen-lockfile --ignore-scripts
+      - name: Report paused diagnostic storage
+        if: always() && vars.KEEL_PAUSE_ARTIFACT_UPLOADS == 'true'
+        run:
+          echo 'Artifact uploads paused. Check job logs and receipt summaries
+          for evidence.' >> "$GITHUB_STEP_SUMMARY"
       - uses: ./keel/.github/actions/upload-bounded-artifact
-        if: needs.secret-scan.outputs.parallel == 'true'
+        if:
+          needs.secret-scan.outputs.parallel == 'true' &&
+          vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true'
         with:
           paused: ${{ vars.KEEL_PAUSE_ARTIFACT_UPLOADS || 'false' }}
           kind: receipt
@@ -216,8 +211,27 @@ jobs:
           PYTHON
       # The selector requires complete ancestry. Retain the first checkout's
       # full PR objects and omit only older blobs outside the proven range.
+      - name: Finish the proven public revision without fetching other refs
+        id: ancestry
+        if: >-
+          steps.history.outputs.complete == 'true' &&
+          github.event.repository.visibility == 'public'
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+            git --no-replace-objects -c credential.helper= -c protocol.version=2 fetch \
+              --quiet --no-tags --no-recurse-submodules --unshallow \
+              --filter=blob:none origin "$GITHUB_SHA" || exit 0
+          fi
+          if [[ "$(git rev-parse --is-shallow-repository)" == false && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]; then
+            echo 'complete=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Complete PR ancestry for the scan and selector
-        if: github.event_name == 'pull_request'
+        if:
+          github.event_name == 'pull_request' && steps.ancestry.outputs.complete
+          != 'true'
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -237,7 +251,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v34
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v35
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")

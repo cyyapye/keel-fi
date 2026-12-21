@@ -307,7 +307,7 @@ describe("post-merge preview deployment workflow", () => {
             key === "complete"
               ? [
                   {
-                    if: "needs.secret-scan.outputs.parallel == 'true'",
+                    if: "needs.secret-scan.outputs.parallel == 'true' && vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true'",
                     with: {
                       kind: "receipt",
                       path: ".tugling/local/verification/required.json",
