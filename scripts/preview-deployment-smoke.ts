@@ -8,6 +8,7 @@ import {
   macAgentApiOrigin,
   plaidWebhookUrl,
 } from "./preview-deployment-config";
+import { readDeploymentVersions } from "./preview-deployment-evidence";
 
 const GitShaSchema = z.string().regex(/^[0-9a-f]{40}$/);
 const PreviewUrlSchema = z
@@ -324,10 +325,28 @@ export async function runPreviewDeploymentSmoke(
   console.info(`Preview smokes passed for ${configuration.GITHUB_SHA}.`);
 }
 
+export async function smokeFromDeployment(
+  environment: NodeJS.ProcessEnv,
+  request?: FetchLike,
+): Promise<void> {
+  const versions = await readDeploymentVersions(environment);
+  await runPreviewDeploymentSmoke(
+    {
+      ...environment,
+      KEEL_API_VERSION_ID: versions.apiVersionId,
+      KEEL_WEB_VERSION_ID: versions.webVersionId,
+    },
+    request,
+  );
+}
+
 const entrypoint = process.argv[1];
 if (
   entrypoint !== undefined &&
   import.meta.url === pathToFileURL(resolve(entrypoint)).href
 ) {
-  await runPreviewDeploymentSmoke(process.env);
+  await smokeFromDeployment(process.env).catch(() => {
+    console.error("Preview verification failed. Private details withheld.");
+    process.exitCode = 1;
+  });
 }

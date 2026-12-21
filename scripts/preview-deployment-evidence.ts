@@ -254,9 +254,8 @@ export async function writeReleaseEvidence(
       "## Preview deployment",
       "",
       `- Git SHA: \`${configuration.GITHUB_SHA}\``,
-      `- API Worker version: \`${versions.apiVersionId}\``,
-      `- Web Worker version: \`${versions.webVersionId}\``,
-      `- Encrypted D1 backup: private R2 \`${storage.backupKey}\` (read-back verified)`,
+      "- Worker versions verified against the deployed revision",
+      "- Encrypted D1 backup stored privately and read-back verified",
       `- Migrations represented: ${migrationNames.length}`,
       "- Access, dashboard, D1, R2, Queue, and exact-version smokes: passed",
       "",
@@ -266,15 +265,6 @@ export async function writeReleaseEvidence(
 
 async function main(): Promise<void> {
   const command = process.argv[2];
-  if (command === "versions") {
-    const githubOutput = z.string().min(1).parse(process.env.GITHUB_OUTPUT);
-    const versions = await readDeploymentVersions(process.env);
-    await appendFile(
-      githubOutput,
-      `api_version_id=${versions.apiVersionId}\nweb_version_id=${versions.webVersionId}\n`,
-    );
-    return;
-  }
   if (command === "backup") {
     await writeBackupManifest(process.env);
     console.info("Encrypted preview D1 backup manifest recorded.");
@@ -295,5 +285,8 @@ if (
   entrypoint !== undefined &&
   import.meta.url === pathToFileURL(resolve(entrypoint)).href
 ) {
-  await main();
+  await main().catch(() => {
+    console.error("Deployment evidence failed. Private details withheld.");
+    process.exitCode = 1;
+  });
 }

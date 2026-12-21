@@ -15,16 +15,41 @@ test-results/
 *.tsbuildinfo
 
 # Cloudflare local state and secrets
-.dev.vars
+.dev.vars*
 .wrangler/
-wrangler.preview.jsonc
+wrangler.*.jsonc
+!wrangler.*.example.jsonc
 worker-configuration.d.ts
 .keel-local/
 
 # Environment files
-.env
-.env.*
-!.env.example
+.env*
+!/.env.example
+
+# Local sessions and browser exports
+.auth/
+auth.json
+cookies.json
+cookies.txt
+storageState.json
+storage-state.json
+storage_state.json
+*.har
+
+# Local databases, journals and exports
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.dump
+*.sql
+*.sql.*
+!/packages/database/migrations/*.sql
+!/packages/database/seed/synthetic.sql
+!/packages/database/seed/scenarios/*.sql
+!/scripts/test-support/synthetic-historical-foreign-key-indexes.sql
 
 # Editor and operating-system files
 .DS_Store

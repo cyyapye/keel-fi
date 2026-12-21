@@ -544,7 +544,7 @@ export async function storePreviewEvidence(
       manifest.encryptedSha256 !== sha256(encrypted)
     )
       throw new Error("Private backup manifest mismatch");
-    const admission = await admitPreviewStorage(
+    await admitPreviewStorage(
       raw,
       encrypted.length + manifestBytes.length,
       dependencies?.management,
@@ -579,7 +579,7 @@ export async function storePreviewEvidence(
     );
     await appendFile(
       config.GITHUB_STEP_SUMMARY,
-      `\nEncrypted D1 backup and manifest stored privately and read-back verified. Retained bytes before upload: ${admission.retainedBytes}.\n`,
+      `\nEncrypted D1 backup and manifest stored privately and read-back verified.\n`,
     );
     return receipt;
   }
@@ -618,7 +618,7 @@ export async function storePreviewEvidence(
   const digest = await putVerifiedObject(key, bytes, request);
   await appendFile(
     config.GITHUB_STEP_SUMMARY,
-    `\nRelease evidence stored privately and read-back verified: \`${key}\` (SHA-256 \`${digest}\`).\n`,
+    `\nRelease evidence stored privately and read-back verified.\n`,
   );
   return { key, sha256: digest };
 }
