@@ -83,6 +83,12 @@ const setupResultSchema = z.discriminatedUnion("operation", [
     .strict(),
   z
     .object({
+      operation: z.literal("complete-watch-run"),
+      succeeded: z.literal(40),
+    })
+    .strict(),
+  z
+    .object({
       operation: z.literal("portfolio-watch-day"),
       results: portfolioWatchCostSchema,
     })
@@ -131,7 +137,7 @@ const setupResultSchema = z.discriminatedUnion("operation", [
 
 export async function createCostFixtureDatabase(
   initialOperation?: CostFixtureSetupOperation,
-  options: { resourcePersistencePath?: string } = {},
+  options: { resourcePersistencePath?: string; seed?: string } = {},
 ) {
   const fixture = await createCostDatabase(await costFixtureWorker, options);
   const setup = async (operation: CostFixtureSetupOperation) => {

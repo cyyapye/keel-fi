@@ -177,7 +177,10 @@ describe("PDF sandbox policy", () => {
     expect(rewrite).toBeGreaterThan(-1);
     expect(rewrite).toBeGreaterThan(certificate);
     expect(rejection).toBeGreaterThan(rewrite);
-    expect(dockerfile.indexOf("apt-get update")).toBeGreaterThan(rejection);
+    const update = dockerfile.indexOf("apt-get update --error-on=any");
+    expect(update).toBeGreaterThan(rejection);
+    expect(dockerfile.indexOf("apt-get upgrade -y")).toBeGreaterThan(update);
+    expect(dockerfile.slice(0, update)).toContain("ARG SECURITY_REFRESH_DATE");
     expect(dockerfile).toContain(
       "apt-get install -y --no-install-recommends ca-certificates poppler-utils python3",
     );

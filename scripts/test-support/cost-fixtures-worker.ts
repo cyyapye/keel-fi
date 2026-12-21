@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { D1PortfolioWatchActivityRepository } from "../../packages/database/src/portfolio-watch-activity";
 import { ShareBasisSchema } from "../../packages/domain/src/valuation-record";
 import { D1InvestmentConnectionsRepository } from "../../packages/database/src/investment-connections";
 import { refreshAcceptedPortfolioBaseline } from "../../packages/database/src/portfolio-baseline";
@@ -55,6 +56,28 @@ const setupOperationSchema = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("read-budgets") }).strict(),
   z.object({ operation: z.literal("forecast-history") }).strict(),
   z.object({ operation: z.literal("provider-reconnect") }).strict(),
+  z
+    .object({
+      operation: z.literal("complete-watch-run"),
+      jobs: z
+        .array(
+          z
+            .object({
+              type: z.enum([
+                "portfolio_watch_source_scan",
+                "portfolio_watch_source_verify",
+              ]),
+              runId: z.uuid(),
+              messageId: z.uuid(),
+              sourceId: z.string().min(1),
+            })
+            .strict(),
+        )
+        .length(40),
+      start: z.iso.datetime(),
+      completedAt: z.iso.datetime(),
+    })
+    .strict(),
   z.object({ operation: z.literal("portfolio-watch-day") }).strict(),
   z
     .object({
@@ -302,6 +325,26 @@ export default {
         .bind(operation.nextCheckAt)
         .run();
       result = { operation: operation.operation, importId };
+    } else if (operation.operation === "complete-watch-run") {
+      // Exercise each production lease and completion locally in workerd.
+      // A lost lease, duplicate delivery or silent no-op must fail setup.
+      const { jobs, start, completedAt } = operation;
+      const activity = new D1PortfolioWatchActivityRepository(bindings.DB);
+      for (const job of jobs) {
+        const claim = await activity.claim(job, start);
+        if (typeof claim !== "object" || claim.attempts !== 1) {
+          throw new Error("Expected a fresh Watch claim");
+        }
+        await activity.finish(job, claim.token, completedAt, "succeeded", null);
+      }
+      const succeeded = await bindings.DB.prepare(
+        `SELECT COUNT(*) AS succeeded FROM portfolio_watch_checks
+         WHERE run_id = ? AND state = 'succeeded' AND completed_at = ? AND attempts = 1
+           AND id IN (SELECT json_extract(value, '$.messageId') FROM json_each(?))`,
+      )
+        .bind(jobs[0]!.runId, completedAt, JSON.stringify(jobs))
+        .first<number>("succeeded");
+      result = { operation: operation.operation, succeeded };
     } else if (operation.operation === "portfolio-watch-day") {
       result = {
         operation: operation.operation,
