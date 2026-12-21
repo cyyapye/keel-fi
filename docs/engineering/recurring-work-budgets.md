@@ -50,18 +50,41 @@ storage budgets alone do not reserve D1 account capacity.
 
 ## Complete repository checks
 
+GitHub Actions owns one public-main audit at 01:37 UTC each day. Its target is a
+full check by the next daily cycle after a scoped delivery. A private repository
+does not start scheduled jobs. Manual main audits share its concurrency group.
+One admission job has two minutes and at most five read-only run and job
+requests, each limited to eight seconds, without retries. An unchanged verified
+tip needs only that job. Failure of admission cannot authorize reuse or
+deployment. A useful day or a failing day after admission adds at most one
+complete run under the limits below, including one final receipt job capped at
+65 minutes. No additional attempts, application calls, D1 operations against
+deployed databases, private browser sessions, backups or secrets are scheduled.
+This adds zero to deployed Worker and D1 allowances. Cache and artifact
+admission stay within the [shared storage budget](github-storage-budget.md).
+Check the first changed-main schedule and the following unchanged tip in the
+Actions job records after merge.
+
+Each hosted selection also checks the latest 30 main audit records once and can
+inspect at most two exact attempts per matching deployed base, within the
+existing 24-second overall lookup deadline. Missing evidence requires broader
+verification. No background polling is involved.
+
 GitHub Actions owns verification. On a PR, merge group or main verification, the
-existing native workflow can schedule seventeen disposable Ubuntu jobs
+existing native workflow can schedule eighteen disposable Ubuntu jobs
 concurrently. Reviewed distributed changes can omit either or both PDF jobs. The
 deadline host builds or restores the daily PDF probe and copies the exact image
 locally to a second rootless daemon for the caller timeout. The original daemon
-checks the orphan independently. Each runs one probe at a time. The extra
-service starts once, has a 30-second startup deadline, stops after the proof and
-has a 420-second lifetime limit if cleanup is interrupted. It has no scheduled
-work, application requests or retries. The document host owns the only scanner
-refresh, caller races and production extraction. Each PDF job may restore one
-same-day image archive. Only the document host can save one archive after a
-successful proof, with the
+checks the orphan independently. After clean capture the document host copies
+its scanner image locally to an independent rootless daemon for the embedded
+signature probe. The primary daemon retains the expansion limit check. Each VM
+uses at most one temporary transfer file and removes it after the import. Each
+daemon runs one probe at a time. Each extra service starts once, has a 30-second
+startup deadline, stops after the proof and has a 420-second lifetime limit if
+cleanup is interrupted. It has no scheduled work, application requests or
+retries. The document host owns the only scanner refresh, caller races and
+production extraction. Each PDF job may restore one same-day image archive. Only
+the document host can save one archive after a successful proof, with the
 [storage limit](github-storage-budget.md#daily-pdf-images) enforced before
 export. The three live scans cover a clean capture, an expansion limit and an
 embedded signature. No daemon runs more than one admitted container. Each group

@@ -24,12 +24,13 @@ allowance.
 
 ## Pull request checks
 
-Every PR and merge group runs the secret scan. PRs fetch 32 levels with full
-file contents first. Only after proving the candidate parents, commit count,
-range and boundary objects may checkout omit older file contents while
-completing the commit graph. An inconclusive proof requires full history with
-all objects. Merge groups always fetch full history. Both paths require the
-exact revision and complete ancestry before scanning and selecting work.
+Every PR and merge group runs the secret scan. PRs first fetch 8 levels for up
+to 6 commits, 16 for up to 14 and 32 otherwise, including all file contents.
+Only after proving the candidate parents, commit count, range and boundary
+objects may checkout omit older file contents while completing the commit graph.
+An inconclusive proof requires full history with all objects. Merge groups
+always fetch full history. Both paths require the exact revision and complete
+ancestry before scanning and selecting work.
 
 The required Secret scan checks every incoming commit for private identity
 metadata, messages and file changes before Gitleaks and route selection. PRs use
@@ -40,16 +41,17 @@ older history alone and do not publish the matched values.
 
 On the full parallel path, `native-verification.yml` runs once at the exact
 event SHA. The complete gate, Quality, D1 migration and synthetic seed, and
-Critical browser flows receive the same seventeen job results directly. Each
-independently validates the pinned proofs, deadlines and matching databases.
-Each parallel receipt consumer fetches the public verifier at the exact pin
-while checking out Keel. It joins the fetch and validates both revisions and the
-clean helper source before reading evidence. Only the complete gate can upload
-the combined PR receipt. Single-host and scoped executions pass their receipt to
-those same four checks. Post-merge verification still assembles the receipt
-before making any delivery decision. A failed or cancelled native run cannot
-supply a passing receipt. The separate Tugling candidate workflow runs on manual
-dispatch. See [CI performance](../../docs/engineering/ci-performance.md).
+Critical browser flows receive the same eighteen job results directly. Each
+independently validates the pinned proofs, deadlines, matching databases and
+identical production browser files from a fresh build. Each parallel receipt
+consumer fetches the public verifier at the exact pin while checking out Keel.
+It joins the fetch and validates both revisions and the clean helper source
+before reading evidence. Only the complete gate can upload the combined PR
+receipt. Single-host and scoped executions pass their receipt to those same four
+checks. Post-merge verification still assembles the receipt before making any
+delivery decision. A failed or cancelled native run cannot supply a passing
+receipt. The separate Tugling candidate workflow runs on manual dispatch. See
+[CI performance](../../docs/engineering/ci-performance.md).
 
 ### Change-based verification
 
@@ -72,8 +74,21 @@ every step it checks the exact SHA, run, attempt, successful verification step,
 expected delivery outcome and first-parent diff. Only the three no-deployment
 profiles below may have skipped deployment. A missing, pending or failed run, an
 API error, an older anchor or a changed policy forces full verification. Each
-lookup uses two read-only requests with eight-second timeouts. The selector
-rejects results after a 24-second lookup budget.
+main push lookup uses two read-only requests. The selector also checks recent
+main audits. All calls have eight-second timeouts within the existing 24-second
+overall budget.
+
+[Full verification](full-verification.yml) is read-only. Its scheduled check
+runs daily on public main at 01:37 UTC. A manual main dispatch requests a fresh
+full run. Both require the successful main push and its secret scan. The
+schedule skips a tip with an exact complete push or audit and successful
+canonical CLI replay. The lookup considers at most 30 records. A skipped
+workflow or matching tree under another SHA cannot supply an anchor. A
+successful full audit can anchor an already deployed scoped main SHA, only after
+checking its original receipt and delivery. A failed latest audit forces full
+checks. This workflow has no deployment permissions. PR results never authorize
+deployment. See
+[limits](../../docs/engineering/recurring-work-budgets.md#complete-repository-checks).
 
 | Change                                                                             | Required work                                                                                                                                                                                                                  | Preview on main |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
@@ -82,8 +97,8 @@ rejects results after a 24-second lookup budget.
 | Existing browser specs or their existing image references only                     | Public-data scan, formatting, lane and coverage tests, typed lint and typecheck for changed specs, required web build and D1 setup, canonical browser cases for isolated mocks or complete affected stateful lanes             | Unchanged       |
 | Existing standalone catalogue views and styles only                                | Public-data scan, formatting, full lint and typechecks, guide and usage tests, web build, gallery specs on desktop and mobile                                                                                                  | Deploy          |
 | Reviewed isolated UI components                                                    | Full lint and typechecks, web and UI units, usage and catalogue contracts, web build and affected browser lanes on both platforms                                                                                              | Deploy          |
-| Reviewed API modules, optionally with web and test changes                         | Thirteen hosted jobs. Keep source, unit, Python, build, fast D1 replay, real steady-state cost and all browser checks. Omit both PDF jobs, the canonical CLI replay and populated upgrades.                                    | Deploy          |
-| Reviewed database or domain modules, including mixed API or web changes            | Fourteen hosted jobs. Also run populated upgrades and public-source history checks.                                                                                                                                            | Deploy          |
+| Reviewed backend modules only, with optional matching registered tests             | Eleven hosts for audited API or migration-independent database changes. Twelve with upgrades. Keep all four stateful browser hosts and both source checks.                                                                     | Deploy          |
+| Reviewed domain modules or mixed application edits                                 | Fourteen or fifteen hosts including all seven browser groups and any required upgrades.                                                                                                                                        | Deploy          |
 | Other web application, UI library and catalogue edits within the reviewed boundary | Public-data scan, formatting, full lint and typechecks, web and shared UI tests, reviewed cross-project consumers including real D1 costs, workspace builds, migration replay and synthetic seed, every canonical browser case | Deploy          |
 | All other changes                                                                  | Complete native suite                                                                                                                                                                                                          | Deploy          |
 
@@ -98,10 +113,10 @@ skipped host.
 
 | Existing files changed                                                                                                                                  | Document isolation | Timeout and watchdog |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | -------------------- |
-| Reader, scanner, signature configuration, document capture, extraction across the reader boundary or listed document fixtures                           | Run                | Skip                 |
+| Reader, scanner, signature configuration, document capture, extraction across the reader boundary, document caller or listed document fixtures          | Run                | Skip                 |
 | Standalone watchdog exit and removal observer                                                                                                           | Skip               | Run                  |
 | Pure issuer rules after text extraction, listed tests or CI timing reports                                                                              | Skip               | Skip                 |
-| Changes requiring both groups, shared sandbox code, caller helper, owner, probe, Dockerfile, toolchain, lockfile, verification policy or unknown inputs | Run                | Run                  |
+| Changes requiring both groups, shared sandbox code, orphan client, owner, probe, Dockerfile, toolchain, lockfile, verification policy or unknown inputs | Run                | Run                  |
 
 The document job includes Compose, real Chromium capture, scanner and reader
 checks, kernel isolation and caller-death cleanup. Timeout and watchdog tests
@@ -123,12 +138,21 @@ publication requirements are unchanged.
   database or test receipt crosses runs. A stale input pin makes distributed CI
   select full verification and single-host checks use the CLI. A computed
   database mismatch fails the run.
-- **Populated D1 upgrades** run for SQL, database, domain, connector and
-  test-support edits on distributed routes. This includes the watchdog observer
-  and document fixtures under `scripts/test-support`. Reviewed PDF readers,
-  scanners, capture code, issuer rules and timing reports can omit the upgrade
-  host when its inputs and imports are unchanged. Mixing one with a database
-  change restores the host. Unknown files and policy edits require full CI.
+- **Populated D1 upgrades** run on every full check, including migrations,
+  shared fixtures, policy and unowned inputs. Reviewed changes outside the
+  worker import graph, including the standalone watchdog observer, can omit the
+  host. Exact registered database and domain companion tests qualify only when
+  listed. Any migration-sensitive file restores the host.
+- **Compiler fixtures** exercise invalid temporary workspaces. Distributed
+  application profiles omit them, while both real compiler and lint jobs remain
+  required. A compiler harness edit runs the affected tests or the full suite.
+  Full receipts require the complete fixture results.
+- **Web unit checks** run strict CPU tests serially, then isolated workers with
+  a synthetic seed for cost suites. Only modified existing views and styles
+  inside the reviewed web and UI roots may omit the ten independent D1 test
+  files. Existing registered browser specs and their image references may
+  accompany these edits. All browser cases still run. New files, client logic,
+  inventory changes and other mixed inputs retain the probes.
 - **Historical 0089** runs at both sizes on every full run, including manual
   verification and changes to migrations, toolchains and verification policy.
   When an upgrade job runs on a scoped application, document or watchdog change,
@@ -141,9 +165,12 @@ publication requirements are unchanged.
 - **Browser coverage** follows the
   [component and server owners](../../scripts/ci-owners.json) and the
   [browser lanes](../../scripts/browser-test-files.json). The isolated component
-  path covers Obligations, Company Names and Portfolio Watch. A changed importer
-  or shared surface broadens coverage. Preserve the full affected stateful lane,
-  including prior writes, and both browser projects.
+  path covers Obligations, Company Names, Portfolio Watch and Closing Price
+  Comparison. API and database modules can omit the catalogue and both
+  API-blocked mock groups only with a matching non-server fingerprint and
+  audited import graph. The stateful browser deadline still applies. A changed
+  importer or shared surface broadens coverage. Preserve the full affected
+  stateful lane, including prior writes, and both browser projects.
 
 The [dependency audit](../../scripts/ci-owners.test.ts) bundles the real PDF
 entry points and populated upgrade workers to check transitive imports.
@@ -177,15 +204,19 @@ copies, server/browser startup, tests, reporting and teardown. The optional
 isolated browser timing step has the same five-minute cap and rejects a late
 successful completion.
 
-The full path starts seventeen standard Ubuntu VMs after secret scanning. Only
-an unchanged selector and its reviewed dependencies can run during the scan. Its
-result cannot release any work until the scan passes. Each downloads the Linux
-x64 Node and pnpm archives alongside the pinned verifier fetch and checkout.
-Both SHA-256 pins must match before extraction. Check new pins against the Node
-release manifest and the npm tarball integrity on each toolchain update. The
-jobs restore only the existing lockfile-specific setup-node store and still
-validate tool versions and run the frozen installation on every host. Regular
-setup-node jobs populate the store. A miss costs a cold installation.
+The pinned Node and pnpm checks and optional build lookup overlap the store
+restore. The locked Playwright installer can begin after these checks. Every
+browser consumer joins its own download, dependency check and signed package
+transaction before using Chromium. The full path starts eighteen standard Ubuntu
+VMs after secret scanning. Only an unchanged selector and its reviewed
+dependencies can run during the scan. Its result cannot release any work until
+the scan passes. Each downloads the Linux x64 Node and pnpm archives alongside
+the pinned verifier fetch and checkout. Both SHA-256 pins must match before
+extraction. Check new pins against the Node release manifest and the npm tarball
+integrity on each toolchain update. The jobs restore the lockfile-specific
+setup-node store and still validate tool versions and run the frozen
+installation on every host. Regular setup-node jobs populate the store. A miss
+costs a cold installation.
 
 The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
 the 64 MiB bound. Each history size uses separate populated bases for 0089
@@ -194,18 +225,24 @@ verify the shared rows, apply the remaining OLD schema and add the extra rows.
 From 0092 the mutable company revision counter is inserted at the target
 frontier. Every case checks its complete history and schema before metering
 pending SQL. The two variants of the historical regression keep separate copies
-of 0088. Linux cost tests can use the existing private memory-backed scratch
-directory when capacity admits the concurrent fixtures. Otherwise they select
-disk before opening D1. An execution or integrity failure cannot trigger a
-storage retry.
+of 0088. Public-source probes each clone a sealed populated 0092 history before
+issuing writes. The SQLite reference collects ordered values directly from each
+row and still validates every cell independently of workerd. Linux cost tests
+can use the existing private memory-backed scratch directory when capacity
+admits the concurrent fixtures. Otherwise they select disk before opening D1. An
+execution or integrity failure cannot trigger a storage retry.
 
-Five jobs share the unit inventory, including a single owner for Python and
-strict preflight. After the strict single-worker cases finish, four Python
-processes share the existing suite lease. The Vitest and Playwright omission
-probes run in private projects apart from live Chromium and cancellation checks.
-Sandbox ownership and the remaining policy checks have separate processes. All
-must exit cleanly and their combined results must match the full registry before
-workspace units can start.
+Six jobs share the unit inventory, including a single owner for Python and
+strict preflight. The activity host runs entire Watch, investment history,
+read-budget, access and holding cost suites on independent workerd databases.
+The tooling host retains unfiltered discovery and all non-web builds. After the
+strict single-worker cases finish, at most four Python children run at once
+under the same suite lease. The live Chromium guard, process cancellation and
+test omission probes use separate processes. Every child must exit cleanly and
+their combined results must match the full registry before the remaining units
+on this host can start. The two cost hosts also run selected independent SQLite
+suites in separate Vitest isolates. Strict cases always stay with their one-use
+proof.
 
 Isolated compiler fixtures run on the provider and investment scale host, away
 from Wrangler, the real project compilers and Python checks.
@@ -225,39 +262,53 @@ the recovery host, both against production web assets and independent database
 copies. On the recovery host a third worker exercises real Chrome restarts in
 private temporary profiles alongside the two app workers. It needs no web
 server, API or D1 seed. Each app lane owns its ports and mutable state. Each of
-the two dedicated mock hosts runs three workers for its complete API-blocked
-suite and rejects database access. All production browser hosts build only the
-web workspace and check the entry budget. The tooling host overlaps unfiltered
-browser discovery with D1 fixture preparation. Both must pass before Vitest. Its
-non-web builds and API dry run run alongside the tests. A dedicated host runs
-the Wrangler CLI replay on full runs. The development lane still uses Vite. The
-two typed quality hosts split compiler and lint work by complete project. The
-root and data host also owns formatting, data and migration policy checks. The
-scale host gives each cost test a private copy of a closed synthetic fixture.
-All four stateful browser hosts replay the migrations in order on a single fresh
-local Wrangler binding per host. Each verifies the closed fixture using
-Wrangler. The gate and each receipt consumer require identical schema and row
-digests, ignoring only the migration clock and whitespace in Wrangler's
-bookkeeping DDL. Two hosts run PDF verification. The deadline host copies one
-daily probe by image ID to a second rootless daemon on that disposable VM. The
-30-second caller timeout and 32-second orphan watchdog run concurrently with
-separate sockets, data roots, admission locks and one-container limits. Both
-engines and both cleanup paths must pass. Each PDF group has 300 seconds of
-native execution and eight minutes including provisioning. A failure requires a
-fresh complete attempt, since receipts cannot cross attempts. The document host
-runs Compose and stages the reader, probe and scanner in a private candidate
-directory. Chromium must download the exact 512-stream agreement, prove a clean
-scan tied to its digest and read the expected issuer and page before promoting
-that directory. The other live scans must distinguish an expansion limit from an
-antivirus signature compressed in stream 512. The plain reader, caller death,
-contention and kernel probes remain mandatory.
+the two dedicated mock hosts runs four workers for its complete API-blocked
+suite and rejects database access. Every production browser host checks the
+entry budget. The isolated mock host builds the production web workspace from
+source. Up to six peers can reuse a
+[verified static build](../../docs/engineering/github-storage-budget.md#static-web-builds)
+with matching inputs. Each host hashes all files before and after its tests. All
+digests must equal the current clean build. Without the mock host all remaining
+browser hosts build independently. The tooling host overlaps unfiltered browser
+discovery with D1 fixture preparation. Both must pass before Vitest. Its non-web
+builds and API dry run run alongside the tests. A dedicated host runs the
+Wrangler CLI replay on full runs. The development lane still uses Vite. The two
+typed quality hosts split compiler and lint work by complete project. The root
+and data host also owns formatting, data and migration policy checks. The scale
+host gives each cost test a private copy of a closed synthetic fixture. All four
+stateful browser hosts replay the migrations in order on a single fresh local
+Wrangler binding per host. Each verifies the closed fixture using Wrangler. The
+gate and each receipt consumer require identical schema and row digests,
+ignoring only the migration clock and whitespace in Wrangler's bookkeeping DDL.
+Two hosts run PDF verification. The deadline host copies one daily probe by
+image ID to a second rootless daemon on that disposable VM. The 30-second caller
+timeout and 32-second orphan watchdog run concurrently with separate sockets,
+data roots, admission locks and one-container limits. Both engines and both
+cleanup paths must pass. Each PDF group has 300 seconds of native execution and
+eight minutes including provisioning. A failure requires a fresh complete
+attempt, since receipts cannot cross attempts. The document host runs Compose
+and stages the reader, probe and scanner in a private candidate directory.
+Chromium must download the exact 512-stream agreement, prove a clean scan tied
+to its digest and read the expected issuer and page before promoting that
+directory. A Linux child subreaper owns just this capture. After Node succeeds
+it waits up to two seconds for any adopted helpers to exit, inside the same
+60-second deadline. It keeps the original process group for cancellation and the
+verifier's independent cleanup check. A failed capture or a surviving helper
+blocks the remaining proof.
+
+After that clean proof, a second network-isolated rootless engine imports the
+exact scanner image by ID for the compressed signature in stream 512. The
+original engine proves the expansion limit. Each engine must attest its own
+container limits and cleanup. Both verdicts are required. The plain reader,
+caller death, contention and kernel probes remain mandatory.
 
 Both PDF hosts can load the exact same-day image archive under the
 [cache budget](../../docs/engineering/github-storage-budget.md#daily-pdf-images).
 Cache misses build the daily targets on each rootless host. The document host
-builds the common base with the reader, then joins the independent scanner and
-probe builds before capture. No result, scanner process or configuration crosses
-runs. Both hosts are mandatory for a full run. The early routing decision admits
+builds the shared updated Python base and watchdog probe, then installs Poppler
+in the reader and ClamAV in the scanner concurrently. Both builds must finish
+before capture. No result, scanner process or configuration crosses runs. Both
+hosts are mandatory for a full run. The early routing decision admits
 distributed scopes only on a verified baseline. The receipt consumers
 reconstruct the scope from the checked-out merge. A missing baseline selects the
 complete gate.
@@ -266,7 +317,7 @@ Each VM runs the pinned Tugling checker with a distinct committed configuration.
 [The verifier](../../scripts/ci-parallel.py) compares every command and
 dependency with the master plan and the
 [case owners](../../scripts/ci-shards.py). The complete gate and each named PR
-check revalidate all seventeen receipts on private input files, up to three at a
+check revalidate all eighteen receipts on private input files, up to three at a
 time. A missing or failed job, another revision or attempt, a combined browser
 span over 300 seconds or a native span over 900 seconds blocks release. The
 standalone pilot retains all single-VM barriers and complete inventory checks.
@@ -440,8 +491,12 @@ PDF hosts provision rootless Docker with a user systemd session and delegated
 cgroup-v2 controllers. On the dedicated capture VM, Docker startup requires the
 frozen workspace and verified system packages. It can overlap the headless
 Chromium download and dependency check. Both branches must succeed before the
-job exposes the socket to verification. Missing prerequisites fail the job. The
-helper never changes a developer or provider runtime registry.
+job exposes the socket to verification. The parallel jobs start transient user
+services with a 30-second startup limit and wait for daemon readiness. The
+deadline host starts its two daemons together, each with private state, a
+separate data root and an owned socket. If either fails, neither proof can
+start. Missing prerequisites fail the job. The helper never changes a developer
+or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -461,7 +516,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v29` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v34` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

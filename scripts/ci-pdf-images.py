@@ -73,7 +73,10 @@ def can_save(entries, day, ref):
 def match(key, base):
     # Independently anchor the three immutable image IDs and archive checksum in
     # the exact Actions key. No manifest or commands are read from the archive.
-    return re.fullmatch(re.escape(base) + r"([1-9][0-9]{0,19})-([1-9][0-9]{0,5})" + (f"-({HEX})" * 4), key)
+    found = re.fullmatch(re.escape(base) + r"([1-9][0-9]{0,19})-([1-9][0-9]{0,5})" + (f"-({HEX})" * 4), key)
+    if found and len({found[3], found[4], found[5]}) == len(TARGETS):
+        return found
+    return None
 
 
 def producer(run, ref, day):
@@ -81,8 +84,10 @@ def producer(run, ref, day):
             or run["run_started_at"][:10] != day):
         return False
     if ref == MAIN:
-        return (run["event"] == "push" and run["head_branch"] == "main"
-                and run["path"] == ".github/workflows/post-merge.yml")
+        return run.get("head_branch") == "main" and (run["event"], run["path"]) in {
+            ("push", ".github/workflows/post-merge.yml"),
+            ("schedule", ".github/workflows/full-verification.yml"),
+        }
     return (run["event"] == "pull_request" and run["path"] == ".github/workflows/ci.yml"
             and any(f"refs/pull/{pr['number']}/merge" == ref for pr in run["pull_requests"]))
 
@@ -91,27 +96,28 @@ def binding(key):
     return hashlib.sha256(key.encode("ascii")).hexdigest()
 
 
-def recorded(attempt, key):
+def recorded(attempt, key, job_name, step_name):
     # A cache entry cannot attest its own provenance. Require the independent
     # Actions job record of the exact key emitted after this run's live proof.
     jobs = api(f"{attempt}/jobs?per_page=100")["jobs"]
-    return any(job["name"].endswith(" / Compose and live PDF isolation")
+    return any(job["name"].endswith(" / " + job_name)
                and job["conclusion"] == "success"
-               and any(step["name"] == "Save daily PDF images " + binding(key)
+               and any(step["name"] == step_name + " " + binding(key)
                        and step["conclusion"] == "success" for step in job["steps"])
                for job in jobs)
 
 
-def choose(entries, ref, day, base):
+def choose(entries, ref, day, base, *, match_key=match, reserve=RESERVE,
+           job_name="Compose and live PDF isolation", step_name="Save daily PDF images"):
     # A failed downstream job can leave an unusable cache ahead of a
     # successful producer. Try each allowed ref once before a second
     # candidate, within the original four metadata requests per lookup.
     candidates = {MAIN: {}, ref: {}}
     for row in entries:
         if (row["ref"] not in (MAIN, ref) or row["created_at"][:10] != day
-                or not 0 < row["size_in_bytes"] <= RESERVE):
+                or not 0 < row["size_in_bytes"] <= reserve):
             continue
-        found = match(row["key"], base)
+        found = match_key(row["key"], base)
         if found:
             candidates[row["ref"]][row["key"]] = f"runs/{found[1]}/attempts/{found[2]}"
     budget = 4
@@ -123,7 +129,7 @@ def choose(entries, ref, day, base):
             budget -= 1
             if producer(api(attempt), scope, day):
                 budget -= 1
-                if recorded(attempt, key):
+                if recorded(attempt, key, job_name, step_name):
                     return key
     return ""
 
@@ -184,7 +190,7 @@ def main(mode):
             or env["ImageOS"] != "ubuntu24" or env["RUNNER_ARCH"] != "X64"
             or env["GROUP"] not in ("pdf", "deadlines")):
         return
-    if ref != MAIN or env["GITHUB_EVENT_NAME"] != "push":
+    if ref != MAIN or env["GITHUB_EVENT_NAME"] not in ("push", "schedule"):
         if (env["GITHUB_EVENT_NAME"] != "pull_request" or not re.fullmatch(r"refs/pull/[1-9]\d*/merge", ref)
                 or json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]["head"]["repo"]["full_name"] != REPO):
             return
@@ -198,6 +204,8 @@ def main(mode):
         if env["BUILD_DAY"] != day:
             return
         images = verify(ARCHIVE, env["IMAGE_KEY"], base, day)
+        if day != today():
+            return  # Verification crossed midnight. Build fresh targets.
         with open(env["GITHUB_ENV"], "a") as stream:
             print("KEEL_CI_PDF_IMAGES=" + json.dumps(images), file=stream)
     elif mode == "save" and env["GROUP"] == "pdf" and env["BUILD_DAY"] == day:

@@ -212,10 +212,12 @@ describe("post-merge preview deployment workflow", () => {
         "draft-checks",
         "draft-layout",
       ],
+      "full-verification.yml": ["admission", "verify"],
       "linux-test-cleanup.yml": ["lifecycle"],
       "native-verification.yml": [
         "units",
         "checks",
+        "activity",
         "upgrades",
         "replay",
         "scale",
@@ -265,15 +267,17 @@ describe("post-merge preview deployment workflow", () => {
           const pdfScope =
             key === "pdf"
               ? "inputs.application == 'documents' || inputs.application == 'documents-only'"
-              : "inputs.application == 'watchdog'";
+              : "inputs.application == 'watchdog' || inputs.application == 'watchdog-only'";
           const condition =
             key === "pdf" || key === "deadlines"
               ? `inputs.parallel && (inputs.application == '' || ${pdfScope})`
               : key === "replay"
                 ? "inputs.parallel && inputs.application == ''"
                 : key === "upgrades"
-                  ? "inputs.parallel && inputs.application != 'api' && inputs.application != 'documents-only'"
-                  : "inputs.parallel";
+                  ? "inputs.parallel && inputs.application != 'api' && inputs.application != 'api-only' && inputs.application != 'documents-only' && inputs.application != 'watchdog-only'"
+                  : ["gallery", "mocked", "simulated"].includes(key)
+                    ? "inputs.parallel && inputs.application != 'api-only' && inputs.application != 'backend-only'"
+                    : "inputs.parallel";
           expect(job, key).toMatchObject({ if: condition });
         }
       }
@@ -373,7 +377,32 @@ describe("post-merge preview deployment workflow", () => {
           : Array.isArray(workflow.on)
             ? workflow.on
             : Object.keys(workflow.on);
-      if (triggers.includes("schedule")) expect(name).toBe("tugling.yml");
+      if (name === "full-verification.yml") {
+        expect(workflow).toMatchObject({
+          on: { schedule: [{ cron: "37 1 * * *" }], workflow_dispatch: null },
+          jobs: {
+            admission: {
+              if: expect.stringContaining(
+                "github.event.repository.visibility == 'public'",
+              ),
+              "timeout-minutes": 2,
+              steps: expect.arrayContaining([
+                expect.objectContaining({
+                  run: "python3 -I scripts/ci-impact.py audit",
+                }),
+              ]),
+            },
+            verify: {
+              needs: "admission",
+              if: "needs.admission.outputs.run == 'true'",
+              uses: "./.github/workflows/native-verification.yml",
+              with: { parallel: true },
+            },
+          },
+        });
+        expect(source).not.toMatch(/secrets[.]|deploy|: write/u);
+      } else if (triggers.includes("schedule"))
+        expect(name).toBe("tugling.yml");
       if (name === "preview-daily-prices.yml")
         expect(workflow).toMatchObject({
           on: "workflow_dispatch",

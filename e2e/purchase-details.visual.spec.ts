@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { fileURLToPath } from "node:url";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Page } from "./api-mocked-test";
@@ -317,6 +318,7 @@ async function setup(
     },
   );
   await page.goto("/holdings?position=synthetic-holding");
+  await waitForView(page, ".spv-holding");
   await expect(
     page.getByRole("heading", { name: "Demo Cedar AI", exact: true }),
   ).toBeVisible();
@@ -448,6 +450,7 @@ test(
       84_400_000,
     );
     await page.reload();
+    await waitForView(page, ".spv-holding");
     await page.getByRole("button", { name: "Edit valuation" }).click();
     await expect(
       page.getByRole("textbox", { name: "Position total · $" }),
@@ -605,6 +608,7 @@ test("custom quantity share bases save, reload and preserve equivalent proxy val
     page.getByRole("button", { name: "Edit valuation" }),
   ).toBeVisible();
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(
     page.getByRole("group", {
       name: "Before carry",
@@ -692,6 +696,7 @@ test("custom price share bases save, reload and preserve equivalent valuations",
     shareBasis: { key: "issuer-original", unitsPerOriginal: 5 },
   });
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(summary).toContainText("$16,880.00");
   await page.getByRole("button", { name: "Edit valuation" }).click();
   await page
@@ -714,6 +719,7 @@ test("custom price share bases save, reload and preserve equivalent valuations",
   ).toBeVisible();
   expect(state.receipt().details.valuation!.records[0]!.shareBasis).toBeNull();
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await page.getByRole("button", { name: "Edit valuation" }).click();
   await page
     .getByRole("button", { name: "Share class and split basis", exact: true })

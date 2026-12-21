@@ -351,6 +351,14 @@ class NativeAccountingTests(unittest.TestCase):
             native.validate_browser_execution(lanes, execution, schedule),
             [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31036, 32036, 31037, 32037, 31038],
         )
+        for lane in ("mocked", "mocked-development", "catalogue"):
+            dedicated = native.dedicated_mock_execution({lane: None}, execution)
+            self.assertEqual(dedicated[lane]["workers"], native.BROWSER_MAX_ACTIVE_WORKERS)
+            self.assertEqual(execution[lane]["workers"], 1)
+        for unsafe in ({"mocked": None, "catalogue": None}, {"mocked": "chromium"},
+                       {"stateful-carry": None}, {"sessions": None}):
+            with self.assertRaisesRegex(ValueError, "dedicated browser host"):
+                native.dedicated_mock_execution(unsafe, execution)
         for lane, field, value in (
             ("mocked", "workers", 2),
             ("mocked-development", "workers", 4),
@@ -1464,18 +1472,18 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
                 "import os, unittest\nfrom pathlib import Path\nclass Probe(unittest.TestCase):\n"
                 "    def test_new(self): Path('main.pid').write_text(str(os.getpid()))\n"
                 + "".join(f"    def {name}(self): Path('{name}.pid').write_text(str(os.getpid()))\n"
-                          for name in sorted(native.PILOT_FAULT_PROBES))
+                          for name in sorted(native.PILOT_FAULT_PROBES | {native.PILOT_BROWSER_GUARD}))
             )
             probe = """
 from pathlib import Path
 import runpy
 runner = runpy.run_path("scripts/pilot_native.py")
 rows = runner["collect_python_observations"]([("one",), ("two",), ("test_tugling_pilot",)])
-faults = runner["PILOT_FAULT_PROBES"]
+faults = runner["PILOT_FAULT_PROBES"] | {runner["PILOT_BROWSER_GUARD"]}
 expected = ["one.Probe.test_case", "two.Probe.test_case", "test_tugling_pilot.Probe.test_new",
             *("test_tugling_pilot.Probe." + name for name in sorted(faults))]
 assert sorted((name, state) for name, state, _ in rows) == sorted((name, "passed") for name in expected)
-assert all(Path(name + ".pid").read_text() != Path("main.pid").read_text() for name in faults)
+assert len({Path(name + ".pid").read_text() for name in faults | {"main"}}) == 3
 """
             # Pipes would hide a lingering helper by waiting for its EOF.
             with tempfile.TemporaryFile() as output:
@@ -1571,8 +1579,8 @@ assert all(Path(name + ".pid").read_text() != Path("main.pid").read_text() for n
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v29", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v29", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v34", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v34", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

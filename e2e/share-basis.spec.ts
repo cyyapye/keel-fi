@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
@@ -182,6 +183,7 @@ async function prepareSyntheticSpv(
     receipt = PurchaseReceiptSchema.parse(await valued.json());
   }
   await page.goto(`/holdings?position=${encodeURIComponent(positionId)}`);
+  await waitForView(page, ".spv-holding");
   await expect(page.locator(".spv-holding")).toBeVisible();
   return { positionId, snapshotId, receipt };
 }
@@ -408,6 +410,7 @@ test("custom price factors persist through the API and D1 with equivalent valuat
       page.getByRole("button", { name: "Edit valuation", exact: true }),
     ).toBeVisible();
     await page.reload();
+    await waitForView(page, ".spv-holding");
     await expect(summary).toContainText("$16,880.00");
     const receipt = await readStoredReceipt(page, prepared.positionId);
     receipts.push(receipt);
@@ -602,6 +605,7 @@ test("new undated GP prices propagate to followed positions with immutable metad
     selectedPositionValuation(propagated, propagated.snapshotId),
   ).toMatchObject({ valueMinor: 1_266_000, effectiveDate: null });
   await page.reload();
+  await waitForView(page, ".spv-holding");
   const summary = page.getByRole("region", { name: "Position summary" });
   const value = summary.getByRole("group", {
     name: "Before carry",
@@ -740,6 +744,7 @@ test("new undated GP prices propagate to followed positions with immutable metad
   await expect(links.getByText(sourceName, { exact: true })).toBeVisible();
 
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(viewLinks).toHaveAttribute("aria-expanded", "false");
   await viewLinks.click();
   await expect(links.getByText(sourceName, { exact: true })).toBeVisible();
@@ -747,6 +752,7 @@ test("new undated GP prices propagate to followed positions with immutable metad
   await expect(viewLinks).toHaveCount(0);
   await expect(addLink).toBeFocused();
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(addLink).toBeVisible();
   await expect(viewLinks).toHaveCount(0);
 });

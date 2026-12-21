@@ -1,5 +1,5 @@
 import { inject } from "vitest";
-import { snapshotSchema, type SqliteFixtureSnapshot } from "./sqlite-snapshot";
+import type { SqliteFixtureSnapshot } from "./sqlite-snapshot";
 
 declare module "vitest" {
   interface ProvidedContext {
@@ -7,7 +7,14 @@ declare module "vitest" {
   }
 }
 
+// Provisioning validates the snapshot once. Each reader validates its own
+// copy before use. Unrelated test isolates need no SQLite or schema imports.
+const snapshot = inject("keelSqliteFixtureSnapshot");
+if (snapshot !== null) {
+  Object.freeze(snapshot.keys);
+  Object.freeze(snapshot);
+}
 Object.defineProperty(globalThis, "keelSqliteFixtureSnapshot", {
-  value: snapshotSchema.nullable().parse(inject("keelSqliteFixtureSnapshot")),
+  value: snapshot,
   configurable: true,
 });

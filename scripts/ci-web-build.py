@@ -1,0 +1,166 @@
+"""Transport only static browser inputs. Each run still builds and compares the full tree."""
+from datetime import date, timedelta
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import stat
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+CACHE = runpy.run_path(str(Path(__file__).with_name("ci-pdf-images.py")))
+DIST = Path("apps/web/dist")
+ARCHIVE = Path(".keel-local/web-build.zip")
+NAMESPACE = "keel-web-v1-"
+MIB = 1024 * 1024
+LIMIT = 24 * MIB
+RESERVE = LIMIT + 2 * MIB
+JOB = "Isolated mock browsers"
+STEP = "Save verified web build"
+
+
+def prefix(day):
+    # Conservative reuse boundary. Fresh output equality also covers indirect
+    # imports, toolchain drift and any future inputs outside these directories.
+    tree = subprocess.check_output([
+        "git", "ls-tree", "-rz", "HEAD", "--", "apps/web", "packages", "scripts",
+        "docs", "e2e", ".github/workflows/native-verification.yml",
+        "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json",
+        "tsconfig.base.json", ".nvmrc",
+    ])
+    return f"{NAMESPACE}ubuntu24-x64-{day}-{hashlib.sha256(tree).hexdigest()}-"
+
+
+def match(key, base):
+    return re.fullmatch(re.escape(base) + r"([1-9][0-9]{0,19})-([1-9][0-9]{0,5})-([0-9a-f]{64})", key)
+
+
+def choose(entries, ref, day, base):
+    return CACHE["choose"](entries, ref, day, base, match_key=match, reserve=RESERVE,
+                           job_name=JOB, step_name=STEP)
+
+
+def admitted(entries, day, ref):
+    web = [row for row in entries if row["key"].startswith(NAMESPACE)]
+    oldest = (date.fromisoformat(day) - timedelta(days=7)).isoformat()
+    size = lambda rows: sum(row["size_in_bytes"] for row in rows) + RESERVE
+    # Reserve room for a concurrent PDF export even if both read the same listing.
+    return (size(entries) + CACHE["RESERVE"] <= 7 * 1024 * MIB and size(web) <= 256 * MIB
+            and all(oldest < row["created_at"][:10] <= day for row in web)
+            and (ref == CACHE["MAIN"] or size(r for r in web if r["ref"] != CACHE["MAIN"]) <= 128 * MIB))
+
+
+def files(root):
+    if root.resolve() != root.absolute() or not root.is_dir():
+        raise ValueError("Missing or linked production build")
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("Linked production asset")
+        if not path.is_dir():
+            if not path.is_file():
+                raise ValueError("Unexpected production file")
+            yield path.relative_to(root).as_posix(), path
+
+
+def fingerprint(root):
+    digest = hashlib.sha256()
+    for name, path in files(root):
+        digest.update(name.encode() + b"\0")
+        with path.open("rb") as stream:
+            digest.update(hashlib.file_digest(stream, "sha256").digest())
+    return digest.hexdigest()
+
+
+def static_name(name):
+    return (len(name) <= 256 and all(part not in (".", "..") and re.fullmatch(r"[\w.-]+", part, re.ASCII)
+                                     for part in name.split("/"))
+            and (name in ("index.html", ".vite/manifest.json") or name.startswith(("assets/", "ui/")))
+            and name.endswith((".html", ".js", ".css", ".json", ".webp", ".map")))
+
+
+def pack(root, archive, verified):
+    # The Actions cache already compresses its input. A stored-only inner ZIP
+    # permits bounded, file-by-file reconstruction without archive extraction.
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    if archive.parent.resolve() != archive.parent.absolute():
+        raise ValueError("Unsafe archive parent")
+    total = 0
+    digest = hashlib.sha256()
+    with zipfile.ZipFile(archive, "x") as bundle:
+        for count, (name, path) in enumerate(files(root), 1):
+            total += path.stat().st_size
+            if count > 512 or total > LIMIT or not static_name(name):
+                raise ValueError("Uncacheable web build")
+            data = path.read_bytes()
+            digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
+            bundle.writestr(zipfile.ZipInfo(name), data)
+    if digest.hexdigest() != verified:
+        raise ValueError("Static assets changed since verification")
+    if archive.stat().st_size > LIMIT:
+        raise ValueError("Oversized web build")
+    return hashlib.sha256(archive.read_bytes()).hexdigest()
+
+
+def restore(archive, root, key, base):
+    found = match(key, base)
+    info = archive.lstat()
+    if (not found or archive.resolve() != archive.absolute() or not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid() or not 0 < info.st_size <= LIMIT):
+        raise ValueError("Invalid web archive or key")
+    with archive.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != found[3]:
+            raise ValueError("Web archive checksum mismatch")
+        if root.parent.resolve() != root.parent.absolute() or os.path.lexists(root):
+            raise ValueError("Web build needs a fresh destination")
+        with tempfile.TemporaryDirectory(dir=root.parent) as tmp, zipfile.ZipFile(stream) as bundle:
+            if not 0 < len(bundle.filelist) <= 512:
+                raise ValueError("Unexpected web file count")
+            total = 0
+            for entry in bundle.infolist():
+                total += entry.file_size
+                if (entry.orig_filename != entry.filename or entry.extra
+                        or not static_name(entry.filename) or total > LIMIT
+                        or entry.compress_type != zipfile.ZIP_STORED or entry.file_size != entry.compress_size):
+                    raise ValueError("Unsafe static asset")
+                target = Path(tmp, entry.filename)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("xb") as output:
+                    output.write(bundle.read(entry))
+            Path(tmp).rename(root)
+
+
+def main(mode):
+    env = os.environ
+    ref = env["GITHUB_REF"]
+    if (env["GITHUB_REPOSITORY"] != CACHE["REPO"] or env["RUNNER_ENVIRONMENT"] != "github-hosted"
+            or env["ImageOS"] != "ubuntu24" or env["RUNNER_ARCH"] != "X64"):
+        return
+    if ref != CACHE["MAIN"] or env["GITHUB_EVENT_NAME"] not in ("push", "schedule"):
+        if (env["GITHUB_EVENT_NAME"] != "pull_request" or not re.fullmatch(r"refs/pull/[1-9]\d*/merge", ref)
+                or json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]["head"]["repo"]["full_name"]
+                != CACHE["REPO"]):
+            return
+    day = CACHE["today"]()
+    base = prefix(day)
+    entries = CACHE["inventory"]()
+    if mode == "select":
+        CACHE["output"]("key", choose(entries, ref, day, base))
+    elif mode == "save" and env["GROUP"] == "mocked" and admitted(entries, day, ref):
+        if choose(entries, ref, day, base):
+            return
+        sha = pack(DIST, ARCHIVE, env["VERIFIED_WEB"])
+        key = f"{base}{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}-{sha}"
+        if match(key, base) and day == CACHE["today"]():
+            CACHE["output"]("binding", CACHE["binding"](key))
+            CACHE["output"]("key", key)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1])
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        print(f"::warning::Web cache unavailable ({type(error).__name__}). Clean verification remains required.")

@@ -222,12 +222,16 @@ def native_summary(root, flow_ids):
             invalid += 1
             continue
         seen.add(row["id"])
+        # Expose only the pinned cleanup verdict. Arbitrary tool diagnostics
+        # and child output must never cross the summary boundary.
+        cleanup = row.get("failure") == "native-cleanup-incomplete"
         flows.append({"id": row["id"],
                       "started_offset_seconds": summary_number(row.get("started_offset_seconds"), 10**6),
                       "duration_seconds": summary_number(row.get("duration_seconds"), 10**6),
                       "exit_code": summary_number(row.get("exit_code"), 255, -255)
                       if type(row.get("exit_code")) is int else None,
-                      "failure_present": row["failure"] is not None if "failure" in row else None})
+                      "failure_present": row["failure"] is not None if "failure" in row else None,
+                      "cleanup_incomplete": cleanup})
     state = evidence.get("state")
     return {"status": "available-unverified", "state": state if state in (
                 "REQUIRED_PASS", "REQUIRED_FAIL", "FLOWS_PASS", "FLOWS_FAIL") else None,

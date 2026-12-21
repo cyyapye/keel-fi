@@ -1,6 +1,6 @@
 """Deterministic owners for disposable hosted jobs. No test result cache."""
 
-UNIT_GROUPS = ("units", "checks", "upgrades", "costs", "scale")
+UNIT_GROUPS = ("units", "checks", "upgrades", "costs", "scale", "activity")
 # Each app lane owns one server and (when stateful) a private mutable D1 copy.
 # Split production lanes only between independent desktop and mobile projects.
 DESKTOP = "chromium"
@@ -32,13 +32,39 @@ SCALE_FILES = {
     "scripts/provider-agent-d1-cost.test.ts",
     "scripts/automatic-investment-review-d1-cost.test.ts",
     "scripts/price-proxy-d1-cost.test.ts",
+}
+
+# Keep these independent workerd suites off the host also building TypeScript
+# packages. Each owns a separate D1 instance, including the full polling day.
+ACTIVITY_FILES = {
+    "scripts/portfolio-watch-activity.test.ts",
+    "scripts/d1-read-budgets.test.ts",
+    "scripts/investment-history.test.ts",
+    "scripts/investment-history-sync.test.ts",
+    "scripts/keel-session-check.test.ts",
+    "scripts/app-access.test.ts",
     "scripts/purchase-details-d1-cost.test.ts",
+    "scripts/manual-holdings-d1-cost.test.ts",
 }
 
 
+# These SQLite suites have private databases and no browser or CLI dependency.
+# Use spare capacity on the real-D1 hosts instead of serializing them behind
+# both strict preflight and Python. Keep each suite intact and isolated.
+DATABASE_SUITES = {
+    "scale": ("holding-imports", "manual-holdings", "position-valuation"),
+    "costs": ("investment-review", "position-purchases", "position-read-model",
+              "legal-entities", "automatic-investment-review", "investment-connections"),
+}
+DATABASE_OWNERS = {f"packages/database/src/{name}.test.ts": group
+                   for group, names in DATABASE_SUITES.items() for name in names}
+
+
 def unit_owner(path, strict):
-    if path in strict or not path.startswith("scripts/"):
+    if path in strict:
         return "units"
+    if not path.startswith("scripts/"):
+        return DATABASE_OWNERS.get(path, "units")
     # These isolated fixture compilers do not consume the preflight proof or
     # a browser. Keep them off the serial Python + workspace critical path
     # and away from the real compilers on the source and tooling hosts.
@@ -47,6 +73,8 @@ def unit_owner(path, strict):
     # Share both sealed history bundles between their only two consumers.
     if path in ("scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts"):
         return "upgrades"
+    if path in ACTIVITY_FILES:
+        return "activity"
     if path in SCALE_FILES:
         return "scale"
     return "costs" if path.endswith("-cost.test.ts") else "checks"

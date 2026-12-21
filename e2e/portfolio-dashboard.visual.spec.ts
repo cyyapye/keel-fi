@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import {
   wealthRange,
   historyStart,
@@ -346,6 +347,7 @@ test(
       await route.fulfill({ json: performanceHoldingsView() });
     });
     await page.goto("/");
+    await waitForView(page, ".portfolio-snapshot");
 
     const snapshot = page.getByRole("region", { name: "Portfolio snapshot" });
     await expect(
@@ -481,6 +483,7 @@ test(
       );
     });
     await page.goto("/");
+    await waitForView(page, ".portfolio-snapshot");
     const snapshot = page.getByRole("region", { name: "Portfolio snapshot" });
     await expect(snapshot).toContainText("Portfolio snapshot unavailable.");
     await expect(snapshot.locator(".portfolio-snapshot__metrics")).toHaveCount(
@@ -562,6 +565,7 @@ test(
       }),
     );
     await page.reload();
+    await waitForView(page, ".portfolio-snapshot");
     const metrics = snapshot.locator(".portfolio-snapshot__metrics");
     await expect(snapshot).toContainText("History starts with the first saved");
     await expect(metrics).toContainText("No investment holdings");
@@ -609,6 +613,7 @@ test(
     };
 
     await page.goto("/");
+    await waitForView(page, ".portfolio-snapshot");
     await expectSnapshot();
     const topExposureLink = snapshot
       .getByLabel(/Top 10 holdings grouped by economic exposure/u)
@@ -736,6 +741,7 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
     await route.fulfill({ json: history });
   });
   await page.goto("/");
+  await waitForView(page, ".portfolio-snapshot");
   const chart = page.getByRole("region", { name: "Portfolio history" });
   const filters = chart.getByRole("group", { name: "History range" });
   await expect(filters.getByRole("button", { name: "All" })).toHaveAttribute(

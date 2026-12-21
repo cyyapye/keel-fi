@@ -43,13 +43,7 @@
     {
       "id": "provider-document-runtime",
       "description": "Prove real Chromium capture, clean scan and exact extraction of the 512-stream PDF.",
-      "argv": [
-        "node",
-        "--import",
-        "tsx",
-        "scripts/provider-document-runtime-verify.ts",
-        "--streams"
-      ],
+      "argv": ["python3", "-I", "scripts/ci-pdf-capture.py"],
       "timeout_seconds": 60,
       "sources": [
         ".tugling/pilot-verification.json",
@@ -57,13 +51,15 @@
         "scripts/ci-shards.py",
         "scripts/test-support/ci-pdf-images.ts",
         "scripts/ci-pdf-images.py",
+        "scripts/ci-pdf-capture.py",
+        "scripts/provider-document-runtime-verify.ts",
         "scripts/test-support/scanner-documents.ts"
       ],
       "runtime": {
         "owner": "native-command",
         "launch": "The existing isolated Chromium fixture runs as a real tsx child with its unchanged 50-second deadline and 128 KiB output cap. Production collector defaults retain the real scanner and reader.",
         "health": "Zod validates the complete capture; exact request/download counts, one capture/document and the original legal-name/page assertions must pass.",
-        "cleanup": "The child closes Chromium in finally; the native owner enforces the outer deadline and descendant cleanup. This flow completes before the remaining PDF probes or any UI workers sharing this VM start."
+        "cleanup": "Wait for Node and any adopted descendants in the original process group. The native verifier independently checks group cleanup before isolation."
       },
       "depends_on": ["pdf-sandbox-build"]
     },

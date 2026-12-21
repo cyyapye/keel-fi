@@ -106,13 +106,17 @@ async function readBindings(configPath: string): Promise<Bindings> {
   return bindingsSchema.parse({ version: 1, reader, scanner, probe });
 }
 
-async function checkRuntime(bindings: Bindings, transport = dockerCommand) {
-  const socket = await stat(bindings.reader.socket).catch(() => null);
+async function checkRuntime(
+  bindings: Bindings | Bindings["probe"],
+  transport = dockerCommand,
+) {
+  const path = "reader" in bindings ? bindings.reader.socket : bindings.socket;
+  const socket = await stat(path).catch(() => null);
   if (!socket?.isSocket())
     throw new Error("The configured PDF daemon socket is unavailable.");
   const temporary = await mkdtemp(join(tmpdir(), "keel-pdf-check-"));
   try {
-    const command = transport(bindings.reader.socket, temporary);
+    const command = transport(path, temporary);
     const limits = { timeoutMs: 10_000, maxBytes: 128 * 1024 };
     const info = await command(
       ["info", "--format", "{{json .}}"],
@@ -133,7 +137,10 @@ async function checkRuntime(bindings: Bindings, transport = dockerCommand) {
         "The PDF daemon does not meet the required rootless Linux policy.",
       );
     }
-    const images = profiles.map((profile) => bindings[profile].image);
+    const images =
+      "reader" in bindings
+        ? profiles.map((profile) => bindings[profile].image)
+        : [bindings.image];
     const inspection = await command(
       ["image", "inspect", ...images],
       limits,
@@ -150,11 +157,11 @@ async function checkRuntime(bindings: Bindings, transport = dockerCommand) {
     }
     const parsed = z
       .array(z.object({ Id: PdfSandboxConfigSchema.shape.image }))
-      .length(3)
+      .length(images.length)
       .safeParse(inspected);
     if (
       !parsed.success ||
-      new Set(parsed.data.map(({ Id }) => Id)).size !== 3 ||
+      new Set(parsed.data.map(({ Id }) => Id)).size !== images.length ||
       images.some((image) => !parsed.data.some(({ Id }) => Id === image))
     )
       throw new Error(
@@ -244,6 +251,18 @@ export async function checkPdfSandbox(options: SetupOptions = {}) {
   );
   await checkRuntime(bindings, options.transport);
   return bindings;
+}
+
+// A local deadline-only run needs the immutable probe and its daemon.
+// Setup, registration and document checks still require all three profiles.
+export async function checkPdfProbe(options: SetupOptions = {}) {
+  const probe = await readConfig(
+    profilePath(options.configPath ?? sandboxConfigPath(), "probe"),
+    PdfSandboxConfigSchema,
+    "probe",
+  );
+  await checkRuntime(probe, options.transport);
+  return probe;
 }
 
 // Receipts are optional eligibility evidence, never invented by setup. Copy

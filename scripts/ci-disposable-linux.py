@@ -259,6 +259,13 @@ UPDATE_OPTIONS = (
     "-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
 )
 INSTALL_OPTIONS = (*TRANSPORT_OPTIONS, "-y", "--no-install-recommends")
+# Disposable VMs never render manual pages. Scope dpkg's path filters to
+# this one signed install, keeping copyright notices, fonts and locale data.
+CI_DOCUMENT_FILTERS = (
+    "-o", "Dpkg::Options::=--path-exclude=/usr/share/man/*",
+    "-o", "Dpkg::Options::=--path-exclude=/usr/share/doc/*",
+    "-o", "Dpkg::Options::=--path-include=/usr/share/doc/*/copyright",
+)
 
 
 def package_plan(rootless, *, browser, prepare):
@@ -285,7 +292,7 @@ def package_plan(rootless, *, browser, prepare):
 def start_package_index(*, rootless=False, browser=True):
     _, extras, sources, packages, unit = package_plan(rootless, browser=browser, prepare=True)
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
-    install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *packages)
+    install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS, *packages)
     command = ("/bin/sh", "-ec", "echo keel-apt-update >&2 && " + shlex.join(command)
                + " && echo keel-apt-install >&2 && exec " + shlex.join(install))
     run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={unit}",
@@ -320,11 +327,24 @@ def require_package_index(unit):
     run("sudo", "systemctl", "stop", unit)
 
 
+def stage_user_delegation(uid):
+    delegation = f"/etc/systemd/system/user@{uid}.service.d"
+    run("sudo", "install", "-d", "-m", "0755", delegation)
+    write_system_file(delegation + "/keel-ci.conf", "[Service]\nDelegate=cpu cpuset io memory pids\n")
+    run("sudo", "systemctl", "daemon-reload")
+
+
 def install_system_packages(*, rootless, browser, early_index):
     if rootless or browser:
         version, _, sources, packages, unit = package_plan(rootless, browser=browser, prepare=not early_index)
         if early_index:
+            # Overlap the drop-in with the signed install and workspace.
+            # Restart and engine admission still require both to succeed.
+            if rootless:
+                stage_user_delegation(os.getuid())
+            started = time.monotonic()
             require_package_index(unit)
+            print(json.dumps({"signedPackageWait": round(time.monotonic() - started, 3)}), flush=True)
         else:
             run("sudo", "apt-get", "update", *sources, *UPDATE_OPTIONS)
             run("sudo", "apt-get", "install", *sources, *INSTALL_OPTIONS, *packages)
@@ -378,27 +398,45 @@ def assert_rootful_docker_disabled():
         raise ValueError("Rootful Docker socket remains available")
 
 
-def start_timeout_engine(runtime, uid):
-    # The orphan must outlive its caller. Run the other timeout on a separate
-    # engine with a distinct admission lock, cgroup, state and private socket.
-    # Only a disposable deadlines VM receives this second synthetic runtime.
-    state = runtime / "keel-timeout"
+def start_pdf_engine(runtime, uid, *, secondary):
+    # Use systemd's readiness notification instead of installing a persistent
+    # user service and Docker CLI context on a disposable runner. The build
+    # engine needs network access for the signed refresh. The second daemon
+    # only imports one local image by digest and never needs a bridge.
+    name = "keel-proof" if secondary else "keel-pdf"
+    state = runtime / name
+    data = Path.home() / ".local/share" / name
     state.mkdir(mode=0o700)
-    data = Path.home() / ".local/share/keel-timeout"
-    data.mkdir(mode=0o700)
-    endpoint = state / "docker.sock"
-    run("systemd-run", "--user", "--unit=keel-timeout.service",
+    data.mkdir(mode=0o700, parents=True)
+    endpoint = (state if secondary else runtime) / "docker.sock"
+    if os.path.lexists(endpoint):
+        raise ValueError("PDF Docker socket must be fresh")
+    isolation = ("--bridge=none", "--iptables=false", "--ip-masq=false", "--ip-forward=false")
+    run("systemd-run", "--user", f"--unit={name}.service",
         "--property=Type=notify", "--property=NotifyAccess=all", "--property=Delegate=yes",
         "--property=TimeoutStartSec=30", "--property=RuntimeMaxSec=420",
         f"--setenv=DOCKERD_ROOTLESS_ROOTLESSKIT_STATE_DIR={state}/rootlesskit",
         "/usr/bin/dockerd-rootless.sh", f"--host=unix://{endpoint}", f"--data-root={data}",
         f"--exec-root={state}/exec", f"--pidfile={state}/docker.pid",
-        "--bridge=none", "--iptables=false", "--ip-masq=false", "--ip-forward=false")
-    if not stat.S_ISSOCK(endpoint.lstat().st_mode) or endpoint.stat().st_uid != uid:
-        raise ValueError("Invalid timeout Docker socket")
+        *(isolation if secondary else ()))
+    info = endpoint.lstat()
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != uid:
+        raise ValueError("Invalid PDF Docker socket")
+    return endpoint
 
 
-def prepare_rootless_engine(user, uid):
+def start_pdf_engines(runtime, uid):
+    # Both hosted groups require two attested engines, each with its own
+    # cgroups, data root and one-container admission lock.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        second = pool.submit(start_pdf_engine, runtime, uid, secondary=True)
+        primary = start_pdf_engine(runtime, uid, secondary=False)
+        second.result()
+        return primary
+
+
+def prepare_rootless_engine(user, uid, *, parallel=False):
+    started = time.monotonic()
     if Path(shutil.which("rootlesskit") or "").resolve() != Path("/usr/bin/rootlesskit"):
         raise ValueError("Use the package-installed rootlesskit AppArmor path")
     apparmor = json.loads(run("sudo", "aa-status", "--json", capture=True))
@@ -408,10 +446,8 @@ def prepare_rootless_engine(user, uid):
     if options:
         run("sudo", "usermod", *options, user)
     assert_worker_outside_manager("/proc", os.getpid(), uid)
-    delegation = f"/etc/systemd/system/user@{uid}.service.d"
-    run("sudo", "install", "-d", "-m", "0755", delegation)
-    write_system_file(delegation + "/keel-ci.conf", "[Service]\nDelegate=cpu cpuset io memory pids\n")
-    run("sudo", "systemctl", "daemon-reload")
+    if not parallel:
+        stage_user_delegation(uid)
     run("sudo", "loginctl", "enable-linger", user)
     run("sudo", "systemctl", "restart", f"user@{uid}.service")
     runtime = Path(f"/run/user/{uid}")
@@ -426,6 +462,12 @@ def prepare_rootless_engine(user, uid):
         raise ValueError("Required user cgroup controllers are not delegated")
     disable_rootful_docker()
     run("dockerd-rootless-setuptool.sh", "check")
+    if parallel:
+        prepared = time.monotonic()
+        endpoint = start_pdf_engines(runtime, uid)
+        print(json.dumps({"rootlessPreparation": round(prepared - started, 3),
+                          "rootlessStart": round(time.monotonic() - prepared, 3)}), flush=True)
+        return runtime, controllers, endpoint
     run("dockerd-rootless-setuptool.sh", "install")
     run("systemctl", "--user", "start", "docker.service")
     socket = runtime / "docker.sock"
@@ -477,11 +519,22 @@ def stage_browser(*, shell_only):
     print(json.dumps({"stageBrowser": round(time.monotonic()-start, 3)}), flush=True)
 
 
+def join_staged_browser(root):
+    try:
+        result = subprocess.check_output(["cat", str(root / "browser")], timeout=120)
+    finally:
+        print((root / "browser.log").read_text(), end="", flush=True)
+    if result != b"ok\n":
+        raise ValueError("Early browser installation failed")
+
+
 def install_browser_workspace(*, shell_only):
     # The independently pinned installer never reads node_modules. Both jobs
     # must finish before the workspace CLI can recheck its own browser.
     with ThreadPoolExecutor(max_workers=1) as pool:
-        browser = pool.submit(stage_browser, shell_only=shell_only)
+        tools = os.environ.get("KEEL_TOOLS")
+        browser = (pool.submit(join_staged_browser, Path(tools)) if tools else
+                   pool.submit(stage_browser, shell_only=shell_only))
         run("make", "bootstrap-workspace-ci")
         browser.result()
 
@@ -495,7 +548,7 @@ def prepare_capture_runtime(user, uid):
         install_browser_workspace(shell_only=True)
         browser = pool.submit(prepare_browser, packages, os.environ.copy())
         packages.result()
-        engine = prepare_rootless_engine(user, uid)
+        engine = prepare_rootless_engine(user, uid, parallel=True)
         browser.result()
         return engine
 
@@ -507,30 +560,54 @@ def browser_build(group):
     with ThreadPoolExecutor(max_workers=2) as pool:
         packages = pool.submit(install_system_packages, rootless=False, browser=True, early_index=True)
         browser = pool.submit(prepare_browser, packages, os.environ.copy(), group != "development")
-        run("pnpm", "--filter", "@keel/web", "build")
+        key = os.environ.get("KEEL_WEB_BUILD_KEY")
+        if key:
+            if group == "mocked":
+                raise ValueError("Clean build owner must not restore assets")
+            web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+            base = web["prefix"](web["CACHE"]["today"]())
+            if web["match"](key, base):
+                web["restore"](web["ARCHIVE"], web["DIST"], key, base)
+                run("node", "scripts/check-web-entry-budget.mjs")
+                print("Verified cached production assets and entry budget", flush=True)
+            else:
+                key = None  # The UTC day may change while the job is starting.
+        if not key:
+            run("pnpm", "--filter", "@keel/web", "build")
         browser.result()
     assert_rootful_docker_disabled()
+    return bool(key)
 
 
 SCOPED_BROWSERS = ("web", "catalogue", "browser-tests", "feature")
 
 
-def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None):
+def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None, prefetch=False):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
     require_hosted_vm(os.environ, platform.system(), platform.machine(), release, uid)
-    environment_file = Path(os.environ["GITHUB_ENV"]).resolve(strict=True)
-    if not environment_file.is_relative_to(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)):
-        raise ValueError("Unexpected GitHub environment output path")
     if run("stat", "-fc", "%T", "/sys/fs/cgroup", capture=True) != "cgroup2fs":
         raise ValueError("Native setup requires cgroup v2")
     user = run("id", "-un", capture=True)
+    if prefetch:
+        group = os.environ.get("GROUP")
+        hosts = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
+        if (group not in (*hosts, "units", "pdf") or tests_only or start_index or parallel or build_browser):
+            raise ValueError("Unexpected browser staging host")
+        stage_browser(shell_only=group != "development")
+        return
+    environment_file = Path(os.environ["GITHUB_ENV"]).resolve(strict=True)
+    if not environment_file.is_relative_to(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)):
+        raise ValueError("Unexpected GitHub environment output path")
     if build_browser is not None:
         groups = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
         if (build_browser not in groups or build_browser != os.environ.get("GROUP")
                 or tests_only or start_index or parallel):
             raise ValueError("Unexpected browser build host")
-        browser_build(build_browser)
+        restored = browser_build(build_browser)
+        web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+        with Path(".tugling/local/web-build.json").open("x") as output:
+            json.dump(dict(web=web["fingerprint"](web["DIST"]), restored=restored), output)
         return
     if start_index:
         group = os.environ.get("GROUP")
@@ -579,9 +656,9 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     else:
         bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines,
                                early_index=parallel)
-        runtime, controllers, socket = prepare_rootless_engine(user, uid)
-    if deadlines:
-        start_timeout_engine(runtime, uid)
+        runtime, controllers, socket = prepare_rootless_engine(user, uid, parallel=parallel)
+    if deadlines and not parallel:
+        start_pdf_engine(runtime, uid, secondary=True)
     os.environ["KEEL_PDF_SANDBOX_SOCKET"] = str(socket)
     os.environ["DOCKER_HOST"] = f"unix://{socket}"
     run("node", "--import", "tsx", "--input-type=module", "-e",
@@ -602,6 +679,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--build-browser")
+    parser.add_argument("--stage-browser", dest="prefetch", action="store_true")
     parser.add_argument("--tests-only", action="store_true")
     parser.add_argument("--start-index", action="store_true")
     parser.add_argument("--parallel", action="store_true")

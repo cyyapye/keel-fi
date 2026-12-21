@@ -75,10 +75,12 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
     "scripts/test-support/pdf-orphan-client.ts",
     "scripts/test-support/sandbox-proof-diagnostics.ts",
   ]);
-  const documentInputs = await dependencies([
-    ...owners.pdfDocuments.filter((p) => p.endsWith(".ts")),
+  const documentInputs = await dependencies(
+    owners.pdfDocuments.filter((p) => p.endsWith(".ts")),
+  );
+  expect(documentInputs).toContain(
     "scripts/test-support/pdf-sandbox-caller.ts",
-  ]);
+  );
   const deadlineInputs = await dependencies(owners.pdfDeadlines);
   for (const file of [
     ...owners.pdfDocuments,
@@ -101,6 +103,10 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
     "scripts/subscription-issuer.ts",
   ]);
   const migrations = await dependencies([
+    "scripts/d1-migration-safety.test.ts",
+    "scripts/prepare-d1-cost-seed.ts",
+    "scripts/test-support/sqlite-vitest-global.ts",
+    "scripts/test-support/sqlite-vitest-worker.ts",
     "scripts/populated-migration-d1-cost.test.ts",
     "scripts/public-source-reviews-d1-cost.test.ts",
     "scripts/test-support/public-source-capture-cost-worker.ts",
@@ -109,9 +115,13 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
   expect(migrations).toContain("packages/database/src/holding-imports.ts");
   // The heavy 0089 proof uses the same fixture generator as current upgrades.
   // A new runtime edge into a scoped owner must prevent its omission.
-  for (const file of owners.historicalIndependent) {
+  for (const file of owners.upgradeIndependent) {
     expect(readFileSync(file).length, file).toBeGreaterThan(0);
     expect(migrations.has(file), file).toBe(false);
+    if (file.endsWith(".test.ts"))
+      expect(owners.upgradeIndependent).toContain(
+        file.replace(".test.ts", ".ts"),
+      );
   }
   // The fast reference can omit CLI replay only while both seed entry
   // points stay independent of changes admitted by the selector.
@@ -161,7 +171,64 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
   ).toEqual([]);
   for (const file of [...api, ...database])
     expect(readFileSync(file).length, file).toBeGreaterThan(0);
+  // View-only changes may omit steady-state D1 probes only while none
+  // of the tests or their separately bundled workers consume those views.
+  const webProbes = z
+    .array(z.string())
+    .nonempty()
+    .parse(
+      JSON.parse(
+        execFileSync(
+          "python3",
+          [
+            "-I",
+            "-c",
+            'import json, runpy; print(json.dumps(sorted(runpy.run_path("scripts/ci-impact.py")["WEB_D1_SUITES"])))',
+          ],
+          { encoding: "utf8", timeout: 5000 },
+        ),
+      ),
+    );
+  const probeInputs = await dependencies([
+    ...webProbes,
+    "scripts/test-support/automatic-investment-cost-worker.ts",
+    "scripts/test-support/cost-fixtures-worker.ts",
+    "scripts/test-support/session-check-cost-worker.ts",
+    "scripts/test-support/sql-replay-worker.ts",
+  ]);
+  expect(probeInputs).toContain("apps/web/src/bounded-polling.ts");
+  expect(probeInputs).toContain("apps/web/src/api.ts");
+  expect(
+    [...probeInputs].filter(
+      (p) =>
+        p.startsWith("e2e/") ||
+        /^(?:apps\/web|packages\/ui)\/src\/.*\.(?:tsx|css)$/u.test(p),
+    ),
+  ).toEqual([]);
   const specs = Object.values(browserFiles).flat();
+  // Vite, the pricing catalogue, the page-side search import and the provider
+  // callback subprocess have separate entry points from the Playwright specs.
+  const mockInputs = await dependencies([
+    "apps/web/src/main.tsx",
+    "apps/web/src/collection-search.ts",
+    "apps/web/vite.config.ts",
+    "e2e/ui-catalogue/keel-ui-catalogue.tsx",
+    "playwright.config.ts",
+    "scripts/browser-test-server.ts",
+    "scripts/provider-google-account.ts",
+    ...[
+      ...browserFiles.mocked,
+      ...browserFiles["mocked-development"],
+      ...browserFiles.catalogue,
+    ].map((file) => "e2e/" + file),
+  ]);
+  expect(mockInputs).toContain("apps/web/src/App.tsx");
+  expect(mockInputs).toContain("scripts/provider-portfolio-mac-agent.ts");
+  expect(
+    [...mockInputs].filter(
+      (p) => p.startsWith("apps/api/") || p.startsWith("packages/database/"),
+    ),
+  ).toEqual([]);
   for (const { components, specs: targets } of owners.features) {
     for (const component of components)
       expect(

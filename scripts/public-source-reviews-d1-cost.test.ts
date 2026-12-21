@@ -84,16 +84,18 @@ async function capturePublicSource(
 }
 
 const fixture = populatedMigrationFixtures("0092");
-// Reuse only the closed empty schema, shared across both history sizes.
-// Each public-source probe loads its complete 0092 history into a fresh copy.
-let schema:
-  Awaited<ReturnType<typeof preparePopulatedMigrationSeed>> | undefined;
-afterAll(() => schema?.close());
+// Each pair starts with the same 0092 ledger. Seal once per history and give
+// each worker a private copy. No capture or query result crosses this boundary.
 for (const history of [12, 24] as const) {
+  let snapshot: ReturnType<typeof preparePopulatedMigrationSeed> | undefined;
+  afterAll(async () => (await snapshot)?.close());
   async function openHistory(replayWorker: string) {
     const stored = await fixture(history, "0092");
-    schema ??= await preparePopulatedMigrationSeed(stored, "schema");
-    return populatedMigrationDatabase(stored, { seed: schema, replayWorker });
+    snapshot ??= preparePopulatedMigrationSeed(stored);
+    return populatedMigrationDatabase(stored, {
+      seed: await snapshot,
+      replayWorker,
+    });
   }
   it(`reads 120 public source heads independently of ${history} observations and decisions per position`, async () => {
     const runtime = await openHistory(await captureWorker);

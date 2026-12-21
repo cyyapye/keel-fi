@@ -35,7 +35,9 @@ PYTHON_GROUPS = (
     ("test_pdf_sandbox_owner", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test"),
 )
 # These runner fault probes use private temporary projects and reports.
-# Leave cancellation and live Chromium ownership in the other process.
+# The Chromium guard also owns a private checkout. Its browser must never
+# share the process that exercises cancellation and process-group cleanup.
+PILOT_BROWSER_GUARD = "test_mocked_browser_guard_rejects_unknown_reads_and_unexpected_writes"
 PILOT_FAULT_PROBES = frozenset({
     "test_native_vitest_removed_skipped_and_filtered_cases_fail_accounting",
     "test_native_playwright_removed_skipped_and_filtered_cases_fail_accounting",
@@ -277,6 +279,8 @@ def browser_seed_input_digest():
         ROOT / "scripts/ci-parallel.py",
         ROOT / "scripts/ci-shards.py",
         ROOT / "scripts/ci-disposable-linux.py",
+        ROOT / "scripts/ci-web-build.py",
+        ROOT / "scripts/ci-pdf-images.py",
         ROOT / ".github/workflows/native-verification.yml",
         ROOT / "scripts/reset-e2e-state.mjs",
         ROOT / "scripts/local-seed-scenarios.ts",
@@ -557,6 +561,17 @@ def browser_manifest():
     ], cwd=ROOT, text=True))
 
 
+def dedicated_mock_execution(projects, execution):
+    # Only a single, whole API-blocked lane can occupy every slot on a VM.
+    # A split project, an additional lane or a D1 writer needs its own plan.
+    if len(projects) != 1:
+        raise ValueError("dedicated browser host must own exactly one lane")
+    lane, project = next(iter(projects.items()))
+    if project is not None or execution[lane]["server"] != "mocked":
+        raise ValueError("dedicated browser host requires a complete API-isolated lane")
+    return {**execution, lane: dict(execution[lane], workers=BROWSER_MAX_ACTIVE_WORKERS)}
+
+
 def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, selection=None):
     if manifest is None:
         manifest = browser_manifest()
@@ -565,9 +580,11 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
     assert_browser_ports_available(ports)
     inventory = json.loads(INVENTORY.read_text())
     projects = dict.fromkeys(BROWSER_LANES)
+    mock_host = False
     if shard:
         plan = load_module("ci-shards")
         projects = plan.BROWSER_GROUPS[shard]
+        mock_host = shard in plan.MOCK_HOSTS
         inventory = plan.browser_shards(inventory, lanes)[shard]
     if selection is not None:
         if shard or not selection or not set(selection) <= set(lanes):
@@ -580,20 +597,17 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
                 raise ValueError("partial stateful browser lane")
         lanes = selection
     required = tuple(projects)
-    # Catalogue cases have independent contexts and reject unhandled API calls.
-    # Only the API-blocked catalogue VM owns all four worker slots.
-    # Never parallelize writes on a D1 profile.
-    if "catalogue" in required and (shard or selection):
-        if lanes["catalogue"] != ["ui-catalogue.visual.spec.ts"]:
-            raise ValueError("unexpected catalogue ownership")
-        execution = {**execution, "catalogue": dict(execution["catalogue"], workers=4 if shard == "gallery" else 2)}
-    # Dedicate workers only to complete API-blocked suites, never mixed scopes.
-    dedicated = shard in ("mocked", "simulated")
-    if (dedicated or set(required) == {"mocked", "mocked-development"}) and all(
+    if "catalogue" in required and (shard or selection) and lanes["catalogue"] != ["ui-catalogue.visual.spec.ts"]:
+        raise ValueError("unexpected catalogue ownership")
+    if mock_host:
+        execution = dedicated_mock_execution(projects, execution)
+    elif selection and "catalogue" in required:
+        execution = {**execution, "catalogue": dict(execution["catalogue"], workers=2)}
+    elif set(required) == {"mocked", "mocked-development"} and all(
             lanes[lane] == manifest["lanes"][lane] for lane in required):
         if any(execution[lane]["server"] != "mocked" for lane in required):
             raise ValueError("parallel mocks require API isolation")
-        execution = {**execution, **{lane: dict(execution[lane], workers=3 if dedicated else 2) for lane in required}}
+        execution = {**execution, **{lane: dict(execution[lane], workers=2) for lane in required}}
     if shard:
         # The local worker dependency only reserves slots on the same host.
         schedule = {lane: [] for lane in schedule}
@@ -622,9 +636,6 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
         signal.signal(name, interrupt)
     original_failure = None
     try:
-        mock_host = shard is not None and shard in plan.MOCK_HOSTS
-        if mock_host and any(execution[lane]["server"] != "mocked" for lane in required):
-            raise ValueError("stateful lane cannot use a mock-only host")
         if mock_host or (selection and all(
                 execution[lane]["server"] in ("mocked", "standalone") for lane in required)):
             remove_browser_profiles()
@@ -1146,6 +1157,25 @@ def historical_results(report):
     return bool(results)
 
 
+COMPILER_HARNESS = "scripts/lint-typecheck.test.ts"
+
+
+def compiler_cases(inventory):
+    cases = {c for c in inventory["vitest"] if c.startswith(COMPILER_HARNESS + " :: ")}
+    if not cases or any(e["id"] in cases for e in inventory["exclusions"]):
+        raise ValueError("missing or excluded compiler fixture")
+    return cases
+
+
+def compiler_results(report):
+    expected = compiler_cases(json.loads(INVENTORY.read_bytes()))
+    observed = [(name, state) for name, state in vitest_cases(report)
+                if name.startswith(COMPILER_HARNESS + " :: ")]
+    if observed and sorted(observed) != sorted((name, "passed") for name in expected):
+        raise ValueError("incomplete compiler fixture verification")
+    return bool(observed)
+
+
 def run_vitest(runner, inventory, *, shard=None):
     original = inventory
     # This internal mode has no CLI flag and cannot emit a native report.
@@ -1161,9 +1191,17 @@ def run_vitest(runner, inventory, *, shard=None):
                      "exclusions": [e for e in original["exclusions"] if e["id"] not in skipped]}
     if shard:
         inventory = load_module("ci-shards").unit_shards(original, STRICT_VITEST_FILES)[shard]
+    local_scope = runner in ("local-current", "local-api", "local-application")
+    if local_scope and (shard or os.environ.get("GITHUB_ACTIONS") == "true"):
+        raise ValueError("local feedback cannot replace hosted verification")
+    # Only the temporary compiler failure workspaces are independent. Both
+    # source-quality jobs still exercise the actual workspace on every change.
+    if local_scope or (shard == "scale" and os.environ.get("APPLICATION")):
+        fixtures = compiler_cases(inventory)
+        inventory = dict(inventory, vitest=[c for c in inventory["vitest"] if c not in fixtures])
+        if local_scope:
+            excluded.add(COMPILER_HARNESS)
     scoped = runner == "local-current"
-    if scoped and (shard or os.environ.get("GITHUB_ACTIONS") == "true"):
-        raise ValueError("local upgrade feedback cannot replace hosted verification")
     if shard == "upgrades" and os.environ.get("APPLICATION"):
         scope, _ = load_module("ci-parallel").application_scope(os.environ)
         scoped = not scope["historical_0089"]
@@ -1176,6 +1214,7 @@ def run_vitest(runner, inventory, *, shard=None):
     context = vitest_context() if partitioned or shard else None
     earlier = strict_vitest_report(inventory, context) if runner == "vitest-main" else None
     output = ARTIFACTS / ("vitest-local-current.json" if runner == "local-current" else
+                          "vitest-local-application.json" if runner == "local-application" else
                           "vitest-local-api.json" if excluded else
                           "vitest-preflight.json" if strict else "vitest-main.json"
                           if partitioned else "vitest.json")
@@ -1213,7 +1252,7 @@ def run_vitest(runner, inventory, *, shard=None):
         else:
             if excluded:
                 command.extend(f"--exclude={file}" for file in sorted(excluded))
-            elif shard in (None, "upgrades"):
+            if runner != "local-api" and shard in (None, "upgrades"):
                 env["KEEL_TEST_POPULATED_MIGRATION_FIXTURES"] = migration_fixtures
             if shard:
                 # Keep a fresh Vitest isolate per file. Use threads only on the
@@ -1304,9 +1343,9 @@ def export_ui_report(runner, report):
 
 
 def python_observations(modules, part="all"):
-    # Both halves discover the real module. New cases default to the main
+    # Each partition discovers the real module. New cases default to the main
     # group, and the parent still verifies the entire registry exactly once.
-    if part not in ("all", "faults", "main") or (part != "all" and tuple(modules) != ("test_tugling_pilot",)):
+    if part not in ("all", "faults", "browser", "main") or (part != "all" and tuple(modules) != ("test_tugling_pilot",)):
         raise ValueError("unexpected Python test partition")
 
     class Loader(unittest.TestLoader):
@@ -1314,7 +1353,11 @@ def python_observations(modules, part="all"):
             names = super().getTestCaseNames(testCaseClass)
             if part == "all":
                 return names
-            return [name for name in names if (name in PILOT_FAULT_PROBES) == (part == "faults")]
+            def owner(name):
+                if name == PILOT_BROWSER_GUARD:
+                    return "browser"
+                return "faults" if name in PILOT_FAULT_PROBES else "main"
+            return [name for name in names if owner(name) == part]
 
     loader = Loader()
     suite = unittest.TestSuite(loader.loadTestsFromModule(load_module(name)) for name in modules)
@@ -1348,7 +1391,7 @@ def collect_python_observations(groups):
     with ThreadPoolExecutor(max_workers=4) as pool:
         jobs = [pool.submit(run_python_group, modules, part)
                 for modules in groups
-                for part in (("main", "faults") if modules == ("test_tugling_pilot",) else ("all",))]
+                for part in (("faults", "browser", "main") if modules == ("test_tugling_pilot",) else ("all",))]
         return [case for job in jobs for case in job.result()]
 
 

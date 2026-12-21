@@ -114,8 +114,9 @@ def projection(config, mapping, group):
             else:
                 require(group in BROWSER_GROUPS, "unexpected web build owner")
                 data["argv"] = ["python3", "-I", "scripts/ci-disposable-linux.py", "--build-browser", group]
-                data["sources"].append("scripts/ci-disposable-linux.py")
-                data["description"] = "Build the production web assets, check the entry budget and verify Chromium."
+                data["sources"].extend(["scripts/ci-disposable-linux.py", "scripts/ci-web-build.py",
+                                        "scripts/ci-pdf-images.py", "scripts/check-web-entry-budget.mjs"])
+                data["description"] = "Verify production assets against a clean build, check the entry budget and verify Chromium."
         if name in (UNIT, BROWSER):
             original = "vitest-main" if name == UNIT else "playwright-prepared"
             require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", original],
@@ -139,9 +140,13 @@ def projection(config, mapping, group):
         if name == "provider-document-runtime":
             require(flow["argv"] == ["make", "provider-document-runtime-verify"] and
                     local == ["pdf-sandbox-build"], "capture requires the staged sandbox")
-            data["argv"] = ["node", "--import", "tsx", "scripts/provider-document-runtime-verify.ts", "--streams"]
+            data["argv"] = ["python3", "-I", "scripts/ci-pdf-capture.py"]
             data["description"] = "Prove real Chromium capture, clean scan and exact extraction of the 512-stream PDF."
-            data["sources"].append("scripts/test-support/scanner-documents.ts")
+            data["sources"].extend(["scripts/ci-pdf-capture.py", "scripts/provider-document-runtime-verify.ts",
+                                    "scripts/test-support/scanner-documents.ts"])
+            data["runtime"] = dict(flow["runtime"], cleanup=(
+                "Wait for Node and any adopted descendants in the original process group. "
+                "The native verifier independently checks group cleanup before isolation."))
         if name == "pdf-isolation":
             require(flow["argv"] == ["make", "pdf-sandbox-verify"], "review the PDF proof command")
             if group == "pdf":
@@ -269,7 +274,12 @@ def verify_window(groups, master, *, omitted=frozenset(), scoped=False):
                 "wrong flow membership or command deadline exceeded")
     # Include skew between VMs in the original browser wall-clock budget.
     windows = []
+    require(not omitted.intersection(BROWSER_GROUPS) or
+            (scoped and omitted.intersection(BROWSER_GROUPS) == SHARDS["MOCK_HOSTS"]),
+            "invalid browser omissions")
     for group in BROWSER_GROUPS:
+        if group in omitted:
+            continue
         evidence = groups[group]
         row = next(r for r in evidence["results"] if r["id"] == BROWSER)
         origin = datetime.fromisoformat(evidence["started_at"])
@@ -302,6 +312,18 @@ def verify_databases(receipts, *, scoped=False, reference=None):
             "browser databases disagree with the canonical CLI replay")
 
 
+def verify_web_builds(receipts):
+    hosts = set(receipts).intersection(BROWSER_GROUPS)
+    owner = "mocked" if "mocked" in hosts else "browsers"
+    expected = receipts.get(owner, {}).get("web")
+    require(isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected)
+            and receipts[owner].get("restored") is False, "missing clean web build")
+    for name in hosts:
+        require(receipts[name].get("web") == expected and type(receipts[name].get("restored")) is bool
+                and ("mocked" in hosts or not receipts[name]["restored"]),
+                "browser assets differ from the clean production build")
+
+
 def run(group, helper, source, validate):
     local = ROOT / ".tugling/local"
     local.mkdir(parents=True, exist_ok=True)
@@ -312,11 +334,23 @@ def run(group, helper, source, validate):
     evidence = json.loads(report.read_bytes())["flow_verification"]["evidence"]
     check_group(validate, source, group, evidence)
     receipt = {"evidence": evidence}
-    if group == "upgrades":
+    if group in BROWSER_GROUPS:
+        web = runpy.run_path(str(ROOT / "scripts/ci-web-build.py"))
+        before = json.loads((local / "web-build.json").read_bytes())
+        require(before["web"] == web["fingerprint"](web["DIST"]), "production assets changed during browser checks")
+        receipt.update(web=before["web"], restored=before["restored"])
+        if group == "mocked":
+            require(before["restored"] is False, "clean web build required before export")
+            web["CACHE"]["output"]("web", before["web"])
+        print(f"Production web build {receipt['web']} restored={receipt['restored']}", flush=True)
+    if group in ("upgrades", "scale"):
         # Derive the flag from the actual validated cases, never from job inputs.
         native = runpy.run_path(str(ROOT / "scripts/pilot_native.py"))
         raw = native["read_vitest_artifact"](native["ARTIFACTS"] / "vitest.json")
-        receipt["historical_0089"] = native["historical_results"](json.loads(raw))
+        if group == "upgrades":
+            receipt["historical_0089"] = native["historical_results"](json.loads(raw))
+        else:
+            receipt["compiler_fixtures"] = native["compiler_results"](json.loads(raw))
     if "migration-and-seed" in GROUPS[group]:
         receipt["database"] = (local / "pilot/browser-db.sha256").read_text()
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -389,9 +423,12 @@ def main():
         require(receipt.startswith(PREFIX), "wrong receipt kind")
         receipts = TRANSPORT["decode_receipt"](receipt[len(PREFIX):])
     verify_upgrade_coverage(receipts, scope)
+    require(receipts["scale"].get("compiler_fixtures") is (scope is None),
+            "missing or mismatched compiler fixture coverage")
     groups = {name: data["evidence"] for name, data in receipts.items()}
     reference = runpy.run_path(str(ROOT / "scripts/ci-impact.py"))["seed_reference"]()
     verify_databases(receipts, scoped=bool(scope), reference=reference)
+    verify_web_builds(receipts)
     check_groups(validate, source, groups)
     elapsed = verify_window(groups, master, omitted=omitted, scoped=bool(scope))
     if scope:

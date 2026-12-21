@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   assertMigrationSafety,
   IMPLEMENTED_BASELINE_TABLES,
+  MIGRATION_SAFETY_SOURCES,
   MigrationSafetyReceiptSchema,
   MigrationSafetyScenarioSchema,
   migrationSourceDigest,
@@ -98,11 +99,14 @@ function oldTableRows(history: 12 | 24, terminal = true, publicHistory = true) {
     ),
   );
 }
+// Every synthetic receipt starts from the same checkout. Admission still
+// hashes the live sources independently on every validation.
+const sourceDigest = migrationSourceDigest();
 function receipt(): MigrationSafetyReceipt {
   return MigrationSafetyReceiptSchema.parse({
     version: 2,
     gitSha,
-    sourceDigest: migrationSourceDigest(),
+    sourceDigest,
     generatedAt: now.toISOString(),
     baseline: {
       kind: "baseline",
@@ -567,6 +571,41 @@ describe("populated D1 migration evidence", () => {
     const otherRevision = receipt();
     otherRevision.gitSha = "b".repeat(40);
     expect(() => admit(otherRevision)).toThrow("this revision and source");
+    // Use the real source layout and registry, with only synthetic edits.
+    const root = isolatedRegistry();
+    for (const path of MIGRATION_SAFETY_SOURCES)
+      cpSync(path, join(root, path), { recursive: true });
+    const evidence = receipt();
+    for (const independent of [
+      "scripts/test-support/watchdog-removal.ts",
+      "scripts/test-support/pdf-sandbox-caller.ts",
+      "packages/database/src/cash-accounts.ts",
+      "packages/database/src/cash-accounts.test.ts",
+    ])
+      writeFileSync(join(root, independent), "// synthetic edit");
+    expect(migrationSourceDigest(root)).toBe(evidence.sourceDigest);
+    expect(() =>
+      validateMigrationSafetyReceipt(
+        evidence,
+        { gitSha: "b".repeat(40), now },
+        root,
+      ),
+    ).toThrow("this revision and source");
+    let prior = evidence.sourceDigest;
+    for (const sensitive of [
+      "scripts/test-support/legal-documents.ts",
+      "scripts/test-support/new-migration-input.ts",
+      "packages/database/src/holding-imports.ts",
+      "packages/database/src/new-unit.test.ts",
+    ]) {
+      writeFileSync(join(root, sensitive), "// synthetic edit");
+      const changed = migrationSourceDigest(root);
+      expect(changed, sensitive).not.toBe(prior);
+      prior = changed;
+    }
+    expect(() =>
+      validateMigrationSafetyReceipt(evidence, { gitSha, now }, root),
+    ).toThrow("this revision and source");
     for (const generatedAt of [
       "2026-08-31T11:59:59.999Z",
       "2026-09-01T12:00:00.001Z",

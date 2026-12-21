@@ -16,7 +16,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { it, expect } from "vitest";
 import { type SandboxCommand } from "./pdf-sandbox";
-import { bootstrapPdfSandbox, registerPdfSandbox } from "./pdf-sandbox-setup";
+import {
+  bootstrapPdfSandbox,
+  checkPdfProbe,
+  checkPdfSandbox,
+  registerPdfSandbox,
+} from "./pdf-sandbox-setup";
 
 const engine = {
   OSType: "linux",
@@ -168,7 +173,7 @@ it("resumes matching partial PDF setup and preserves conflicting or unsafe local
   }));
 
 it("leaves a fresh worktree unbound when PDF configuration or runtime readiness fails", async () =>
-  fixture(async ({ root, options }) => {
+  fixture(async ({ root, options, file, calls }) => {
     const configPath = join(root, "fresh", "runtime.json");
     await expect(
       bootstrapPdfSandbox({ ...options, configPath }),
@@ -215,7 +220,17 @@ it("leaves a fresh worktree unbound when PDF configuration or runtime readiness 
         "images are missing",
       ],
     ];
-    for (const [command, message] of failures)
+    // Deadline checks can run with just the probe. Never accept a broken
+    // daemon, absent image or permissive config, even in this narrower mode.
+    await rm(options.configPath);
+    await rm(file(options.configPath, "scanner"));
+    const probe = await checkPdfProbe(options);
+    expect(calls.at(-1)).toEqual(["image", "inspect", probe.image]);
+    await expect(checkPdfSandbox(options)).rejects.toThrow(/Missing PDF/u);
+    for (const [command, message] of failures) {
+      await expect(
+        checkPdfProbe({ ...options, transport: () => command }),
+      ).rejects.toThrow(message);
       await expect(
         bootstrapPdfSandbox({
           ...options,
@@ -223,6 +238,9 @@ it("leaves a fresh worktree unbound when PDF configuration or runtime readiness 
           transport: () => command,
         }),
       ).rejects.toThrow(message);
+    }
+    await chmod(file(options.configPath, "probe"), 0o644);
+    await expect(checkPdfProbe(options)).rejects.toThrow("owner-only");
     const absent = JSON.parse(original);
     for (const profile of profiles) absent[profile].socket += ".missing";
     await writeFile(options.sharedPath, JSON.stringify(absent));

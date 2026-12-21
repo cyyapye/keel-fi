@@ -1,5 +1,6 @@
 """Exercise receipt transport without weakening the existing native verifier."""
 import base64
+import fnmatch
 import importlib.util
 import json
 import os
@@ -8,6 +9,7 @@ import socket
 import sqlite3
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import textwrap
 import threading
@@ -33,11 +35,91 @@ images_spec.loader.exec_module(images)
 
 
 class DisposableSetupTests(unittest.TestCase):
+    def test_capture_waits_for_its_own_descendants_without_masking_errors(self):
+        script = Path(__file__).with_name("ci-pdf-capture.py")
+        capture = runpy.run_path(str(script))
+        # The wrapper may run only the existing fixed command. Even failure to
+        # install the subreaper must abort before starting a capture.
+        with (patch.object(sys, "platform", "linux"), patch.object(os, "getpgrp", return_value=os.getpid()),
+              patch.object(capture["ctypes"], "CDLL") as library, patch.object(subprocess, "run") as run,
+              patch("builtins.print"),
+              patch.object(capture["signal"], "signal"), patch.object(capture["signal"], "alarm") as alarm,
+              patch.object(os, "waitpid", side_effect=[(11, 0), (12, 0), ChildProcessError()]) as wait):
+            library.return_value.prctl.return_value = -1
+            with self.assertRaises(OSError):
+                capture["capture"]()
+            run.assert_not_called()
+            library.return_value.prctl.return_value = 0
+            capture["capture"]()
+            run.assert_called_once_with(("node", "--import", "tsx", "scripts/provider-document-runtime-verify.ts",
+                                         "--streams"), check=True)
+            self.assertEqual([call.args for call in wait.call_args_list], [(-1, 0)] * 3)
+            self.assertEqual([call.args for call in alarm.call_args_list], [(2,), (0,)])
+            wait.side_effect = TimeoutError("still alive")
+            with self.assertRaises(TimeoutError):
+                capture["capture"]()
+            alarm.assert_called_with(0)
+            run.side_effect = subprocess.CalledProcessError(7, "capture")
+            with self.assertRaises(subprocess.CalledProcessError):
+                capture["capture"]()
+        if sys.platform == "linux":
+            # Use a separate process so the test runner never adopts children.
+            # The synthetic parent exits without waiting for its child.
+            wrapper = textwrap.dedent("""
+                import runpy, sys
+                capture = runpy.run_path(sys.argv[1])["capture"]
+                capture.__globals__["CAPTURE"] = (sys.executable, "-I", "-c", sys.argv[2])
+                capture()
+            """)
+            fork = "import os, time\nif os.fork() == 0:\n    time.sleep(0.05)\nos._exit(0)"
+            result = subprocess.run([sys.executable, "-I", "-c", wrapper, str(script), fork],
+                                    start_new_session=True, text=True, capture_output=True, timeout=8, check=True)
+            self.assertIn("no remaining children (1 adopted)", result.stdout)
+
+    def test_parallel_pdf_engines_require_both_owned_sockets(self):
+        for failure in (None, "primary", "probe", "symlink", "wrong-owner", "existing"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                main = root / "docker.sock"
+                probe = root / "keel-proof/docker.sock"
+                started = threading.Barrier(2, timeout=5)
+                if failure == "existing":
+                    main.touch()
+                def launch(*args):
+                    first = f"--host=unix://{main}" in args
+                    path = main if first else probe
+                    self.assertIn(f"--host=unix://{path}", args)
+                    self.assertEqual("--bridge=none" in args, not first)
+                    self.assertIn("--property=Type=notify", args)
+                    self.assertIn("--property=Delegate=yes", args)
+                    if failure != "existing":
+                        started.wait()
+                    if failure == ("primary" if first else "probe"):
+                        raise RuntimeError("daemon failed")
+                    if failure == "symlink" and first:
+                        main.symlink_to(probe)
+                    else:
+                        with socket.socket(socket.AF_UNIX) as listener:
+                            listener.bind(str(path))
+                with patch.object(setup, "run", side_effect=launch), patch.object(Path, "home", return_value=root):
+                    uid = os.getuid() + int(failure == "wrong-owner")
+                    if failure:
+                        with self.assertRaises((ValueError, RuntimeError)):
+                            setup.start_pdf_engines(root, uid)
+                    else:
+                        self.assertEqual(setup.start_pdf_engines(root, uid), main)
+                        self.assertTrue(main.is_socket() and probe.is_socket())
+
     def test_pdf_cache_requires_matching_day_inputs_scope_producer_and_bytes(self):
         day, ref = "2026-01-01", "refs/pull/5/merge"
         base = "keel-pdf-" + day + "-" + "0" * 64 + "-"
         run = dict(event="pull_request", conclusion="success", head_repository={"full_name": images.REPO},
                    pull_requests=[{"number": 5}], path=".github/workflows/ci.yml", run_started_at=day)
+        scheduled = dict(run, event="schedule", path=".github/workflows/full-verification.yml", head_branch="main")
+        self.assertTrue(images.producer(scheduled, images.MAIN, day))
+        for wrong in (dict(event="workflow_dispatch"), dict(head_branch="topic"), dict(event="push"),
+                      dict(path=".github/workflows/ci.yml"), dict(conclusion="failure")):
+            self.assertFalse(images.producer(scheduled | wrong, images.MAIN, day))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory).resolve() / "synthetic"
             path.write_bytes(b"synthetic archive")
@@ -69,6 +151,20 @@ class DisposableSetupTests(unittest.TestCase):
                     with patch.object(images, "api", return_value=run | change):
                         self.assertFalse(images.choose([row], ref, day, base))
             self.assertEqual(images.verify(path, key, base, day)["scanner"], "sha256:" + "3" * 64)
+            with self.assertRaises(ValueError):
+                images.verify(path, key.replace("2" * 64, "1" * 64), base, day)
+            environment = path.with_name("env")
+            env = dict(GITHUB_REF=images.MAIN, GITHUB_REPOSITORY=images.REPO,
+                       RUNNER_ENVIRONMENT="github-hosted", ImageOS="ubuntu24", RUNNER_ARCH="X64",
+                       GROUP="pdf", GITHUB_EVENT_NAME="push", IMAGE_KEY=key, BUILD_DAY=day,
+                       GITHUB_ENV=str(environment))
+            with (patch.dict(os.environ, env), patch.object(images, "prefix", return_value=base),
+                  patch.object(images, "ARCHIVE", path), patch.object(images, "today", side_effect=[
+                      day, "2026-01-02", day, day])):
+                images.main("verify")
+                self.assertFalse(environment.exists(), "stale image IDs crossed midnight")
+                images.main("verify")
+                self.assertIn("KEEL_CI_PDF_IMAGES=", environment.read_text())
             path.write_bytes(b"substitution")
             with self.assertRaises(ValueError):
                 images.verify(path, key, base, day)
@@ -99,6 +195,75 @@ class DisposableSetupTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 images.inventory()
 
+
+    def test_web_reuse_requires_verified_scope_and_bounded_storage(self):
+        web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+        day, ref, base = "2026-01-01", "refs/pull/5/merge", "keel-web-v1-test-"
+        key = base + "41-1-" + "a" * 64
+        row = dict(ref=ref, key=key, size_in_bytes=4096, created_at=day)
+        step = dict(name=web["STEP"] + " " + images.binding(key), conclusion="success")
+        job = dict(name="Native execution / " + web["JOB"], conclusion="success", steps=[step])
+        run = dict(event="pull_request", conclusion="success", head_repository={"full_name": images.REPO},
+                   pull_requests=[{"number": 5}], path=".github/workflows/ci.yml", run_started_at=day, jobs=[job])
+        with patch.object(subprocess, "check_output", return_value=b"catalogue tree") as tree:
+            web["prefix"](day)
+            # The catalogue imports fixtures outside its own directory.
+            self.assertIn("e2e", tree.call_args.args[0])
+        with patch.dict(web["CACHE"]["choose"].__globals__, api=lambda _: run):
+            self.assertEqual(web["choose"]([row], ref, day, base), key)
+            for bad in (dict(ref=images.MAIN), dict(created_at="2025-12-31"), dict(key=key + "0"),
+                        dict(ref="refs/pull/6/merge"), dict(size_in_bytes=web["RESERVE"] + 1)):
+                self.assertFalse(web["choose"]([row | bad], ref, day, base))
+            self.assertFalse(web["choose"]([row], ref, day, base + "other-"))
+            self.assertFalse(web["choose"]([row], images.MAIN, day, base))
+            step["conclusion"] = "skipped"
+            self.assertFalse(web["choose"]([row], ref, day, base))
+        mib = web["MIB"]
+        self.assertTrue(web["admitted"]([row], day, ref))
+        self.assertFalse(web["admitted"]([dict(row, size_in_bytes=103*mib)], day, ref))
+        self.assertFalse(web["admitted"]([dict(row, size_in_bytes=231*mib)], day, images.MAIN))
+        self.assertFalse(web["admitted"]([dict(row, created_at="2025-12-25")], day, ref))
+        self.assertFalse(web["admitted"]([dict(row, key="other", size_in_bytes=6700*mib)], day, ref))
+
+    def test_web_reuse_rejects_unsafe_assets_and_requires_a_fresh_matching_build(self):
+        import hashlib
+        import zipfile
+        web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+        verify = runpy.run_path(str(Path(__file__).with_name("ci-parallel.py")))["verify_web_builds"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            src, dest, archive = root / "production", root / "copy", root / "cache"
+            (src / "assets").mkdir(parents=True)
+            (src / "index.html").write_bytes(b"synthetic")
+            asset = src / "assets/app.js"
+            asset.write_bytes(b"initial")
+            fresh = dict(web=web["fingerprint"](src), restored=False)
+            base = "keel-web-v1-test-"
+            key = base + "41-1-" + web["pack"](src, archive, fresh["web"])
+            web["restore"](archive, dest, key, base)
+            hit = dict(web=web["fingerprint"](dest), restored=True)
+            verify(dict(mocked=fresh, gallery=hit))
+            verify(dict(browsers=fresh, positions=fresh))
+            for wrong in (dict(mocked=hit), dict(mocked=fresh, gallery={}), dict(browsers=fresh, positions=hit)):
+                with self.assertRaises(ValueError):
+                    verify(wrong)
+            asset.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                verify(dict(mocked=dict(fresh, web=web["fingerprint"](src)), gallery=hit))
+            with self.assertRaises(ValueError):
+                web["pack"](src, root / "changed", fresh["web"])
+            archive.write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                web["restore"](archive, root / "untrusted", key, base)
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("assets/../../escape.js", b"unsafe")
+            with self.assertRaises(ValueError):
+                web["restore"](archive, root / "untrusted", key[:-64] + hashlib.sha256(archive.read_bytes()).hexdigest(), base)
+            self.assertFalse((root / "escape.js").exists())
+            self.assertFalse((root / "untrusted").exists())
+            (src / "assets/link.js").symlink_to(asset)
+            with self.assertRaises(ValueError):
+                web["fingerprint"](src)
 
     def test_hosted_cache_owns_distinct_bounded_phases_without_local_opt_in(self):
         environment = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
@@ -292,6 +457,19 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 else:
                     self.assertFalse(any("playwright" in arg for cmd in commands for arg in cmd))
 
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "browser.log").write_text("")
+            for result in ("failed", "", "ok\\nok", "ok"):
+                (root / "browser").write_text(result + "\n")
+                with patch.dict(os.environ, KEEL_TOOLS=directory), patch.object(setup, "run") as install:
+                    if result == "ok":
+                        setup.install_browser_workspace(shell_only=True)
+                    else:
+                        with self.assertRaises(ValueError):
+                            setup.install_browser_workspace(shell_only=True)
+                    install.assert_called_once_with("make", "bootstrap-workspace-ci")
+
         # Neither the browser nor the daemon can admit capture by itself.
         # A failed package install must keep Docker off.
         for failure in ("workspace", "stage", "packages", "download", "dependencies", "engine", None):
@@ -315,13 +493,15 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                         self.assertTrue(started.wait(5))
                     complete("download")
 
-            def engine(*args):
+            def engine(*args, parallel):
+                self.assertTrue(parallel)
                 self.assertTrue({"packages", "workspace"} <= ready)
                 started.set()
                 complete("engine")
                 return "verified"
 
-            with (self.subTest(failure=failure), patch.object(setup, "run", side_effect=install_tools),
+            with (self.subTest(failure=failure), patch.dict(os.environ, {"KEEL_TOOLS": ""}),
+                  patch.object(setup, "run", side_effect=install_tools),
                   patch.object(setup, "stage_browser", side_effect=lambda **kwargs: complete("stage")),
                   patch.object(setup, "install_system_packages", side_effect=lambda **kwargs: complete("packages")),
                   patch.object(setup, "prepare_rootless_engine", side_effect=engine)):
@@ -400,6 +580,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 'for bound in Acquire::http::Timeout=10 Acquire::https::Timeout=10 Acquire::Retries=2; do\n'
                 '  case " $* " in *" -o $bound "*) ;; *) exit 19 ;; esac\n'
                 'done\n'
+                'if [ "$1" = install ]; then printf "%s\\n" "$@" > install.args; fi\n'
                 'if [ "$1" = "$FAIL" ]; then exit 17; fi\n')
             apt.chmod(0o700)
             setup.start_package_index()
@@ -412,6 +593,18 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 marker = probe.stderr.splitlines()[-1].encode()
                 with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, marker)):
                     self.assertEqual(setup.last_package_phase("synthetic.service"), expected[-1])
+            # Exercise the shell-expanded filters. Never lose browser fonts,
+            # security files or licence notices to a documentation wildcard.
+            args = (Path(cwd) / "install.args").read_text().splitlines()
+            filters = [arg.split("=", 2)[1:] for arg in args if arg.startswith("Dpkg::Options::=--path-")]
+            for name, keep in (("man/man1/tool.1.gz", False), ("doc/tool/README", False),
+                               ("doc/tool/copyright", True), ("fonts/truetype/test.ttf", True),
+                               ("keyrings/archive.gpg", True)):
+                included = True
+                for flag, glob in filters:
+                    if fnmatch.fnmatchcase("/usr/share/" + name, glob):
+                        included = flag == "--path-include"
+                self.assertEqual(included, keep, name)
             with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"private")):
                 self.assertEqual(setup.last_package_phase("synthetic.service"), "unknown")
 
@@ -425,6 +618,11 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.assertRaisesRegex(ValueError, "extras selection"):
                 setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
             os.environ["KEEL_CI_INSTALL_EXTRAS"] = str(int(requested))
+            # The signed install cannot compensate for failed user-manager
+            # preparation. Both must finish before any engine can be started.
+            with (patch.object(setup, "stage_user_delegation", side_effect=RuntimeError("delegation")),
+                  self.assertRaisesRegex(RuntimeError, "delegation")):
+                setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
             setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
             commands = [call.args for call in install.call_args_list]
             started, = [cmd for cmd in commands if "--no-block" in cmd]
@@ -660,6 +858,13 @@ class ImpactTests(unittest.TestCase):
         # A scoped tooling receipt can never establish a fresh CLI replay.
         fast = {k: v for k, v in groups.items() if k != "replay"}
         self.assertEqual(check(fast, master, omitted={"replay"}, scoped=True), 60)
+        skipped = impact.DISTRIBUTED["backend-only"]
+        retained = {k: v for k, v in groups.items() if k not in skipped}
+        self.assertEqual(check(retained, master, omitted=skipped, scoped=True), 60)
+        for omitted in (skipped | {"positions"}, skipped - {"gallery"}, skipped - {"replay"}):
+            incomplete = {k: v for k, v in groups.items() if k not in omitted}
+            with self.assertRaisesRegex(ValueError, "invalid browser omissions"):
+                check(incomplete, master, omitted=omitted, scoped="replay" in omitted)
         with self.assertRaises(ValueError):
             check(fast, master)
         with self.assertRaises(ValueError):
@@ -834,7 +1039,7 @@ class ImpactTests(unittest.TestCase):
             ("full", [dict(native, head_sha="b" * 40), deploy]),
             ("full", []),
         ):
-            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}]),
+            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}, {"workflow_runs": []}]),
                   patch.object(impact, "context", return_value=dict(profile="docs", base=base))):
                 self.assertEqual(impact.select({})[0], expected)
         for pin, status, profile in ((None, "success", "full"), ("a" * 64, "skipped", "full"),
@@ -842,7 +1047,7 @@ class ImpactTests(unittest.TestCase):
             replay = dict(job, name="Exact merged commit / Canonical migration replay",
                           steps=[dict(name="Execute the pinned native group", conclusion=status)])
             jobs = [native, deploy, replay]
-            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}]),
+            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}, {"workflow_runs": []}]),
                   patch.object(impact, "context", return_value=dict(profile="api", base=base)),
                   patch.object(impact, "seed_reference", return_value=pin)):
                 self.assertEqual(impact.select({}, schedule=True)[0], profile)
@@ -877,6 +1082,17 @@ class ImpactTests(unittest.TestCase):
             self.assertEqual(providers["mocked-development"], [provider.removeprefix("e2e/")])
             self.assertEqual(set(providers), {"mocked-development", "sessions"})
             self.assertEqual(providers["sessions"], ["provider-session.spec.ts", renewal.removeprefix("e2e/")])
+            for backend in ("api-only", "backend-only"):
+                paths = impact.backend_browser_specs(backend, registry)
+                retained = impact.browser_selection(paths, registry)
+                self.assertEqual(set(retained), {"stateful-a", "stateful-b", "stateful-development",
+                                                 "stateful-carry", "stateful-source", "sessions"})
+                self.assertIn(source, paths)
+                self.assertIn(renewal, paths)
+                self.assertNotIn(provider, paths)
+                self.assertNotIn(isolated, paths)
+            with patch.dict(impact.DISTRIBUTED, {"api-only": {"positions"}}), self.assertRaises(ValueError):
+                impact.backend_browser_specs("api-only", registry)
             recovery = impact.browser_selection(["e2e/navigation.visual.spec.ts"], registry)
             self.assertIn("portfolio-watch.visual.spec.ts", recovery["stateful-development"])
             prose = "docs/engineering/ci-performance.md"
@@ -906,6 +1122,22 @@ class ImpactTests(unittest.TestCase):
                 self.assertEqual(impact.classify(shared, "base", "head")[0], "web")
             with patch.object(impact, "catalogue_partition", return_value="dependency drift"):
                 self.assertEqual(impact.classify(view, "base", "head")[0], "web")
+            comparison = "apps/web/src/ClosingPriceComparison.tsx"
+            with patch.object(impact, "feature_partition", return_value=impact.FEATURE_PARTITIONS[-1]):
+                profile, tests = impact.classify({comparison: "M"}, "base", "head")
+                self.assertEqual(profile, "feature")
+                _, cases = impact.coverage(dict(profile=profile, tests=tests, changes=[comparison], revision="head"))
+                covered = {c.partition(" :: ")[0] for c in cases}
+                self.assertTrue(set(impact.CATALOGUE_SPECS) <= covered)
+                self.assertIn("e2e/investment-holdings.visual.spec.ts", covered)
+                self.assertIn("e2e/portfolio-watch.visual.spec.ts", covered)
+                self.assertIn("e2e/navigation.visual.spec.ts", covered)
+                self.assertNotIn(provider, covered)
+                self.assertNotIn(isolated, covered)
+                mixed = {comparison: "M", "apps/web/src/MarketCloseReview.tsx": "M"}
+                self.assertEqual(impact.classify(mixed, "base", "head")[0], "web")
+            with patch.object(impact, "feature_partition", return_value="new importer"):
+                self.assertEqual(impact.classify({comparison: "M"}, "base", "head")[0], "web")
             with self.assertRaises(ValueError):
                 impact.classify({"e2e/unassigned.spec.ts": "M"}, "base", "head")
             with self.assertRaises(ValueError):
@@ -921,11 +1153,15 @@ class ImpactTests(unittest.TestCase):
         watchdog = "scripts/test-support/watchdog-removal.ts"
         self.assertFalse(needs("application", [cash, "apps/web/src/Obligations.tsx"]))
         self.assertFalse(needs("watchdog", [watchdog]))
+        self.assertFalse(needs("backend-only", [cash, "packages/database/src/cash-accounts.test.ts"]))
+        self.assertFalse(needs("documents", ["scripts/test-support/pdf-sandbox-caller.ts"]))
         self.assertTrue(needs("full", [cash]))
         for changed in ("packages/database/src/holding-imports.ts", "scripts/test-support/legal-documents.ts",
                         "packages/database/migrations/0089_manual_holdings.sql", "pnpm-lock.yaml",
-                        "scripts/test-support/populated-migration.ts", "scripts/unknown.ts"):
+                        "scripts/test-support/populated-migration.ts", "scripts/unknown.ts",
+                        "packages/database/src/new-unit.test.ts"):
             self.assertTrue(needs("watchdog", [watchdog, changed]))
+            self.assertTrue(needs("backend-only", [cash, changed]))
         full = native["load_module"]("ci-shards").unit_shards(registry, native["STRICT_VITEST_FILES"])["upgrades"]
         selected = native["current_upgrades"](full)
         old = sorted(native["HISTORICAL_0089"])
@@ -939,6 +1175,13 @@ class ImpactTests(unittest.TestCase):
         def report(rows):
             return dict(testResults=[dict(name=str(impact.ROOT / c.split(" :: ")[0]),
                         assertionResults=[dict(title=c.split(" :: ")[1], ancestorTitles=[], status=s)]) for c,s in rows])
+        fixtures = [(c, "passed") for c in native["compiler_cases"](registry)]
+        compiler = native["compiler_results"]
+        self.assertTrue(compiler(report(fixtures)))
+        self.assertFalse(compiler(report([])))
+        for partial in (fixtures[1:], fixtures + fixtures, [*fixtures[1:], (fixtures[0][0], "pending")]):
+            with self.assertRaises(ValueError):
+                compiler(report(partial))
         observed = native["historical_results"]
         for bad in ([], [(probe, "pending")], [(probe, "passed")] * 2):
             with self.assertRaises(ValueError):
@@ -962,29 +1205,52 @@ class ImpactTests(unittest.TestCase):
         registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
         api = "apps/api/src/public-company-search.ts"
         database = "packages/database/src/cash-accounts.ts"
+        migration = "packages/database/src/holding-imports.ts"
         view = "apps/web/src/Obligations.tsx"
+        doc = "docs/engineering/ci-performance.md"
         parallel = runpy.run_path(str(Path(__file__).with_name("ci-parallel.py")))
         def classify(*paths):
             return impact.classify(dict.fromkeys(paths, "M"), "base", "head")[0]
+        approved_upgrade_tree = impact.UPGRADE_PARTITION
         def fingerprint(_, owners=None):
             if owners == impact.BACKEND | impact.PDF_REVIEWED:
                 return impact.PDF_PARTITION
             if owners == impact.UPGRADE_INDEPENDENT:
-                return impact.UPGRADE_PARTITION
+                return approved_upgrade_tree
             return (impact.SERVER_PARTITION if owners == impact.API else
                     impact.APP_PARTITION if owners == impact.BACKEND else impact.PARTITION)
+        def mock_tree(path, blob):
+            with patch.object(impact, "git", return_value=f"100644 blob {blob}\t{path}\0".encode()):
+                return impact.mock_partition("head")
+        for path in (api, database, migration, "packages/database/src/cash-accounts.test.ts", doc):
+            self.assertEqual(mock_tree(path, "old"), mock_tree(path, "new"))
+        for path in (view, "packages/domain/src/purchase-notice.ts", "scripts/ci-owners.json",
+                     "scripts/provider-portfolio-mac-agent.ts", "e2e/api-mocked-test.ts",
+                     "apps/web/vite.config.ts", impact.REGISTRY, "playwright.config.ts"):
+            self.assertNotEqual(mock_tree(path, "old"), mock_tree(path, "new"))
         with (patch.object(impact, "registered", return_value=registry),
               patch.object(impact, "partition", side_effect=fingerprint),
+              patch.object(impact, "mock_partition", return_value=impact.MOCK_PARTITION),
               patch.object(impact, "feature_partition", return_value=impact.FEATURE_PARTITIONS[0])):
-            self.assertEqual(classify(api), "api")
-            self.assertEqual(classify("packages/domain/src/purchase-notice.ts"), "application")
+            self.assertEqual(classify(api), "api-only")
+            self.assertEqual(classify(api, database), "api-only")
+            self.assertEqual(classify(api, migration), "backend-only")
+            self.assertEqual(classify(api, "apps/api/src/public-company-search.test.ts"), "api-only")
+            self.assertEqual(classify(database, "packages/database/src/cash-accounts.test.ts"), "api-only")
+            self.assertEqual(classify(migration, "packages/database/src/holding-imports.test.ts"), "backend-only")
+            self.assertEqual(classify(api, "apps/api/src/public-company-search.test.ts", impact.REGISTRY), "api")
+            with patch.object(impact, "mock_partition", return_value="new importer"):
+                self.assertEqual(classify(api), "api")
+                self.assertEqual(classify(migration), "application")
+            self.assertEqual(classify("packages/domain/src/purchase-notice.ts"), "api")
             self.assertNotIn("packages/domain/src/position-value.ts", impact.DRAFT["MODULES"])
-            self.assertEqual(classify(api, "packages/database/src/cash-accounts.test.ts"), "application")
-            self.assertEqual(classify(api, database, view), "application")
+            self.assertEqual(classify(api, "packages/database/src/cash-accounts.test.ts"), "api")
+            self.assertEqual(classify(api, "packages/database/src/holding-imports.test.ts"), "application")
+            self.assertEqual(classify(api, database, view), "api")
+            self.assertEqual(classify(api, migration, view), "application")
             self.assertEqual(classify(view), "feature")
-            doc = "docs/engineering/ci-performance.md"
             self.assertEqual(classify(view, doc), "feature")
-            self.assertEqual(classify(api, doc), "api")
+            self.assertEqual(classify(api, doc), "api-only")
             self.assertEqual(impact.scope_specs(dict(profile="feature", changes=[view, doc])),
                              impact.feature_specs([view]))
             self.assertEqual(classify(view, "apps/web/src/App.tsx"), "web")
@@ -996,16 +1262,24 @@ class ImpactTests(unittest.TestCase):
             document = "scripts/pdf-sandbox/reader.py"
             watchdog = "scripts/test-support/watchdog-removal.ts"
             for path in (document, "scripts/provider-legal-document-capture.ts", "scripts/pdf-sandbox/scanner.py",
-                         "scripts/legal-document-extraction.ts"):
+                         "scripts/legal-document-extraction.ts", "scripts/test-support/scanner-documents.ts",
+                         "scripts/test-support/pdf-sandbox-caller.ts",
+                         "scripts/test-support/provider-documents-runtime-smoke.ts"):
                 self.assertEqual(classify(api, path, view), "documents-only")
-                self.assertEqual(classify(database, path), "documents")
-            self.assertEqual(classify("scripts/test-support/scanner-documents.ts"), "documents")
-            self.assertEqual(classify("scripts/test-support/watchdog-removal.ts"), "watchdog")
-            self.assertEqual(classify(database, watchdog), "watchdog")
+                self.assertEqual(classify(database, path), "documents-only")
+                self.assertEqual(classify(migration, path), "documents")
+            self.assertEqual(classify("scripts/test-support/legal-documents.ts"), "documents")
+            self.assertEqual(classify(watchdog), "watchdog-only")
+            self.assertEqual(classify(database, watchdog, "scripts/watchdog-removal.test.ts"), "watchdog-only")
+            self.assertEqual(classify(migration, watchdog), "watchdog")
+            with patch.object(impact, "UPGRADE_PARTITION", "new importer"):
+                self.assertEqual(classify(watchdog), "watchdog")
+                self.assertEqual(classify(document), "documents")
             self.assertEqual(classify("scripts/ci-run-timing.py"), "api")
             self.assertEqual(classify("scripts/subscription-issuer.ts",
                                       "scripts/legal-document-extraction.test.ts"), "api")
-            self.assertEqual(classify(database, "scripts/ci-run-timing.py"), "application")
+            self.assertEqual(classify(database, "scripts/ci-run-timing.py"), "api")
+            self.assertEqual(classify(migration, "scripts/ci-run-timing.py"), "application")
             with self.assertRaises(ValueError):
                 classify(document, watchdog)
             with self.assertRaises(ValueError):
@@ -1027,7 +1301,10 @@ class ImpactTests(unittest.TestCase):
                 classify(watchdog)
         for profile, omitted in (("api", {"pdf", "deadlines", "upgrades"}),
                                  ("application", {"pdf", "deadlines"}),
+                                 ("api-only", {"pdf", "deadlines", "upgrades", "gallery", "mocked", "simulated"}),
+                                 ("backend-only", {"pdf", "deadlines", "gallery", "mocked", "simulated"}),
                                  ("documents-only", {"deadlines", "upgrades"}),
+                                 ("watchdog-only", {"pdf", "upgrades"}),
                                  ("documents", {"deadlines"}), ("watchdog", {"pdf"})):
             omitted.add("replay")
             self.assertEqual(impact.DISTRIBUTED[profile], omitted)
@@ -1048,6 +1325,44 @@ class ImpactTests(unittest.TestCase):
                 with self.subTest(profile=profile, group=key), self.assertRaises(ValueError):
                     verify(broken, forwarded=True, omitted=omitted)
 
+    def test_main_audit_requires_secret_scan_full_receipt_and_cli_on_the_exact_attempt(self):
+        base = "a" * 40
+        env = dict(GITHUB_REPOSITORY="cyyapye/keel-fi", GITHUB_REF="refs/heads/main",
+                   GITHUB_SHA=base, GITHUB_EVENT_NAME="schedule", GITHUB_RUN_ID="99")
+        push = dict(id=17, run_attempt=2, head_sha=base, head_branch="main", event="push",
+                    path=".github/workflows/post-merge.yml", conclusion="success")
+        audit = dict(push, id=44, event="schedule", path=".github/workflows/full-verification.yml")
+        job = dict(run_id=17, run_attempt=2, head_sha=base, conclusion="success")
+        scan = dict(job, name="Secret scan")
+        def full(identifier, prefix):
+            return [dict(job, run_id=identifier, name=prefix + " / " + name,
+                         steps=[dict(name=step, conclusion="success")]) for name, step in (
+                         ("Complete native gate", "Validate and publish the complete receipt"),
+                         ("Canonical migration replay", "Execute the pinned native group"))]
+        previous = full(44, "Full main audit")
+        complete = [scan, *full(17, "Exact merged commit")]
+        def required(jobs, runs=(), proof=previous, event="schedule"):
+            responses = [dict(workflow_runs=[push]), dict(jobs=jobs), dict(workflow_runs=list(runs)), dict(jobs=proof)]
+            with patch.object(impact, "value", return_value=base), patch.object(impact, "api", side_effect=responses):
+                return impact.audit_required(dict(env, GITHUB_EVENT_NAME=event))
+        self.assertTrue(required([scan]))
+        self.assertFalse(required(complete))
+        self.assertTrue(required(complete, event="workflow_dispatch"))
+        self.assertTrue(required(complete, [dict(audit, conclusion="failure")]))
+        self.assertFalse(required([scan], [audit]))
+        self.assertFalse(required([scan], [dict(audit, event="workflow_dispatch")]))
+        for incomplete in ([], previous[:1], [previous[0], dict(previous[1], conclusion="skipped")],
+                           [dict(previous[0], steps=[]), previous[1]]):
+            self.assertTrue(required([scan], [audit], incomplete))
+        self.assertTrue(required([scan], [dict(audit, id=99)]))
+        self.assertTrue(required([scan], [dict(audit, head_sha="b" * 40)]))
+        for wrong in (dict(audit, event="pull_request"), dict(audit, path=".github/workflows/ci.yml"),
+                      dict(audit, run_attempt=3), dict(audit, head_branch="feature")):
+            with self.assertRaises(ValueError):
+                required([scan], [wrong])
+        with self.assertRaises(ValueError):
+            required([dict(scan, conclusion="skipped")])
+
     def test_scoped_bases_require_unbroken_ancestry_and_successful_delivery(self):
         head, previous, anchor = ("a" * 40, "b" * 40, "c" * 40)
         def evidence(rev, ident, step, deployment):
@@ -1064,6 +1379,7 @@ class ImpactTests(unittest.TestCase):
         api = evidence(previous, 72, "Validate the application scope and publish its receipt", "success")
         def verify(responses):
             with (patch.object(impact, "api", side_effect=responses),
+                  patch.object(impact, "audits", return_value=[]),
                   patch.object(impact, "value", side_effect=[previous, anchor]),
                   patch.object(impact, "checked_inputs", return_value={}),
                   patch.object(impact, "classify", side_effect=[("docs", []), ("api", [])])):
@@ -1086,6 +1402,27 @@ class ImpactTests(unittest.TestCase):
         added = dict(old, playwright=[case, spec + " :: chromium :: new"])
         changes = {"apps/web/src/App.tsx": "M", spec: "M", impact.REGISTRY: "M"}
         with patch.object(impact, "partition", return_value=impact.PARTITION):
+            with patch.object(impact, "registered", return_value=old):
+                views = {"apps/web/src/App.tsx": "M", "packages/ui/src/styles.css": "M"}
+                profile, selected = impact.classify(views, "base", "head")
+                self.assertEqual(profile, "web")
+                self.assertIn("scripts/ci-owners.test.ts", selected)
+                self.assertEqual(impact.WEB_CONSUMERS - set(selected), impact.WEB_D1_SUITES)
+                for path, status in (("apps/web/src/api.ts", "M"), ("apps/web/src/bounded-polling.ts", "M"),
+                                     ("apps/web/src/Another.tsx", "A"), (spec, "A"),
+                                     ("e2e/ui-catalogue/helper.ts", "M")):
+                    _, selected = impact.classify({**views, path: status}, "base", "head")
+                    self.assertTrue(impact.WEB_D1_SUITES <= set(selected))
+                with self.assertRaises(ValueError):
+                    impact.classify({**views, "apps/web/src/worker.ts": "M"}, "base", "head")
+            live = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
+            with patch.object(impact, "registered", return_value=live):
+                for companion in (spec, spec + "-snapshots/overview-chromium-linux.png"):
+                    profile, paired = impact.classify({**views, companion: "M"}, "base", "head")
+                    self.assertEqual(profile, "web")
+                    self.assertEqual(impact.WEB_CONSUMERS - set(paired), impact.WEB_D1_SUITES)
+                with self.assertRaises(ValueError):
+                    impact.classify({**views, "e2e/unknown.spec.ts": "M"}, "base", "head")
             for bad in [dict(old, playwright=[]), dict(old, exclusions=[case]),
                         dict(old, vitest=old["vitest"] + ["other.ts :: extra"])]:
                 with patch.object(impact, "registered", side_effect=[bad, old]), self.assertRaises(ValueError):

@@ -28,14 +28,14 @@ their implicit SARIF artifact uploads are disabled.
 ## Diagnostic contents
 
 Twelve hosted jobs share the success diagnostic limit. Other jobs report success
-in logs only. All seventeen jobs can upload on failure or cancellation. For each
+in logs only. All eighteen jobs can upload on failure or cancellation. For each
 limit, reserve 64 KiB per additional eligible job for outer ZIPs and divide the
 remainder equally among eligible jobs, rounding down. The aggregate still fits
 within 1 MiB plus one outer ZIP allowance on success and 12 MiB plus one
 allowance on failure or cancellation, including mixed outcomes. Large reports
 can be omitted from the diagnostic ZIP. Every test report is validated before
 packaging. The bounded upload and retention rules remain unchanged. Job outputs
-carry all seventeen proofs into one combined required receipt.
+carry all eighteen proofs into one combined required receipt.
 
 `scripts/ci-diagnostics.py` creates one ZIP in the owned
 `.tugling/local/ci-upload/diagnostics.zip` location. Exact native reports,
@@ -112,6 +112,14 @@ silently expanding storage. A sustained failure day of 10 failed runs/day would
 retain 840 MiB of diagnostics alone over seven days and is unsupported.
 Additional workflows, caches or run rates require a reviewed aggregate budget.
 
+The public main audit shares that envelope. A skipped audit uploads nothing. A
+daily success adds up to one day of diagnostics and seven receipts. Reserving
+for twelve diagnostic ZIPs and a receipt ZIP per run gives at most 4 MiB
+retained. Seven daily failures reserve up to 12 MiB each plus ZIP overhead and
+any receipt, under 92 MiB combined. Even the larger increment leaves over 80 MiB
+below the 300 MiB stop in the planning example. Count manual audits in the same
+totals. Do not raise the cap when an audit is refused.
+
 ## Preview backup storage outside GitHub
 
 Preview deployment uses a separate private R2 bucket with a **300 MiB** retained
@@ -144,6 +152,34 @@ missing control here was Keel's upload policy and executable gates. This change
 adds those controls locally; it does not require another generic skill or alter
 the accepted Tugling release.
 
+## Static web builds
+
+[The web build helper](../../scripts/ci-web-build.py) stores only generated
+production assets. It never transports installed packages, browser profiles,
+test outputs or verification results. One clean build runs on the isolated mock
+host. All browser hosts verify the entry budget, run every assigned case and
+compare their complete file trees with that fresh build. Files must remain
+unchanged throughout the tests and through packing. A different tree fails the
+gate.
+
+The key covers the UTC day, platform, source trees, tools, lockfile, workflow,
+producer attempt and SHA-256 of the stored ZIP. Reuse requires the same
+successful producer and independent job-step checks as the PDF cache, with the
+web job and its own key digest. Main accepts only main. A same-repository PR can
+also use its own successful runs. Forks, merge groups and dispatches build
+locally on the runner. A miss or unavailable inventory requires a fresh build. A
+corrupt exact hit fails verification. Only allowlisted static paths may be
+recreated in an empty directory. Each file is written as a new regular file
+after checksum verification.
+
+Reserve 24 MiB for up to 512 uncompressed files including the ZIP directory and
+2 MiB for transport overhead. Before each save, require the complete repository
+cache inventory. Stop above 128 MiB for non-main web entries, 256 MiB for all
+web entries or 7 GiB total including another concurrent PDF reservation. Stop if
+any web entry is seven UTC days old. At the maximum size, four PR and five main
+saves fit even if all are retained. More runs can still build fresh. Keep all
+existing spending stops, diagnostic caps and retention.
+
 ## Daily PDF images
 
 GitHub Actions may cache only the reader, scanner and probe image layers from a
@@ -168,10 +204,11 @@ entries or requests paid space.
 The exact key binds the Ubuntu architecture, UTC day, committed build context
 and tooling, producer run and attempt, three immutable image IDs and SHA-256 of
 the archive. The successful document job must have recorded the key digest in
-its save step before either host can select it. Only a successful main push or
-the same repository's own successful PR attempt can supply images to that PR.
-Main accepts only main. Forks, merge groups and dispatches build cold. An exact
-hit must pass checksum and rootless image inspection before use. Try the first
-candidate on each eligible ref before considering a second on either ref. All
-lookups together get at most four producer and job requests per host, in
-addition to the inventory request. Both hosts run fresh live proofs.
+its save step before either host can select it. A successful main push or
+scheduled full main verification can supply images to main and PRs. A successful
+same-repository PR can supply its own images. Main accepts only main. Forks,
+merge groups and dispatches build cold. An exact hit must pass checksum and
+rootless image inspection before use. Try the first candidate on each eligible
+ref before considering a second on either ref. All lookups together get at most
+four producer and job requests per host, in addition to the inventory request.
+Both hosts run fresh live proofs.

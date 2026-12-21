@@ -1,0 +1,44 @@
+name: Full verification
+
+on:
+  schedule:
+    - cron: "37 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: full-verification-main
+  cancel-in-progress: false
+
+jobs:
+  admission:
+    name: Check main verification history
+    if: >-
+      github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main'
+      && (github.event_name == 'workflow_dispatch' ||
+      github.event.repository.visibility == 'public')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.decision.outputs.run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check for an exact full run and the main secret scan
+        id: decision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci-impact.py audit
+
+  verify:
+    name: Full main audit
+    needs: admission
+    if: needs.admission.outputs.run == 'true'
+    uses: ./.github/workflows/native-verification.yml
+    with:
+      parallel: true

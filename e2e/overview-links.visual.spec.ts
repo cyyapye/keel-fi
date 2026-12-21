@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expectStableCapture } from "./stable-capture";
 import { expect, test, type Page } from "@playwright/test";
 import type { AlphaData } from "../packages/domain/src/index";
@@ -72,6 +73,7 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
   });
 
   await page.goto("/");
+  await waitForView(page, ".hero");
 
   const goalHero = page.getByRole("region", { name: "Goal overview" });
   const goalSlides = goalHero.locator("[data-slot='carousel-item']");
@@ -403,6 +405,7 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
   ).toHaveText(selectedGoalName);
   visibleGoals = alphaFixture.goals.slice(0, 1);
   await page.goto("/");
+  await waitForView(page, ".hero");
   await expect(
     page
       .locator(".hero")
@@ -437,6 +440,7 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
     },
   ];
   await page.goto("/");
+  await waitForView(page, ".hero");
   const hero = page.locator(".hero");
   await expect(hero.getByText("6 months above target")).toBeVisible();
   await expect(hero).toContainText("Jun 30, 2030");

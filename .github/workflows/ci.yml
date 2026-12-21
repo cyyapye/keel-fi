@@ -171,7 +171,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 32 || 0 }}
+          fetch-depth: >-
+            ${{ github.event_name == 'pull_request' &&
+            (github.event.pull_request.commits <= 6 && 8 ||
+            github.event.pull_request.commits <= 14 && 16 || 32) || 0 }}
           persist-credentials: false
       - name: Prove the complete PR history before scanning
         id: history
@@ -234,7 +237,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v29
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v34
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")

@@ -65,6 +65,8 @@ it("invalidates changed or reordered inputs and rejects incomplete migrations", 
     if (!snapshot)
       throw new Error("Small SQLite test fixture exceeds its bound");
     for (const invalid of [
+      // Invalid keys must fail verification even when neither key matches.
+      { ...snapshot, keys: ["malformed", "untrusted"] },
       { ...snapshot, sha256: "0".repeat(64) },
       { ...snapshot, bytes: 1 },
       { ...snapshot, packed: snapshot.packed + "!" },
