@@ -235,11 +235,18 @@ describe("public-data safety scan", () => {
         "Published history",
       );
       const base = sha();
+      // Read the original blobs, even when an empty file and embedded
+      // delimiters precede a secret whose filename contains a newline.
+      const unusual = "private\nname with tabs\t.md";
+      const files = ["empty", "framed", "note", unusual];
+      write("empty", "");
+      write("framed", "synthetic\0binary\n");
       write("note", machineEmail);
-      git("add", "note");
+      write(unusual, syntheticSecret);
+      git("add", "--", ...files);
       git("commit", "-qm", "Contact");
       const exposed = sha();
-      git("rm", "-q", "note");
+      git("rm", "-q", "--", ...files);
       git("commit", "-qm", "Removed");
       const head = sha();
       function ci(name: string, event: object) {
@@ -281,6 +288,11 @@ describe("public-data safety scan", () => {
       ]) {
         expect(result.status).toBe(1);
         expect(result.stderr).toContain(exposed.slice(0, 12));
+        expect(result.stderr).toContain("added email");
+        expect(result.stderr).toContain("unexpected binary");
+        expect(result.stderr).toContain("content resembles a secret");
+        expect(result.stderr).not.toContain("name with tabs");
+        expect(result.stderr).not.toContain(syntheticSecret);
         expect(result.stderr).not.toContain(machineEmail);
         expect(result.stderr).not.toContain(base.slice(0, 12));
       }

@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'push' && 32 || 0 }}
+          fetch-depth: ${{ github.event_name == 'push' && 2 || 0 }}
           ref: ${{ github.sha }}
       - name:
           Prove a single main commit and its parent before filtering older blobs
@@ -49,8 +49,27 @@ jobs:
                 "$(git --no-replace-objects rev-list -1 --parents HEAD)" == "$GITHUB_SHA $BASE_SHA" ]]; then
             echo 'complete=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Finish the proven public revision without fetching other refs
+        id: ancestry
+        if: >-
+          steps.history.outputs.complete == 'true' &&
+          github.event.repository.visibility == 'public'
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+            git --no-replace-objects -c credential.helper= -c protocol.version=2 fetch \
+              --quiet --no-tags --no-recurse-submodules --unshallow \
+              --filter=blob:none origin "$GITHUB_SHA" || exit 0
+          fi
+          if [[ "$(git rev-parse --is-shallow-repository)" == false && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]; then
+            echo 'complete=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Complete main ancestry for the scan and selector
-        if: github.event_name == 'push'
+        if:
+          github.event_name == 'push' && steps.ancestry.outputs.complete !=
+          'true'
         uses: actions/checkout@v5
         with:
           persist-credentials: false
@@ -71,7 +90,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v34
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v35
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")

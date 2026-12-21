@@ -77,6 +77,7 @@
         "scripts/ci-draft-plan.py",
         "scripts/ci-draft-checks.py",
         ".github/workflows/native-verification.yml",
+        ".github/actions/setup-verification-tools/action.yml",
         ".github/actions/verify-native-receipt/action.yml",
         "scripts/ci-resource-sampler.py",
         "scripts/test_pdf_sandbox_owner.py",

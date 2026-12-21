@@ -9,7 +9,8 @@ still run. The complete receipt travels through bounded job outputs and is
 validated again by each named PR check. Missing, truncated or invalid outputs
 fail closed; no previous-run file or success flag substitutes for the receipt.
 
-The pause skips receipt/diagnostic artifact uploads, so downloadable traces and
+During a pause the PR and native jobs skip the optional upload actions and any
+tool installation used only for those uploads. Downloadable traces and
 screenshots are unavailable; console logs and workflow summaries remain. Preview
 deployment stores its encrypted D1 backup, manifest and release record in a
 separate private R2 bucket and does not depend on GitHub artifacts. Upload and
@@ -28,16 +29,20 @@ Every PR and merge group runs the secret scan. PRs first fetch 8 levels for up
 to 6 commits, 16 for up to 14 and 32 otherwise, including all file contents.
 Only after proving the candidate parents, commit count, range and boundary
 objects may checkout omit older file contents while completing the commit graph.
-An inconclusive proof requires full history with all objects. Merge groups
-always fetch full history. Both paths require the exact revision and complete
-ancestry before scanning and selecting work.
+For a proven public range, Git first fetches just the event revision's ancestry
+without credentials or tags. If that fetch fails, checkout completes history. An
+inconclusive proof requires full history with all objects. Merge groups always
+fetch full history. Both paths require the exact revision and complete ancestry
+before scanning and selecting work.
 
 The required Secret scan checks every incoming commit for private identity
 metadata, messages and file changes before Gitleaks and route selection. PRs use
 the event base and actual contributor head. The title and description are read
 from the event file, including on edits. Merge groups and main pushes use the
 incoming range. Manual releases check the selected commit. These checks leave
-older history alone and do not publish the matched values.
+older history alone and do not publish the matched values. The scanner batches
+larger changes by commit, checks blob type, identity, length and framing, and
+retains exact per-file reads for older Git clients and small changes.
 
 On the full parallel path, `native-verification.yml` runs once at the exact
 event SHA. The complete gate, Quality, D1 migration and synthetic seed, and
@@ -46,11 +51,13 @@ independently validates the pinned proofs, deadlines, matching databases and
 identical production browser files from a fresh build. Each parallel receipt
 consumer fetches the public verifier at the exact pin while checking out Keel.
 It joins the fetch and validates both revisions and the clean helper source
-before reading evidence. Only the complete gate can upload the combined PR
-receipt. Single-host and scoped executions pass their receipt to those same four
-checks. Post-merge verification still assembles the receipt before making any
-delivery decision. A failed or cancelled native run cannot supply a passing
-receipt. The separate Tugling candidate workflow runs on manual dispatch. See
+before reading evidence. Each consumer checks the complete master contract
+alongside its group proofs in one bounded pool. Both are required before
+publication. Only the complete gate can upload the combined PR receipt.
+Single-host and scoped executions pass their receipt to those same four checks.
+Post-merge verification still assembles the receipt before making any delivery
+decision. A failed or cancelled native run cannot supply a passing receipt. The
+separate Tugling candidate workflow runs on manual dispatch. See
 [CI performance](../../docs/engineering/ci-performance.md).
 
 ### Change-based verification
@@ -216,7 +223,11 @@ extraction. Check new pins against the Node release manifest and the npm tarball
 integrity on each toolchain update. The jobs restore the lockfile-specific
 setup-node store and still validate tool versions and run the frozen
 installation on every host. Regular setup-node jobs populate the store. A miss
-costs a cold installation.
+costs a cold installation. Browser jobs that restore static assets can install
+the workspace during that restore. They must join a successful installation
+before accepting its environment or using the build. Both PDF jobs keep setup
+attached to the Actions worker so the user manager restart checks the actual
+worker ancestry.
 
 The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
 the 64 MiB bound. Each history size uses separate populated bases for 0089
@@ -472,31 +483,33 @@ setup, including single-host browser scopes. The same service immediately
 installs the reviewed packages after a successful refresh. Both operations limit
 idle HTTP and HTTPS connections to ten seconds with up to two transport retries
 per download. The service retains its single 120-second deadline. Setup failures
-report only the last phase marker when available. Its identity binds the exact
-sources, package selection and original Docker version on PDF hosts. The timeout
-host installs only rootless prerequisites. The capture host includes Chromium
-libraries and fonts. On the seven parallel browser hosts, the integrity host and
-the PDF capture host, the exact Playwright installer downloads alongside frozen
-workspace installation. Its tarball must match the reviewed SHA-512 in the
-lockfile before extraction. The workspace CLI rechecks the browser installation
-and system dependencies. A failed download, package service, dependency check,
-Docker isolation check or build blocks browser startup. The integrity host
-downloads the browser in setup and overlaps the remaining signed package
-installation with browser-free strict Vitest checks. It requires the original
-install, Playwright dependency check and Docker isolation check before starting
-Python. Both PDF hosts verify the engine and extras versions after installation.
-Playwright checks the resulting system dependencies with
-`install-deps chromium --dry-run`. A missing package fails verification. Only
-PDF hosts provision rootless Docker with a user systemd session and delegated
-cgroup-v2 controllers. On the dedicated capture VM, Docker startup requires the
-frozen workspace and verified system packages. It can overlap the headless
-Chromium download and dependency check. Both branches must succeed before the
-job exposes the socket to verification. The parallel jobs start transient user
-services with a 30-second startup limit and wait for daemon readiness. The
-deadline host starts its two daemons together, each with private state, a
-separate data root and an owned socket. If either fails, neither proof can
-start. Missing prerequisites fail the job. The helper never changes a developer
-or provider runtime registry.
+report only the last phase marker when available. After successful setup,
+`signedPackageSeconds` reports separate update and installation times from the
+service journal, or null if unavailable. Service success is always required. The
+service identity binds the exact sources, package selection and original Docker
+version on PDF hosts. The timeout host installs only rootless prerequisites. The
+capture host includes Chromium libraries and fonts. On the seven parallel
+browser hosts, the integrity host and the PDF capture host, the exact Playwright
+installer downloads alongside frozen workspace installation. Its tarball must
+match the reviewed SHA-512 in the lockfile before extraction. The workspace CLI
+rechecks the browser installation and system dependencies. A failed download,
+package service, dependency check, Docker isolation check or build blocks
+browser startup. The integrity host downloads the browser in setup and overlaps
+the remaining signed package installation with browser-free strict Vitest
+checks. It requires the original install, Playwright dependency check and Docker
+isolation check before starting Python. Both PDF hosts verify the engine and
+extras versions after installation. Playwright checks the resulting system
+dependencies with `install-deps chromium --dry-run`. A missing package fails
+verification. Only PDF hosts provision rootless Docker with a user systemd
+session and delegated cgroup-v2 controllers. On the dedicated capture VM, Docker
+startup requires the frozen workspace and verified system packages. It can
+overlap the headless Chromium download and dependency check. Both branches must
+succeed before the job exposes the socket to verification. The parallel jobs
+start transient user services with a 30-second startup limit and wait for daemon
+readiness. The deadline host starts its two daemons together, each with private
+state, a separate data root and an owned socket. If either fails, neither proof
+can start. Missing prerequisites fail the job. The helper never changes a
+developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -516,7 +529,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v34` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v35` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.
@@ -530,16 +543,16 @@ complete. Follow the
 
 `post-merge.yml` runs the selected native checks, the exact pinned Tugling
 project contract, and Gitleaks on the exact commit pushed to `main`. For a
-non-forced push whose sole parent matches the event base, checkout retains the
-complete change and parent contents and fetches older ancestry without older
-blobs. Multi-commit pushes, merges, manual runs and uncertain ranges fetch all
-history and blobs. The small secret-scan and Tugling contract jobs run before
-native verification, so they cannot queue behind another long native run after
-verification finishes. After all three jobs pass, a deployable change publishes
-that same SHA to the protected Cloudflare preview. A verified docs-only or
-test-only push leaves the running versions unchanged. A missing delivery
-decision fails before credential use. Manual dispatch on `main` always runs the
-complete gate and deploys.
+non-forced push whose sole parent matches the event base, a two-level checkout
+retains the complete change and parent contents and fetches older ancestry
+without older blobs. Multi-commit pushes, merges, manual runs and uncertain
+ranges fetch all history and blobs. The small secret-scan and Tugling contract
+jobs run before native verification, so they cannot queue behind another long
+native run after verification finishes. After all three jobs pass, a deployable
+change publishes that same SHA to the protected Cloudflare preview. A verified
+docs-only or test-only push leaves the running versions unchanged. A missing
+delivery decision fails before credential use. Manual dispatch on `main` always
+runs the complete gate and deploys.
 
 The preview deployment is serialized and fail-closed. It exports, encrypts and
 round-trip verifies D1, then stores the encrypted export and manifest privately

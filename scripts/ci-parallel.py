@@ -196,7 +196,7 @@ def check_maps(sync=False):
     return config
 
 
-def contract(config):
+def load_pinned_helper(config):
     PILOT["require_unfiltered_environment"]()
     env = PILOT["git_environment"]()
     os.environ.clear()
@@ -205,14 +205,17 @@ def contract(config):
     require(ROOT != source and ROOT not in source.parents and source not in ROOT.parents,
             "separate pinned checkout required")
     helper = PILOT["validate_source"](source, config["tugling"]["revision"])
-    pinned = runpy.run_path(str(helper))
+    return helper, source, runpy.run_path(str(helper))
+
+
+def check_master(pinned, source, revision):
     master = pinned["validate_project"](root=ROOT, config_path=Path(PILOT["CONFIG"]),
                                         source_root=source, source_mode="pinned")
-    require(master["status"] == "PASS" and master["project_revision"] == os.environ["GITHUB_SHA"]
+    require(master["status"] == "PASS" and master["project_revision"] == revision
             and master["verification_budget_seconds"] == 900
             and set(pinned["required_flow_ids"](master["verification"])) ==
             {name for ids in GROUPS.values() for name in ids}, "incomplete master contract")
-    return helper, source, master, pinned["validate_project"]
+    return master
 
 
 def command(helper, source, group):
@@ -239,17 +242,21 @@ def check_group(validate, source, group, evidence, directory=None):
             and proof["evidence"] == evidence, "invalid required group receipt")
 
 
-def check_groups(validate, source, groups):
+def check_groups(pinned, source, groups, revision):
     # Join every checker before removing its private input, including on failure.
     parent = (ROOT / TRANSPORT["RECEIPT"]).parent
     require(parent.resolve() == parent, "unsafe receipt directory")
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(dir=parent, prefix="checks-") as directory:
         with ThreadPoolExecutor(max_workers=3) as pool:
-            pending = [pool.submit(check_group, validate, source, g,
+            # The master reads the complete source inventory independently of
+            # the group receipts. It shares their worker limit and must pass.
+            master = pool.submit(check_master, pinned, source, revision)
+            pending = [pool.submit(check_group, pinned["validate_project"], source, g,
                                    groups[g], Path(directory)) for g in groups]
             for task in pending:
                 task.result()
+            return master.result()
 
 
 def native_runner_seconds(groups):
@@ -399,14 +406,18 @@ def main():
     config = check_maps(mode == "sync")
     if mode == "sync":
         return
-    helper, source, master, validate = contract(config)
+    helper, source, pinned = load_pinned_helper(config)
+    revision = os.environ["GITHUB_SHA"]
+    if mode == "validate" or mode in GROUPS:
+        # Producers still validate the master before executing any command.
+        check_master(pinned, source, revision)
     if mode == "validate":
         return
     require(os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform == "linux"
             and os.uname().machine == "x86_64", "native Linux required")
     if mode in GROUPS:
         require(os.environ["KEEL_SCREENSHOT_MODE"] == "canonical", "canonical renderer required")
-        run(mode, helper, source, validate)
+        run(mode, helper, source, pinned["validate_project"])
         return
     publishing = mode in ("publish", "publish-pr")
     scope = None
@@ -429,7 +440,7 @@ def main():
     reference = runpy.run_path(str(ROOT / "scripts/ci-impact.py"))["seed_reference"]()
     verify_databases(receipts, scoped=bool(scope), reference=reference)
     verify_web_builds(receipts)
-    check_groups(validate, source, groups)
+    master = check_groups(pinned, source, groups, revision)
     elapsed = verify_window(groups, master, omitted=omitted, scoped=bool(scope))
     if scope:
         scope["seed_reference"] = reference

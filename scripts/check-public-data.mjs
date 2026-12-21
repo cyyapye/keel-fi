@@ -64,16 +64,20 @@ const secretPatterns = [
 ];
 
 const findings = [];
-const git = (...args) =>
+const maxBytes = 32 * 1024 * 1024;
+const gitWithInput = (input, ...args) =>
   execFileSync("git", ["--no-replace-objects", ...args], {
-    maxBuffer: 32 * 1024 * 1024,
+    input,
+    maxBuffer: maxBytes,
     stdio: "pipe",
   });
-const gitPaths = (...args) =>
-  git(...args)
-    .toString()
-    .split("\0")
-    .filter(Boolean);
+const git = (...args) => gitWithInput(undefined, ...args);
+function gitPaths(...args) {
+  const bytes = git(...args);
+  // A replacement character could otherwise select a different blob.
+  if (!isUtf8(bytes)) throw new Error("Invalid path encoding");
+  return bytes.toString().split("\0").filter(Boolean);
+}
 
 function worktreePaths() {
   const deleted = new Set(gitPaths("ls-files", "-z", "--deleted"));
@@ -84,21 +88,18 @@ function worktreePaths() {
   ].filter((path) => !deleted.has(path));
 }
 
-function scanFile(path, revision) {
-  // Keep untrusted paths out of historical scan diagnostics and CI logs.
-  const label = revision ? revision.slice(0, 12) : path;
+function allowedFile(path, label) {
   if (
     forbiddenExtensions.has(extname(path).toLowerCase()) ||
     privatePath(path)
   ) {
     findings.push(`${label}: forbidden financial/source-document file type`);
-    return;
+    return false;
   }
+  return true;
+}
 
-  const contents =
-    revision === undefined
-      ? readFileSync(path)
-      : git("cat-file", "blob", revision + ":" + path);
+function scanContents(path, label, contents) {
   if (
     contents.includes(0) ||
     !isUtf8(contents) ||
@@ -135,6 +136,76 @@ function scanFile(path, revision) {
     findings.push(label + ": document or database export");
   if (secretPatterns.some((pattern) => pattern.test(text)))
     findings.push(label + ": content resembles a secret or private key");
+}
+
+function scanHistoryFiles(commit, paths) {
+  const label = commit.slice(0, 12);
+  // Resolve exact paths (including newlines) in this commit. Size batches
+  // before reading any bytes so a large tree cannot exhaust the output cap.
+  const batch = (mode, entries) =>
+    gitWithInput(entries.join("\0") + "\0", "cat-file", mode, "--buffer", "-Z");
+  const readIndividually = () => {
+    for (const path of paths)
+      scanContents(path, label, git("cat-file", "blob", commit + ":" + path));
+  };
+  if (paths.length <= 2) return readIndividually();
+  let inventory;
+  try {
+    inventory = batch(
+      "--batch-check",
+      paths.map((path) => commit + ":" + path),
+    );
+  } catch (error) {
+    // Older Git versions reject -Z with a usage error. Preserve the same
+    // exact per-file scan for those hooks, without logging Git diagnostics.
+    if (error.status === 129) return readIndividually();
+    throw error;
+  }
+  const headers = inventory.toString("latin1").split("\0");
+  if (headers.pop() !== "" || headers.length !== paths.length)
+    throw new Error("Incomplete blob inventory");
+  const blobs = headers.map((header, i) => {
+    const match = /^([a-f0-9]{40}) blob (0|[1-9]\d*)$/u.exec(header);
+    if (!match || Number(match[2]) > maxBytes) throw new Error("Invalid blob");
+    return {
+      path: paths[i],
+      id: match[1],
+      header,
+      length: header.length + Number(match[2]) + 2,
+    };
+  });
+  for (let start = 0; start < blobs.length;) {
+    let end = start;
+    let bytes = 0;
+    while (end < blobs.length && bytes + blobs[end].length <= maxBytes)
+      bytes += blobs[end++].length;
+    if (end === start) {
+      // A single blob may fit the original cap only without batch framing.
+      const { path, id } = blobs[start++];
+      scanContents(path, label, git("cat-file", "blob", id));
+      continue;
+    }
+    const group = blobs.slice(start, end);
+    const data = batch(
+      "--batch",
+      group.map(({ id }) => id),
+    );
+    if (data.length !== bytes) throw new Error("Incomplete blob batch");
+    let offset = 0;
+    for (const { path, header, length } of group) {
+      // Only the byte count frames binary payloads. Match the complete
+      // object ID, type and length before associating any bytes with a path.
+      const body = offset + header.length + 1;
+      if (
+        data.toString("latin1", offset, body) !== header + "\0" ||
+        data[offset + length - 1] !== 0
+      )
+        throw new Error("Unexpected blob framing");
+      scanContents(path, label, data.subarray(body, offset + length - 1));
+      offset += length;
+    }
+    start = end;
+  }
 }
 
 // Use Git's raw identities. A mailmap can hide the address stored in a commit.
@@ -186,6 +257,7 @@ function scanChange(commit) {
     "--no-textconv",
   );
   const paths = gitPaths(...diff, "--name-only", "-z");
+  const history = [];
   for (const path of paths) {
     if (
       personalText(path) ||
@@ -194,9 +266,13 @@ function scanChange(commit) {
       findings.push("Sensitive filename");
       continue;
     }
+    // Keep untrusted paths out of historical scan diagnostics and CI logs.
+    if (!allowedFile(path, commit?.slice(0, 12) ?? path)) continue;
+    if (commit) history.push(path);
     // The working copy can differ from the bytes about to be published.
-    scanFile(path, commit ?? "");
+    else scanContents(path, path, git("cat-file", "blob", ":" + path));
   }
+  if (history.length) scanHistoryFiles(commit, history);
   // Existing synthetic fixtures can resemble contact details. Check only
   // introduced lines for these broader patterns, including intermediate edits.
   const patch = git(...diff, "--unified=0", "--no-color").toString();
@@ -307,7 +383,9 @@ function run(mode, remote) {
       return scanChange() + " staged files";
     case undefined: {
       const paths = worktreePaths();
-      for (const path of paths) scanFile(path);
+      for (const path of paths)
+        if (allowedFile(path, path))
+          scanContents(path, path, readFileSync(path));
       return paths.length + " repository files";
     }
     default:

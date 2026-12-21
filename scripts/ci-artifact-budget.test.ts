@@ -203,6 +203,12 @@ describe("GitHub artifact storage budgets", () => {
             !step.includes("upload-bounded-artifact")
           )
             continue;
+          if (file !== "tugling-pilot.yml") {
+            expect(step).toMatch(/kind: (receipt|diagnostics)\s/);
+            expect(step.replace(/\s+/g, " ")).toContain(
+              "vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true'",
+            );
+          }
           expect(step).toContain(
             "paused: ${{ vars.KEEL_PAUSE_ARTIFACT_UPLOADS || 'false' }}",
           );
@@ -241,7 +247,7 @@ describe("GitHub artifact storage budgets", () => {
       );
       const uploadCondition =
         file === "native-verification.yml"
-          ? "if: ${{ always() && inputs.layout_plan == '' && steps.diagnostics.outcome == 'success' }}"
+          ? "if: ${{ always() && inputs.layout_plan == '' && steps.diagnostics.outcome == 'success' && vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}"
           : "if: ${{ always() && steps.diagnostics.outcome == 'success' }}";
       expect(source.replace(/\s+/g, " ")).toContain(uploadCondition);
     }
