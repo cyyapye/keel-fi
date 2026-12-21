@@ -41,14 +41,14 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # The populated fixture digest covers the entire test-support tree, including
 # non-SQL files. Do not move those inputs into the upgrade-independent set.
 UPGRADE_INDEPENDENT = API | {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")}
-UPGRADE_PARTITION = "5f233820416917d56ec81fb33f270dd464633b49988c3dcbf405c0e1e790307b"
-PDF_PARTITION = "7a47365dc92411406ff360e9cc8cd15bea23e4c28142fe1ffce6d43cb4e74487"
+UPGRADE_PARTITION = "e1dc1b8dba05701986805389761282de2b0a5a2b3d3e814c63bdc514b33bb803"
+PDF_PARTITION = "850c0200eb2a6c21be81058e15e938a81490a8c62340c42d4d32b853930d6368"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "4c11060e4aedc480174b63be50f9763a5be7c5c0e97b32281d4193e9314b1e0d"
-SERVER_PARTITION = "9d1d9f78627bf8417939e34e37188e9ff507b8643925aafe1a49d3e714830005"
+APP_PARTITION = "191b1280c94b36033944eb255d6eb421c5683dad00c58ad587d8478e1c27692a"
+SERVER_PARTITION = "707edeed0eb9b588a115f4653cc087bc0bd06e34976184fe4f3a732e29b769ce"
 FEATURE_PARTITIONS = [
     "972f887bd518d28bfbb7ba6582a9f5e8c57ce57dd914a4e5b2a571a6f52b84a4",
     "6ce9125ba73c201fc75d8b54872e668043acb75db5efae22629a718debfffece",
@@ -82,7 +82,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "875eb70034d02a4ff5bbadb43ec10b709893ac1ee99eba08ff3bdc24fea7fde5"
+PARTITION = "423c5e5814ddd68bcf8db4bc14903df72c04c5731711b091d0bbe370c6cf55a3"
 
 
 def require(condition, reason):

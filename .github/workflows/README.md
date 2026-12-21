@@ -498,17 +498,21 @@ usage in private evidence. Public summaries report the revision and outcomes.
 ## GitHub `preview` environment
 
 Create a repository environment named `preview`, restrict its deployment branch
-to `main`, and configure the following environment value:
+to `main`, and configure these environment secrets.
 
-- Variables: `KEEL_PREVIEW_URL` — the HTTPS origin only, with no path;
-  `KEEL_PREVIEW_BACKUP_BUCKET` — the separate private R2 backup bucket.
-- Secrets: `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`,
-  `KEEL_PREVIEW_API_WORKER`, `KEEL_PREVIEW_WEB_WORKER`, `KEEL_PREVIEW_D1_NAME`,
-  `KEEL_PREVIEW_D1_ID`, `KEEL_PREVIEW_R2_BUCKET`, `KEEL_PREVIEW_QUEUE`,
-  `KEEL_PREVIEW_QUEUE_DLQ`, `KEEL_PREVIEW_ACCESS_AUD`,
-  `KEEL_PREVIEW_ACCESS_TEAM_DOMAIN`, `KEEL_PREVIEW_ACCESS_CLIENT_ID`,
-  `KEEL_PREVIEW_ACCESS_CLIENT_SECRET`, `KEEL_PREVIEW_DEPLOYMENT_SMOKE_TOKEN`,
-  and `KEEL_PREVIEW_BACKUP_PASSPHRASE`.
+- Set `KEEL_PREVIEW_URL` to the HTTPS origin only, with no path.
+- Set `KEEL_PREVIEW_BACKUP_BUCKET` to the separate private R2 backup bucket.
+- `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `KEEL_PREVIEW_API_WORKER`,
+  `KEEL_PREVIEW_WEB_WORKER`, `KEEL_PREVIEW_D1_NAME`, `KEEL_PREVIEW_D1_ID`,
+  `KEEL_PREVIEW_R2_BUCKET`, `KEEL_PREVIEW_QUEUE`, `KEEL_PREVIEW_QUEUE_DLQ`,
+  `KEEL_PREVIEW_ACCESS_AUD`, `KEEL_PREVIEW_ACCESS_TEAM_DOMAIN`,
+  `KEEL_PREVIEW_ACCESS_CLIENT_ID`, `KEEL_PREVIEW_ACCESS_CLIENT_SECRET`,
+  `KEEL_PREVIEW_DEPLOYMENT_SMOKE_TOKEN`, and `KEEL_PREVIEW_BACKUP_PASSPHRASE`.
+
+Keep the origin and backup bucket in environment secrets. Actions can expose
+parts of ordinary variables in step headers before any shell command runs. Only
+configuration and smoke steps need the origin. Only storage and release
+verification steps need the backup bucket.
 
 The existing Cloudflare API token must support R2 policy reads and temporary
 credential issuance for the backup bucket. The job verifies its active parent
