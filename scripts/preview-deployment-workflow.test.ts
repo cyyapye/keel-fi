@@ -355,6 +355,9 @@ describe("post-merge preview deployment workflow", () => {
         expect(workflow.jobs["secret-scan"], name).toMatchObject({
           steps: expect.arrayContaining([
             expect.objectContaining({
+              run: "node scripts/check-public-data.mjs --ci",
+            }),
+            expect.objectContaining({
               uses: "gitleaks/gitleaks-action@v2",
               env: expect.objectContaining({
                 HOME: "${{ runner.temp }}",

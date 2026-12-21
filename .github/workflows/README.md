@@ -31,6 +31,13 @@ completing the commit graph. An inconclusive proof requires full history with
 all objects. Merge groups always fetch full history. Both paths require the
 exact revision and complete ancestry before scanning and selecting work.
 
+The required Secret scan checks every incoming commit for private identity
+metadata, messages and file changes before Gitleaks and route selection. PRs use
+the event base and actual contributor head. The title and description are read
+from the event file, including on edits. Merge groups and main pushes use the
+incoming range. Manual releases check the selected commit. These checks leave
+older history alone and do not publish the matched values.
+
 On the full parallel path, `native-verification.yml` runs once at the exact
 event SHA. The complete gate, Quality, D1 migration and synthetic seed, and
 Critical browser flows receive the same seventeen job results directly. Each

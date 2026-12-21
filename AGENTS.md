@@ -3,6 +3,15 @@
 - Keep the public repository synthetic-only. Never commit real holdings,
   balances, people, account identifiers, source documents, messages, tax data,
   credentials, or values copied from a real portfolio.
+- Before committing, run `node scripts/check-public-data.mjs --staged` and
+  review the staged diff and images for private data. Install the shared hooks
+  from a trusted checkout with `make privacy-hooks`. Never bypass them. Use
+  GitHub noreply identities for all authors, committers and co-authors.
+- Before publishing, pipe proposed commit messages, PR titles and bodies,
+  comments and verification text through
+  `node scripts/check-public-data.mjs --text`. Review evidence manually too.
+  Share synthetic summaries, use `$HOME` for local paths and omit private URLs,
+  identifiers and raw logs.
 - Treat D1 as the canonical source of application state. UI fixtures may exist
   only in browser tests.
 - Use integer minor currency units and integer probabilities in parts per

@@ -1,6 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
+  readFileSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -16,6 +18,10 @@ import { describe, expect, it } from "vitest";
 const scannerPath = fileURLToPath(
   new URL("./check-public-data.mjs", import.meta.url),
 );
+const installerPath = fileURLToPath(
+  new URL("./install-privacy-hooks.mjs", import.meta.url),
+);
+const machineEmail = ["synthetic", "workstation.local"].join("@");
 const syntheticSecret = ["gh", "p_", "a".repeat(36)].join("");
 
 function withRepository(
@@ -32,6 +38,9 @@ function withRepository(
   };
   try {
     git("init", "--quiet");
+    git("config", "user.name", "Synthetic test");
+    git("config", "user.email", "123+synthetic@users.noreply.github.com");
+    git("config", "commit.gpgsign", "false");
     run({
       root,
       git,
@@ -99,6 +108,183 @@ describe("public-data safety scan", () => {
       }
       expect(staged.stderr).not.toContain(syntheticSecret);
       expect(scan().stderr).not.toContain("notes.md:");
+    });
+  });
+
+  it("installs shared hooks that protect the index and every new commit without blocking published history", () => {
+    withRepository(({ root, git, write }) => {
+      const install = () =>
+        execFileSync(process.execPath, [installerPath], { cwd: root });
+      git("init", "--bare", "--quiet", ".git/destination.git");
+      git("remote", "add", "origin", path.join(root, ".git/destination.git"));
+      git(
+        "-c",
+        "user.email=" + machineEmail,
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "Published history",
+      );
+      git("push", "-q", "origin", "HEAD:refs/heads/main");
+      install();
+      install();
+      write("note", syntheticSecret);
+      git("add", "note");
+      write("note", "synthetic");
+      expect(() => git("commit", "-qm", "Unsafe")).toThrow(
+        /resembles a secret/u,
+      );
+      git("add", "note");
+      git(
+        "commit",
+        "-qm",
+        "Clean",
+        "-m",
+        "Co-authored-by: Bot <123+demo[bot]@users.noreply.github.com>",
+      );
+      git("push", "-q", "origin", "HEAD:refs/heads/clean");
+      git(
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "Hidden author",
+        "--author",
+        "Synthetic <" + machineEmail + ">",
+      );
+      git(
+        "-c",
+        "user.email=" + machineEmail,
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "Hidden committer",
+        "--author",
+        "Synthetic <noreply@github.com>",
+      );
+      git(
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "Hidden trailer",
+        "-m",
+        "cO-AuThOrEd-By: Synthetic <" + machineEmail + ">",
+      );
+      git("commit", "--allow-empty", "-qm", "Clean tip");
+      const result = spawnSync(
+        "git",
+        ["push", "origin", "HEAD:refs/heads/topic", "HEAD:refs/tags/extra"],
+        { cwd: root, encoding: "utf8" },
+      );
+      expect(result.status).not.toBe(0);
+      for (const role of ["author", "committer", "co-author"])
+        expect(result.stderr).toContain(": " + role + " needs a noreply");
+      expect(result.stderr).not.toContain(machineEmail);
+      git("push", "-q", "origin", ":refs/heads/clean");
+    });
+  });
+
+  it("preserves custom hooks and refuses a partial installation", () => {
+    withRepository(({ root, write }) => {
+      mkdirSync(path.join(root, ".git/hooks"), { recursive: true });
+      write(".git/hooks/pre-push", "custom");
+      const result = spawnSync(process.execPath, [installerPath], {
+        cwd: root,
+      });
+      expect(result.status).toBe(1);
+      expect(readFileSync(path.join(root, ".git/hooks/pre-push"), "utf8")).toBe(
+        "custom",
+      );
+      expect(existsSync(path.join(root, ".git/hooks/pre-commit"))).toBe(false);
+    });
+  });
+
+  it("checks added contact details and redacts publication text before sharing", () => {
+    withRepository(({ root, git, write, scan }) => {
+      const home = ["/Users", "private-host", "repo"].join("/");
+      write("note", machineEmail);
+      git("add", "note");
+      expect(scan("--staged").stderr).toContain("added email");
+      const text = (input: string) =>
+        spawnSync(process.execPath, [scannerPath, "--text"], {
+          cwd: root,
+          encoding: "utf8",
+          input,
+        });
+      expect(text("$HOME/project synthetic@example.invalid").status).toBe(0);
+      for (const input of [home, machineEmail, syntheticSecret]) {
+        const result = text(input);
+        expect(result.status).toBe(1);
+        expect(result.stderr).not.toContain(input);
+      }
+    });
+  });
+
+  it("rejects reverted leaks and edited PR descriptions on the event range and fails closed on missing history", () => {
+    withRepository(({ root, git, write }) => {
+      const sha = () =>
+        execFileSync("git", ["rev-parse", "HEAD"], {
+          cwd: root,
+          encoding: "utf8",
+        }).trim();
+      git(
+        "-c",
+        "user.email=" + machineEmail,
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "Published history",
+      );
+      const base = sha();
+      write("note", machineEmail);
+      git("add", "note");
+      git("commit", "-qm", "Contact");
+      const exposed = sha();
+      git("rm", "-q", "note");
+      git("commit", "-qm", "Removed");
+      const head = sha();
+      function ci(name: string, event: object) {
+        write(".git/event.json", JSON.stringify(event));
+        return spawnSync(process.execPath, [scannerPath, "--ci"], {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            GITHUB_EVENT_NAME: name,
+            GITHUB_EVENT_PATH: path.join(root, ".git/event.json"),
+            GITHUB_SHA: head,
+          },
+        });
+      }
+      const pr = (body: string) =>
+        ci("pull_request", {
+          pull_request: {
+            base: { sha: exposed },
+            head: { sha: head },
+            title: "Synthetic",
+            body,
+          },
+        });
+      expect(pr("Safe").status).toBe(0);
+      expect(pr(machineEmail).stderr).toContain("Pull request");
+      expect(ci("workflow_dispatch", {}).status).toBe(0);
+      for (const result of [
+        ci("pull_request", {
+          pull_request: {
+            base: { sha: base },
+            head: { sha: head },
+            title: "Synthetic",
+            body: null,
+          },
+        }),
+        ci("push", { before: base }),
+        ci("merge_group", { merge_group: { base_sha: base } }),
+      ]) {
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(exposed.slice(0, 12));
+        expect(result.stderr).not.toContain(machineEmail);
+        expect(result.stderr).not.toContain(base.slice(0, 12));
+      }
+      expect(ci("push", { before: "1".repeat(40) }).status).toBe(1);
     });
   });
 

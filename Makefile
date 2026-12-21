@@ -47,6 +47,7 @@ export npm_config_cache npm_config_prefer_offline npm_config_update_notifier WRA
 
 help:
 	@echo "Keel developer commands"
+	@echo "  make privacy-hooks Install or refresh the shared Git privacy hooks"
 	@echo "  make bootstrap     Install dependencies, bind the PDF runtime, seed D1 and install Chromium"
 	@echo "  make bootstrap-cloud  Prepare dependencies, Chromium and synthetic D1 for Codex Cloud"
 	@echo "  make dev           Seed default local data and start API + web"
@@ -89,8 +90,13 @@ help:
 	@echo "  make provider-agent-run PROVIDER=angellist|tokenfolio|sydecar KEEL_URL=https://..."
 	@echo "  make e2e           Run browser tests (optional E2E_ARGS=...)"
 
+.PHONY: privacy-hooks
+privacy-hooks:
+	node scripts/install-privacy-hooks.mjs
+
 bootstrap:
 	node scripts/check-toolchain.mjs
+	node scripts/install-privacy-hooks.mjs --ensure
 	$(PNPM) install --frozen-lockfile
 	$(MAKE) pdf-sandbox-bootstrap
 	KEEL_LOCAL_SCENARIO="$(SCENARIO)" $(PNPM) db:reset:local
@@ -119,6 +125,7 @@ bootstrap-cloud verify-cloud: export XDG_CONFIG_HOME ?= /workspace/keel-tools/co
 bootstrap-cloud verify-cloud: export PLAYWRIGHT_BROWSERS_PATH ?= /workspace/keel-tools/browsers
 
 bootstrap-cloud: bootstrap-ci
+	node scripts/install-privacy-hooks.mjs --ensure
 	$(MAKE) db-verify
 
 dev:

@@ -16,12 +16,35 @@ If sensitive data enters Git history, stop work and follow
 [the incident response plan](docs/security/incident-response.md). Deleting it in
 a later commit is not sufficient.
 
-Before committing, run `node scripts/check-public-data.mjs --staged` at the
-repository root. This checks the staged contents even when the working copy has
-changed. Review screenshots for synthetic provenance separately. Keep browser
-sessions, database exports and populated configuration outside Git. Use `$HOME`
-in shared commands. Check author, committer and co-author addresses before
-pushing and use your GitHub noreply address to keep email private.
+## Publication privacy
+
+Run `make privacy-hooks` from a trusted checkout to install or refresh the Git
+hooks for this clone and its linked worktrees. Developer and Cloud bootstrap
+install missing hooks. The installer keeps a snapshot in the shared Git
+directory so switching branches cannot silently change the checks. It leaves
+custom hooks and `core.hooksPath` alone. If setup reports a conflict, integrate
+both checks into your existing hooks before publishing. Call the staged check
+below from pre-commit and run
+`node scripts/check-public-data.mjs --pre-push "$1"` with Git's original
+standard input from pre-push. Use Node on the Git client's PATH.
+
+- Pre-commit runs `node scripts/check-public-data.mjs --staged` against the
+  index, including partially staged files. Review screenshots for synthetic
+  provenance separately. Keep browser sessions, database exports and populated
+  configuration outside Git.
+- Pre-push checks all commits going to the named remote, including intermediate
+  changes later reverted. Fetch the destination history before pushing. Set
+  `git config --local user.email` to your GitHub noreply address. Authors,
+  committers and co-authors must use GitHub noreply identities or the accepted
+  automation addresses. Fix unpublished commits before retrying.
+- Pipe proposed messages, PR titles and descriptions and verification summaries
+  to `node scripts/check-public-data.mjs --text` before posting. Use example or
+  reserved test domains in fixtures and `$HOME` in shared commands. Review for
+  private data that patterns cannot identify, including private URLs and
+  portfolio values.
+- The required Secret scan checks incoming commits and PR text on GitHub. A push
+  or PR edit is already visible by then. If something was published, follow the
+  incident response plan above.
 
 ## Development workflow
 
@@ -56,7 +79,7 @@ The isolated [Tugling candidate pilot](docs/engineering/tugling-pilot.md) adds
 Its separate source pin and PR-head evidence do not promote the candidate or
 replace the accepted release/deployment checks.
 
-Repository rules for `main` should require the four PR Checks jobs documented in
+Repository rules for `main` should require the PR Checks jobs documented in
 `.github/workflows/README.md`. The post-merge workflow verifies the exact merged
 commit before automatically deploying it to the protected preview environment.
 
