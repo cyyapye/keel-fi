@@ -312,6 +312,11 @@ def run(group, helper, source, validate):
     evidence = json.loads(report.read_bytes())["flow_verification"]["evidence"]
     check_group(validate, source, group, evidence)
     receipt = {"evidence": evidence}
+    if group == "upgrades":
+        # Derive the flag from the actual validated cases, never from job inputs.
+        native = runpy.run_path(str(ROOT / "scripts/pilot_native.py"))
+        raw = native["read_vitest_artifact"](native["ARTIFACTS"] / "vitest.json")
+        receipt["historical_0089"] = native["historical_results"](json.loads(raw))
     if "migration-and-seed" in GROUPS[group]:
         receipt["database"] = (local / "pilot/browser-db.sha256").read_text()
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -339,7 +344,18 @@ def application_scope(env):
             and re.fullmatch(r"[1-9][0-9]{0,19}/[1-9][0-9]{0,19}", env["ANCHOR"]),
             "unverified application scope")
     omitted = impact["DISTRIBUTED"][profile]
+    if "upgrades" not in omitted:
+        plan["historical_0089"] = impact["needs_historical_upgrade"](profile, plan["changes"])
     return dict(plan, baseline=env["ANCHOR"], omitted=sorted(omitted)), omitted
+
+
+def verify_upgrade_coverage(receipts, scope):
+    if scope and "upgrades" in scope["omitted"]:
+        require("upgrades" not in receipts, "unexpected upgrade receipt")
+        return
+    expected = scope["historical_0089"] if scope else True
+    require(receipts["upgrades"].get("historical_0089") is expected,
+            "missing or mismatched historical upgrade coverage")
 
 
 def main():
@@ -372,6 +388,7 @@ def main():
         receipt = os.environ["NATIVE_RECEIPT"]
         require(receipt.startswith(PREFIX), "wrong receipt kind")
         receipts = TRANSPORT["decode_receipt"](receipt[len(PREFIX):])
+    verify_upgrade_coverage(receipts, scope)
     groups = {name: data["evidence"] for name, data in receipts.items()}
     reference = runpy.run_path(str(ROOT / "scripts/ci-impact.py"))["seed_reference"]()
     verify_databases(receipts, scoped=bool(scope), reference=reference)
@@ -392,6 +409,15 @@ def main():
              "", "| Runner | Flow | Seconds |", "| --- | --- | ---: |"]
     for group, evidence in groups.items():
         lines.extend(f"| {group} | {r['id']} | {r['duration_seconds']:.1f} |" for r in evidence["results"])
+    if scope and scope.get("historical_0089") is False:
+        lines += ["", "Historical 0089 comparison omitted. Compact D1 regression and registered upgrades required."]
+    if not scope:
+        # Lower bounds only. The completed run also includes provisioning,
+        # cleanup, orchestration and independent consumers.
+        occupied = native_runner_seconds(groups)
+        if elapsed >= 60 or occupied >= 1000:
+            lines += ["", "Native work alone exceeds the full PR target of under 60 seconds and "
+                      "1,000 runner-seconds. Inspect the slowest flows before adding runners."]
     print("\n".join(lines))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
         print("\n".join(lines), file=output)

@@ -107,6 +107,12 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
     "scripts/test-support/public-inventory-cost-worker.ts",
   ]);
   expect(migrations).toContain("packages/database/src/holding-imports.ts");
+  // The heavy 0089 proof uses the same fixture generator as current upgrades.
+  // A new runtime edge into a scoped owner must prevent its omission.
+  for (const file of owners.historicalIndependent) {
+    expect(readFileSync(file).length, file).toBeGreaterThan(0);
+    expect(migrations.has(file), file).toBe(false);
+  }
   // The fast reference can omit CLI replay only while both seed entry
   // points stay independent of changes admitted by the selector.
   const seeds = [

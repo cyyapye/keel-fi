@@ -139,6 +139,8 @@ def main():
         profile = plan["profile"]
         impact = runpy.run_path(str(root / "scripts/ci-impact.py"))
         distributed = impact["DISTRIBUTED"]
+        current_only = profile in distributed and "upgrades" not in distributed[profile] and not (
+            impact["needs_historical_upgrade"](profile, plan["changed_files"]))
         if args.explain:
             browsers = "all" if profile in ("full", "web", *distributed) else "none"
             stateful = browsers == "all"
@@ -155,6 +157,7 @@ def main():
                                   live_pdf="pdf" not in omitted, live_watchdog="deadlines" not in omitted,
                                   migration_seed=seed,
                                   populated_upgrades="upgrades" not in omitted,
+                                  historical_0089="upgrades" not in omitted and not current_only,
                                   browser_checks=browsers), indent=2))
             return
         if plan["profile"] == "full":
@@ -169,14 +172,15 @@ def main():
             print(f"Local {profile} verification. No release receipt.", flush=True)
             native = runpy.run_path(str(root / "scripts/pilot_native.py"))
             native["load_module"]("tugling-pilot").require_unfiltered_environment()
-            if "upgrades" in distributed[profile]:
+            if "upgrades" in distributed[profile] or current_only:
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     source = pool.submit(subprocess.run, ["make", "local-source"], check=True)
                     subprocess.run([sys.executable, "-I", "scripts/test_agent_context.py"], check=True)
                     subprocess.run(["make", "pdf-sandbox-refresh-test", "ci-storage-test"], check=True)
                     native["prepare_artifacts"]()
                     with native["native_lease"]("vitest"):
-                        native["run_vitest"]("local-api", json.loads(native["INVENTORY"].read_bytes()))
+                        native["run_vitest"]("local-current" if current_only else "local-api",
+                                             json.loads(native["INVENTORY"].read_bytes()))
                     source.result()
             else:
                 subprocess.run(["make", "-j2", "local-source", "local-units"], check=True)

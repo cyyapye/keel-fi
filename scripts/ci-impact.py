@@ -19,7 +19,7 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v28"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v29"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {
@@ -41,18 +41,18 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # The populated fixture digest covers the entire test-support tree, including
 # non-SQL files. Do not move those inputs into the upgrade-independent set.
 UPGRADE_INDEPENDENT = API | {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")}
-UPGRADE_PARTITION = "7620f8124ffb469ef759ad483023699ae5903ff6b765fcb539ab1570bc4a1a6d"
-PDF_PARTITION = "70dd98e4d1b219b0b9b464dd74e6fb27227d7a261e3ca80a012237dde6e8ae46"
+UPGRADE_PARTITION = "e1dc1b8dba05701986805389761282de2b0a5a2b3d3e814c63bdc514b33bb803"
+PDF_PARTITION = "850c0200eb2a6c21be81058e15e938a81490a8c62340c42d4d32b853930d6368"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "b0970ad919c2074e3f48072e27c9dbb7d276442bf57dabd6675575b0f1c6b5d4"
-SERVER_PARTITION = "38f06e6c3eb9dd1640310abf6dae76c203debaf04261d88cecd262cfe42011b2"
+APP_PARTITION = "191b1280c94b36033944eb255d6eb421c5683dad00c58ad587d8478e1c27692a"
+SERVER_PARTITION = "707edeed0eb9b588a115f4653cc087bc0bd06e34976184fe4f3a732e29b769ce"
 FEATURE_PARTITIONS = [
-    "07f337fabcd480c1c916e42879a107da8128fc03415ce0dfa167f66f29ddc39a",
-    "497fd8ba67f2da4e06834a561e385f8385f358c6fa759da606516a77e22f2bca",
-    "c8c3f81a2ea7357d4920b39ee72aa0dac80dd14a5ccde8c46b47a5ae21edb3ab",
+    "972f887bd518d28bfbb7ba6582a9f5e8c57ce57dd914a4e5b2a571a6f52b84a4",
+    "6ce9125ba73c201fc75d8b54872e668043acb75db5efae22629a718debfffece",
+    "b8d656b841ee5ded3b73f8b799bf1ef27eae8800124741b4e39e2789487755dc",
 ]
 MAX_SCOPED_BASES = 4
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
@@ -82,7 +82,7 @@ WEB_CONSUMERS = {
         "provider-agent-usage", "runtime-work-inventory", "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "f3f7bb5a8d3fef8fe4e37e1634868b46ebee6983538bec7f69201937fe3cf9ca"
+PARTITION = "423c5e5814ddd68bcf8db4bc14903df72c04c5731711b091d0bbe370c6cf55a3"
 
 
 def require(condition, reason):
@@ -97,7 +97,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "282ab24ef6edc6b92aa55a6e805f7ef3a2010cf88b06b07141da68f9f113a3f4"
+SEED_INPUT = "7f78ac2516819804e7872f09f5c972a2b73d5478b8f964f9f39359f914d0a325"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -160,7 +160,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "c5d14fd01f8cddc5c96c378d4bc6467c3132a329f0950cf86da6532addddae18"
+CATALOGUE_PARTITION = "4925024a25115ea50915f086509c3421c613c17c72d827d845fdc12de542346f"
 
 
 def catalogue_partition(revision):
@@ -235,9 +235,10 @@ def feature_specs(paths):
 
 
 def scope_specs(plan):
+    paths = [p for p in plan["changes"] if p not in DRAFT["DOCS"]]
     if plan["profile"] == "feature":
-        return feature_specs(plan["changes"])
-    return CATALOGUE_SPECS if plan["profile"] == "catalogue" else plan["changes"]
+        return feature_specs(paths)
+    return CATALOGUE_SPECS if plan["profile"] == "catalogue" else paths
 
 
 # The migration source digest also reads tests under these trees.
@@ -249,6 +250,16 @@ def needs_upgrades(paths, revision, *, pdf=False):
     owners, expected = (UPGRADE_INDEPENDENT, UPGRADE_PARTITION) if pdf else (API, SERVER_PARTITION)
     return (any(p.startswith(MIGRATION_INPUTS) for p in paths) or
             partition(revision, owners) != expected)
+
+
+def needs_historical_upgrade(profile, paths):
+    # Only called after classify has verified the application or PDF partition.
+    # Keep 0088 -> 0089 on every full run, including unknown and manual runs.
+    # The import audit covers the reviewed paths and actual fixture workers.
+    independent = set(OWNERS["historicalIndependent"]) | UPGRADE_INDEPENDENT
+    return not (profile in ("application", "documents", "watchdog") and paths
+                and all(p in independent or p in DRAFT["DOCS"] or p in WEB_DOCS
+                        or WEB_PATH.fullmatch(p) for p in paths))
 
 
 def backend_profile(paths, revision):
@@ -263,12 +274,16 @@ def backend_profile(paths, revision):
 def classify(changes, base, revision):
     paths = set(changes)
     require(paths, "empty diff")
-    if all(changes[p] == "M" and p in DRAFT["DOCS"] for p in paths):
+    # The complete diff still binds the receipt, data scan and formatting.
+    # Only modifications to the same reviewed, inert prose can be composed
+    # with a narrower code or browser plan.
+    paths -= {p for p in paths if changes[p] == "M" and p in DRAFT["DOCS"]}
+    if not paths:
         return "docs", []
     tests = {p for p in paths if DRAFT["TEST_PATH"].fullmatch(p)}
     # The catalogue binder and shared usage checks also read TSX test files.
     if (tests and not any(p.endswith(".tsx") for p in tests)
-            and paths <= tests | DRAFT["DOCS"] | {REGISTRY}):
+            and paths <= tests | {REGISTRY}):
         files = checked_inventory(base, revision, paths)
         require(tests <= files, "unregistered test")
         if REGISTRY in paths:

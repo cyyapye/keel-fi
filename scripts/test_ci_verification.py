@@ -50,6 +50,15 @@ class DisposableSetupTests(unittest.TestCase):
                 self.assertEqual(images.choose([row], ref, day, base), key)
                 forged = dict(row, key=key[:-64] + "b" * 64)
                 self.assertFalse(images.choose([forged], ref, day, base))
+                with patch.object(images, "api", return_value=run) as api:
+                    self.assertEqual(images.choose([forged, row], ref, day, base), key)
+                    self.assertEqual(api.call_count, 4)
+                failed = dict(row, key=key.replace("41-1-", "42-1-"))
+                with patch.object(images, "api", side_effect=[dict(run, conclusion="failure"), run, run]):
+                    self.assertEqual(images.choose([failed, row], ref, day, base), key)
+                with patch.object(images, "api", return_value=run) as api:
+                    self.assertFalse(images.choose([forged, failed, row], ref, day, base))
+                    self.assertEqual(api.call_count, 4)
                 for other in [images.MAIN, "refs/pull/4/merge"]:
                     self.assertFalse(images.choose([row], other, day, base))
                 self.assertFalse(images.choose([row], ref, "2026-01-02", base))
@@ -70,15 +79,22 @@ class DisposableSetupTests(unittest.TestCase):
 
     def test_pdf_cache_reserves_aggregate_headroom_and_refuses_incomplete_accounting(self):
         day = "2026-01-10"
-        entries = [{"key": "keel-pdf-previous", "size_in_bytes": 1024 * images.MIB, "created_at": day}]
-        self.assertTrue(images.can_save(entries, day))
+        ref = "refs/pull/5/merge"
+        entries = [{"key": "keel-pdf-previous", "size_in_bytes": 1024 * images.MIB, "created_at": day, "ref": ref}]
+        self.assertTrue(images.can_save(entries, day, ref))
+        private = dict(entries[0], size_in_bytes=2 * 1024 * images.MIB - images.RESERVE)
+        self.assertTrue(images.can_save([private], day, ref))
+        one_more = dict(private, size_in_bytes=private["size_in_bytes"] + 1, ref="refs/pull/6/merge")
+        self.assertFalse(images.can_save([one_more], day, ref))
+        self.assertTrue(images.can_save([one_more], day, images.MAIN))
+        self.assertTrue(images.can_save([dict(one_more, ref=images.MAIN)], day, ref))
         at_limit = dict(entries[0], size_in_bytes=4 * 1024 * images.MIB - images.RESERVE)
-        self.assertTrue(images.can_save([at_limit], day))
-        self.assertFalse(images.can_save([dict(at_limit, size_in_bytes=at_limit["size_in_bytes"] + 1)], day))
-        self.assertFalse(images.can_save(entries * 4, day))
+        self.assertTrue(images.can_save([at_limit], day, images.MAIN))
+        self.assertFalse(images.can_save([dict(at_limit, size_in_bytes=at_limit["size_in_bytes"] + 1)], day, images.MAIN))
+        self.assertFalse(images.can_save(entries * 4, day, images.MAIN))
         other = {"key": "other-cache", "size_in_bytes": 6 * 1024 * images.MIB}
-        self.assertFalse(images.can_save([*entries, other], day))
-        self.assertFalse(images.can_save(entries, "2026-01-17"))
+        self.assertFalse(images.can_save([*entries, other], day, images.MAIN))
+        self.assertFalse(images.can_save(entries, "2026-01-17", images.MAIN))
         with patch.object(images, "api", return_value={"total_count": 2, "actions_caches": entries}):
             with self.assertRaises(ValueError):
                 images.inventory()
@@ -278,7 +294,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
 
         # Neither the browser nor the daemon can admit capture by itself.
         # A failed package install must keep Docker off.
-        for failure in ("workspace", "packages", "download", "dependencies", "engine", None):
+        for failure in ("workspace", "stage", "packages", "download", "dependencies", "engine", None):
             started = threading.Event()
             ready = set()
 
@@ -294,7 +310,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     self.assertTrue({"download", "packages"} <= ready)
                     complete("dependencies")
                 else:
-                    self.assertIn("workspace", ready)
+                    self.assertTrue({"stage", "workspace"} <= ready)
                     if failure != "packages":
                         self.assertTrue(started.wait(5))
                     complete("download")
@@ -306,12 +322,13 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 return "verified"
 
             with (self.subTest(failure=failure), patch.object(setup, "run", side_effect=install_tools),
+                  patch.object(setup, "stage_browser", side_effect=lambda **kwargs: complete("stage")),
                   patch.object(setup, "install_system_packages", side_effect=lambda **kwargs: complete("packages")),
                   patch.object(setup, "prepare_rootless_engine", side_effect=engine)):
                 if failure:
                     with self.assertRaisesRegex(RuntimeError, failure):
                         setup.prepare_capture_runtime("synthetic", 1001)
-                    if failure in ("workspace", "packages"):
+                    if failure in ("workspace", "stage", "packages"):
                         self.assertFalse(started.is_set())
                 else:
                     self.assertEqual(setup.prepare_capture_runtime("synthetic", 1001), "verified")
@@ -556,7 +573,8 @@ class ImpactTests(unittest.TestCase):
             self.assertGreater(impact.execute(plan), 0)
 
     def test_timing_counts_parallel_jobs_once_and_rejects_incomplete_attempts(self):
-        report = runpy.run_path(str(Path(__file__).with_name("ci-run-timing.py")))["summarize"]
+        timing = runpy.run_path(str(Path(__file__).with_name("ci-run-timing.py")))
+        report = timing["summarize"]
         run = dict(id=3, run_attempt=2, head_sha="1" * 40, status="completed", conclusion="failure",
                    run_started_at="2026-01-01T00:00:00Z", updated_at="2026-01-01T00:01:10Z")
         job = dict(run_id=3, run_attempt=2, head_sha=run["head_sha"], status="completed", conclusion="success",
@@ -566,6 +584,31 @@ class ImpactTests(unittest.TestCase):
         result = report(run, dict(total_count=3, jobs=jobs))
         self.assertEqual((result["elapsed_seconds"], result["runner_seconds"], result["rounded_job_minutes"]),
                          (70, 122, 4))
+        self.assertIsNone(result["below_full_pr_targets"])
+        # A later rerun must not replace either side of a historical measurement.
+        for attempt, path in [(None, "/runs/3"), (2, "/runs/3/attempts/2")]:
+            replies = [json.dumps(run), json.dumps(dict(total_count=3, jobs=jobs))]
+            with patch.object(subprocess, "check_output", side_effect=replies) as api:
+                self.assertEqual(timing["measure"](3, attempt), result)
+                self.assertTrue(api.call_args_list[0].args[0][-1].endswith(path))
+                self.assertTrue(api.call_args_list[1].args[0][-1].endswith("/runs/3/attempts/2/jobs?per_page=100"))
+        with patch.object(subprocess, "check_output", return_value=json.dumps(run)):
+            for wrong in (0, 1):
+                with self.assertRaises(ValueError):
+                    timing["measure"](3, wrong)
+        step = dict(name="Execute the pinned native group", conclusion="success",
+                    started_at="2026-01-01T00:00:15Z", completed_at="2026-01-01T00:01:00Z")
+        full = dict(run, event="pull_request", conclusion="success")
+        native = dict(jobs[0], name="Native execution / Canonical migration replay", steps=[step])
+        measured = report(full, dict(total_count=1, jobs=[native]))
+        self.assertEqual(measured["native"], dict(hosts=1, setup_seconds=10, verification_seconds=45, cleanup_seconds=6))
+        self.assertEqual(measured["below_full_pr_targets"], dict(elapsed=False, compute=True))
+        fast = dict(native, completed_at=step["completed_at"])
+        short = dict(full, run_started_at="2026-01-01T00:00:04Z", updated_at=fast["completed_at"])
+        self.assertTrue(report(short, dict(total_count=1, jobs=[fast]))["below_full_pr_targets"]["elapsed"])
+        for steps in [[step, step], [dict(step, started_at=run["run_started_at"])]]:
+            with self.assertRaises(ValueError):
+                report(full, dict(total_count=1, jobs=[dict(native, steps=steps)]))
         cancelled = dict(job, id=4, name="pending", conclusion="cancelled", runner_id=None,
                          runner_name=None, steps=[], started_at="2026-01-01T00:01:07Z")
         assigned = dict(job, id=5, name="running", conclusion="cancelled", runner_id=1, runner_name="runner")
@@ -836,13 +879,21 @@ class ImpactTests(unittest.TestCase):
             self.assertEqual(providers["sessions"], ["provider-session.spec.ts", renewal.removeprefix("e2e/")])
             recovery = impact.browser_selection(["e2e/navigation.visual.spec.ts"], registry)
             self.assertIn("portfolio-watch.visual.spec.ts", recovery["stateful-development"])
-            plan = dict(profile=profile, changes=[isolated, image], tests=tests, revision="head")
+            prose = "docs/engineering/ci-performance.md"
+            mixed = {isolated: "M", image: "M", prose: "M"}
+            self.assertEqual(impact.classify(mixed, "base", "head"), (profile, tests))
+            with self.assertRaises(ValueError):
+                impact.classify(mixed | {prose: "A"}, "base", "head")
+            plan = dict(profile=profile, changes=list(mixed), tests=tests, revision="head")
+            self.assertEqual(impact.scope_specs(plan), [isolated, image])
             _, cases = impact.coverage(plan)
             self.assertEqual({case.split(" :: ")[1] for case in cases}, {"mobile-chromium", "chromium"})
             receipt = dict(impact.manifest(plan, "77/2"), elapsed_ms=2000, browser_ms=1500)
             impact.validate(receipt, plan, "77/2")
             with self.assertRaises(ValueError):
                 impact.validate(receipt, dict(plan, changes=[image]), "77/2")
+            with self.assertRaises(ValueError):
+                impact.validate(receipt, dict(plan, changes=[isolated, image]), "77/2")
             for path in ("e2e/api-mocked-test.ts", "apps/web/src/App.tsx", impact.REGISTRY):
                 self.assertEqual(impact.classify({isolated: "M", path: "M"}, "base", "head")[0], "web")
             view = {"e2e/ui-catalogue/journey-discovery.tsx": "M"}
@@ -860,6 +911,52 @@ class ImpactTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 impact.browser_selection([isolated], dict(registry, playwright=[
                     c for c in registry["playwright"] if not c.startswith(isolated)]))
+
+    def test_historical_coverage_cannot_disappear_from_a_full_or_sensitive_run(self):
+        native = runpy.run_path(str(impact.ROOT / "scripts/pilot_native.py"))
+        parallel = runpy.run_path(str(impact.ROOT / "scripts/ci-parallel.py"))
+        registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
+        needs = impact.needs_historical_upgrade
+        cash = "packages/database/src/cash-accounts.ts"
+        watchdog = "scripts/test-support/watchdog-removal.ts"
+        self.assertFalse(needs("application", [cash, "apps/web/src/Obligations.tsx"]))
+        self.assertFalse(needs("watchdog", [watchdog]))
+        self.assertTrue(needs("full", [cash]))
+        for changed in ("packages/database/src/holding-imports.ts", "scripts/test-support/legal-documents.ts",
+                        "packages/database/migrations/0089_manual_holdings.sql", "pnpm-lock.yaml",
+                        "scripts/test-support/populated-migration.ts", "scripts/unknown.ts"):
+            self.assertTrue(needs("watchdog", [watchdog, changed]))
+        full = native["load_module"]("ci-shards").unit_shards(registry, native["STRICT_VITEST_FILES"])["upgrades"]
+        selected = native["current_upgrades"](full)
+        old = sorted(native["HISTORICAL_0089"])
+        probe = native["COMPACT_FK"]
+        self.assertEqual(set(full["vitest"]) - set(selected["vitest"]), set(old))
+        with self.assertRaises(ValueError):
+            native["current_upgrades"](selected)
+        for expected, missing in ((full, old[0]), (selected, probe)):
+            with self.assertRaises(ValueError):
+                native["compare_cases"]("vitest", [(c, "passed") for c in expected["vitest"] if c != missing], expected)
+        def report(rows):
+            return dict(testResults=[dict(name=str(impact.ROOT / c.split(" :: ")[0]),
+                        assertionResults=[dict(title=c.split(" :: ")[1], ancestorTitles=[], status=s)]) for c,s in rows])
+        observed = native["historical_results"]
+        for bad in ([], [(probe, "pending")], [(probe, "passed")] * 2):
+            with self.assertRaises(ValueError):
+                observed(report(bad))
+        self.assertTrue(observed(report([(c, "passed") for c in [probe, *old]])))
+        self.assertFalse(observed(report([(probe, "passed")])))
+        for bad in ([], [(old[1], "pending")], [(old[0], "passed")]):
+            with self.assertRaises(ValueError):
+                observed(report([(probe, "passed"), (old[0], "passed"), *bad]))
+        check = parallel["verify_upgrade_coverage"]
+        for scope, expected in ((None, True), (dict(omitted=[], historical_0089=False), False),
+                                (dict(omitted=[], historical_0089=True), True)):
+            check({"upgrades": {"historical_0089": expected}}, scope)
+            for invalid in ({}, {"historical_0089": not expected}, {"historical_0089": int(expected)}):
+                with self.assertRaises(ValueError):
+                    check({"upgrades": invalid}, scope)
+        with self.assertRaises(ValueError):
+            check({"upgrades": {"historical_0089": True}}, dict(omitted=["upgrades"]))
 
     def test_only_reviewed_consumers_can_omit_pdf_or_upgrade_proofs(self):
         registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
@@ -885,6 +982,11 @@ class ImpactTests(unittest.TestCase):
             self.assertEqual(classify(api, "packages/database/src/cash-accounts.test.ts"), "application")
             self.assertEqual(classify(api, database, view), "application")
             self.assertEqual(classify(view), "feature")
+            doc = "docs/engineering/ci-performance.md"
+            self.assertEqual(classify(view, doc), "feature")
+            self.assertEqual(classify(api, doc), "api")
+            self.assertEqual(impact.scope_specs(dict(profile="feature", changes=[view, doc])),
+                             impact.feature_specs([view]))
             self.assertEqual(classify(view, "apps/web/src/App.tsx"), "web")
             coverage = impact.coverage(dict(profile="feature", revision="head", changes=[view], tests=[]))[1]
             self.assertIn("e2e/obligations.visual.spec.ts", {c.split(" :: ")[0] for c in coverage})

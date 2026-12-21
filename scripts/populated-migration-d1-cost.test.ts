@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Miniflare, convertV4MiniflareOptions, Log, LogLevel } from "miniflare";
+import { allocateCostDirectory } from "./test-support/d1-cost";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_splitSqlQuery } from "wrangler";
 import {
@@ -141,6 +143,14 @@ const triggerUpgrades = [
     schemaObjects: 840,
   },
 ] as const;
+const scoped = process.env.KEEL_TEST_SCOPED_UPGRADES;
+if (
+  scoped !== undefined &&
+  (scoped !== "current" || !process.env.KEEL_TEST_POPULATED_MIGRATION_FIXTURES)
+)
+  throw new Error("Scoped upgrades require the reviewed fixture store");
+const historicalProfiles = scoped ? [] : ([12, 24] as const);
+let compactComplete = false;
 const completedRegressions = new Set<number>();
 const baselineScenarios: MigrationSafetyBaselineScenario[] = [];
 const scenarios = new Map<string, MigrationSafetyScenario[]>();
@@ -152,24 +162,25 @@ const receiptPath =
 let sourceDigest = "";
 const populatedMigrationFixture = populatedMigrationFixtures();
 
-let commonSchema: ReturnType<typeof preparePopulatedMigrationSeed> | undefined;
-const histories = new Map<number, ReturnType<typeof prepareHistorySeed>>();
+const histories = new Map<string, ReturnType<typeof prepareHistorySeed>>();
 
 async function openOldSchema(fixture: PopulatedMigrationFixture) {
-  if (fixture.frontier >= "0092") {
-    const history = fixture.history;
-    if (history !== 12 && history !== 24) throw new Error("Unknown history");
-    let prepared = histories.get(history);
-    if (!prepared) {
-      prepared = populatedMigrationFixture(history, "0092").then(
-        prepareHistorySeed,
-      );
-      histories.set(history, prepared);
-    }
-    return populatedMigrationDatabase(fixture, await prepared);
+  const history = fixture.history;
+  if (history !== 12 && history !== 24) throw new Error("Unknown history");
+  const base = fixture.frontier >= "0092" ? "0092" : "0089";
+  const key = base + "/" + history;
+  let prepared = histories.get(key);
+  if (!prepared) {
+    prepared = populatedMigrationFixture(history, base).then(
+      prepareHistorySeed,
+    );
+    histories.set(key, prepared);
   }
-  commonSchema ??= preparePopulatedMigrationSeed(fixture, "schema");
-  return populatedMigrationDatabase(fixture, { seed: await commonSchema });
+  const { seed, initial } = await prepared;
+  return populatedMigrationDatabase(
+    fixture,
+    fixture.frontier === "0089" ? { seed } : { initial, seed },
+  );
 }
 
 beforeAll(() => {
@@ -180,9 +191,9 @@ beforeAll(() => {
 afterAll(async () => {
   for (const result of await Promise.allSettled(histories.values()))
     if (result.status === "fulfilled") result.value.seed.close();
-  (await commonSchema)?.close();
   if (
-    ![12, 24].every((history) => completedRegressions.has(history)) ||
+    !compactComplete ||
+    !historicalProfiles.every((history) => completedRegressions.has(history)) ||
     JSON.stringify(
       baselineScenarios.map((scenario) => scenario.history).sort(),
     ) !== JSON.stringify(registry.baseline.histories) ||
@@ -223,7 +234,8 @@ afterAll(async () => {
     })),
   });
   validateMigrationSafetyReceipt(receipt, { gitSha: receipt.gitSha });
-  if (receiptPath) {
+  // A scoped run may verify the current cases but cannot export standalone full proof.
+  if (receiptPath && !scoped) {
     mkdirSync(dirname(receiptPath), { recursive: true });
     writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + "\n", {
       mode: 0o600,
@@ -232,9 +244,9 @@ afterAll(async () => {
 });
 
 describe("populated OLD-schema D1 migration safety", () => {
-  for (const history of [12, 24] as const) {
-    const test = it.concurrent;
-    test(`measures the historical foreign-key amplification and indexed correction at ${history} captures`, async () => {
+  it.concurrent(
+    "detects foreign-key scans during a populated parent rebuild on D1",
+    async () => {
       const probe = new DatabaseSync(":memory:");
       try {
         probe.exec(`
@@ -281,6 +293,113 @@ describe("populated OLD-schema D1 migration safety", () => {
       } finally {
         probe.close();
       }
+      // Compare separate parent/child pairs in one fresh binding. Count the
+      // index build and DROP separately, including independent child histories.
+      const { directory } = allocateCostDirectory();
+      let mf: Miniflare | undefined;
+      try {
+        mf = new Miniflare(
+          convertV4MiniflareOptions({
+            modules: true,
+            script: "export default {fetch(){return new Response()}}",
+            d1Databases: ["DB"],
+            compatibilityDate: "2026-07-28",
+            resourcePersistencePath: directory,
+            log: new Log(LogLevel.NONE),
+          }),
+        );
+        const db = await mf.getD1Database("DB");
+        expect(
+          await db.prepare("PRAGMA foreign_keys").first("foreign_keys"),
+        ).toBe(1);
+        const batch = (sql: string[]) =>
+          db.batch(sql.map((s) => db.prepare(s)));
+        for (const captures of [12, 24]) {
+          const rebuildParent = async (indexed: boolean) => {
+            const suffix = (indexed ? "indexed_" : "scan_") + captures;
+            const parent = "parent_" + suffix;
+            const child = "child_" + suffix;
+            await batch([
+              `CREATE TABLE ${parent}(id INTEGER PRIMARY KEY, value INTEGER NOT NULL)`,
+              `CREATE TABLE ${child}(id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES ${parent}(id))`,
+              `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<241)
+               INSERT INTO ${parent} SELECT n,n*10 FROM seq`,
+              `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<${captures})
+               INSERT INTO ${child}(parent_id) SELECT id FROM ${parent},seq WHERE id<=120 OR (id<=240 AND n<=2)`,
+            ]);
+            const read = async () =>
+              (
+                await batch([
+                  `SELECT * FROM ${parent} ORDER BY id`,
+                  `SELECT * FROM ${child} ORDER BY id`,
+                ])
+              ).map((r) => r.results);
+            const before = await read();
+            expect(before[0]).toHaveLength(241);
+            expect(before[1]).toHaveLength(120 * captures + 240);
+            const sql = [
+              ...(indexed
+                ? [`CREATE INDEX link_${suffix} ON ${child}(parent_id)`]
+                : []),
+              "PRAGMA defer_foreign_keys=ON",
+              "CREATE TABLE replacement(id INTEGER PRIMARY KEY,value INTEGER)",
+              `INSERT INTO replacement SELECT * FROM ${parent}`,
+              `DROP TABLE ${parent}`,
+              `ALTER TABLE replacement RENAME TO ${parent}`,
+              "PRAGMA defer_foreign_keys=OFF",
+            ];
+            const results = await batch(sql);
+            expect(await read()).toEqual(before);
+            expect(
+              (await db.prepare("PRAGMA foreign_key_check").all()).results,
+            ).toEqual([]);
+            for (const id of [1, 241]) {
+              const match = `FROM ${child} WHERE parent_id=?`;
+              const plans = await db
+                .prepare(`EXPLAIN QUERY PLAN SELECT id ${match}`)
+                .bind(id)
+                .all();
+              expect(plans.results.map((r) => String(r.detail))).toEqual([
+                expect.stringMatching(indexed ? /\bSEARCH\b/u : /\bSCAN\b/u),
+              ]);
+              expect(
+                await db
+                  .prepare(`SELECT COUNT(*) AS n ${match}`)
+                  .bind(id)
+                  .first("n"),
+              ).toBe(id === 1 ? captures : 0);
+            }
+            const drop = results[sql.indexOf(`DROP TABLE ${parent}`)]!.meta;
+            const reads = results.reduce((sum, r) => sum + r.meta.rows_read, 0);
+            const writes = results.reduce(
+              (sum, r) => sum + r.meta.rows_written,
+              0,
+            );
+            expect(drop.rows_written).toBeGreaterThan(0);
+            return { reads, writes, dropReads: drop.rows_read };
+          };
+          const original = await rebuildParent(false);
+          const indexed = await rebuildParent(true);
+          expect(original.dropReads).toBeGreaterThan(120 * captures * 240);
+          expect(indexed.reads).toBeLessThan(original.dropReads / 20);
+          expect(indexed.dropReads).toBeGreaterThan(0);
+          expect(indexed.writes).toBeGreaterThan(original.writes);
+        }
+      } finally {
+        try {
+          await mf?.dispose();
+        } finally {
+          rmSync(directory, { recursive: true, force: true });
+        }
+      }
+      compactComplete = true;
+    },
+    30_000,
+  );
+
+  for (const history of historicalProfiles) {
+    const test = it.concurrent;
+    test(`measures the historical foreign-key amplification and indexed correction at ${history} captures`, async () => {
       const fixture = await populatedMigrationFixture(history, "0088");
       expect(fixture.counts).toMatchObject({
         holding_positions: 240,
@@ -400,12 +519,13 @@ describe("populated OLD-schema D1 migration safety", () => {
     }, 120_000);
   }
 
-  // Each frontier owns a fresh D1 clone. A serial test between the two
-  // concurrent groups keeps growth comparisons behind all 12-capture proofs.
+  // Start independent 12-capture upgrades as soon as a slot is free.
+  // Keep the barrier before the 24-capture group for growth comparisons.
   for (const index of [0, 1] as const) {
     for (const review of registry.cases) {
       const history = review.histories[index];
-      const test = review === registry.cases[0] ? it : it.concurrent;
+      const test =
+        index === 1 && review === registry.cases[0] ? it : it.concurrent;
       test(`certifies ${review.id} from populated ${review.frontier} at ${history} captures`, async () => {
         if (
           review.id === "app-access-v1" ||

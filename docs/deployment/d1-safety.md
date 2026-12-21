@@ -18,9 +18,18 @@ hashes, schema objects, foreign keys, immutable guards and positive/empty
 inbound-FK plans. Physical `integrity_check` is unsupported in local D1 and
 reported as unavailable.
 
-Historical upgrade costs retain both 12 and 24 captures. The applied-schema
-baseline uses 24 captures, which retains the complete record families and
-conservative per-table envelope of the former two-baseline proof.
+Every populated upgrade run exercises an indexed and unindexed parent rebuild on
+synthetic D1 at 12 and 24 captures. It checks positive and empty child-key
+plans, preservation, foreign keys, scan amplification and index write cost. The
+compact comparison covers the failure mechanism. Only the full historical pair
+measures the original 0089 SQL. Both sizes remain required for full CI,
+migration changes and any upgrade input outside the
+[reviewed scope](../../.github/workflows/README.md#expensive-checks). A scoped
+omission preserves all registered upgrade cases and cannot produce standalone
+migration proof.
+
+The applied-schema baseline uses 24 captures, which retains the complete record
+families and conservative per-table envelope of the former two-baseline proof.
 
 The immutable 0089 regression demonstrates the failure class. At 12 captures,
 its snapshot DROP reads 5,864,077 rows. Installing missing inbound child-key

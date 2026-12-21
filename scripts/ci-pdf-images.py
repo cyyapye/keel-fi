@@ -52,12 +52,18 @@ def inventory():
     return entries
 
 
-def can_save(entries, day):
+def can_save(entries, day, ref):
     # Sum the complete Actions cache inventory. The workflow's read-only
     # token cannot read administrative storage settings. Fixed limits stay
     # below included capacity even if the configured ceiling increases.
     total = sum(row["size_in_bytes"] for row in entries)
     pdf = [row for row in entries if row["key"].startswith(NAMESPACE)]
+    # A PR-scoped cache is invisible to other PRs and main. Keep half of
+    # the existing PDF allowance available for reusable main images.
+    if ref != MAIN:
+        private = sum(row["size_in_bytes"] for row in pdf if row["ref"] != MAIN)
+        if private + RESERVE > 2 * 1024 * MIB:
+            return False
     oldest = (datetime.fromisoformat(day) - timedelta(days=7)).date().isoformat()
     return (total + RESERVE <= 7 * 1024 * MIB
             and sum(row["size_in_bytes"] for row in pdf) + RESERVE <= 4 * 1024 * MIB
@@ -97,17 +103,28 @@ def recorded(attempt, key):
 
 
 def choose(entries, ref, day, base):
-    checked = set()
-    for row in sorted(entries, key=lambda entry: entry["ref"] != MAIN):
+    # A failed downstream job can leave an unusable cache ahead of a
+    # successful producer. Try each allowed ref once before a second
+    # candidate, within the original four metadata requests per lookup.
+    candidates = {MAIN: {}, ref: {}}
+    for row in entries:
         if (row["ref"] not in (MAIN, ref) or row["created_at"][:10] != day
                 or not 0 < row["size_in_bytes"] <= RESERVE):
             continue
         found = match(row["key"], base)
-        if found and row["ref"] not in checked:
-            checked.add(row["ref"])
-            attempt = f"runs/{found[1]}/attempts/{found[2]}"
-            if producer(api(attempt), row["ref"], day) and recorded(attempt, row["key"]):
-                return row["key"]
+        if found:
+            candidates[row["ref"]][row["key"]] = f"runs/{found[1]}/attempts/{found[2]}"
+    budget = 4
+    for index in range(2):
+        for scope, matches in candidates.items():
+            if len(matches) <= index or budget < 2:
+                continue
+            key, attempt = list(matches.items())[index]
+            budget -= 1
+            if producer(api(attempt), scope, day):
+                budget -= 1
+                if recorded(attempt, key):
+                    return key
     return ""
 
 
@@ -184,7 +201,7 @@ def main(mode):
         with open(env["GITHUB_ENV"], "a") as stream:
             print("KEEL_CI_PDF_IMAGES=" + json.dumps(images), file=stream)
     elif mode == "save" and env["GROUP"] == "pdf" and env["BUILD_DAY"] == day:
-        if not can_save(inventory(), day):
+        if not can_save(inventory(), day, ref):
             print("Skipping PDF cache save due to storage limits")
             return
         payload = export_images()

@@ -37,10 +37,13 @@ SCALE_FILES = {
 
 
 def unit_owner(path, strict):
-    # Run the compiler fixtures after preflight, away from the concurrent
-    # tooling tests and workspace compilers on the tooling host.
-    if path in strict or path == "scripts/lint-typecheck.test.ts" or not path.startswith("scripts/"):
+    if path in strict or not path.startswith("scripts/"):
         return "units"
+    # These isolated fixture compilers do not consume the preflight proof or
+    # a browser. Keep them off the serial Python + workspace critical path
+    # and away from the real compilers on the source and tooling hosts.
+    if path == "scripts/lint-typecheck.test.ts":
+        return "scale"
     # Share both sealed history bundles between their only two consumers.
     if path in ("scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts"):
         return "upgrades"

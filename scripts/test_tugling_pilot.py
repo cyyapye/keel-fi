@@ -248,7 +248,7 @@ class NativeAccountingTests(unittest.TestCase):
                         pilot.run_partial_native(contract, Path("/candidate"), mode)
 
     def test_rejects_selection_and_reporter_environment_overrides(self):
-        for name in ("TEST_ARGS", "E2E_ARGS", "MAKE", "MAKE_COMMAND", "GNUMAKEFLAGS", "MAKEFLAGS", "PNPM", "NODE_OPTIONS", "VITEST_MAX_THREADS", "PW_TEST_GREP", "PLAYWRIGHT_JSON_OUTPUT_FILE", "KEEL_BROWSER_LANE"):
+        for name in ("TEST_ARGS", "E2E_ARGS", "MAKE", "MAKE_COMMAND", "GNUMAKEFLAGS", "MAKEFLAGS", "PNPM", "NODE_OPTIONS", "VITEST_MAX_THREADS", "PW_TEST_GREP", "PLAYWRIGHT_JSON_OUTPUT_FILE", "KEEL_BROWSER_LANE", "KEEL_TEST_SCOPED_UPGRADES"):
             with self.subTest(name=name), patch.dict(os.environ, {name: "narrowed"}):
                 with self.assertRaisesRegex(ValueError, name):
                     pilot.require_unfiltered_environment()
@@ -1458,12 +1458,24 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
                 (scripts / f"{name}.py").write_text(
                     "import unittest\nclass Probe(unittest.TestCase):\n    def test_case(self): pass\n"
                 )
+            # The fixture has a new case unknown to the scheduler as well as
+            # the filtered-run probes. All must run once, in separate processes.
+            (scripts / "test_tugling_pilot.py").write_text(
+                "import os, unittest\nfrom pathlib import Path\nclass Probe(unittest.TestCase):\n"
+                "    def test_new(self): Path('main.pid').write_text(str(os.getpid()))\n"
+                + "".join(f"    def {name}(self): Path('{name}.pid').write_text(str(os.getpid()))\n"
+                          for name in sorted(native.PILOT_FAULT_PROBES))
+            )
             probe = """
+from pathlib import Path
 import runpy
-collect = runpy.run_path("scripts/pilot_native.py")["collect_python_observations"]
-rows = collect([("one",), ("two",)])
-assert [(name, state) for name, state, _ in rows] == [
-    ("one.Probe.test_case", "passed"), ("two.Probe.test_case", "passed")]
+runner = runpy.run_path("scripts/pilot_native.py")
+rows = runner["collect_python_observations"]([("one",), ("two",), ("test_tugling_pilot",)])
+faults = runner["PILOT_FAULT_PROBES"]
+expected = ["one.Probe.test_case", "two.Probe.test_case", "test_tugling_pilot.Probe.test_new",
+            *("test_tugling_pilot.Probe." + name for name in sorted(faults))]
+assert sorted((name, state) for name, state, _ in rows) == sorted((name, "passed") for name in expected)
+assert all(Path(name + ".pid").read_text() != Path("main.pid").read_text() for name in faults)
 """
             # Pipes would hide a lingering helper by waiting for its EOF.
             with tempfile.TemporaryFile() as output:
@@ -1559,8 +1571,8 @@ assert [(name, state) for name, state, _ in rows] == [
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v28", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v28", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v29", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v29", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)
