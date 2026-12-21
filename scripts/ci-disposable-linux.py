@@ -378,27 +378,45 @@ def assert_rootful_docker_disabled():
         raise ValueError("Rootful Docker socket remains available")
 
 
-def start_timeout_engine(runtime, uid):
-    # The orphan must outlive its caller. Run the other timeout on a separate
-    # engine with a distinct admission lock, cgroup, state and private socket.
-    # Only a disposable deadlines VM receives this second synthetic runtime.
-    state = runtime / "keel-timeout"
+def start_pdf_engine(runtime, uid, *, timeout_probe):
+    # Use systemd's readiness notification instead of installing a persistent
+    # user service and Docker CLI context on a disposable runner. The build
+    # engine needs network access for the signed refresh. The second daemon
+    # only imports the kernel probe and never needs a bridge.
+    name = "keel-timeout" if timeout_probe else "keel-pdf"
+    state = runtime / name
+    data = Path.home() / ".local/share" / name
     state.mkdir(mode=0o700)
-    data = Path.home() / ".local/share/keel-timeout"
-    data.mkdir(mode=0o700)
-    endpoint = state / "docker.sock"
-    run("systemd-run", "--user", "--unit=keel-timeout.service",
+    data.mkdir(mode=0o700, parents=True)
+    endpoint = (state if timeout_probe else runtime) / "docker.sock"
+    if os.path.lexists(endpoint):
+        raise ValueError("PDF Docker socket must be fresh")
+    isolation = ("--bridge=none", "--iptables=false", "--ip-masq=false", "--ip-forward=false")
+    run("systemd-run", "--user", f"--unit={name}.service",
         "--property=Type=notify", "--property=NotifyAccess=all", "--property=Delegate=yes",
         "--property=TimeoutStartSec=30", "--property=RuntimeMaxSec=420",
         f"--setenv=DOCKERD_ROOTLESS_ROOTLESSKIT_STATE_DIR={state}/rootlesskit",
         "/usr/bin/dockerd-rootless.sh", f"--host=unix://{endpoint}", f"--data-root={data}",
         f"--exec-root={state}/exec", f"--pidfile={state}/docker.pid",
-        "--bridge=none", "--iptables=false", "--ip-masq=false", "--ip-forward=false")
-    if not stat.S_ISSOCK(endpoint.lstat().st_mode) or endpoint.stat().st_uid != uid:
-        raise ValueError("Invalid timeout Docker socket")
+        *(isolation if timeout_probe else ()))
+    info = endpoint.lstat()
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != uid:
+        raise ValueError("Invalid PDF Docker socket")
+    return endpoint
 
 
-def prepare_rootless_engine(user, uid):
+def start_pdf_engines(runtime, uid, *, deadlines):
+    # A failed or incomplete daemon must never admit either timeout proof.
+    if not deadlines:
+        return start_pdf_engine(runtime, uid, timeout_probe=False)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        second = pool.submit(start_pdf_engine, runtime, uid, timeout_probe=True)
+        primary = start_pdf_engine(runtime, uid, timeout_probe=False)
+        second.result()
+        return primary
+
+
+def prepare_rootless_engine(user, uid, *, parallel=False, deadlines=False):
     if Path(shutil.which("rootlesskit") or "").resolve() != Path("/usr/bin/rootlesskit"):
         raise ValueError("Use the package-installed rootlesskit AppArmor path")
     apparmor = json.loads(run("sudo", "aa-status", "--json", capture=True))
@@ -426,6 +444,8 @@ def prepare_rootless_engine(user, uid):
         raise ValueError("Required user cgroup controllers are not delegated")
     disable_rootful_docker()
     run("dockerd-rootless-setuptool.sh", "check")
+    if parallel:
+        return runtime, controllers, start_pdf_engines(runtime, uid, deadlines=deadlines)
     run("dockerd-rootless-setuptool.sh", "install")
     run("systemctl", "--user", "start", "docker.service")
     socket = runtime / "docker.sock"
@@ -495,7 +515,7 @@ def prepare_capture_runtime(user, uid):
         install_browser_workspace(shell_only=True)
         browser = pool.submit(prepare_browser, packages, os.environ.copy())
         packages.result()
-        engine = prepare_rootless_engine(user, uid)
+        engine = prepare_rootless_engine(user, uid, parallel=True)
         browser.result()
         return engine
 
@@ -579,9 +599,9 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     else:
         bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines,
                                early_index=parallel)
-        runtime, controllers, socket = prepare_rootless_engine(user, uid)
-    if deadlines:
-        start_timeout_engine(runtime, uid)
+        runtime, controllers, socket = prepare_rootless_engine(user, uid, parallel=parallel, deadlines=deadlines)
+    if deadlines and not parallel:
+        start_pdf_engine(runtime, uid, timeout_probe=True)
     os.environ["KEEL_PDF_SANDBOX_SOCKET"] = str(socket)
     os.environ["DOCKER_HOST"] = f"unix://{socket}"
     run("node", "--import", "tsx", "--input-type=module", "-e",

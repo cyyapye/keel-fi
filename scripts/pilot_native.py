@@ -35,7 +35,9 @@ PYTHON_GROUPS = (
     ("test_pdf_sandbox_owner", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test"),
 )
 # These runner fault probes use private temporary projects and reports.
-# Leave cancellation and live Chromium ownership in the other process.
+# The Chromium guard also owns a private checkout. Its browser must never
+# share the process that exercises cancellation and process-group cleanup.
+PILOT_BROWSER_GUARD = "test_mocked_browser_guard_rejects_unknown_reads_and_unexpected_writes"
 PILOT_FAULT_PROBES = frozenset({
     "test_native_vitest_removed_skipped_and_filtered_cases_fail_accounting",
     "test_native_playwright_removed_skipped_and_filtered_cases_fail_accounting",
@@ -1304,9 +1306,9 @@ def export_ui_report(runner, report):
 
 
 def python_observations(modules, part="all"):
-    # Both halves discover the real module. New cases default to the main
+    # Each partition discovers the real module. New cases default to the main
     # group, and the parent still verifies the entire registry exactly once.
-    if part not in ("all", "faults", "main") or (part != "all" and tuple(modules) != ("test_tugling_pilot",)):
+    if part not in ("all", "faults", "browser", "main") or (part != "all" and tuple(modules) != ("test_tugling_pilot",)):
         raise ValueError("unexpected Python test partition")
 
     class Loader(unittest.TestLoader):
@@ -1314,7 +1316,11 @@ def python_observations(modules, part="all"):
             names = super().getTestCaseNames(testCaseClass)
             if part == "all":
                 return names
-            return [name for name in names if (name in PILOT_FAULT_PROBES) == (part == "faults")]
+            def owner(name):
+                if name == PILOT_BROWSER_GUARD:
+                    return "browser"
+                return "faults" if name in PILOT_FAULT_PROBES else "main"
+            return [name for name in names if owner(name) == part]
 
     loader = Loader()
     suite = unittest.TestSuite(loader.loadTestsFromModule(load_module(name)) for name in modules)
@@ -1348,7 +1354,7 @@ def collect_python_observations(groups):
     with ThreadPoolExecutor(max_workers=4) as pool:
         jobs = [pool.submit(run_python_group, modules, part)
                 for modules in groups
-                for part in (("main", "faults") if modules == ("test_tugling_pilot",) else ("all",))]
+                for part in (("faults", "browser", "main") if modules == ("test_tugling_pilot",) else ("all",))]
         return [case for job in jobs for case in job.result()]
 
 

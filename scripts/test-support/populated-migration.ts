@@ -339,6 +339,20 @@ async function buildFixture(
   // Re-read the SQLite oracle at every frontier. Only reuse the sort and
   // hash when the complete ordered cell and column bytes still match.
   const previous = new Map<string, { encoded: string; sha256: string }>();
+  // The pinned Node version returns keyed objects from StatementSync.all().
+  // Collect the native SQL values in projection order without materializing
+  // and copying a keyed object for each row. The oracle still visits every
+  // cell, validates its type and hashes it independently of D1's JSON path.
+  let collecting: unknown[][] | undefined;
+  db.function(
+    "capture_fixture_row",
+    { varargs: true, directOnly: true },
+    (...cells) => {
+      if (!collecting) throw new Error("Unexpected fixture row");
+      collecting.push(cells);
+      return null;
+    },
+  );
   const statements = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
   try {
     db.exec("PRAGMA foreign_keys=ON");
@@ -696,12 +710,15 @@ async function buildFixture(
         .prepare(`PRAGMA table_info(${identifier(name)})`)
         .all()
         .map((row) => String(row.name));
-      const rows = db
-        .prepare(
-          `SELECT ${columns.map(identifier).join(",")} FROM ${identifier(name)}`,
-        )
-        .all()
-        .map((row) => columns.map((column) => row[column]));
+      const rows: unknown[][] = [];
+      collecting = rows;
+      try {
+        db.exec(
+          `SELECT capture_fixture_row(${columns.map(identifier).join(",")}) FROM ${identifier(name)}`,
+        );
+      } finally {
+        collecting = undefined;
+      }
       const encoded = JSON.stringify([columns, rows]);
       let digest = previous.get(name);
       if (digest?.encoded !== encoded) {

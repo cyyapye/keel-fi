@@ -36,9 +36,23 @@ SCALE_FILES = {
 }
 
 
+# These SQLite suites have private databases and no browser or CLI dependency.
+# Use spare capacity on the real-D1 hosts instead of serializing them behind
+# both strict preflight and Python. Keep each suite intact and isolated.
+DATABASE_SUITES = {
+    "scale": ("holding-imports", "manual-holdings", "position-valuation"),
+    "costs": ("investment-review", "position-purchases", "position-read-model",
+              "legal-entities", "automatic-investment-review", "investment-connections"),
+}
+DATABASE_OWNERS = {f"packages/database/src/{name}.test.ts": group
+                   for group, names in DATABASE_SUITES.items() for name in names}
+
+
 def unit_owner(path, strict):
-    if path in strict or not path.startswith("scripts/"):
+    if path in strict:
         return "units"
+    if not path.startswith("scripts/"):
+        return DATABASE_OWNERS.get(path, "units")
     # These isolated fixture compilers do not consume the preflight proof or
     # a browser. Keep them off the serial Python + workspace critical path
     # and away from the real compilers on the source and tooling hosts.

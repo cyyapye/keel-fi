@@ -33,6 +33,40 @@ images_spec.loader.exec_module(images)
 
 
 class DisposableSetupTests(unittest.TestCase):
+    def test_parallel_pdf_engines_require_both_owned_sockets(self):
+        for failure in (None, "primary", "probe", "symlink", "wrong-owner", "existing"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                main = root / "docker.sock"
+                probe = root / "keel-timeout/docker.sock"
+                started = threading.Barrier(2, timeout=5)
+                if failure == "existing":
+                    main.touch()
+                def launch(*args):
+                    first = f"--host=unix://{main}" in args
+                    path = main if first else probe
+                    self.assertIn(f"--host=unix://{path}", args)
+                    self.assertEqual("--bridge=none" in args, not first)
+                    self.assertIn("--property=Type=notify", args)
+                    self.assertIn("--property=Delegate=yes", args)
+                    if failure != "existing":
+                        started.wait()
+                    if failure == ("primary" if first else "probe"):
+                        raise RuntimeError("daemon failed")
+                    if failure == "symlink" and first:
+                        main.symlink_to(probe)
+                    else:
+                        with socket.socket(socket.AF_UNIX) as listener:
+                            listener.bind(str(path))
+                with patch.object(setup, "run", side_effect=launch), patch.object(Path, "home", return_value=root):
+                    uid = os.getuid() + int(failure == "wrong-owner")
+                    if failure:
+                        with self.assertRaises((ValueError, RuntimeError)):
+                            setup.start_pdf_engines(root, uid, deadlines=True)
+                    else:
+                        self.assertEqual(setup.start_pdf_engines(root, uid, deadlines=True), main)
+                        self.assertTrue(main.is_socket() and probe.is_socket())
+
     def test_pdf_cache_requires_matching_day_inputs_scope_producer_and_bytes(self):
         day, ref = "2026-01-01", "refs/pull/5/merge"
         base = "keel-pdf-" + day + "-" + "0" * 64 + "-"
@@ -315,7 +349,8 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                         self.assertTrue(started.wait(5))
                     complete("download")
 
-            def engine(*args):
+            def engine(*args, parallel):
+                self.assertTrue(parallel)
                 self.assertTrue({"packages", "workspace"} <= ready)
                 started.set()
                 complete("engine")

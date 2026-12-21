@@ -1464,18 +1464,18 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
                 "import os, unittest\nfrom pathlib import Path\nclass Probe(unittest.TestCase):\n"
                 "    def test_new(self): Path('main.pid').write_text(str(os.getpid()))\n"
                 + "".join(f"    def {name}(self): Path('{name}.pid').write_text(str(os.getpid()))\n"
-                          for name in sorted(native.PILOT_FAULT_PROBES))
+                          for name in sorted(native.PILOT_FAULT_PROBES | {native.PILOT_BROWSER_GUARD}))
             )
             probe = """
 from pathlib import Path
 import runpy
 runner = runpy.run_path("scripts/pilot_native.py")
 rows = runner["collect_python_observations"]([("one",), ("two",), ("test_tugling_pilot",)])
-faults = runner["PILOT_FAULT_PROBES"]
+faults = runner["PILOT_FAULT_PROBES"] | {runner["PILOT_BROWSER_GUARD"]}
 expected = ["one.Probe.test_case", "two.Probe.test_case", "test_tugling_pilot.Probe.test_new",
             *("test_tugling_pilot.Probe." + name for name in sorted(faults))]
 assert sorted((name, state) for name, state, _ in rows) == sorted((name, "passed") for name in expected)
-assert all(Path(name + ".pid").read_text() != Path("main.pid").read_text() for name in faults)
+assert len({Path(name + ".pid").read_text() for name in faults | {"main"}}) == 3
 """
             # Pipes would hide a lingering helper by waiting for its EOF.
             with tempfile.TemporaryFile() as output:
@@ -1571,8 +1571,8 @@ assert all(Path(name + ".pid").read_text() != Path("main.pid").read_text() for n
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v29", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v29", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v30", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v30", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

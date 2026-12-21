@@ -187,18 +187,21 @@ verify the shared rows, apply the remaining OLD schema and add the extra rows.
 From 0092 the mutable company revision counter is inserted at the target
 frontier. Every case checks its complete history and schema before metering
 pending SQL. The two variants of the historical regression keep separate copies
-of 0088. Linux cost tests can use the existing private memory-backed scratch
-directory when capacity admits the concurrent fixtures. Otherwise they select
-disk before opening D1. An execution or integrity failure cannot trigger a
-storage retry.
+of 0088. Public-source probes each clone a sealed populated 0092 history before
+issuing writes. The SQLite reference collects ordered values directly from each
+row and still validates every cell independently of workerd. Linux cost tests
+can use the existing private memory-backed scratch directory when capacity
+admits the concurrent fixtures. Otherwise they select disk before opening D1. An
+execution or integrity failure cannot trigger a storage retry.
 
 Five jobs share the unit inventory, including a single owner for Python and
-strict preflight. After the strict single-worker cases finish, four Python
-processes share the existing suite lease. The Vitest and Playwright omission
-probes run in private projects apart from live Chromium and cancellation checks.
-Sandbox ownership and the remaining policy checks have separate processes. All
-must exit cleanly and their combined results must match the full registry before
-workspace units can start.
+strict preflight. After the strict single-worker cases finish, at most four
+Python children run at once under the same suite lease. The live Chromium guard,
+process cancellation and test omission probes use separate processes. Every
+child must exit cleanly and their combined results must match the full registry
+before the remaining units on this host can start. The two cost hosts also run
+selected independent SQLite suites in separate Vitest isolates. Strict cases
+always stay with their one-use proof.
 
 Isolated compiler fixtures run on the provider and investment scale host, away
 from Wrangler, the real project compilers and Python checks.
@@ -433,8 +436,12 @@ PDF hosts provision rootless Docker with a user systemd session and delegated
 cgroup-v2 controllers. On the dedicated capture VM, Docker startup requires the
 frozen workspace and verified system packages. It can overlap the headless
 Chromium download and dependency check. Both branches must succeed before the
-job exposes the socket to verification. Missing prerequisites fail the job. The
-helper never changes a developer or provider runtime registry.
+job exposes the socket to verification. The parallel jobs start transient user
+services with a 30-second startup limit and wait for daemon readiness. The
+deadline host starts its two daemons together, each with private state, a
+separate data root and an owned socket. If either fails, neither proof can
+start. Missing prerequisites fail the job. The helper never changes a developer
+or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -454,7 +461,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v29` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v30` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.
