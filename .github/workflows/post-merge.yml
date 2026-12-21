@@ -31,7 +31,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Fetch the public scan range
+        id: public
+        if: >-
+          github.repository == 'cyyapye/keel-fi' &&
+          github.event.repository.visibility == 'public' && github.event_name ==
+          'push'
+        env:
+          TARGET: "."
+          DEPTH: "2"
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$DEPTH" =~ ^(1|2|8|16|32)$ ]]
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$TARGET"
+          cd "$TARGET"
+          git remote add origin https://github.com/cyyapye/keel-fi.git
+          # An unavailable public object falls back to checkout at the event SHA.
+          git -c credential.helper= -c protocol.version=2 fetch --quiet --no-tags \
+            --no-recurse-submodules --depth="$DEPTH" origin "$GITHUB_SHA" || exit 0
+          git --no-replace-objects checkout -q --detach "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
+        if: steps.public.outputs.ready != 'true'
         with:
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'push' && 2 || 0 }}
@@ -90,7 +114,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v36
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v37
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")

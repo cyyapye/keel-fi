@@ -23,6 +23,10 @@ alongside the reader, kernel and lifecycle proofs. A cache hit changes image
 preparation only. See the
 [storage contract](github-storage-budget.md#daily-pdf-images).
 
+The document host reports `proofImageTransferMs` for transfer to the separate
+rootless engine. This overlaps the clean capture. Count each host's elapsed time
+once, including the wait for both operations.
+
 ## Elapsed time and aggregate compute
 
 Run `python3 -I scripts/ci-run-timing.py <run-id> [<run-id>...]` with
@@ -35,6 +39,11 @@ Assigned cancelled jobs count for their actual duration. Rounding each job up to
 a minute gives a planning estimate, not a billing statement. The gate also
 reports native runner-seconds from the validated execution windows. This counts
 overlapping work on one VM once and excludes setup and cleanup.
+
+Compare the desktop and mobile hosts with all three stateful workers active. The
+recovery host also checks the live Python API guard. Account for both Python
+timing records together, including all exclusions, when comparing with older
+single-host results.
 
 For material UI evidence, `make ui-evidence-checks` now uses the same parallel
 path as `make verify`. Its log includes elapsed time and CPU seconds consumed by

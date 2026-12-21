@@ -25,15 +25,21 @@ allowance.
 
 ## Pull request checks
 
-Every PR and merge group runs the secret scan. PRs first fetch 8 levels for up
-to 6 commits, 16 for up to 14 and 32 otherwise, including all file contents.
-Only after proving the candidate parents, commit count, range and boundary
-objects may checkout omit older file contents while completing the commit graph.
-For a proven public range, Git first fetches just the event revision's ancestry
-without credentials or tags. If that fetch fails, checkout completes history. An
-inconclusive proof requires full history with all objects. Merge groups always
-fetch full history. Both paths require the exact revision and complete ancestry
-before scanning and selecting work.
+Every PR and merge group runs the secret scan. On public Keel, PR and push scans
+can fetch the exact event SHA without credentials. Full parallel jobs and their
+receipt consumers use the same fetch with depth one. Each checkout requires the
+exact detached revision. If the public fetch is unavailable, the checkout action
+fetches that revision with credential persistence disabled. Scoped verification
+keeps its existing history requirements.
+
+PRs first fetch 8 levels for up to 6 commits, 16 for up to 14 and 32 otherwise,
+including all file contents. Only after proving the candidate parents, commit
+count, range and boundary objects may checkout omit older file contents while
+completing the commit graph. For a proven public range, Git first fetches just
+the event revision's ancestry without credentials or tags. If that fetch fails,
+checkout completes history. An inconclusive proof requires full history with all
+objects. Merge groups always fetch full history. Both paths require the exact
+revision and complete ancestry before scanning and selecting work.
 
 The required Secret scan checks every incoming commit for private identity
 metadata, messages and file changes before Gitleaks and route selection. PRs use
@@ -248,40 +254,45 @@ private memory-backed scratch directory when capacity admits the concurrent
 fixtures. Otherwise they select disk before opening D1. An execution or
 integrity failure cannot trigger a storage retry.
 
-Six jobs share the unit inventory, including a single owner for Python and
-strict preflight. The activity host runs entire Watch, investment history,
-read-budget, access and holding cost suites on independent workerd databases.
-The tooling host retains unfiltered discovery and all non-web builds. After the
-strict single-worker cases finish, at most four Python children run at once
-under the same suite lease. The live Chromium guard, process cancellation and
-test omission probes use separate processes. Every child must exit cleanly and
-their combined results must match the full registry before the remaining units
-on this host can start. The two cost hosts also run selected independent SQLite
-suites in separate Vitest isolates. Strict cases always stay with their one-use
-proof.
+Six jobs share the Vitest inventory. The integrity host owns the strict
+preflight and the Python checks that run without Chromium. The activity host
+runs entire Watch, investment history, read-budget, access and holding cost
+suites on independent workerd databases. The tooling host retains unfiltered
+discovery and all non-web builds. After the strict single-worker cases finish,
+at most four Python children run at once under the same suite lease. The
+cancellation and test omission probes use separate processes. All children must
+exit cleanly and account for their partition before remaining units start. The
+recovery host owns the one Python guard that tests real Chromium rejection of
+unexpected API requests. It has a dedicated worker slot beside the browser
+suites. Both partitions require the guard to appear exactly once in the registry
+without an exclusion. Each host checks its assigned cases before its receipt can
+pass. Single-host checks still run the entire Python suite. The two cost hosts
+also run selected independent SQLite suites in separate Vitest isolates. Strict
+cases always stay with their one-use proof.
 
 Isolated compiler fixtures run on the provider and investment scale host, away
 from Wrangler, the real project compilers and Python checks.
 
 To catch missing tests before accepting a receipt, the tooling host discovers
 new unit files and checks the unfiltered Playwright project list against the
-full registry. Seven hosts own nine browser lanes. Four API-isolated workers
+full registry. Seven hosts own ten browser lanes. Four API-isolated workers
 share the catalogue across desktop and mobile. Each stateful lane keeps one
-writer per isolated database. Legal name resolution and the mobile-only position
-link test run with the access tests. Cash holdings already stubs all API
-requests and runs on the mock host. Both platforms check every live journey
-reference from the compiled catalogue. Integration checks compare that list to
-the TypeScript source graph. Sources retain desktop and mobile on the same
-profile to preserve the synthetic account history. Each distribution test
-imports a unique position. Desktop runs on the sources host and mobile runs on
-the recovery host, both against production web assets and independent database
-copies. On the desktop host a third worker exercises real Chrome restarts in
-private temporary profiles alongside the two app workers. It needs no web
-server, API or D1 seed. Each app lane owns its ports and mutable state. Each of
-the two dedicated mock hosts runs four workers for its complete API-blocked
-suite and rejects database access. Every production browser host checks the
-entry budget. The isolated mock host builds the production web workspace from
-source. Up to six peers can reuse a
+writer per isolated database. Each platform runs legal entities, name resolution
+and provider legal documents on a third independent production server. The
+mobile-only position link test stays with the access tests. Cash holdings
+already stubs all API requests and runs on the mock host. Both platforms check
+every live journey reference from the compiled catalogue. Integration checks
+compare that list to the TypeScript source graph. Sources retain desktop and
+mobile on the same profile to preserve the synthetic account history. Each
+distribution test imports a unique position. Desktop runs on the sources host
+and mobile runs on the recovery host, both against production web assets and
+independent database copies. On the desktop host a fourth worker exercises real
+Chrome restarts in private temporary profiles alongside the three app workers.
+It needs no web server, API or D1 seed. Each app lane owns its ports and mutable
+state. Each of the two dedicated mock hosts runs four workers for its complete
+API-blocked suite and rejects database access. Every production browser host
+checks the entry budget. The isolated mock host builds the production web
+workspace from source. Up to six peers can reuse a
 [verified static build](../../docs/engineering/github-storage-budget.md#static-web-builds)
 with matching inputs. Each host hashes all files before and after its tests. All
 digests must equal the current clean build. When a verified backend scope omits
@@ -313,19 +324,21 @@ keeps the original process group for cancellation and the verifier's independent
 cleanup check. A failed capture or a surviving helper blocks the remaining
 proof.
 
-After that clean proof, a second network-isolated rootless engine imports the
-exact scanner image by ID for the compressed signature in stream 512. The
-original engine proves the expansion limit. Each engine must attest its own
-container limits and cleanup. Both verdicts are required. The plain reader,
-caller death, contention and kernel probes remain mandatory.
+During capture a second network-isolated rootless engine imports the scanner
+image by ID. Transfer and clean capture must both succeed before promotion. Both
+engine identities, independent storage roots and the image ID are checked again
+before testing the compressed signature in stream 512. The original engine
+proves the expansion limit. Each engine must attest its own container limits and
+cleanup. Both verdicts are required. The plain reader, caller death, contention
+and kernel probes remain mandatory.
 
 Both PDF hosts can load the exact same-day image archive under the
 [cache budget](../../docs/engineering/github-storage-budget.md#daily-pdf-images).
 Cache misses build the daily targets on each rootless host. The document host
-builds the shared updated Python base and watchdog probe, then installs Poppler
-in the reader and ClamAV in the scanner concurrently. Both builds must finish
-before capture. No result, scanner process or configuration crosses runs. Both
-hosts are mandatory for a full run. The early routing decision admits
+requests all three targets together so the reader, scanner and watchdog probe
+can share the signed packages stage. All three builds must finish with distinct
+image IDs before capture. No result, scanner process or configuration crosses
+runs. Both hosts are mandatory for a full run. The early routing decision admits
 distributed scopes only on a verified baseline. The receipt consumers
 reconstruct the scope from the checked-out merge. A missing baseline selects the
 complete gate.
@@ -480,8 +493,8 @@ Native verification receives no preview secrets.
 `scripts/ci-disposable-linux.py` prepares only the native verification and
 manual pilot VMs. It rejects other runner environments, operating systems,
 architectures and root execution before provisioning. All hosts mask the
-preinstalled rootful daemon and refuse a remaining rootful socket. The
-workspace, sources, both mock hosts, gallery and PDF capture hosts install the
+preinstalled rootful daemon and refuse a remaining rootful socket. The mobile,
+recovery, sources, both mock hosts, gallery and PDF capture hosts install the
 pinned headless shell. Tooling uses Playwright discovery without browser
 installation. Browser hosts that launch provider Chrome install both Chromium
 builds. The sessions lane determines which full-suite host needs both. Browser
@@ -497,27 +510,25 @@ service journal, or null if unavailable. Service success is always required. The
 service identity binds the exact sources, package selection and original Docker
 version on PDF hosts. The timeout host installs only rootless prerequisites. The
 capture host includes Chromium libraries and fonts. On the seven parallel
-browser hosts, the integrity host and the PDF capture host, the exact Playwright
-installer downloads alongside frozen workspace installation. Its tarball must
-match the reviewed SHA-512 in the lockfile before extraction. The workspace CLI
-rechecks the browser installation and system dependencies. A failed download,
-package service, dependency check, Docker isolation check or build blocks
-browser startup. The integrity host downloads the browser in setup and overlaps
-the remaining signed package installation with browser-free strict Vitest
-checks. It requires the original install, Playwright dependency check and Docker
-isolation check before starting Python. Both PDF hosts verify the engine and
-extras versions after installation. Playwright checks the resulting system
-dependencies with `install-deps chromium --dry-run`. A missing package fails
-verification. Only PDF hosts provision rootless Docker with a user systemd
-session and delegated cgroup-v2 controllers. On the dedicated capture VM, Docker
-startup requires the frozen workspace and verified system packages. It can
-overlap the headless Chromium download and dependency check. Both branches must
-succeed before the job exposes the socket to verification. The parallel jobs
-start transient user services with a 30-second startup limit and wait for daemon
-readiness. The deadline host starts its two daemons together, each with private
-state, a separate data root and an owned socket. If either fails, neither proof
-can start. Missing prerequisites fail the job. The helper never changes a
-developer or provider runtime registry.
+browser hosts and the PDF capture host, the exact Playwright installer downloads
+alongside frozen workspace installation. Its tarball must match the reviewed
+SHA-512 in the lockfile before extraction. The workspace CLI rechecks the
+browser installation and system dependencies. A failed download, package
+service, dependency check, Docker isolation check or build blocks browser
+startup. The integrity host requires a frozen workspace and Docker isolation
+without a package index refresh or Chromium installation. Both PDF hosts verify
+the engine and extras versions after installation. Playwright checks the
+resulting system dependencies with `install-deps chromium --dry-run`. A missing
+package fails verification. Only PDF hosts provision rootless Docker with a user
+systemd session and delegated cgroup-v2 controllers. On the dedicated capture
+VM, Docker startup requires the frozen workspace and verified system packages.
+It can overlap the headless Chromium download and dependency check. Both
+branches must succeed before the job exposes the socket to verification. The
+parallel jobs start transient user services with a 30-second startup limit and
+wait for daemon readiness. The deadline host starts its two daemons together,
+each with private state, a separate data root and an owned socket. If either
+fails, neither proof can start. Missing prerequisites fail the job. The helper
+never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -537,7 +548,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v36` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v37` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

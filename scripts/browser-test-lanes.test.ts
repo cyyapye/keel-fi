@@ -218,6 +218,7 @@ describe("browser test lanes", () => {
     for (const lane of [
       "stateful-a",
       "stateful-b",
+      "stateful-legal",
       "stateful-source",
       "stateful-carry",
     ] as const) {

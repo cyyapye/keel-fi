@@ -8,8 +8,10 @@ MOBILE = "mobile-chromium"
 BROWSER_GROUPS = {
     # The standalone Chrome sessions own their profiles and have no D1 writer.
     # Share desktop capacity instead of contending with recovery's Vite server.
-    "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP, "sessions": None},
-    "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE},
+    # Legal fixtures use their own route overrides and synthetic documents.
+    # Preserve each file's case order without sharing plan or position writes.
+    "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP, "stateful-legal": DESKTOP, "sessions": None},
+    "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE, "stateful-legal": MOBILE},
     # Each carry case imports its own position. Give each platform its own
     # production server and D1 copy, alongside a different single writer.
     "development": {"stateful-development": None, "stateful-carry": MOBILE},
@@ -20,6 +22,9 @@ BROWSER_GROUPS = {
     "simulated": {"mocked-development": None},
 }
 FAST_SEED = ("browsers", "positions", "sources", "development")
+# The one live Python mock API probe needs a browser on every distributed
+# profile, including the backend profiles that omit the mock-only hosts.
+PYTHON_GUARD_HOST = "development"
 MOCK_HOSTS = frozenset(BROWSER_GROUPS) - set(FAST_SEED)
 CLI_SEED = "replay"
 SOURCE_GROUPS = {

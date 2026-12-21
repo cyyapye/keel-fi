@@ -394,16 +394,6 @@ def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, ea
         run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run")
 
 
-def finish_unit_browser():
-    # The strict Vitest preflight uses no browser. The first consumer is
-    # Python's live mock-API guard. Join the original signed transaction here.
-    require_hosted_vm(os.environ, platform.system(), platform.machine(),
-                      platform.freedesktop_os_release(), os.getuid())
-    install_system_packages(rootless=False, browser=True, early_index=True)
-    run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run")
-    assert_rootful_docker_disabled()
-
-
 ROOTFUL_SERVICES = ("docker.service", "docker.socket", "containerd.service")
 
 
@@ -615,7 +605,7 @@ def browser_shell_only(group, hosts):
     # on their host through both staging and the locked workspace recheck.
     if group in hosts:
         return "sessions" not in hosts[group]
-    return group in ("units", "pdf", "catalogue")
+    return group in ("pdf", "catalogue")
 
 
 def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None, prefetch=False):
@@ -628,7 +618,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     if prefetch:
         group = os.environ.get("GROUP")
         hosts = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
-        if (group not in (*hosts, "units", "pdf") or tests_only or start_index or parallel or build_browser):
+        if (group not in (*hosts, "pdf") or tests_only or start_index or parallel or build_browser):
             raise ValueError("Unexpected browser staging host")
         stage_browser(shell_only=browser_shell_only(group, hosts))
         return
@@ -648,7 +638,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     if start_index:
         group = os.environ.get("GROUP")
         rootless = group in ("pdf", "deadlines")
-        if not rootless and group not in ("units", "browsers", "positions", "sources", "development", "mocked", "simulated", "gallery",
+        if not rootless and group not in ("browsers", "positions", "sources", "development", "mocked", "simulated", "gallery",
                                            *SCOPED_BROWSERS):
             raise ValueError("Unexpected host for package refresh")
         if not rootless:
@@ -668,17 +658,13 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
             assert_rootful_docker_disabled()
             install_browser_workspace(shell_only=browser_shell_only(group, plan["BROWSER_GROUPS"]))
             return
-        early_browser = parallel and (group in browser_hosts or group == "units")
+        early_browser = parallel and group in browser_hosts
         if not early_browser:
             disable_rootful_docker()
-        if parallel and group == "units":
-            install_browser_workspace(shell_only=True)
-            run("node", "node_modules/@playwright/test/cli.js", "install", "--only-shell", "chromium")
-        else:
-            bootstrap_dependencies(
-                browser=group in browser_hosts or group == "units",
-                early_index=early_browser,
-                shell_only=browser_shell_only(group, plan["BROWSER_GROUPS"]))
+        bootstrap_dependencies(
+            browser=group in browser_hosts,
+            early_index=early_browser,
+            shell_only=browser_shell_only(group, plan["BROWSER_GROUPS"]))
         if early_browser:
             assert_rootful_docker_disabled()
         if group in plan["UNIT_GROUPS"]:

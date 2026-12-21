@@ -5,6 +5,7 @@ import { PassThrough } from "node:stream";
 import type * as promiseTimers from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { acquireSandboxOwner } from "./pdf-sandbox-owner";
+import { prepareProofImage, proofSocket } from "./test-support/ci-pdf-images";
 import { describeSandboxFailure } from "./pdf-sandbox-error";
 import {
   assertSandboxContainer,
@@ -159,6 +160,56 @@ describe("PDF sandbox policy", () => {
       runDocumentScan(config, Buffer.from("synthetic"), command),
     ).rejects.toThrow();
     expect(vi.mocked(base).mock.calls.at(-1)?.[0][0]).toBe("rm");
+  });
+  it("blocks a missing or substituted proof image and refuses a shared daemon", async () => {
+    const daemon = (
+      socket: string,
+      id: string,
+      root: string,
+      image?: string,
+    ) => {
+      const command: SandboxCommand = (args) => {
+        if (args[0] === "info")
+          return Promise.resolve({
+            code: 0,
+            ready: true,
+            output: JSON.stringify({ ...engine, ID: id, DockerRootDir: root }),
+          });
+        // The document proof may inspect, but cannot fetch or rebuild a
+        // missing candidate after the clean capture.
+        expect(args).toEqual([
+          "image",
+          "inspect",
+          "--format",
+          "{{.Id}}",
+          config.image,
+        ]);
+        return Promise.resolve({
+          code: image ? 0 : 1,
+          ready: true,
+          output: image ?? "",
+        });
+      };
+      command.ownership = { socket, directory: "/synthetic" };
+      return command;
+    };
+    const source = daemon(config.socket, "one", "/original");
+    const check = (id: string, root: string, image?: string) =>
+      prepareProofImage(
+        config,
+        source,
+        daemon(proofSocket(), id, root, image),
+        "check",
+      );
+    await expect(
+      check("two", "/separate", config.image),
+    ).resolves.toBeUndefined();
+    await expect(check("two", "/separate")).rejects.toThrow();
+    await expect(
+      check("two", "/separate", `sha256:${"b".repeat(64)}`),
+    ).rejects.toThrow();
+    await expect(check("one", "/separate", config.image)).rejects.toThrow();
+    await expect(check("two", "/original", config.image)).rejects.toThrow();
   });
   it("requires HTTPS package mirrors before updating the reader image", async () => {
     const dockerfile = await readFile(
