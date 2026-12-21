@@ -1060,28 +1060,52 @@ function schemaBatches(frontier: string, after = "") {
     .map((file) => unstable_splitSqlQuery(readFileSync(file, "utf8")));
 }
 
-function populatedMigrationBootstrap(
+// Only incremental copies already have a sealed population. Inspect the
+// actual D1 schema after advancing to OLD, before inserting the remaining
+// rows. Never infer trigger ownership from SQL text or a naming convention.
+export function incrementalFixtureTriggers(
   fixture: PopulatedMigrationFixture,
-  after = "",
+  inventory: unknown,
 ) {
-  if (fixture.frontier < after)
-    throw new Error("Migration seed is ahead of the fixture");
   const triggers = fixture.objects.filter(
     (object) => object.type === "trigger",
   );
-  return JSON.stringify({
-    kind: "bootstrap",
-    batches: [
-      ...schemaBatches(fixture.frontier, after),
-      triggers.map(({ name }) => `DROP TRIGGER ${identifier(name)}`),
-      [
-        "PRAGMA defer_foreign_keys=ON",
-        ...fixtureInserts(fixture),
-        "PRAGMA defer_foreign_keys=OFF",
-      ],
-      triggers.map(({ sql }) => z.string().parse(sql)),
-    ],
-  });
+  const reset = new Set(
+    fixture.tables
+      .filter((table) => table.rows.length)
+      .map((table) => table.name),
+  );
+  // Plain INSERT cannot cascade updates or deletes. A table-level conflict
+  // policy could replace a row, so keep the full reset in that case.
+  if (
+    fixture.objects.some(
+      (object) =>
+        object.type === "table" &&
+        reset.has(object.name) &&
+        /\bREPLACE\b/iu.test(object.sql ?? ""),
+    )
+  )
+    return triggers;
+
+  // The original loader reinstalls all triggers in fixture order. Preserve
+  // that relative creation order per table or view, even if a preceding
+  // migration re-created one member of an otherwise untouched group.
+  const order = new Map(triggers.map(({ name }, index) => [name, index]));
+  const owners = new Map<string, string>();
+  const last = new Map<string, number>();
+  const rows = z
+    .array(z.object({ name: z.string(), tbl_name: z.string() }))
+    .parse(inventory);
+  for (const { name, tbl_name: owner } of rows) {
+    const index = order.get(name);
+    if (index === undefined || owners.has(name))
+      throw new Error("Unexpected OLD trigger inventory");
+    if (index < (last.get(owner) ?? -1)) reset.add(owner);
+    last.set(owner, index);
+    owners.set(name, owner);
+  }
+  if (owners.size !== triggers.length) throw new Error("Missing OLD trigger");
+  return triggers.filter(({ name }) => reset.has(owners.get(name)!));
 }
 
 type PopulatedMigrationSeed = {
@@ -1372,26 +1396,54 @@ export default { fetch(request, env, context) {
       return z.array(TableDigestSchema).parse(await response.json());
     });
     if (options.initial || options.seed?.kind !== "populated") {
-      const bootstrap = await runtime.dispatchFetch(
-        "https://synthetic-populated-migration.invalid",
-        {
-          method: "POST",
-          body: options.schemaOnly
-            ? JSON.stringify({
-                kind: "bootstrap",
-                batches: schemaBatches(schemaFrontier),
-              })
-            : populatedMigrationBootstrap(
-                options.initial
-                  ? additionalHistory(options.initial, fixture)
-                  : fixture,
-                options.initial?.frontier ??
-                  (options.seed ? schemaFrontier : ""),
-              ),
-        },
-      );
-      if (!bootstrap.ok)
-        throw new Error(`Old-schema bootstrap failed with ${bootstrap.status}`);
+      const bootstrap = async (batches: string[][]) => {
+        if (!batches.length) return;
+        const response = await runtime!.dispatchFetch(
+          "https://synthetic-populated-migration.invalid",
+          {
+            method: "POST",
+            body: JSON.stringify({ kind: "bootstrap", batches }),
+          },
+        );
+        if (!response.ok)
+          throw new Error(
+            `Old-schema bootstrap failed with ${response.status}`,
+          );
+      };
+      const frontier = options.schemaOnly ? schemaFrontier : fixture.frontier;
+      const after =
+        options.initial?.frontier ?? (options.seed ? schemaFrontier : "");
+      if (frontier < after)
+        throw new Error("Migration seed is ahead of the fixture");
+      await bootstrap(schemaBatches(frontier, after));
+      if (!options.schemaOnly) {
+        const population = options.initial
+          ? additionalHistory(options.initial, fixture)
+          : fixture;
+        const triggers = options.initial
+          ? incrementalFixtureTriggers(
+              population,
+              (
+                await database
+                  .prepare(
+                    "SELECT name,tbl_name FROM sqlite_master WHERE type='trigger' ORDER BY rowid",
+                  )
+                  .all()
+              ).results,
+            )
+          : fixture.objects.filter((object) => object.type === "trigger");
+        await bootstrap(
+          [
+            triggers.map(({ name }) => `DROP TRIGGER ${identifier(name)}`),
+            [
+              "PRAGMA defer_foreign_keys=ON",
+              ...fixtureInserts(population),
+              "PRAGMA defer_foreign_keys=OFF",
+            ],
+            triggers.map(({ sql }) => z.string().parse(sql)),
+          ].filter((batch) => batch.length),
+        );
+      }
     }
     if (
       (await database.prepare("PRAGMA foreign_keys").first("foreign_keys")) !==

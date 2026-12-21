@@ -6,11 +6,13 @@ UNIT_GROUPS = ("units", "checks", "upgrades", "costs", "scale", "activity")
 DESKTOP = "chromium"
 MOBILE = "mobile-chromium"
 BROWSER_GROUPS = {
-    "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP},
+    # The standalone Chrome sessions own their profiles and have no D1 writer.
+    # Share desktop capacity instead of contending with recovery's Vite server.
+    "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP, "sessions": None},
     "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE},
     # Each carry case imports its own position. Give each platform its own
     # production server and D1 copy, alongside a different single writer.
-    "development": {"stateful-development": None, "stateful-carry": MOBILE, "sessions": None},
+    "development": {"stateful-development": None, "stateful-carry": MOBILE},
     # Mobile source captures depend on the earlier desktop account history.
     "sources": {"stateful-source": None, "stateful-carry": DESKTOP},
     "gallery": {"catalogue": None},

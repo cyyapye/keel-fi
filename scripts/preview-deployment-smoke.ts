@@ -68,18 +68,44 @@ async function request(
   });
 }
 
-function requireSuccessfulResponse(response: Response, label: string): void {
+async function requestHeaders(
+  fetchImplementation: FetchLike,
+  url: URL,
+  init?: RequestInit,
+): Promise<Pick<Response, "ok" | "status" | "headers">> {
+  const response = await request(fetchImplementation, url, init);
+  await response.body?.cancel();
+  return response;
+}
+
+async function requireSuccessfulResponse(
+  response: Response,
+  label: string,
+): Promise<void> {
   if (!response.ok) {
+    await response.body?.cancel();
     throw new Error(`${label} returned HTTP ${response.status}.`);
   }
 }
 
 async function parseJson(response: Response, label: string): Promise<unknown> {
-  requireSuccessfulResponse(response, label);
+  await requireSuccessfulResponse(response, label);
   try {
     return await response.json();
   } catch {
     throw new Error(`${label} did not return JSON.`);
+  }
+}
+
+// One failed public request must not leave another in flight when we retry
+// a host or start using credentials. Keep these batches small and explicit.
+async function checkPublicBatch<T>(
+  items: readonly T[],
+  probe: (item: T) => Promise<void>,
+): Promise<void> {
+  const results = await Promise.allSettled(items.map(probe));
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason;
   }
 }
 
@@ -121,31 +147,35 @@ export async function runPreviewDeploymentSmoke(
   const agentApiOrigin = macAgentApiOrigin(baseUrl);
   const webhookUrl = plaidWebhookUrl(baseUrl);
 
-  const unauthenticatedResponse = await request(fetchImplementation, baseUrl);
-  if (unauthenticatedResponse.ok) {
-    throw new Error("Cloudflare Access allowed an unauthenticated request.");
-  }
-
-  const invalidAccessResponse = await request(fetchImplementation, baseUrl, {
-    headers: {
-      "CF-Access-Client-Id": "invalid.access",
-      "CF-Access-Client-Secret": "invalid",
+  await checkPublicBatch(
+    [
+      { label: "an unauthenticated request", init: {} },
+      {
+        label: "an invalid service token",
+        init: {
+          headers: {
+            "CF-Access-Client-Id": "invalid.access",
+            "CF-Access-Client-Secret": "invalid",
+          },
+        },
+      },
+    ],
+    async ({ label, init }) => {
+      const response = await requestHeaders(fetchImplementation, baseUrl, init);
+      if (response.ok) throw new Error(`Cloudflare Access allowed ${label}.`);
     },
-  });
-  if (invalidAccessResponse.ok) {
-    throw new Error("Cloudflare Access allowed an invalid service token.");
-  }
+  );
 
   const webhookHostRoot = new URL(webhookUrl);
   webhookHostRoot.pathname = "/";
-  const webhookRootResponse = await request(
+  const webhookRootResponse = await requestHeaders(
     fetchImplementation,
     webhookHostRoot,
   );
   if (webhookRootResponse.status !== 404) {
     throw new Error("Plaid webhook host exposed an unexpected route.");
   }
-  const unsignedWebhookResponse = await request(
+  const unsignedWebhookResponse = await requestHeaders(
     fetchImplementation,
     webhookUrl,
     {
@@ -159,7 +189,7 @@ export async function runPreviewDeploymentSmoke(
   }
 
   await eventually(async () => {
-    const agentRootResponse = await request(
+    const agentRootResponse = await requestHeaders(
       fetchImplementation,
       agentApiOrigin,
     );
@@ -201,40 +231,49 @@ export async function runPreviewDeploymentSmoke(
       throw new Error(
         "The owner API schema points to the wrong preview environment.",
       );
-    for (const [path, method] of [
-      ["/api/v1/goals", "GET"],
-      ["/mcp", "POST"],
-    ] as const) {
-      const response = await request(
-        fetchImplementation,
-        new URL(path, agentApiOrigin),
-        { method },
-      );
-      if (
-        response.status !== 401 ||
-        !response.headers
-          .get("WWW-Authenticate")
-          ?.includes(
-            agentApiOrigin.origin + "/.well-known/oauth-protected-resource/mcp",
-          )
-      )
-        throw new Error("App access did not require a scoped credential.");
-    }
-    for (const pathname of [
-      "/api/automation/angellist/mac-agent/lease",
-      "/api/automation/provider-browser/angellist/mac-agent/lease",
-      "/api/automation/provider-holdings/tokenfolio/mac-agent/runs/11111111-1111-4111-8111-111111111111/document-manifest",
-      "/api/automation/provider-holdings/sydecar/mac-agent/runs/22222222-2222-4222-8222-222222222222/documents",
-    ]) {
-      const unauthenticatedAgentResponse = await request(
-        fetchImplementation,
-        new URL(pathname, agentApiOrigin),
-        { method: "POST" },
-      );
-      if (unauthenticatedAgentResponse.status !== 401) {
-        throw new Error("Mac agent endpoint did not require its device token.");
-      }
-    }
+    await checkPublicBatch(
+      [
+        ["/api/v1/goals", "GET"],
+        ["/mcp", "POST"],
+      ] as const,
+      async ([path, method]) => {
+        const response = await requestHeaders(
+          fetchImplementation,
+          new URL(path, agentApiOrigin),
+          { method },
+        );
+        if (
+          response.status !== 401 ||
+          !response.headers
+            .get("WWW-Authenticate")
+            ?.includes(
+              agentApiOrigin.origin +
+                "/.well-known/oauth-protected-resource/mcp",
+            )
+        )
+          throw new Error("App access did not require a scoped credential.");
+      },
+    );
+    await checkPublicBatch(
+      [
+        "/api/automation/angellist/mac-agent/lease",
+        "/api/automation/provider-browser/angellist/mac-agent/lease",
+        "/api/automation/provider-holdings/tokenfolio/mac-agent/runs/11111111-1111-4111-8111-111111111111/document-manifest",
+        "/api/automation/provider-holdings/sydecar/mac-agent/runs/22222222-2222-4222-8222-222222222222/documents",
+      ],
+      async (pathname) => {
+        const unauthenticatedAgentResponse = await requestHeaders(
+          fetchImplementation,
+          new URL(pathname, agentApiOrigin),
+          { method: "POST" },
+        );
+        if (unauthenticatedAgentResponse.status !== 401) {
+          throw new Error(
+            "Mac agent endpoint did not require its device token.",
+          );
+        }
+      },
+    );
   }, delay);
 
   const authenticatedHeaders = accessHeaders(configuration);
@@ -264,7 +303,7 @@ export async function runPreviewDeploymentSmoke(
   const dashboardResponse = await request(fetchImplementation, baseUrl, {
     headers: authenticatedHeaders,
   });
-  requireSuccessfulResponse(dashboardResponse, "Dashboard smoke");
+  await requireSuccessfulResponse(dashboardResponse, "Dashboard smoke");
   const dashboardHtml = await dashboardResponse.text();
   if (!/<div\s+id=["']root["']>/.test(dashboardHtml)) {
     throw new Error(
@@ -285,10 +324,13 @@ export async function runPreviewDeploymentSmoke(
       "Dashboard smoke resolved an asset outside the preview origin.",
     );
   }
-  const assetResponse = await request(fetchImplementation, assetUrl, {
+  const assetResponse = await requestHeaders(fetchImplementation, assetUrl, {
     headers: authenticatedHeaders,
   });
-  requireSuccessfulResponse(assetResponse, "Dashboard asset smoke");
+  if (!assetResponse.ok)
+    throw new Error(
+      `Dashboard asset smoke returned HTTP ${assetResponse.status}.`,
+    );
 
   const resourceHeaders = accessHeaders(configuration);
   resourceHeaders.set(

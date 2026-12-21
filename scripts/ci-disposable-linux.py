@@ -258,9 +258,11 @@ INDEX_OPTIONS = (
     "-o", "Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false",
     "-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
 )
-# Apply the same filters to both operations. Runner images may retain old
-# indexes for desktop tools even when update does not download them.
-UPDATE_OPTIONS = (*INDEX_OPTIONS, "-qq", "-o", "APT::Update::Error-Mode=any")
+# Prefer cheaper decompression for signed package indexes on busy VMs. APT
+# retains its other supported formats and verifies the selected index against
+# the same Release metadata. This does not change package archive selection.
+UPDATE_OPTIONS = (*INDEX_OPTIONS, "-qq", "-o", "APT::Update::Error-Mode=any",
+                  "-o", "Acquire::CompressionTypes::Order::=gz")
 INSTALL_OPTIONS = (*INDEX_OPTIONS, "-y", "--no-install-recommends", "-o", "Dpkg::Use-Pty=0")
 # Disposable VMs never render manual pages. Scope dpkg's path filters to
 # this one signed install, keeping copyright notices, fonts and locale data.
@@ -411,11 +413,13 @@ def disable_rootful_docker():
 
 
 def assert_rootful_docker_disabled():
-    for service in ROOTFUL_SERVICES:
-        if run("systemctl", "show", service, "-p", "ActiveState", "--value", capture=True) != "inactive":
-            raise ValueError("A rootful container service remains active")
-        if run("systemctl", "show", service, "-p", "UnitFileState", "--value", capture=True) != "masked":
-            raise ValueError("A rootful container service is not masked")
+    # One systemctl invocation. Bind both properties to each unit's identity
+    # and reject duplicates, missing units and incomplete output.
+    report = run("systemctl", "show", "--property=Id,ActiveState,UnitFileState", *ROOTFUL_SERVICES, capture=True)
+    actual = sorted(sorted(block.splitlines()) for block in report.split("\n\n"))
+    expected = sorted(["ActiveState=inactive", f"Id={service}", "UnitFileState=masked"] for service in ROOTFUL_SERVICES)
+    if actual != expected:
+        raise ValueError("Every rootful container service must be inactive and masked")
     if closed_rootful_socket("/run/docker.sock", 0):
         run("sudo", "rm", "--", "/run/docker.sock")
     if os.path.lexists("/run/docker.sock"):
@@ -577,13 +581,13 @@ def prepare_capture_runtime(user, uid):
         return engine
 
 
-def browser_build(group):
+def browser_build(group, *, shell_only):
     # The frozen workspace is installed before the native group starts. This
     # flow blocks browser execution until the web build, download and signed
     # package service have all succeeded. Keep one writer per build directory.
     with ThreadPoolExecutor(max_workers=2) as pool:
         packages = pool.submit(install_system_packages, rootless=False, browser=True, early_index=True)
-        browser = pool.submit(prepare_browser, packages, os.environ.copy(), group != "development")
+        browser = pool.submit(prepare_browser, packages, os.environ.copy(), shell_only)
         key = os.environ.get("KEEL_WEB_BUILD_KEY")
         if key:
             if group == "mocked":
@@ -606,6 +610,14 @@ def browser_build(group):
 SCOPED_BROWSERS = ("web", "catalogue", "browser-tests", "feature")
 
 
+def browser_shell_only(group, hosts):
+    # Provider restarts use chromium.executablePath(). Keep the full browser
+    # on their host through both staging and the locked workspace recheck.
+    if group in hosts:
+        return "sessions" not in hosts[group]
+    return group in ("units", "pdf", "catalogue")
+
+
 def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None, prefetch=False):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
@@ -618,7 +630,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
         hosts = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
         if (group not in (*hosts, "units", "pdf") or tests_only or start_index or parallel or build_browser):
             raise ValueError("Unexpected browser staging host")
-        stage_browser(shell_only=group != "development")
+        stage_browser(shell_only=browser_shell_only(group, hosts))
         return
     environment_file = Path(os.environ["GITHUB_ENV"]).resolve(strict=True)
     if not environment_file.is_relative_to(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)):
@@ -628,7 +640,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
         if (build_browser not in groups or build_browser != os.environ.get("GROUP")
                 or tests_only or start_index or parallel):
             raise ValueError("Unexpected browser build host")
-        restored = browser_build(build_browser)
+        restored = browser_build(build_browser, shell_only=browser_shell_only(build_browser, groups))
         web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
         with Path(".tugling/local/web-build.json").open("x") as output:
             json.dump(dict(web=web["fingerprint"](web["DIST"]), restored=restored), output)
@@ -654,7 +666,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
             raise ValueError("unexpected test host")
         if parallel and group in plan["BROWSER_GROUPS"]:
             assert_rootful_docker_disabled()
-            install_browser_workspace(shell_only=group != "development")
+            install_browser_workspace(shell_only=browser_shell_only(group, plan["BROWSER_GROUPS"]))
             return
         early_browser = parallel and (group in browser_hosts or group == "units")
         if not early_browser:
@@ -666,7 +678,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
             bootstrap_dependencies(
                 browser=group in browser_hosts or group == "units",
                 early_index=early_browser,
-                shell_only=group in ("units", "mocked", "positions", "browsers", "sources", "catalogue"))
+                shell_only=browser_shell_only(group, plan["BROWSER_GROUPS"]))
         if early_browser:
             assert_rootful_docker_disabled()
         if group in plan["UNIT_GROUPS"]:

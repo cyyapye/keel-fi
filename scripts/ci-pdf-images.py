@@ -27,15 +27,36 @@ def today():
     return datetime.now(timezone.utc).date().isoformat()
 
 
-def prefix(day):
-    # Hash committed modes and blobs, including every file in the build context.
-    tree = subprocess.check_output([
-        "git", "ls-tree", "-rz", "HEAD", "--", "scripts/pdf-sandbox", "scripts/pdf-sandbox.ts",
-        "scripts/pdf-sandbox-build.ts", "scripts/pdf-sandbox-verify.ts", "scripts/ci-pdf-images.py",
-        "scripts/test-support/ci-pdf-images.ts", "scripts/provider-document-runtime-verify.ts",
-        "scripts/ci-disposable-linux.py", ".github/workflows/native-verification.yml", "pnpm-lock.yaml",
+def build_inputs(*paths, ignore=()):
+    # Keep scheduling and host package downloads outside the build identity.
+    # Bind the actual tool archives, including their checksums, independently
+    # of job labels, host assignments and the receipt environment version.
+    workflow = subprocess.check_output([
+        "git", "--no-replace-objects", "show", "HEAD:.github/workflows/native-verification.yml",
     ])
-    return f"{NAMESPACE}ubuntu24-x64-v1-{day}-{hashlib.sha256(tree).hexdigest()}-"
+    pins = [line.strip() for line in workflow.splitlines()
+            if line.strip().startswith((b"fetch node ", b"fetch pnpm "))]
+    if len(pins) != 2 or not all(re.fullmatch(rb"fetch " + name + rb" https://\S+ [0-9a-f]{64} &", line)
+                                for name, line in zip((b"node", b"pnpm"), pins)):
+        raise ValueError("Unrecognized native build tools")
+    tree = subprocess.check_output([
+        "git", "--no-replace-objects", "ls-tree", "-rz", "HEAD", "--",
+        "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".nvmrc", "scripts/check-toolchain.mjs", *paths,
+    ])
+    if ignore:
+        tree = b"\0".join(entry for entry in tree.split(b"\0")
+                          if entry.partition(b"\t")[2] not in ignore)
+    return hashlib.sha256(b"\0".join([*pins, tree])).hexdigest()
+
+
+def prefix(day):
+    # Include every mode and blob sent to Docker, the commands that build
+    # and load targets, and the checks that approve their publication.
+    digest = build_inputs("scripts/pdf-sandbox", "scripts/pdf-sandbox.ts",
+                          "scripts/pdf-sandbox-build.ts", "scripts/pdf-sandbox-verify.ts",
+                          "scripts/ci-pdf-images.py", "scripts/test-support/ci-pdf-images.ts",
+                          "scripts/provider-document-runtime-verify.ts", "scripts/ci-pdf-capture.py")
+    return f"{NAMESPACE}ubuntu24-x64-v2-{day}-{digest}-"
 
 
 def api(endpoint):

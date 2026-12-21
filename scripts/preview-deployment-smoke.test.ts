@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -207,6 +208,93 @@ describe("preview deployment runtime verification", () => {
         () => Promise.resolve(),
       ),
     ).rejects.toThrow(message);
+  });
+
+  it("settles independent public probes before retry or authenticated access", async () => {
+    const base = successfulFetch();
+    const env = environment();
+    const delay = vi.fn(() => Promise.resolve());
+    const started = new Set<string>();
+    let notifyStarted!: () => void;
+    const firstBatch = new Promise<void>((resolve) => {
+      notifyStarted = resolve;
+    });
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let authenticated = false;
+    let openBodies = 0;
+    let peakBodies = 0;
+    let openAtAuthentication = 0;
+    const smoke = runPreviewDeploymentSmoke(
+      env,
+      async (input, init) => {
+        const path = new URL(input instanceof Request ? input.url : input)
+          .pathname;
+        if (
+          new Headers(init?.headers).get("CF-Access-Client-Id") ===
+          env.KEEL_PREVIEW_ACCESS_CLIENT_ID
+        ) {
+          authenticated = true;
+          openAtAuthentication = Math.max(openAtAuthentication, openBodies);
+        }
+        if (
+          path.startsWith("/api/automation/") &&
+          delay.mock.calls.length === 0
+        ) {
+          started.add(path);
+          notifyStarted();
+          if (path.endsWith("/documents")) await blocked;
+          if (path === "/api/automation/angellist/mac-agent/lease")
+            return new Response(null, { status: 200 });
+        }
+        const response = await base(input, init);
+        if (authenticated || response.body !== null) return response;
+        openBodies++;
+        peakBodies = Math.max(peakBodies, openBodies);
+        return new Response(
+          new ReadableStream({
+            async cancel() {
+              await setImmediate();
+              openBodies--;
+            },
+          }),
+          response,
+        );
+      },
+      delay,
+    );
+    // The unexpected success cannot trigger another attempt while a sibling
+    // probe is blocked. Let the current turn drain without sleeping on a timer.
+    await firstBatch;
+    await setImmediate();
+    expect(started.size).toBe(4);
+    expect(delay).not.toHaveBeenCalled();
+    expect(authenticated).toBe(false);
+    release();
+    await smoke;
+    expect(delay).toHaveBeenCalledExactlyOnceWith(5_000);
+    expect(authenticated).toBe(true);
+    expect(peakBodies).toBeLessThanOrEqual(4);
+    expect(openAtAuthentication).toBe(0);
+    expect(openBodies).toBe(0);
+
+    for (const exposed of [null, "invalid.access"]) {
+      await expect(
+        runPreviewDeploymentSmoke(
+          env,
+          async (input, init) => {
+            const id = new Headers(init?.headers).get("CF-Access-Client-Id");
+            return id === exposed
+              ? new Response(null, { status: 200 })
+              : base(input, init);
+          },
+          delay,
+        ),
+      ).rejects.toThrow("Cloudflare Access allowed");
+    }
+    expect(delay).toHaveBeenCalledTimes(1);
   });
 
   it("waits for a new Mac agent hostname to resolve", async () => {

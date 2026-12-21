@@ -326,8 +326,9 @@ def verify_web_builds(receipts):
     require(isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected)
             and receipts[owner].get("restored") is False, "missing clean web build")
     for name in hosts:
-        require(receipts[name].get("web") == expected and type(receipts[name].get("restored")) is bool
-                and ("mocked" in hosts or not receipts[name]["restored"]),
+        # Scoped server checks retain a clean desktop build when mocks are
+        # omitted. Every restored peer still has to match it byte for byte.
+        require(receipts[name].get("web") == expected and type(receipts[name].get("restored")) is bool,
                 "browser assets differ from the clean production build")
 
 

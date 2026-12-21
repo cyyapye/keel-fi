@@ -162,15 +162,18 @@ compare their complete file trees with that fresh build. Files must remain
 unchanged throughout the tests and through packing. A different tree fails the
 gate.
 
-The key covers the UTC day, platform, source trees, tools, lockfile, workflow,
-producer attempt and SHA-256 of the stored ZIP. Reuse requires the same
-successful producer and independent job-step checks as the PDF cache, with the
-web job and its own key digest. Main accepts only main. A same-repository PR can
-also use its own successful runs. Forks, merge groups and dispatches build
-locally on the runner. A miss or unavailable inventory requires a fresh build. A
-corrupt exact hit fails verification. Only allowlisted static paths may be
-recreated in an empty directory. Each file is written as a new regular file
-after checksum verification.
+The key covers the UTC day, platform, source trees, pinned tool downloads,
+lockfile, producer attempt and SHA-256 of the stored ZIP. Changes to workflow
+scheduling and reviewed Python runner orchestration do not invalidate a static
+build. Catalogue inputs include the complete browser fixture and guide trees.
+The desktop host supplies the mandatory clean build in scopes that omit the mock
+host. Reuse requires the same successful producer and independent job-step
+checks as the PDF cache, with the web job and its own key digest. Main accepts
+only main. A same-repository PR can also use its own successful runs. Forks,
+merge groups and dispatches build locally on the runner. A miss or unavailable
+inventory requires a fresh build. A corrupt exact hit fails verification. Only
+allowlisted static paths may be recreated in an empty directory. Each file is
+written as a new regular file after checksum verification.
 
 Reserve 24 MiB for up to 512 uncompressed files including the ZIP directory and
 2 MiB for transport overhead. Before each save, require the complete repository
@@ -203,12 +206,15 @@ entries or requests paid space.
 
 The exact key binds the Ubuntu architecture, UTC day, committed build context
 and tooling, producer run and attempt, three immutable image IDs and SHA-256 of
-the archive. The successful document job must have recorded the key digest in
-its save step before either host can select it. A successful main push or
-scheduled full main verification can supply images to main and PRs. A successful
-same-repository PR can supply its own images. Main accepts only main. Forks,
-merge groups and dispatches build cold. An exact hit must pass checksum and
-rootless image inspection before use. Try the first candidate on each eligible
-ref before considering a second on either ref. All lookups together get at most
-four producer and job requests per host, in addition to the inventory request.
-Both hosts run fresh live proofs.
+the archive. The v2 key binds the actual Node and pnpm download checksums, the
+lockfile and the build, load, capture and verification helpers. Changing job
+assignments or host package installation alone keeps identical image inputs
+eligible. Earlier keys miss and remain in storage accounting. The successful
+document job must have recorded the key digest in its save step before either
+host can select it. A successful main push or scheduled full main verification
+can supply images to main and PRs. A successful same-repository PR can supply
+its own images. Main accepts only main. Forks, merge groups and dispatches build
+cold. An exact hit must pass checksum and rootless image inspection before use.
+Try the first candidate on each eligible ref before considering a second on
+either ref. All lookups together get at most four producer and job requests per
+host, in addition to the inventory request. Both hosts run fresh live proofs.

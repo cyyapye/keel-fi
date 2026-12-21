@@ -233,15 +233,20 @@ The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
 the 64 MiB bound. Each history size uses separate populated bases for 0089
 through 0091 and for 0092 onward. Each case gets a private copy. Later frontiers
 verify the shared rows, apply the remaining OLD schema and add the extra rows.
-From 0092 the mutable company revision counter is inserted at the target
-frontier. Every case checks its complete history and schema before metering
-pending SQL. The two variants of the historical regression keep separate copies
-of 0088. Public-source probes each clone a sealed populated 0092 history before
-issuing writes. The SQLite reference collects ordered values directly from each
-row and still validates every cell independently of workerd. Linux cost tests
-can use the existing private memory-backed scratch directory when capacity
-admits the concurrent fixtures. Otherwise they select disk before opening D1. An
-execution or integrity failure cannot trigger a storage retry.
+Incremental inserts temporarily remove triggers on the target tables and restore
+any trigger groups whose creation order differs from the reference. Replacement
+semantics require the complete trigger reset. The two slots can work across
+history sizes. The second completed member of each growth pair must validate
+both sizes before a receipt can be emitted. From 0092 the mutable company
+revision counter is inserted at the target frontier. Every case checks its
+complete history and schema before metering pending SQL. The two variants of the
+historical regression keep separate copies of 0088. Public-source probes each
+clone a sealed populated 0092 history before issuing writes. The SQLite
+reference collects ordered values directly from each row and still validates
+every cell independently of workerd. Linux cost tests can use the existing
+private memory-backed scratch directory when capacity admits the concurrent
+fixtures. Otherwise they select disk before opening D1. An execution or
+integrity failure cannot trigger a storage retry.
 
 Six jobs share the unit inventory, including a single owner for Python and
 strict preflight. The activity host runs entire Watch, investment history,
@@ -270,7 +275,7 @@ the TypeScript source graph. Sources retain desktop and mobile on the same
 profile to preserve the synthetic account history. Each distribution test
 imports a unique position. Desktop runs on the sources host and mobile runs on
 the recovery host, both against production web assets and independent database
-copies. On the recovery host a third worker exercises real Chrome restarts in
+copies. On the desktop host a third worker exercises real Chrome restarts in
 private temporary profiles alongside the two app workers. It needs no web
 server, API or D1 seed. Each app lane owns its ports and mutable state. Each of
 the two dedicated mock hosts runs four workers for its complete API-blocked
@@ -279,33 +284,34 @@ entry budget. The isolated mock host builds the production web workspace from
 source. Up to six peers can reuse a
 [verified static build](../../docs/engineering/github-storage-budget.md#static-web-builds)
 with matching inputs. Each host hashes all files before and after its tests. All
-digests must equal the current clean build. Without the mock host all remaining
-browser hosts build independently. The tooling host overlaps unfiltered browser
-discovery with D1 fixture preparation. Both must pass before Vitest. Its non-web
-builds and API dry run run alongside the tests. A dedicated host runs the
-Wrangler CLI replay on full runs. The development lane still uses Vite. The two
-typed quality hosts split compiler and lint work by complete project. The root
-and data host also owns formatting, data and migration policy checks. The scale
-host gives each cost test a private copy of a closed synthetic fixture. All four
-stateful browser hosts replay the migrations in order on a single fresh local
-Wrangler binding per host. Each verifies the closed fixture using Wrangler. The
-gate and each receipt consumer require identical schema and row digests,
-ignoring only the migration clock and whitespace in Wrangler's bookkeeping DDL.
-Two hosts run PDF verification. The deadline host copies one daily probe by
-image ID to a second rootless daemon on that disposable VM. The 30-second caller
-timeout and 32-second orphan watchdog run concurrently with separate sockets,
-data roots, admission locks and one-container limits. Both engines and both
-cleanup paths must pass. Each PDF group has 300 seconds of native execution and
-eight minutes including provisioning. A failure requires a fresh complete
-attempt, since receipts cannot cross attempts. The document host runs Compose
-and stages the reader, probe and scanner in a private candidate directory.
-Chromium must download the exact 512-stream agreement, prove a clean scan tied
-to its digest and read the expected issuer and page before promoting that
-directory. A Linux child subreaper owns just this capture. After Node succeeds
-it waits up to two seconds for any adopted helpers to exit, inside the same
-60-second deadline. It keeps the original process group for cancellation and the
-verifier's independent cleanup check. A failed capture or a surviving helper
-blocks the remaining proof.
+digests must equal the current clean build. When a verified backend scope omits
+the mock host, desktop builds fresh and its three peers may restore the same
+verified assets. The tooling host overlaps unfiltered browser discovery with D1
+fixture preparation. Both must pass before Vitest. Its non-web builds and API
+dry run run alongside the tests. A dedicated host runs the Wrangler CLI replay
+on full runs. The development lane still uses Vite. The two typed quality hosts
+split compiler and lint work by complete project. The root and data host also
+owns formatting, data and migration policy checks. The scale host gives each
+cost test a private copy of a closed synthetic fixture. All four stateful
+browser hosts replay the migrations in order on a single fresh local Wrangler
+binding per host. Each verifies the closed fixture using Wrangler. The gate and
+each receipt consumer require identical schema and row digests, ignoring only
+the migration clock and whitespace in Wrangler's bookkeeping DDL. Two hosts run
+PDF verification. The deadline host copies one daily probe by image ID to a
+second rootless daemon on that disposable VM. The 30-second caller timeout and
+32-second orphan watchdog run concurrently with separate sockets, data roots,
+admission locks and one-container limits. Both engines and both cleanup paths
+must pass. Each PDF group has 300 seconds of native execution and eight minutes
+including provisioning. A failure requires a fresh complete attempt, since
+receipts cannot cross attempts. The document host runs Compose and stages the
+reader, probe and scanner in a private candidate directory. Chromium must
+download the exact 512-stream agreement, prove a clean scan tied to its digest
+and read the expected issuer and page before promoting that directory. A Linux
+child subreaper owns just this capture. After Node succeeds it waits up to two
+seconds for any adopted helpers to exit, inside the same 60-second deadline. It
+keeps the original process group for cancellation and the verifier's independent
+cleanup check. A failed capture or a surviving helper blocks the remaining
+proof.
 
 After that clean proof, a second network-isolated rootless engine imports the
 exact scanner image by ID for the compressed signature in stream 512. The
@@ -478,8 +484,10 @@ preinstalled rootful daemon and refuse a remaining rootful socket. The
 workspace, sources, both mock hosts, gallery and PDF capture hosts install the
 pinned headless shell. Tooling uses Playwright discovery without browser
 installation. Browser hosts that launch provider Chrome install both Chromium
-builds. Browser and PDF VMs refresh the signed package indexes once during Node
-setup, including single-host browser scopes. The same service immediately
+builds. The sessions lane determines which full-suite host needs both. Browser
+and PDF VMs refresh the signed package indexes once during Node setup, including
+single-host browser scopes. The refresh prefers gzip and retains the other
+supported compression formats and signature checks. The same service immediately
 installs the reviewed packages after a successful refresh. Both operations limit
 idle HTTP and HTTPS connections to ten seconds with up to two transport retries
 per download. The service retains its single 120-second deadline. Setup failures
@@ -529,7 +537,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v35` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v36` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.
@@ -553,6 +561,12 @@ change publishes that same SHA to the protected Cloudflare preview. A verified
 docs-only or test-only push leaves the running versions unchanged. A missing
 delivery decision fails before credential use. Manual dispatch on `main` always
 runs the complete gate and deploys.
+
+Preview downloads and checks the same pinned tool archives while fetching the
+verified revision. It restores only the lockfile-specific pnpm store, requires a
+frozen install and finishes the web build and entry check before handling
+private configuration or backups. Each independent set of public rejection
+checks settles before any dependent request, with at most four in flight.
 
 The preview deployment is serialized and fail-closed. It exports, encrypts and
 round-trip verifies D1, then stores the encrypted export and manifest privately
