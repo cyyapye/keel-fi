@@ -159,8 +159,6 @@ jobs:
     env:
       KEEL_PREVIEW_BACKUP_NAME:
         preview-d1-backup-${{ github.sha }}-attempt-${{ github.run_attempt }}
-      KEEL_PREVIEW_BACKUP_BUCKET: ${{ vars.KEEL_PREVIEW_BACKUP_BUCKET }}
-      KEEL_PREVIEW_URL: ${{ vars.KEEL_PREVIEW_URL }}
     steps:
       - name: Check out the exact verified SHA
         uses: actions/checkout@v5
@@ -191,6 +189,7 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
       - name: Validate preview environment and generate private configuration
         env:
+          KEEL_PREVIEW_URL: ${{ secrets.KEEL_PREVIEW_URL }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_ACCESS_AUD: ${{ secrets.KEEL_PREVIEW_ACCESS_AUD }}
@@ -279,6 +278,7 @@ jobs:
           trap - EXIT
       - name: Retain encrypted pre-migration D1 backup
         env:
+          KEEL_PREVIEW_BACKUP_BUCKET: ${{ secrets.KEEL_PREVIEW_BACKUP_BUCKET }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
@@ -362,6 +362,7 @@ jobs:
           fi
       - name: Run protected post-deploy smokes
         env:
+          KEEL_PREVIEW_URL: ${{ secrets.KEEL_PREVIEW_URL }}
           KEEL_PREVIEW_API_WORKER: ${{ secrets.KEEL_PREVIEW_API_WORKER }}
           KEEL_PREVIEW_WEB_WORKER: ${{ secrets.KEEL_PREVIEW_WEB_WORKER }}
           KEEL_PREVIEW_ACCESS_CLIENT_ID:
@@ -373,11 +374,13 @@ jobs:
         run: node --import tsx scripts/preview-deployment-smoke.ts
       - name: Record exact deployment evidence
         env:
+          KEEL_PREVIEW_BACKUP_BUCKET: ${{ secrets.KEEL_PREVIEW_BACKUP_BUCKET }}
           KEEL_PREVIEW_API_WORKER: ${{ secrets.KEEL_PREVIEW_API_WORKER }}
           KEEL_PREVIEW_WEB_WORKER: ${{ secrets.KEEL_PREVIEW_WEB_WORKER }}
         run: node --import tsx scripts/preview-deployment-evidence.ts release
       - name: Retain preview release evidence
         env:
+          KEEL_PREVIEW_BACKUP_BUCKET: ${{ secrets.KEEL_PREVIEW_BACKUP_BUCKET }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}

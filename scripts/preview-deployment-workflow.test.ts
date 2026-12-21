@@ -25,12 +25,38 @@ describe("post-merge preview deployment workflow", () => {
               z.object({
                 name: z.string().optional(),
                 run: z.string().optional(),
+                env: z.record(z.string(), z.string()).optional(),
               }),
             ),
           }),
         }),
       })
       .parse(parse(workflow)).jobs["deploy-preview"].steps;
+    // Ordinary variables can leak partial identifiers in step headers before
+    // any shell redirection. Bind each secret only to its actual consumers.
+    expect(workflow).not.toMatch(/vars\.KEEL_PREVIEW_(?:URL|BACKUP_BUCKET)\b/u);
+    for (const [setting, consumers] of Object.entries({
+      KEEL_PREVIEW_URL: [
+        "Validate preview environment and generate private configuration",
+        "Run protected post-deploy smokes",
+      ],
+      KEEL_PREVIEW_BACKUP_BUCKET: [
+        "Retain encrypted pre-migration D1 backup",
+        "Record exact deployment evidence",
+        "Retain preview release evidence",
+      ],
+    })) {
+      for (const name of consumers) {
+        expect(
+          steps.find((step) => step.name === name)?.env?.[setting],
+          name,
+        ).toBe("${{ secrets." + setting + " }}");
+      }
+      for (const step of steps) {
+        if (!consumers.includes(step.name ?? ""))
+          expect(step.env?.[setting]).toBeUndefined();
+      }
+    }
     const directory = await mkdtemp(join(tmpdir(), "keel-private-deploy-"));
     try {
       const bin = join(directory, "node_modules/.bin");
@@ -161,6 +187,7 @@ describe("post-merge preview deployment workflow", () => {
     expect(workflow.match(/secrets\.[A-Z0-9_]+/gu)?.sort()).toEqual([
       "secrets.CLOUDFLARE_ACCOUNT_ID",
       "secrets.CLOUDFLARE_API_TOKEN",
+      "secrets.KEEL_PREVIEW_BACKUP_BUCKET",
       "secrets.KEEL_PREVIEW_R2_BUCKET",
     ]);
     expect(workflow).not.toMatch(
@@ -500,7 +527,6 @@ describe("post-merge preview deployment workflow", () => {
     expect(deployment.slice(evidenceUpload, cleanup)).toContain(
       "scripts/preview-deployment-storage.ts release",
     );
-    expect(deployment).toContain("KEEL_PREVIEW_BACKUP_BUCKET");
     expect(deployment).not.toContain("BACKUP_SECRET_ACCESS_KEY");
     expect(deployment).not.toContain("continue-on-error");
     expect(migrations).toBeGreaterThan(backupUpload);
