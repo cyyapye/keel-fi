@@ -336,6 +336,9 @@ async function buildFixture(
       : target;
   const oldFiles = migrationFiles("0088");
   const db = new DatabaseSync(":memory:");
+  // Re-read the SQLite oracle at every frontier. Only reuse the sort and
+  // hash when the complete ordered cell and column bytes still match.
+  const previous = new Map<string, { encoded: string; sha256: string }>();
   const statements = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
   try {
     db.exec("PRAGMA foreign_keys=ON");
@@ -699,12 +702,13 @@ async function buildFixture(
         )
         .all()
         .map((row) => columns.map((column) => row[column]));
-      return {
-        name,
-        columns,
-        rows,
-        sha256: migrationDigest(canonicalRows(rows)),
-      };
+      const encoded = JSON.stringify([columns, rows]);
+      let digest = previous.get(name);
+      if (digest?.encoded !== encoded) {
+        digest = { encoded, sha256: migrationDigest(canonicalRows(rows)) };
+        previous.set(name, digest);
+      }
+      return { name, columns, rows, sha256: digest.sha256 };
     });
     const foreignKeys = names.flatMap((child) =>
       db
@@ -1014,9 +1018,9 @@ export default { async fetch(request, env) {
   }
   const results = await env.DB.batch(body.sql.map(sql => env.DB.prepare(sql)));
   if (body.kind === 'digests') {
-    return Response.json(results.map((result, index) => ({
+    return Response.json(results.map(result => ({
       rows: result.results.length,
-      sha256: createHash('sha256').update(JSON.stringify(result.results.map(row => JSON.stringify(body.columns[index].map(column => row[column]))).sort())).digest('hex'),
+      sha256: createHash('sha256').update(JSON.stringify(result.results.map(row => row.encoded).sort())).digest('hex'),
     })));
   }
   return Response.json(results.map((result, statement) => ({statement, rowsRead:result.meta.rows_read, rowsWritten:result.meta.rows_written})));
@@ -1169,16 +1173,18 @@ export async function preparePopulatedMigrationSeed(
   }
 }
 
-// A private 0092 clone already contains the large, unchanged ledgers. The
+// 0089 shares the private ledgers through 0091. The public inventory
+// rebuild changes those rows, so 0092 starts an independent lineage. The
 // revision counter is replaced by later fixture setup, so always insert it
 // at the target frontier. Never use a pending migration to prepare its own OLD
 // database. The caller checks every OLD table and object before metering.
 export async function prepareHistorySeed(fixture: PopulatedMigrationFixture) {
-  if (fixture.frontier !== basis) throw new Error("Expected the 0092 history");
+  if (fixture.frontier !== "0089" && fixture.frontier !== basis)
+    throw new Error("Expected an 0089 or 0092 history");
   const initial = {
     ...fixture,
     tables: fixture.tables.map((table) =>
-      table.name === "company_identity_revisions"
+      fixture.frontier === basis && table.name === "company_identity_revisions"
         ? { ...table, rows: [] }
         : table,
     ),
@@ -1192,8 +1198,9 @@ export function additionalHistory(
   target: PopulatedMigrationFixture,
 ) {
   if (
-    initial.frontier !== basis ||
-    target.frontier < basis ||
+    (initial.frontier !== basis && initial.frontier !== "0089") ||
+    target.frontier < initial.frontier ||
+    (initial.frontier === "0089" && target.frontier >= basis) ||
     initial.history !== target.history
   )
     throw new Error("Incompatible D1 history seed");
@@ -1333,11 +1340,13 @@ export default { fetch(request, env, context) {
           method: "POST",
           body: JSON.stringify({
             kind: "digests",
+            // Keep the oracle on the independent JS encoding. Return one
+            // ordered JSON array per row from D1 instead of a keyed object
+            // for every cell. Sort and hash every projection afresh.
             sql: tables.map(
               (table) =>
-                `SELECT ${table.columns.map(identifier).join(",")} FROM ${identifier(table.name)}`,
+                `SELECT json_array(${table.columns.map(identifier).join(",")}) AS encoded FROM ${identifier(table.name)}`,
             ),
-            columns: tables.map((table) => table.columns),
           }),
         },
       );

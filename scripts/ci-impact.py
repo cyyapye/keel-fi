@@ -252,6 +252,16 @@ def needs_upgrades(paths, revision, *, pdf=False):
             partition(revision, owners) != expected)
 
 
+def needs_historical_upgrade(profile, paths):
+    # Only called after classify has verified the application or PDF partition.
+    # Keep 0088 -> 0089 on every full run, including unknown and manual runs.
+    # The import audit covers the reviewed paths and actual fixture workers.
+    independent = set(OWNERS["historicalIndependent"]) | UPGRADE_INDEPENDENT
+    return not (profile in ("application", "documents", "watchdog") and paths
+                and all(p in independent or p in DRAFT["DOCS"] or p in WEB_DOCS
+                        or WEB_PATH.fullmatch(p) for p in paths))
+
+
 def backend_profile(paths, revision):
     # Check paths as well as the tree pin. Local plans use the merge base's
     # tree while a worktree edit may already touch a migration input.

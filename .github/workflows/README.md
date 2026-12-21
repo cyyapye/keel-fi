@@ -122,6 +122,15 @@ publication requirements are unchanged.
   scanners, capture code, issuer rules and timing reports can omit the upgrade
   host when its inputs and imports are unchanged. Mixing one with a database
   change restores the host. Unknown files and policy edits require full CI.
+- **Historical 0089** runs at both sizes on every full run, including manual
+  verification and changes to migrations, toolchains and verification policy.
+  When an upgrade job runs on a scoped application, document or watchdog change,
+  it can omit just the two comparisons if every path is independently reviewed
+  in [the owner list](../../scripts/ci-owners.json) or already outside the
+  upgrade inputs. Any unreviewed dependency restores both comparisons. Every
+  upgrade job checks a compact indexed and unindexed parent rebuild on D1 and
+  runs every registered upgrade. The gate compares the observed cases with the
+  expected scope. Scoped jobs cannot issue standalone full migration evidence.
 - **Browser coverage** follows the
   [component and server owners](../../scripts/ci-owners.json) and the
   [browser lanes](../../scripts/browser-test-files.json). The isolated component
@@ -172,15 +181,16 @@ validate tool versions and run the frozen installation on every host. Regular
 setup-node jobs populate the store. A miss costs a cold installation.
 
 The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
-the 64 MiB bound. From 0092 onward it clones a private base per history size,
-applies only the remaining OLD schema and inserts the additional rows. The
-mutable company revision counter is always inserted at the target frontier.
-Every case checks its complete history and schema independently. The pending
-migrations and D1 counters still start on that exact OLD state. Earlier upgrades
-retain the empty schema or the separate original and corrected history clones.
-Linux cost tests can use the existing private memory-backed scratch directory
-when capacity admits the concurrent fixtures. Otherwise they select disk before
-opening D1. An execution or integrity failure cannot trigger a storage retry.
+the 64 MiB bound. Each history size uses separate populated bases for 0089
+through 0091 and for 0092 onward. Each case gets a private copy. Later frontiers
+verify the shared rows, apply the remaining OLD schema and add the extra rows.
+From 0092 the mutable company revision counter is inserted at the target
+frontier. Every case checks its complete history and schema before metering
+pending SQL. The two variants of the historical regression keep separate copies
+of 0088. Linux cost tests can use the existing private memory-backed scratch
+directory when capacity admits the concurrent fixtures. Otherwise they select
+disk before opening D1. An execution or integrity failure cannot trigger a
+storage retry.
 
 Five jobs share the unit inventory, including a single owner for Python and
 strict preflight. After the strict single-worker cases finish, four Python

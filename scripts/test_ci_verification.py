@@ -912,6 +912,52 @@ class ImpactTests(unittest.TestCase):
                 impact.browser_selection([isolated], dict(registry, playwright=[
                     c for c in registry["playwright"] if not c.startswith(isolated)]))
 
+    def test_historical_coverage_cannot_disappear_from_a_full_or_sensitive_run(self):
+        native = runpy.run_path(str(impact.ROOT / "scripts/pilot_native.py"))
+        parallel = runpy.run_path(str(impact.ROOT / "scripts/ci-parallel.py"))
+        registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
+        needs = impact.needs_historical_upgrade
+        cash = "packages/database/src/cash-accounts.ts"
+        watchdog = "scripts/test-support/watchdog-removal.ts"
+        self.assertFalse(needs("application", [cash, "apps/web/src/Obligations.tsx"]))
+        self.assertFalse(needs("watchdog", [watchdog]))
+        self.assertTrue(needs("full", [cash]))
+        for changed in ("packages/database/src/holding-imports.ts", "scripts/test-support/legal-documents.ts",
+                        "packages/database/migrations/0089_manual_holdings.sql", "pnpm-lock.yaml",
+                        "scripts/test-support/populated-migration.ts", "scripts/unknown.ts"):
+            self.assertTrue(needs("watchdog", [watchdog, changed]))
+        full = native["load_module"]("ci-shards").unit_shards(registry, native["STRICT_VITEST_FILES"])["upgrades"]
+        selected = native["current_upgrades"](full)
+        old = sorted(native["HISTORICAL_0089"])
+        probe = native["COMPACT_FK"]
+        self.assertEqual(set(full["vitest"]) - set(selected["vitest"]), set(old))
+        with self.assertRaises(ValueError):
+            native["current_upgrades"](selected)
+        for expected, missing in ((full, old[0]), (selected, probe)):
+            with self.assertRaises(ValueError):
+                native["compare_cases"]("vitest", [(c, "passed") for c in expected["vitest"] if c != missing], expected)
+        def report(rows):
+            return dict(testResults=[dict(name=str(impact.ROOT / c.split(" :: ")[0]),
+                        assertionResults=[dict(title=c.split(" :: ")[1], ancestorTitles=[], status=s)]) for c,s in rows])
+        observed = native["historical_results"]
+        for bad in ([], [(probe, "pending")], [(probe, "passed")] * 2):
+            with self.assertRaises(ValueError):
+                observed(report(bad))
+        self.assertTrue(observed(report([(c, "passed") for c in [probe, *old]])))
+        self.assertFalse(observed(report([(probe, "passed")])))
+        for bad in ([], [(old[1], "pending")], [(old[0], "passed")]):
+            with self.assertRaises(ValueError):
+                observed(report([(probe, "passed"), (old[0], "passed"), *bad]))
+        check = parallel["verify_upgrade_coverage"]
+        for scope, expected in ((None, True), (dict(omitted=[], historical_0089=False), False),
+                                (dict(omitted=[], historical_0089=True), True)):
+            check({"upgrades": {"historical_0089": expected}}, scope)
+            for invalid in ({}, {"historical_0089": not expected}, {"historical_0089": int(expected)}):
+                with self.assertRaises(ValueError):
+                    check({"upgrades": invalid}, scope)
+        with self.assertRaises(ValueError):
+            check({"upgrades": {"historical_0089": True}}, dict(omitted=["upgrades"]))
+
     def test_only_reviewed_consumers_can_omit_pdf_or_upgrade_proofs(self):
         registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
         api = "apps/api/src/public-company-search.ts"

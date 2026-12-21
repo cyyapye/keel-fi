@@ -118,6 +118,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: keel
+          fetch-depth:
+            ${{ (env.GROUP == 'upgrades' && inputs.application != '') && '0' ||
+            '1' }}
           persist-credentials: false
       - name: Assert exact event revision
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -312,6 +315,8 @@ jobs:
     timeout-minutes: 32
     env:
       GROUP: upgrades
+      APPLICATION: ${{ inputs.application }}
+      ANCHOR: ${{ inputs.anchor }}
     outputs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps

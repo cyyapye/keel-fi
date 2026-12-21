@@ -202,6 +202,19 @@ it("rejects stale, changed, unowned and incomplete expected migration inputs bef
     expect(additionalHistory(initial, extended).tables[0]!.rows).toEqual([
       extra,
     ]);
+    // Early clones may add rows through 0091, but cannot silently cross
+    // the public inventory rebuild, even with identical synthetic values.
+    const early = { ...initial, frontier: "0089" as const };
+    expect(
+      additionalHistory(early, { ...extended, frontier: "0091" }).tables[0]!
+        .rows,
+    ).toEqual([extra]);
+    expect(() => additionalHistory(early, initial)).toThrow(
+      "Incompatible D1 history seed",
+    );
+    expect(() =>
+      additionalHistory(early, { ...initial, frontier: "0088" }),
+    ).toThrow("Incompatible D1 history seed");
     for (const incompatible of [
       { ...restored, history: 24 },
       { ...restored, frontier: "0091" as const },

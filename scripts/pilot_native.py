@@ -1114,6 +1114,38 @@ def verify_browser_inventory(inventory):
         raise ValueError("unfiltered browser discovery differs from the reviewed registry")
 
 
+# These two identities are the only optional cases inside an upgrade shard.
+# The short, real-D1 foreign key check remains in every upgrade inventory.
+COMPACT_FK = (
+    "scripts/populated-migration-d1-cost.test.ts :: populated OLD-schema D1 migration safety > "
+    "detects foreign-key scans during a populated parent rebuild on D1"
+)
+HISTORICAL_0089 = frozenset(
+    "scripts/populated-migration-d1-cost.test.ts :: populated OLD-schema D1 migration safety > "
+    f"measures the historical foreign-key amplification and indexed correction at {history} captures"
+    for history in (12, 24)
+)
+
+
+def current_upgrades(inventory):
+    required = HISTORICAL_0089 | {COMPACT_FK}
+    if (not required <= set(inventory["vitest"])
+            or any(e["id"] in required for e in inventory["exclusions"])):
+        raise ValueError("missing or excluded historical upgrade case")
+    return dict(inventory, vitest=[c for c in inventory["vitest"] if c not in HISTORICAL_0089])
+
+
+def historical_results(report):
+    cases = list(vitest_cases(report))
+    if [state for name, state in cases if name == COMPACT_FK] != ["passed"]:
+        raise ValueError("missing or invalid populated foreign key check")
+    results = [(name, state) for name, state in cases if name in HISTORICAL_0089]
+    if results and (len(results) != len(HISTORICAL_0089)
+                    or {name for name, state in results if state == "passed"} != HISTORICAL_0089):
+        raise ValueError("incomplete historical verification")
+    return bool(results)
+
+
 def run_vitest(runner, inventory, *, shard=None):
     original = inventory
     # This internal mode has no CLI flag and cannot emit a native report.
@@ -1129,12 +1161,22 @@ def run_vitest(runner, inventory, *, shard=None):
                      "exclusions": [e for e in original["exclusions"] if e["id"] not in skipped]}
     if shard:
         inventory = load_module("ci-shards").unit_shards(original, STRICT_VITEST_FILES)[shard]
+    scoped = runner == "local-current"
+    if scoped and (shard or os.environ.get("GITHUB_ACTIONS") == "true"):
+        raise ValueError("local upgrade feedback cannot replace hosted verification")
+    if shard == "upgrades" and os.environ.get("APPLICATION"):
+        scope, _ = load_module("ci-parallel").application_scope(os.environ)
+        scoped = not scope["historical_0089"]
+    if scoped:
+        inventory = current_upgrades(inventory)
+        print("Scoped D1 checks omit only the two historical 0089 comparisons.", flush=True)
     partitioned = runner in ("preflight", "vitest-main")
     strict = runner == "preflight"
     subset = vitest_partition(inventory, strict) if partitioned else inventory
     context = vitest_context() if partitioned or shard else None
     earlier = strict_vitest_report(inventory, context) if runner == "vitest-main" else None
-    output = ARTIFACTS / ("vitest-local-api.json" if excluded else
+    output = ARTIFACTS / ("vitest-local-current.json" if runner == "local-current" else
+                          "vitest-local-api.json" if excluded else
                           "vitest-preflight.json" if strict else "vitest-main.json"
                           if partitioned else "vitest.json")
     if strict:
@@ -1162,6 +1204,9 @@ def run_vitest(runner, inventory, *, shard=None):
             env.pop("NODE_DISABLE_COMPILE_CACHE")
             env["NODE_OPTIONS"] = "--v8-pool-size=1"
         env.pop("KEEL_TEST_POPULATED_MIGRATION_FIXTURES", None)
+        env.pop("KEEL_TEST_SCOPED_UPGRADES", None)
+        if scoped:
+            env["KEEL_TEST_SCOPED_UPGRADES"] = "current"
         if strict:
             command.extend(["--maxWorkers=1", *STRICT_VITEST_FILES])
             returncode = subprocess.run(command, cwd=ROOT, check=False, env=env).returncode

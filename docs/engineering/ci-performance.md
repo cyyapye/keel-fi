@@ -46,14 +46,16 @@ on a dedicated host. Stateful browsers keep one writer per profile. Screenshot
 checks wait for fonts, scrolling and target geometry to settle. Synthetic Chrome
 restarts discard the old debugger endpoint and attach to the new browser's
 socket. Populated migration proofs use up to two independent D1 instances at
-once. Each case starts with its own copy of an empty schema and loads its own
-OLD data. Complete the smaller history before testing growth on the larger one.
-The historical regression can run both sizes concurrently. The independent
-applied-schema baseline runs at 24 captures. Within one history, expected tables
-identical to those from frontier 0092 share immutable data and prepared insert
-text. The key covers the full serialized table. Reject unresolved references,
-recursive references and oversized reconstructed fixtures. Every case still
-measures its own D1 work. The empty Wrangler replay is independent.
+once. Independent 12-capture cases can start alongside the historical
+comparison. Each growth check waits for its smaller history. Private populated
+copies share setup through 0091 and start from a separate base at 0092. The
+independent applied-schema baseline runs at 24 captures. The SQLite reference
+reads every table at every frontier and reuses a digest only for identical
+column and row bytes. D1 projects each row in column order as a JSON array and
+freshly sorts and hashes all rows for every preservation check. Reject
+unresolved references, recursive references and oversized reconstructed
+fixtures. Every case still measures its own D1 work. The empty Wrangler replay
+is independent.
 
 The preview asset test bundles the real catalogue in the single-worker
 preflight, away from the Wrangler replay and workspace compilers. Its
@@ -91,11 +93,14 @@ Use `make verify-plan BASE=origin/main` before a local run. The
 [reviewed owners](../../scripts/ci-owners.json) define the boundaries. A change
 to `apps/api/src/public-company-search.ts` keeps the real steady-state D1 probes
 and browser flows while omitting the historical D1 fixtures and live PDF
-sandbox. Adding `packages/database/src/cash-accounts.ts` restores the historical
-tests. Adding `scripts/subscription-issuer.ts`, a dependency of the extractor,
-restores the full gate. So does changing
-`packages/domain/src/position-value.ts`, which the document runtime loads
-through the domain index. A policy change always exercises full CI.
+sandbox. Adding `packages/database/src/cash-accounts.ts` restores all registered
+upgrades and the compact D1 foreign key check. The separate `historical_0089`
+decision stays off for this reviewed combination. Changes to migration inputs,
+unrecognized paths and full verification restore both historical comparisons. An
+issuer-only edit to `scripts/subscription-issuer.ts` follows the API profile.
+Full verification applies to `packages/domain/src/position-value.ts`, which the
+document runtime loads through the domain index. A policy change always
+exercises full CI.
 
 Hosted selection requires an exact verified base. It can look back through four
 successful scoped main commits to a complete verification and deployment. After
