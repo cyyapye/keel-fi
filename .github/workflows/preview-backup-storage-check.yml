@@ -33,5 +33,5 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
-          KEEL_PREVIEW_BACKUP_BUCKET: ${{ vars.KEEL_PREVIEW_BACKUP_BUCKET }}
+          KEEL_PREVIEW_BACKUP_BUCKET: ${{ secrets.KEEL_PREVIEW_BACKUP_BUCKET }}
         run: pnpm tsx scripts/preview-deployment-storage.ts preflight

@@ -59,7 +59,7 @@ Provision the destination in the same approved Cloudflare account:
    (14 days), and `releases/` at 7,776,000 seconds (90 days). Configure matching
    age-based bucket locks with those same prefixes and durations. These policies
    apply only to the new destination. Lifecycle deletion can lag its target.
-3. Set protected `preview` environment variable `KEEL_PREVIEW_BACKUP_BUCKET` to
+3. Set protected `preview` environment secret `KEEL_PREVIEW_BACKUP_BUCKET` to
    that bucket. Its existing `CLOUDFLARE_API_TOKEN` must support R2
    configuration reads and restricted temporary-credential issuance. Keep the
    API token and `KEEL_PREVIEW_BACKUP_PASSPHRASE` outside Git and maintain the
