@@ -50,6 +50,26 @@ storage budgets alone do not reserve D1 account capacity.
 
 ## Complete repository checks
 
+GitHub Actions owns one public-main audit at 01:37 UTC each day. Its target is a
+full check by the next daily cycle after a scoped delivery. A private repository
+does not start scheduled jobs. Manual main audits share its concurrency group.
+One admission job has two minutes and at most five read-only run and job
+requests, each limited to eight seconds, without retries. An unchanged verified
+tip needs only that job. Failure of admission cannot authorize reuse or
+deployment. A useful day or a failing day after admission adds at most one
+complete run under the limits below, including one final receipt job capped at
+65 minutes. No additional attempts, application calls, D1 operations against
+deployed databases, private browser sessions, backups or secrets are scheduled.
+This adds zero to deployed Worker and D1 allowances. Cache and artifact
+admission stay within the [shared storage budget](github-storage-budget.md).
+Check the first changed-main schedule and the following unchanged tip in the
+Actions job records after merge.
+
+Each hosted selection also checks the latest 30 main audit records once and can
+inspect at most two exact attempts per matching deployed base, within the
+existing 24-second overall lookup deadline. Missing evidence requires broader
+verification. No background polling is involved.
+
 GitHub Actions owns verification. On a PR, merge group or main verification, the
 existing native workflow can schedule eighteen disposable Ubuntu jobs
 concurrently. Reviewed distributed changes can omit either or both PDF jobs. The

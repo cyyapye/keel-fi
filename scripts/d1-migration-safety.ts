@@ -352,20 +352,24 @@ const same = (left: unknown, right: unknown) =>
   JSON.stringify(left) === JSON.stringify(right);
 const baselineTableNamesDigest =
   "f469dff426220812732c4031f52c71ace9616d2a5cb0e3b3a3026ad794b46f01";
-const safetySources = [
+export const MIGRATION_SAFETY_SOURCES = Object.freeze([
   "package.json",
   "pnpm-lock.yaml",
   "vitest.config.ts",
+  "scripts/ci-owners.json",
+  "scripts/ci-owners.test.ts",
   "scripts/d1-migration-safety.ts",
   "scripts/d1-migration-safety.test.ts",
   "scripts/populated-migration-d1-cost.test.ts",
+  "scripts/prepare-d1-cost-seed.ts",
+  "scripts/public-source-reviews-d1-cost.test.ts",
   "scripts/test-support",
   "packages/database/src",
   "packages/domain/src",
   "packages/connectors/src",
   "packages/database/seed/synthetic.sql",
   ".tugling/d1-migrations.json",
-];
+]);
 
 function filesUnder(path: string): string[] {
   const stat = lstatSync(path);
@@ -556,12 +560,35 @@ export function readMigrationSafetyRegistry(root = process.cwd()) {
 export function migrationSourceDigest(root = process.cwd()) {
   readMigrationSafetyRegistry(root);
   const sources = [
-    ...safetySources.flatMap((path) => filesUnder(resolve(root, path))),
+    ...MIGRATION_SAFETY_SOURCES.flatMap((path) =>
+      filesUnder(resolve(root, path)),
+    ),
     ...filesUnder(resolve(root, "packages/database/migrations")),
   ].sort();
+  // Bind the reviewed exclusions and the dependency audit itself. Nothing
+  // new is exempt by convention, even another test in the same directory.
+  const { upgradeIndependent } = z
+    .object({
+      upgradeIndependent: z.array(
+        z
+          .string()
+          .regex(
+            /^(?:packages\/(?:database|domain)\/src|scripts\/test-support)\/[a-z0-9-]+(?:\.test)?\.ts$/u,
+          ),
+      ),
+    })
+    .parse(
+      JSON.parse(readFileSync(resolve(root, "scripts/ci-owners.json"), "utf8")),
+    );
+  const independent = new Set(
+    upgradeIndependent.map((path) => resolve(root, path)),
+  );
+  const pinned = sources.filter((path) => !independent.has(path));
+  if (sources.length - pinned.length !== upgradeIndependent.length)
+    throw new Error("Missing or repeated migration exclusion");
   return digest(
     JSON.stringify(
-      sources.map((path) => [
+      pinned.map((path) => [
         relative(root, path).replaceAll("\\", "/"),
         digest(readFileSync(path)),
       ]),

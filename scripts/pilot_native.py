@@ -1155,6 +1155,25 @@ def historical_results(report):
     return bool(results)
 
 
+COMPILER_HARNESS = "scripts/lint-typecheck.test.ts"
+
+
+def compiler_cases(inventory):
+    cases = {c for c in inventory["vitest"] if c.startswith(COMPILER_HARNESS + " :: ")}
+    if not cases or any(e["id"] in cases for e in inventory["exclusions"]):
+        raise ValueError("missing or excluded compiler fixture")
+    return cases
+
+
+def compiler_results(report):
+    expected = compiler_cases(json.loads(INVENTORY.read_bytes()))
+    observed = [(name, state) for name, state in vitest_cases(report)
+                if name.startswith(COMPILER_HARNESS + " :: ")]
+    if observed and sorted(observed) != sorted((name, "passed") for name in expected):
+        raise ValueError("incomplete compiler fixture verification")
+    return bool(observed)
+
+
 def run_vitest(runner, inventory, *, shard=None):
     original = inventory
     # This internal mode has no CLI flag and cannot emit a native report.
@@ -1170,9 +1189,17 @@ def run_vitest(runner, inventory, *, shard=None):
                      "exclusions": [e for e in original["exclusions"] if e["id"] not in skipped]}
     if shard:
         inventory = load_module("ci-shards").unit_shards(original, STRICT_VITEST_FILES)[shard]
+    local_scope = runner in ("local-current", "local-api", "local-application")
+    if local_scope and (shard or os.environ.get("GITHUB_ACTIONS") == "true"):
+        raise ValueError("local feedback cannot replace hosted verification")
+    # Only the temporary compiler failure workspaces are independent. Both
+    # source-quality jobs still exercise the actual workspace on every change.
+    if local_scope or (shard == "scale" and os.environ.get("APPLICATION")):
+        fixtures = compiler_cases(inventory)
+        inventory = dict(inventory, vitest=[c for c in inventory["vitest"] if c not in fixtures])
+        if local_scope:
+            excluded.add(COMPILER_HARNESS)
     scoped = runner == "local-current"
-    if scoped and (shard or os.environ.get("GITHUB_ACTIONS") == "true"):
-        raise ValueError("local upgrade feedback cannot replace hosted verification")
     if shard == "upgrades" and os.environ.get("APPLICATION"):
         scope, _ = load_module("ci-parallel").application_scope(os.environ)
         scoped = not scope["historical_0089"]
@@ -1185,6 +1212,7 @@ def run_vitest(runner, inventory, *, shard=None):
     context = vitest_context() if partitioned or shard else None
     earlier = strict_vitest_report(inventory, context) if runner == "vitest-main" else None
     output = ARTIFACTS / ("vitest-local-current.json" if runner == "local-current" else
+                          "vitest-local-application.json" if runner == "local-application" else
                           "vitest-local-api.json" if excluded else
                           "vitest-preflight.json" if strict else "vitest-main.json"
                           if partitioned else "vitest.json")
@@ -1222,7 +1250,7 @@ def run_vitest(runner, inventory, *, shard=None):
         else:
             if excluded:
                 command.extend(f"--exclude={file}" for file in sorted(excluded))
-            elif shard in (None, "upgrades"):
+            if runner != "local-api" and shard in (None, "upgrades"):
                 env["KEEL_TEST_POPULATED_MIGRATION_FIXTURES"] = migration_fixtures
             if shard:
                 # Keep a fresh Vitest isolate per file. Use threads only on the

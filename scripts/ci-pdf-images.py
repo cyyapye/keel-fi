@@ -81,8 +81,10 @@ def producer(run, ref, day):
             or run["run_started_at"][:10] != day):
         return False
     if ref == MAIN:
-        return (run["event"] == "push" and run["head_branch"] == "main"
-                and run["path"] == ".github/workflows/post-merge.yml")
+        return run.get("head_branch") == "main" and (run["event"], run["path"]) in {
+            ("push", ".github/workflows/post-merge.yml"),
+            ("schedule", ".github/workflows/full-verification.yml"),
+        }
     return (run["event"] == "pull_request" and run["path"] == ".github/workflows/ci.yml"
             and any(f"refs/pull/{pr['number']}/merge" == ref for pr in run["pull_requests"]))
 
@@ -184,7 +186,7 @@ def main(mode):
             or env["ImageOS"] != "ubuntu24" or env["RUNNER_ARCH"] != "X64"
             or env["GROUP"] not in ("pdf", "deadlines")):
         return
-    if ref != MAIN or env["GITHUB_EVENT_NAME"] != "push":
+    if ref != MAIN or env["GITHUB_EVENT_NAME"] not in ("push", "schedule"):
         if (env["GITHUB_EVENT_NAME"] != "pull_request" or not re.fullmatch(r"refs/pull/[1-9]\d*/merge", ref)
                 or json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]["head"]["repo"]["full_name"] != REPO):
             return

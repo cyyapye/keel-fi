@@ -177,22 +177,31 @@ reading or writing a developer's host registry.
 
 ## Verification and updates
 
-`make pdf-sandbox-verify` is mandatory in `make verify` and the PR Quality job.
-It invokes real Poppler on a synthetic PDF and a separate adversarial probe
-image with the exact same launcher policy. It checks denied host reads/writes,
-network and credential access, process exhaustion, memory exhaustion, output
-overflow, timeout termination, and absence of retained containers. Unit tests
-separately cover tampered policy, malformed output, split/invalid handshakes,
-timeouts during creation, and cleanup failure. Native Python tests race actual
-owner processes, kill callers and supervisors, hold cleanup at a barrier, fill
-the admission slots, and reject unsafe locks. The real-runtime gate kills a
-caller with SIGKILL while four real readers contend, asserts one-container
-capacity, and preserves independent PID-1 watchdog proof. Probe execution
-acknowledgments replace guessed startup sleeps. The exact synthetic legal-name
-and page assertions formerly in Vitest now run here, outside its 5-second unit
-pool; they remain mandatory in local and CI release verification. Never skip
-these tests or replace the reader with a mock to make CI green. Browser capture
-tests also use the real isolated reader on synthetic provider pages.
+`make pdf-sandbox-verify` is mandatory in `make verify`. Full hosted
+verification divides the same proofs between the document and watchdog jobs. The
+[reviewed change rules](../../.github/workflows/README.md#expensive-checks)
+select the relevant jobs for scoped changes. When only the watchdog is selected,
+`make verify-changed` checks the owner-only probe binding, daemon policy and
+immutable probe image before running the real deadlines. It can run without the
+local reader and scanner. Registration, setup and document verification still
+check all three images.
+
+The complete local proof invokes real Poppler on a synthetic PDF and a separate
+adversarial probe image with the exact same launcher policy. It checks denied
+host reads/writes, network and credential access, process exhaustion, memory
+exhaustion, output overflow, timeout termination, and absence of retained
+containers. Unit tests separately cover tampered policy, malformed output,
+split/invalid handshakes, timeouts during creation, and cleanup failure. Native
+Python tests race actual owner processes, kill callers and supervisors, hold
+cleanup at a barrier, fill the admission slots, and reject unsafe locks. The
+real-runtime gate kills a caller with SIGKILL while four real readers contend,
+asserts one-container capacity, and preserves independent PID-1 watchdog proof.
+Probe execution acknowledgments replace guessed startup sleeps. The exact
+synthetic legal-name and page assertions formerly in Vitest now run here,
+outside its 5-second unit pool. They remain mandatory in local and CI release
+verification. Never skip these tests or replace the reader with a mock to make
+CI green. Browser capture tests also use the real isolated reader on synthetic
+provider pages.
 
 On disposable GitHub hosts the clean 512-stream Chromium capture is the staged
 scanner preflight. The directory becomes available to document isolation only

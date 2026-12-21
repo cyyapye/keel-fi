@@ -269,7 +269,12 @@ def verify_window(groups, master, *, omitted=frozenset(), scoped=False):
                 "wrong flow membership or command deadline exceeded")
     # Include skew between VMs in the original browser wall-clock budget.
     windows = []
+    require(not omitted.intersection(BROWSER_GROUPS) or
+            (scoped and omitted.intersection(BROWSER_GROUPS) == SHARDS["MOCK_HOSTS"]),
+            "invalid browser omissions")
     for group in BROWSER_GROUPS:
+        if group in omitted:
+            continue
         evidence = groups[group]
         row = next(r for r in evidence["results"] if r["id"] == BROWSER)
         origin = datetime.fromisoformat(evidence["started_at"])
@@ -312,11 +317,14 @@ def run(group, helper, source, validate):
     evidence = json.loads(report.read_bytes())["flow_verification"]["evidence"]
     check_group(validate, source, group, evidence)
     receipt = {"evidence": evidence}
-    if group == "upgrades":
+    if group in ("upgrades", "scale"):
         # Derive the flag from the actual validated cases, never from job inputs.
         native = runpy.run_path(str(ROOT / "scripts/pilot_native.py"))
         raw = native["read_vitest_artifact"](native["ARTIFACTS"] / "vitest.json")
-        receipt["historical_0089"] = native["historical_results"](json.loads(raw))
+        if group == "upgrades":
+            receipt["historical_0089"] = native["historical_results"](json.loads(raw))
+        else:
+            receipt["compiler_fixtures"] = native["compiler_results"](json.loads(raw))
     if "migration-and-seed" in GROUPS[group]:
         receipt["database"] = (local / "pilot/browser-db.sha256").read_text()
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -389,6 +397,8 @@ def main():
         require(receipt.startswith(PREFIX), "wrong receipt kind")
         receipts = TRANSPORT["decode_receipt"](receipt[len(PREFIX):])
     verify_upgrade_coverage(receipts, scope)
+    require(receipts["scale"].get("compiler_fixtures") is (scope is None),
+            "missing or mismatched compiler fixture coverage")
     groups = {name: data["evidence"] for name, data in receipts.items()}
     reference = runpy.run_path(str(ROOT / "scripts/ci-impact.py"))["seed_reference"]()
     verify_databases(receipts, scoped=bool(scope), reference=reference)

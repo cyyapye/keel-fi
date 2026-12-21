@@ -112,6 +112,14 @@ silently expanding storage. A sustained failure day of 10 failed runs/day would
 retain 840 MiB of diagnostics alone over seven days and is unsupported.
 Additional workflows, caches or run rates require a reviewed aggregate budget.
 
+The public main audit shares that envelope. A skipped audit uploads nothing. A
+daily success adds up to one day of diagnostics and seven receipts. Reserving
+for twelve diagnostic ZIPs and a receipt ZIP per run gives at most 4 MiB
+retained. Seven daily failures reserve up to 12 MiB each plus ZIP overhead and
+any receipt, under 92 MiB combined. Even the larger increment leaves over 80 MiB
+below the 300 MiB stop in the planning example. Count manual audits in the same
+totals. Do not raise the cap when an audit is refused.
+
 ## Preview backup storage outside GitHub
 
 Preview deployment uses a separate private R2 bucket with a **300 MiB** retained
@@ -168,10 +176,11 @@ entries or requests paid space.
 The exact key binds the Ubuntu architecture, UTC day, committed build context
 and tooling, producer run and attempt, three immutable image IDs and SHA-256 of
 the archive. The successful document job must have recorded the key digest in
-its save step before either host can select it. Only a successful main push or
-the same repository's own successful PR attempt can supply images to that PR.
-Main accepts only main. Forks, merge groups and dispatches build cold. An exact
-hit must pass checksum and rootless image inspection before use. Try the first
-candidate on each eligible ref before considering a second on either ref. All
-lookups together get at most four producer and job requests per host, in
-addition to the inventory request. Both hosts run fresh live proofs.
+its save step before either host can select it. A successful main push or
+scheduled full main verification can supply images to main and PRs. A successful
+same-repository PR can supply its own images. Main accepts only main. Forks,
+merge groups and dispatches build cold. An exact hit must pass checksum and
+rootless image inspection before use. Try the first candidate on each eligible
+ref before considering a second on either ref. All lookups together get at most
+four producer and job requests per host, in addition to the inventory request.
+Both hosts run fresh live proofs.

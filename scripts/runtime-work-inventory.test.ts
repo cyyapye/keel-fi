@@ -120,6 +120,7 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
   for (const file of [
     "apps/api/wrangler.jsonc",
     "apps/web/wrangler.jsonc",
+    ".github/workflows/full-verification.yml",
     ".github/workflows/tugling.yml",
   ]) {
     entries.push(

@@ -72,8 +72,21 @@ every step it checks the exact SHA, run, attempt, successful verification step,
 expected delivery outcome and first-parent diff. Only the three no-deployment
 profiles below may have skipped deployment. A missing, pending or failed run, an
 API error, an older anchor or a changed policy forces full verification. Each
-lookup uses two read-only requests with eight-second timeouts. The selector
-rejects results after a 24-second lookup budget.
+main push lookup uses two read-only requests. The selector also checks recent
+main audits. All calls have eight-second timeouts within the existing 24-second
+overall budget.
+
+[Full verification](full-verification.yml) is read-only. Its scheduled check
+runs daily on public main at 01:37 UTC. A manual main dispatch requests a fresh
+full run. Both require the successful main push and its secret scan. The
+schedule skips a tip with an exact complete push or audit and successful
+canonical CLI replay. The lookup considers at most 30 records. A skipped
+workflow or matching tree under another SHA cannot supply an anchor. A
+successful full audit can anchor an already deployed scoped main SHA, only after
+checking its original receipt and delivery. A failed latest audit forces full
+checks. This workflow has no deployment permissions. PR results never authorize
+deployment. See
+[limits](../../docs/engineering/recurring-work-budgets.md#complete-repository-checks).
 
 | Change                                                                             | Required work                                                                                                                                                                                                                  | Preview on main |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
@@ -82,8 +95,8 @@ rejects results after a 24-second lookup budget.
 | Existing browser specs or their existing image references only                     | Public-data scan, formatting, lane and coverage tests, typed lint and typecheck for changed specs, required web build and D1 setup, canonical browser cases for isolated mocks or complete affected stateful lanes             | Unchanged       |
 | Existing standalone catalogue views and styles only                                | Public-data scan, formatting, full lint and typechecks, guide and usage tests, web build, gallery specs on desktop and mobile                                                                                                  | Deploy          |
 | Reviewed isolated UI components                                                    | Full lint and typechecks, web and UI units, usage and catalogue contracts, web build and affected browser lanes on both platforms                                                                                              | Deploy          |
-| Reviewed API modules, optionally with web and test changes                         | Fourteen hosted jobs. Keep source, unit, Python, build, fast D1 replay, real steady-state cost and all browser checks. Omit both PDF jobs, the canonical CLI replay and populated upgrades.                                    | Deploy          |
-| Reviewed database or domain modules, including mixed API or web changes            | Fifteen hosted jobs. Also run populated upgrades and public-source history checks.                                                                                                                                             | Deploy          |
+| Reviewed backend modules only, with optional matching registered tests             | Eleven hosts for audited API or migration-independent database changes. Twelve with upgrades. Keep all four stateful browser hosts and both source checks.                                                                     | Deploy          |
+| Reviewed domain modules or mixed application edits                                 | Fourteen or fifteen hosts including all seven browser groups and any required upgrades.                                                                                                                                        | Deploy          |
 | Other web application, UI library and catalogue edits within the reviewed boundary | Public-data scan, formatting, full lint and typechecks, web and shared UI tests, reviewed cross-project consumers including real D1 costs, workspace builds, migration replay and synthetic seed, every canonical browser case | Deploy          |
 | All other changes                                                                  | Complete native suite                                                                                                                                                                                                          | Deploy          |
 
@@ -98,10 +111,10 @@ skipped host.
 
 | Existing files changed                                                                                                                                  | Document isolation | Timeout and watchdog |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | -------------------- |
-| Reader, scanner, signature configuration, document capture, extraction across the reader boundary or listed document fixtures                           | Run                | Skip                 |
+| Reader, scanner, signature configuration, document capture, extraction across the reader boundary, document caller or listed document fixtures          | Run                | Skip                 |
 | Standalone watchdog exit and removal observer                                                                                                           | Skip               | Run                  |
 | Pure issuer rules after text extraction, listed tests or CI timing reports                                                                              | Skip               | Skip                 |
-| Changes requiring both groups, shared sandbox code, caller helper, owner, probe, Dockerfile, toolchain, lockfile, verification policy or unknown inputs | Run                | Run                  |
+| Changes requiring both groups, shared sandbox code, orphan client, owner, probe, Dockerfile, toolchain, lockfile, verification policy or unknown inputs | Run                | Run                  |
 
 The document job includes Compose, real Chromium capture, scanner and reader
 checks, kernel isolation and caller-death cleanup. Timeout and watchdog tests
@@ -123,12 +136,21 @@ publication requirements are unchanged.
   database or test receipt crosses runs. A stale input pin makes distributed CI
   select full verification and single-host checks use the CLI. A computed
   database mismatch fails the run.
-- **Populated D1 upgrades** run for SQL, database, domain, connector and
-  test-support edits on distributed routes. This includes the watchdog observer
-  and document fixtures under `scripts/test-support`. Reviewed PDF readers,
-  scanners, capture code, issuer rules and timing reports can omit the upgrade
-  host when its inputs and imports are unchanged. Mixing one with a database
-  change restores the host. Unknown files and policy edits require full CI.
+- **Populated D1 upgrades** run on every full check, including migrations,
+  shared fixtures, policy and unowned inputs. Reviewed changes outside the
+  worker import graph, including the standalone watchdog observer, can omit the
+  host. Exact registered database and domain companion tests qualify only when
+  listed. Any migration-sensitive file restores the host.
+- **Compiler fixtures** exercise invalid temporary workspaces. Distributed
+  application profiles omit them, while both real compiler and lint jobs remain
+  required. A compiler harness edit runs the affected tests or the full suite.
+  Full receipts require the complete fixture results.
+- **Web unit checks** run strict CPU tests serially, then isolated workers with
+  a synthetic seed for cost suites. Only modified existing views and styles
+  inside the reviewed web and UI roots may omit the ten independent D1 test
+  files. Existing registered browser specs and their image references may
+  accompany these edits. All browser cases still run. New files, client logic,
+  inventory changes and other mixed inputs retain the probes.
 - **Historical 0089** runs at both sizes on every full run, including manual
   verification and changes to migrations, toolchains and verification policy.
   When an upgrade job runs on a scoped application, document or watchdog change,
@@ -141,9 +163,12 @@ publication requirements are unchanged.
 - **Browser coverage** follows the
   [component and server owners](../../scripts/ci-owners.json) and the
   [browser lanes](../../scripts/browser-test-files.json). The isolated component
-  path covers Obligations, Company Names and Portfolio Watch. A changed importer
-  or shared surface broadens coverage. Preserve the full affected stateful lane,
-  including prior writes, and both browser projects.
+  path covers Obligations, Company Names, Portfolio Watch and Closing Price
+  Comparison. API and database modules can omit the catalogue and both
+  API-blocked mock groups only with a matching non-server fingerprint and
+  audited import graph. The stateful browser deadline still applies. A changed
+  importer or shared surface broadens coverage. Preserve the full affected
+  stateful lane, including prior writes, and both browser projects.
 
 The [dependency audit](../../scripts/ci-owners.test.ts) bundles the real PDF
 entry points and populated upgrade workers to check transitive imports.
@@ -177,6 +202,9 @@ copies, server/browser startup, tests, reporting and teardown. The optional
 isolated browser timing step has the same five-minute cap and rejects a late
 successful completion.
 
+The pinned Node and pnpm checks overlap the store restore. The locked Playwright
+installer can begin after these checks. Every browser consumer joins its own
+download, dependency check and signed package transaction before using Chromium.
 The full path starts eighteen standard Ubuntu VMs after secret scanning. Only an
 unchanged selector and its reviewed dependencies can run during the scan. Its
 result cannot release any work until the scan passes. Each downloads the Linux
@@ -473,7 +501,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v31` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v32` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

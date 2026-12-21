@@ -519,11 +519,22 @@ def stage_browser(*, shell_only):
     print(json.dumps({"stageBrowser": round(time.monotonic()-start, 3)}), flush=True)
 
 
+def join_staged_browser(root):
+    try:
+        result = subprocess.check_output(["cat", str(root / "browser")], timeout=120)
+    finally:
+        print((root / "browser.log").read_text(), end="", flush=True)
+    if result != b"ok\n":
+        raise ValueError("Early browser installation failed")
+
+
 def install_browser_workspace(*, shell_only):
     # The independently pinned installer never reads node_modules. Both jobs
     # must finish before the workspace CLI can recheck its own browser.
     with ThreadPoolExecutor(max_workers=1) as pool:
-        browser = pool.submit(stage_browser, shell_only=shell_only)
+        tools = os.environ.get("KEEL_TOOLS")
+        browser = (pool.submit(join_staged_browser, Path(tools)) if tools else
+                   pool.submit(stage_browser, shell_only=shell_only))
         run("make", "bootstrap-workspace-ci")
         browser.result()
 
@@ -557,16 +568,23 @@ def browser_build(group):
 SCOPED_BROWSERS = ("web", "catalogue", "browser-tests", "feature")
 
 
-def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None):
+def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None, prefetch=False):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
     require_hosted_vm(os.environ, platform.system(), platform.machine(), release, uid)
-    environment_file = Path(os.environ["GITHUB_ENV"]).resolve(strict=True)
-    if not environment_file.is_relative_to(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)):
-        raise ValueError("Unexpected GitHub environment output path")
     if run("stat", "-fc", "%T", "/sys/fs/cgroup", capture=True) != "cgroup2fs":
         raise ValueError("Native setup requires cgroup v2")
     user = run("id", "-un", capture=True)
+    if prefetch:
+        group = os.environ.get("GROUP")
+        hosts = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
+        if (group not in (*hosts, "units", "pdf") or tests_only or start_index or parallel or build_browser):
+            raise ValueError("Unexpected browser staging host")
+        stage_browser(shell_only=group != "development")
+        return
+    environment_file = Path(os.environ["GITHUB_ENV"]).resolve(strict=True)
+    if not environment_file.is_relative_to(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)):
+        raise ValueError("Unexpected GitHub environment output path")
     if build_browser is not None:
         groups = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
         if (build_browser not in groups or build_browser != os.environ.get("GROUP")
@@ -644,6 +662,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--build-browser")
+    parser.add_argument("--stage-browser", dest="prefetch", action="store_true")
     parser.add_argument("--tests-only", action="store_true")
     parser.add_argument("--start-index", action="store_true")
     parser.add_argument("--parallel", action="store_true")

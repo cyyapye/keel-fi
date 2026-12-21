@@ -7,6 +7,7 @@
     "scripts/provider-document-runtime-verify.ts",
     "scripts/provider-legal-document-capture.ts",
     "scripts/test-support/legal-documents.ts",
+    "scripts/test-support/pdf-sandbox-caller.ts",
     "scripts/test-support/provider-documents-runtime-smoke.ts",
     "scripts/test-support/scanner-documents.ts"
   ],
@@ -76,36 +77,54 @@
     "public-source-state",
     "watch-website"
   ],
-  "historicalIndependent": [
+  "upgradeIndependent": [
+    "packages/database/src/automatic-investment-review.test.ts",
     "packages/database/src/automatic-investment-review.ts",
+    "packages/database/src/cash-account-identity.test.ts",
     "packages/database/src/cash-account-identity.ts",
+    "packages/database/src/cash-accounts.test.ts",
     "packages/database/src/cash-accounts.ts",
     "packages/database/src/cash-balance-history.ts",
+    "packages/database/src/cash-flow.test.ts",
     "packages/database/src/cash-flow.ts",
     "packages/database/src/group-rows.ts",
     "packages/database/src/holdings-page.ts",
+    "packages/database/src/investment-connections.test.ts",
     "packages/database/src/investment-connections.ts",
     "packages/database/src/investment-history.ts",
+    "packages/database/src/investment-review.test.ts",
     "packages/database/src/investment-review.ts",
+    "packages/database/src/liabilities.test.ts",
     "packages/database/src/liabilities.ts",
+    "packages/database/src/market-close.test.ts",
     "packages/database/src/market-close.ts",
     "packages/database/src/personal-daily-closes.ts",
+    "packages/database/src/plan-actual-monitoring.test.ts",
     "packages/database/src/plan-actual-monitoring.ts",
+    "packages/database/src/plan-inputs.test.ts",
     "packages/database/src/plan-inputs.ts",
     "packages/database/src/portfolio-baseline.ts",
     "packages/database/src/portfolio-watch-activity.ts",
     "packages/database/src/portfolio-watch-inbox.ts",
+    "packages/database/src/portfolio-watch.test.ts",
     "packages/database/src/portfolio-watch.ts",
     "packages/database/src/position-economics.ts",
+    "packages/database/src/position-links.test.ts",
     "packages/database/src/position-links.ts",
     "packages/database/src/position-value-adjustments.ts",
     "packages/database/src/public-company-links.ts",
     "packages/database/src/watch-website.ts",
+    "packages/domain/src/cash-balance-history.test.ts",
     "packages/domain/src/cash-balance-history.ts",
+    "packages/domain/src/investment-holdings-view.test.ts",
     "packages/domain/src/investment-holdings-view.ts",
+    "packages/domain/src/plan-actual-monitoring.test.ts",
     "packages/domain/src/plan-actual-monitoring.ts",
+    "packages/domain/src/portfolio-dashboard.test.ts",
     "packages/domain/src/portfolio-dashboard.ts",
+    "packages/domain/src/purchase-notice.test.ts",
     "packages/domain/src/purchase-notice.ts",
+    "scripts/test-support/pdf-sandbox-caller.ts",
     "scripts/test-support/provider-documents-runtime-smoke.ts",
     "scripts/test-support/scanner-documents.ts",
     "scripts/test-support/watchdog-removal.ts"
@@ -141,6 +160,15 @@
         "ui-catalogue-pricing.visual",
         "investment-holdings.visual",
         "holdings-import.visual"
+      ]
+    },
+    {
+      "components": ["ClosingPriceComparison"],
+      "specs": [
+        "investment-holdings.visual",
+        "portfolio-watch.visual",
+        "ui-catalogue.visual",
+        "ui-catalogue-pricing.visual"
       ]
     }
   ]

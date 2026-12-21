@@ -9,6 +9,7 @@ import { gzipSync } from "node:zlib";
 import { z } from "zod";
 import { extractLegalNameFromPdf } from "./legal-document-extraction";
 import { acquireSandboxOwner } from "./pdf-sandbox-owner";
+import { checkPdfProbe } from "./pdf-sandbox-setup";
 import {
   dockerCommand,
   assertSandboxContainer,
@@ -127,12 +128,15 @@ async function main() {
   }
   const config = deadlines
     ? await prepareImages("deadlines")
-    : await loadSandboxConfig();
-  const probe = deadlines
-    ? config
-    : PdfSandboxConfigSchema.parse(
-        JSON.parse(await readFile(`${sandboxConfigPath()}.probe`, "utf8")),
-      );
+    : localWatchdog
+      ? await checkPdfProbe()
+      : await loadSandboxConfig();
+  const probe =
+    deadlines || localWatchdog
+      ? config
+      : PdfSandboxConfigSchema.parse(
+          JSON.parse(await readFile(`${sandboxConfigPath()}.probe`, "utf8")),
+        );
   assert.equal(probe.socket, config.socket);
   const temporary = await mkdtemp(join(tmpdir(), "keel-pdf-proof-"));
   const canary = join(temporary, "synthetic-credential");

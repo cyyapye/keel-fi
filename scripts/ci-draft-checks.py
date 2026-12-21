@@ -38,21 +38,43 @@ def checked_plan(stream, selector):
 def run_selected_tests(files, root, native, *, environment=None):
     registry = json.loads((root / ".tugling/pilot-cases.json").read_bytes())
     identities = [case for case in registry["vitest"] if case.partition(" :: ")[0] in files]
-    if not files or {case.partition(" :: ")[0] for case in identities} != set(files):
+    if not files or len(set(files)) != len(files) or {case.partition(" :: ")[0] for case in identities} != set(files):
         raise ValueError("selected test file has no registered native cases")
-    inventory = {"vitest": identities, "exclusions": [
-        entry for entry in registry["exclusions"] if entry["runner"] == "vitest" and entry["id"] in identities
-    ]}
-    with tempfile.TemporaryDirectory(prefix="keel-draft-checks-") as temp:
-        report = Path(temp) / "draft-cases.json"
-        native["prepare_report"](report)
-        subprocess.run([
-            "node", "node_modules/vitest/vitest.mjs", "run", "--config=vitest.config.ts", "--maxWorkers=1",
-            "--allowOnly=false", "--passWithNoTests=false", "--reporter=default", "--reporter=json",
-            "--reporter=./scripts/pilot-vitest-reporter.ts", f"--outputFile={report}", *files,
-        ], check=True, cwd=root, env=environment)
-        phase = json.loads(native["read_vitest_artifact"](report))
-        native["validate_vitest_phase_report"](phase, inventory)
+    strict = set(native["STRICT_VITEST_FILES"])
+    for serial in (True, False):
+        phase = [path for path in files if (path in strict) == serial]
+        if not phase:
+            continue
+        cases = [case for case in identities if case.partition(" :: ")[0] in phase]
+        inventory = {"vitest": cases, "exclusions": [
+            entry for entry in registry["exclusions"] if entry["runner"] == "vitest" and entry["id"] in cases
+        ]}
+        # A fresh phase owns its fixture and report. Never accept an ambient
+        # seed or hand partially prepared data to an isolated test process.
+        with tempfile.TemporaryDirectory(prefix="keel-draft-checks-") as temp:
+            env = dict(os.environ if environment is None else environment)
+            for key in ("KEEL_TEST_D1_SEED", "KEEL_TEST_SQLITE_SNAPSHOT_ROOT",
+                        "KEEL_TEST_POPULATED_MIGRATION_FIXTURES", "KEEL_TEST_SCOPED_UPGRADES"):
+                env.pop(key, None)
+            env["KEEL_PDF_SANDBOX_CONFIG"] = str(Path(temp) / "pdf-runtime-unavailable.json")
+            if len(phase) > 1:
+                env["KEEL_TEST_SQLITE_SNAPSHOT_ROOT"] = temp
+            if any(path.endswith("-cost.test.ts") or path in (
+                    "scripts/keel-session-check.test.ts", "scripts/portfolio-watch-activity.test.ts")
+                   for path in phase):
+                subprocess.run(["node", "--import", "tsx", "scripts/prepare-d1-cost-seed.ts", temp],
+                               check=True, cwd=root, env=env)
+                env["KEEL_TEST_D1_SEED"] = temp
+            report = Path(temp) / "draft-cases.json"
+            native["prepare_report"](report)
+            subprocess.run([
+                "node", "node_modules/vitest/vitest.mjs", "run", "--config=vitest.config.ts",
+                "--maxWorkers=1" if serial else "--maxWorkers=3", "--isolate",
+                "--allowOnly=false", "--passWithNoTests=false", "--reporter=default", "--reporter=json",
+                "--reporter=./scripts/pilot-vitest-reporter.ts", f"--outputFile={report}", *phase,
+            ], check=True, cwd=root, env=env)
+            result = json.loads(native["read_vitest_artifact"](report))
+            native["validate_vitest_phase_report"](result, inventory)
     return identities
 
 
@@ -141,20 +163,27 @@ def main():
         distributed = impact["DISTRIBUTED"]
         current_only = profile in distributed and "upgrades" not in distributed[profile] and not (
             impact["needs_historical_upgrade"](profile, plan["changed_files"]))
+        browser_specs = None
+        if profile in ("api-only", "backend-only"):
+            registry = impact["registered"](plan["merge_base"])
+            browser_specs = impact["backend_browser_specs"](profile, registry)
         if args.explain:
             browsers = "all" if profile in ("full", "web", *distributed) else "none"
             stateful = browsers == "all"
             omitted = distributed.get(profile, set() if profile == "full" else {"pdf", "deadlines", "upgrades"})
             if profile in ("browser-tests", "catalogue", "feature"):
                 registry = impact["registered"](plan["merge_base"])
-                selection = impact["browser_selection"](impact["scope_specs"](
-                    dict(profile=profile, changes=plan["changed_files"])), registry)
+                browser_specs = impact["scope_specs"](dict(profile=profile, changes=plan["changed_files"]))
+            if browser_specs is not None:
+                selection = impact["browser_selection"](browser_specs, registry)
                 browsers = dict(lanes=list(selection), cases=len(impact["selected_cases"](selection, registry)))
                 stateful = any(lane.startswith("stateful-") for lane in selection)
             seed = ("none" if not stateful else "cli" if profile == "full" or not impact["seed_reference"]()
                     else "verified-reference")
             print(json.dumps(dict(base=base, profile=profile, reason=plan.get("reason", "reviewed-dependencies"),
                                   live_pdf="pdf" not in omitted, live_watchdog="deadlines" not in omitted,
+                                  compiler_fixtures=profile == "full" or
+                                  "scripts/lint-typecheck.test.ts" in plan["changed_files"],
                                   migration_seed=seed,
                                   populated_upgrades="upgrades" not in omitted,
                                   historical_0089="upgrades" not in omitted and not current_only,
@@ -172,26 +201,29 @@ def main():
             print(f"Local {profile} verification. No release receipt.", flush=True)
             native = runpy.run_path(str(root / "scripts/pilot_native.py"))
             native["load_module"]("tugling-pilot").require_unfiltered_environment()
-            if "upgrades" in distributed[profile] or current_only:
-                with ThreadPoolExecutor(max_workers=1) as pool:
-                    source = pool.submit(subprocess.run, ["make", "local-source"], check=True)
-                    subprocess.run([sys.executable, "-I", "scripts/test_agent_context.py"], check=True)
-                    subprocess.run(["make", "pdf-sandbox-refresh-test", "ci-storage-test"], check=True)
-                    native["prepare_artifacts"]()
-                    with native["native_lease"]("vitest"):
-                        native["run_vitest"]("local-current" if current_only else "local-api",
-                                             json.loads(native["INVENTORY"].read_bytes()))
-                    source.result()
-            else:
-                subprocess.run(["make", "-j2", "local-source", "local-units"], check=True)
-            if profile in ("documents", "documents-only", "watchdog"):
-                subprocess.run(["make", "pdf-sandbox-check"], check=True)
-                if profile != "watchdog":
+            unit_mode = ("local-api" if "upgrades" in distributed[profile] else
+                         "local-current" if current_only else "local-application")
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                source = pool.submit(subprocess.run, ["make", "local-source"], check=True)
+                subprocess.run([sys.executable, "-I", "scripts/test_agent_context.py"], check=True)
+                subprocess.run(["make", "pdf-sandbox-refresh-test", "ci-storage-test"], check=True)
+                native["prepare_artifacts"]()
+                with native["native_lease"]("vitest"):
+                    native["run_vitest"](unit_mode,
+                                         json.loads(native["INVENTORY"].read_bytes()))
+                source.result()
+            proof = profile.removesuffix("-only")
+            if proof in ("documents", "watchdog"):
+                if proof == "documents":
+                    subprocess.run(["make", "pdf-sandbox-check"], check=True)
                     subprocess.run(["make", "provider-document-runtime-verify"], check=True)
                 subprocess.run(["node", "--import", "tsx", "scripts/pdf-sandbox-verify.ts",
-                                "--local-" + profile.removesuffix("-only")], check=True)
+                                "--local-" + proof], check=True)
             impact["scoped_seed"]()
-            subprocess.run([sys.executable, "-I", "scripts/pilot_native.py", "playwright-prepared"], check=True)
+            if browser_specs is None:
+                subprocess.run([sys.executable, "-I", "scripts/pilot_native.py", "playwright-prepared"], check=True)
+            else:
+                impact["run_selected_browsers"](browser_specs, registry, canonical=False)
         elif plan["profile"] in ("browser-tests", "catalogue", "feature", "web"):
             print("Local functional browser checks. Canonical screenshot comparisons require Linux CI.", flush=True)
             impact["execute"](dict(profile=plan["profile"], tests=plan["test_files"], changes=plan["changed_files"],

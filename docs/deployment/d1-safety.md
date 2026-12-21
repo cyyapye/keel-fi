@@ -69,9 +69,17 @@ accepted steady-state read/write budgets. A separate writer barrier or recovery
 protocol needs a concrete design rather than implicit receipt authorization.
 
 The complete native gate regenerates the proof on its exact checked-out
-revision. Optional artifact downloads are not required. The synthetic receipt is
-not a bound on an unknown target database and cannot authorize remote
-maintenance by itself.
+revision. Receipt validation requires that same Git SHA even when the source
+digest is unchanged. The digest covers SQL, registry, upgrade workers, seed,
+toolchain inputs and the database, domain, connector and test-support trees.
+Only the exact files in [`upgradeIndependent`](../../scripts/ci-owners.json) are
+excluded from those trees. The
+[dependency audit](../../scripts/ci-owners.test.ts) checks that neither the
+fixtures nor the workers import them. Both the list and the audit are part of
+the digest. New files remain covered by default.
+
+Optional artifact downloads are not required. The synthetic receipt cannot bound
+an unknown target database or authorize remote maintenance by itself.
 
 ## Deferred quota activation
 
