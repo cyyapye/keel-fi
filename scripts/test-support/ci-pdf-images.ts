@@ -40,12 +40,13 @@ async function restorePdfImages(command: SandboxCommand) {
     .strict()
     .parse(JSON.parse(process.env.KEEL_CI_PDF_IMAGES));
   if (images.day !== new Date().toISOString().slice(0, 10)) return;
+  const ids = [images.reader, images.probe, images.scanner];
+  assert.equal(new Set(ids).size, 3);
   const archive = resolve(".keel-local/ci-pdf-images.tar");
   const result = await command(["image", "load", "-q", "-i", archive], {
     timeoutMs: 45_000,
   });
   assert.equal(result.code, 0, "Failed to load verified PDF archive");
-  const ids = [images.reader, images.probe, images.scanner];
   const inspect = await command([
     "image",
     "inspect",
@@ -71,8 +72,11 @@ export async function prepareImages(group: "pdf" | "deadlines") {
     const info = await command(["info", "--format", "{{json .}}"]);
     assert.equal(info.code, 0);
     assertSandboxEngine(JSON.parse(info.output));
-    const images = await restorePdfImages(command);
+    const restored = await restorePdfImages(command);
     const day = new Date().toISOString().slice(0, 10);
+    // A restore can straddle midnight UTC. Discard the stale IDs instead
+    // of publishing them as today's candidates.
+    const images = restored?.day === day ? restored : undefined;
     async function prepare(target: "reader" | "probe" | "scanner") {
       let image = images?.[target];
       if (!image) {
@@ -115,17 +119,17 @@ export async function prepareImages(group: "pdf" | "deadlines") {
     if (group === "pdf") {
       await mkdir(dirname(pending), { recursive: true });
       await mkdir(pending, { mode: 0o700 });
-      // Build the common base once. The two remaining targets have
-      // independent image IDs and config files. Join both before cleanup,
-      // including on failure. Container admission is still serialized.
-      await prepare("reader");
-      const [scanner, probe] = await Promise.allSettled([
+      // Pay for signed indexes and the upgraded Python base once. Poppler
+      // and ClamAV install independently from those same indexes. Join
+      // both before cleanup, including on failure.
+      const probe = await prepare("probe");
+      const [scanner, reader] = await Promise.allSettled([
         prepare("scanner"),
-        prepare("probe"),
+        prepare("reader"),
       ]);
       if (scanner.status === "rejected") throw scanner.reason;
-      if (probe.status === "rejected") throw probe.reason;
-      return probe.value;
+      if (reader.status === "rejected") throw reader.reason;
+      return probe;
     }
     return await prepare("probe");
   } finally {

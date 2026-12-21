@@ -390,18 +390,29 @@ test(
   "automatic collections stop after failure and keep automatic appends from stealing focus",
   { tag: "@mobile-only" },
   async ({ page }) => {
+    await page.clock.install();
     await page.goto("/ui/#collection-loading");
     const collection = page.getByRole("region", {
       name: "Automatically loaded records",
       exact: true,
     });
-    await collection
-      .locator('[data-slot="collection-footer"]')
-      .scrollIntoViewIfNeeded();
+    const loading = collection.getByRole("button", {
+      name: "Loading…",
+      exact: true,
+    });
+    // IntersectionObserver starts this timer after the scroll.
+    // A busy worker may already have rendered the result by the next frame.
+    async function loadNextPage(result: Locator) {
+      await collection
+        .locator('[data-slot="collection-footer"]')
+        .scrollIntoViewIfNeeded();
+      await loading.or(result).first().waitFor({ timeout: 5_000 });
+      await page.clock.runFor(700);
+    }
+    await loadNextPage(collection.getByRole("alert"));
     await expect(collection.getByRole("alert")).toHaveText(
       "More records could not be loaded.",
     );
-    await page.clock.install();
     await page.clock.runFor(2000);
     await expect(collection.getByRole("listitem")).toHaveCount(5);
     await expect(
@@ -413,16 +424,11 @@ test(
     await collection
       .getByRole("button", { name: "Try loading again", exact: true })
       .press("Enter");
-    await expect(
-      collection.getByRole("button", { name: "Loading…", exact: true }),
-    ).toBeDisabled();
+    await expect(loading).toBeDisabled();
     await page.clock.runFor(700);
     await expect(collection.getByRole("listitem")).toHaveCount(10);
     await expect(collection.locator('[data-record-index="5"]')).toBeFocused();
-    await collection
-      .locator('[data-slot="collection-footer"]')
-      .scrollIntoViewIfNeeded();
-    await page.clock.runFor(700);
+    await loadNextPage(collection.getByText("All 15 records shown"));
     await expect(collection.getByRole("status")).toHaveText(
       "All 15 records shown",
     );
@@ -783,14 +789,15 @@ test("Journeys component references resolve to real examples and recover safely"
   ).toBeVisible();
 });
 
-async function tabToLink(page: Page, link: Locator) {
-  await expect(link).toBeVisible();
-  for (let i = 0; i < 50; i++) {
-    if (await link.evaluate((element) => element === document.activeElement))
-      break;
+// Use Chromium's live focus selector without retrieving the element and
+// evaluating a script on every Tab. Preserve the traversal bound, real key
+// events and final focused locator check, including after a React remount.
+async function tabToControl(page: Page, control: Locator, limit: number) {
+  await control.waitFor({ state: "attached" });
+  const focused = control.and(page.locator(":focus"));
+  for (let i = 0; i < limit && !(await focused.count()); i++)
     await page.keyboard.press("Tab");
-  }
-  await expect(link).toBeFocused();
+  await expect(control).toBeFocused();
 }
 
 test("Journeys company position uses an accessible chevron", async ({
@@ -807,7 +814,8 @@ test("Journeys company position uses an accessible chevron", async ({
   const target = await link.boundingBox();
   expect(target!.width).toBeGreaterThanOrEqual(44);
   expect(target!.height).toBeGreaterThanOrEqual(44);
-  await tabToLink(page, link);
+  await expect(link).toBeVisible();
+  await tabToControl(page, link, 50);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#journeys\/position/);
   await expect(
@@ -827,12 +835,7 @@ test("Journeys Overview chart opens the matching Holdings group from the keyboar
   const target = await link.boundingBox();
   expect(target!.width).toBeGreaterThanOrEqual(44);
   expect(target!.height).toBeGreaterThanOrEqual(44);
-  for (let i = 0; i < 50; i++) {
-    if (await link.evaluate((element) => element === document.activeElement))
-      break;
-    await page.keyboard.press("Tab");
-  }
-  await expect(link).toBeFocused();
+  await tabToControl(page, link, 50);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#journeys\/company/);
   await expect(
@@ -872,12 +875,7 @@ test("Journeys drill-in composition is an accessible navigation example", async 
   });
   await expect(link).toBeVisible();
   await expect(link).toHaveText("");
-  for (let i = 0; i < 50; i++) {
-    if (await link.evaluate((element) => element === document.activeElement))
-      break;
-    await page.keyboard.press("Tab");
-  }
-  await expect(link).toBeFocused();
+  await tabToControl(page, link, 50);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#journeys\/position/);
   await expect(
@@ -981,12 +979,7 @@ test("catalogue import keeps native choice, validation and failed-save selection
     .click();
   const input = card.locator('input[type="file"]');
   const chooser = page.waitForEvent("filechooser");
-  for (let i = 0; i < 180; i++) {
-    if (await input.evaluate((element) => element === document.activeElement))
-      break;
-    await page.keyboard.press("Tab");
-  }
-  await expect(input).toBeFocused();
+  await tabToControl(page, input, 180);
   await page.keyboard.press("Enter");
   await (
     await chooser
@@ -1091,11 +1084,7 @@ test("catalogue record detail chevrons retain button behavior and return meaning
   await expect(
     row.locator('.candidate-basis-return [aria-hidden="true"]'),
   ).toHaveText("· +33%");
-  for (let i = 0; i < 100; i++) {
-    if (await button.evaluate((el) => el === document.activeElement)) break;
-    await page.keyboard.press("Tab");
-  }
-  await expect(button).toBeFocused();
+  await tabToControl(page, button, 100);
   await page.keyboard.press("Enter");
   await expect(card.getByRole("status")).toHaveText(
     "Fidelity brokerage selected",
@@ -1120,11 +1109,7 @@ test("catalogue history exposes source inline with its outer change", async ({
   await expect(
     card.getByText("Demo formation certificate · page 1", { exact: false }),
   ).not.toBeVisible();
-  for (let i = 0; i < 160; i++) {
-    if (await trigger.evaluate((el) => el === document.activeElement)) break;
-    await page.keyboard.press("Tab");
-  }
-  await expect(trigger).toBeFocused();
+  await tabToControl(page, trigger, 160);
   await page.keyboard.press("Enter");
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await expect(card.getByText("Previous", { exact: true })).toBeVisible();
@@ -1513,13 +1498,7 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
     demo.getByText("Until disconnected", { exact: true }),
   ).toBeVisible();
   // Natural traversal must reach the native tab and scope disclosure.
-  for (
-    let i = 0;
-    i < 30 && !(await view().evaluate((e) => e === document.activeElement));
-    i++
-  )
-    await page.keyboard.press("Tab");
-  await expect(view()).toBeFocused();
+  await tabToControl(page, view(), 30);
   await expect(view()).toBeInViewport();
   expect(
     await view().evaluate((e) => getComputedStyle(e).outlineStyle),
@@ -1852,7 +1831,8 @@ test("equivalent single-destination rows retain native links and context-only ex
     }
     await page.goto(url);
     const link = page.locator(item.selector).getByRole("link");
-    await tabToLink(page, link);
+    await expect(link).toBeVisible();
+    await tabToControl(page, link, 50);
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`#journeys/${item.target}$`));
   }
@@ -3220,10 +3200,13 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   await page.clock.runFor(baselineRefreshMs);
   await expect(finished).toContainText("$263,000.00");
 
-  await page
-    .getByRole("link", { name: "Inspect a source that needs review" })
-    .click();
+  const inspect = page.getByRole("link", {
+    name: "Inspect a source that needs review",
+  });
+  await inspect.click();
   await expect(page).toHaveURL(/#journeys\/baseline-exceptions$/);
+  // The hash changes before React mounts the next example and its timer.
+  await expect(inspect).toBeHidden();
   await page.clock.runFor(baselineRefreshMs);
   const queue = page.getByRole("region", {
     name: /sources? needs? your decision/,
@@ -3265,7 +3248,15 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
   await expect(
     selected.getByRole("button", { name: "Reload latest values" }),
   ).toBeVisible();
-  await reviewUpdatedCash(page);
+  // The conflict control reloads the document. Wait for the new example
+  // to mount before advancing its independent synthetic refresh.
+  await Promise.all([
+    page.waitForEvent("load").then(async () => {
+      await page.getByRole("combobox", { name: "Example scenario" }).waitFor();
+      await page.clock.runFor(baselineRefreshMs);
+    }),
+    reviewUpdatedCash(page),
+  ]);
   await save.click();
   await page.reload();
   await expect(

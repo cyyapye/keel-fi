@@ -151,6 +151,20 @@ class DisposableSetupTests(unittest.TestCase):
                     with patch.object(images, "api", return_value=run | change):
                         self.assertFalse(images.choose([row], ref, day, base))
             self.assertEqual(images.verify(path, key, base, day)["scanner"], "sha256:" + "3" * 64)
+            with self.assertRaises(ValueError):
+                images.verify(path, key.replace("2" * 64, "1" * 64), base, day)
+            environment = path.with_name("env")
+            env = dict(GITHUB_REF=images.MAIN, GITHUB_REPOSITORY=images.REPO,
+                       RUNNER_ENVIRONMENT="github-hosted", ImageOS="ubuntu24", RUNNER_ARCH="X64",
+                       GROUP="pdf", GITHUB_EVENT_NAME="push", IMAGE_KEY=key, BUILD_DAY=day,
+                       GITHUB_ENV=str(environment))
+            with (patch.dict(os.environ, env), patch.object(images, "prefix", return_value=base),
+                  patch.object(images, "ARCHIVE", path), patch.object(images, "today", side_effect=[
+                      day, "2026-01-02", day, day])):
+                images.main("verify")
+                self.assertFalse(environment.exists(), "stale image IDs crossed midnight")
+                images.main("verify")
+                self.assertIn("KEEL_CI_PDF_IMAGES=", environment.read_text())
             path.write_bytes(b"substitution")
             with self.assertRaises(ValueError):
                 images.verify(path, key, base, day)
@@ -181,6 +195,75 @@ class DisposableSetupTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 images.inventory()
 
+
+    def test_web_reuse_requires_verified_scope_and_bounded_storage(self):
+        web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+        day, ref, base = "2026-01-01", "refs/pull/5/merge", "keel-web-v1-test-"
+        key = base + "41-1-" + "a" * 64
+        row = dict(ref=ref, key=key, size_in_bytes=4096, created_at=day)
+        step = dict(name=web["STEP"] + " " + images.binding(key), conclusion="success")
+        job = dict(name="Native execution / " + web["JOB"], conclusion="success", steps=[step])
+        run = dict(event="pull_request", conclusion="success", head_repository={"full_name": images.REPO},
+                   pull_requests=[{"number": 5}], path=".github/workflows/ci.yml", run_started_at=day, jobs=[job])
+        with patch.object(subprocess, "check_output", return_value=b"catalogue tree") as tree:
+            web["prefix"](day)
+            # The catalogue imports fixtures outside its own directory.
+            self.assertIn("e2e", tree.call_args.args[0])
+        with patch.dict(web["CACHE"]["choose"].__globals__, api=lambda _: run):
+            self.assertEqual(web["choose"]([row], ref, day, base), key)
+            for bad in (dict(ref=images.MAIN), dict(created_at="2025-12-31"), dict(key=key + "0"),
+                        dict(ref="refs/pull/6/merge"), dict(size_in_bytes=web["RESERVE"] + 1)):
+                self.assertFalse(web["choose"]([row | bad], ref, day, base))
+            self.assertFalse(web["choose"]([row], ref, day, base + "other-"))
+            self.assertFalse(web["choose"]([row], images.MAIN, day, base))
+            step["conclusion"] = "skipped"
+            self.assertFalse(web["choose"]([row], ref, day, base))
+        mib = web["MIB"]
+        self.assertTrue(web["admitted"]([row], day, ref))
+        self.assertFalse(web["admitted"]([dict(row, size_in_bytes=103*mib)], day, ref))
+        self.assertFalse(web["admitted"]([dict(row, size_in_bytes=231*mib)], day, images.MAIN))
+        self.assertFalse(web["admitted"]([dict(row, created_at="2025-12-25")], day, ref))
+        self.assertFalse(web["admitted"]([dict(row, key="other", size_in_bytes=6700*mib)], day, ref))
+
+    def test_web_reuse_rejects_unsafe_assets_and_requires_a_fresh_matching_build(self):
+        import hashlib
+        import zipfile
+        web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+        verify = runpy.run_path(str(Path(__file__).with_name("ci-parallel.py")))["verify_web_builds"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            src, dest, archive = root / "production", root / "copy", root / "cache"
+            (src / "assets").mkdir(parents=True)
+            (src / "index.html").write_bytes(b"synthetic")
+            asset = src / "assets/app.js"
+            asset.write_bytes(b"initial")
+            fresh = dict(web=web["fingerprint"](src), restored=False)
+            base = "keel-web-v1-test-"
+            key = base + "41-1-" + web["pack"](src, archive, fresh["web"])
+            web["restore"](archive, dest, key, base)
+            hit = dict(web=web["fingerprint"](dest), restored=True)
+            verify(dict(mocked=fresh, gallery=hit))
+            verify(dict(browsers=fresh, positions=fresh))
+            for wrong in (dict(mocked=hit), dict(mocked=fresh, gallery={}), dict(browsers=fresh, positions=hit)):
+                with self.assertRaises(ValueError):
+                    verify(wrong)
+            asset.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                verify(dict(mocked=dict(fresh, web=web["fingerprint"](src)), gallery=hit))
+            with self.assertRaises(ValueError):
+                web["pack"](src, root / "changed", fresh["web"])
+            archive.write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                web["restore"](archive, root / "untrusted", key, base)
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("assets/../../escape.js", b"unsafe")
+            with self.assertRaises(ValueError):
+                web["restore"](archive, root / "untrusted", key[:-64] + hashlib.sha256(archive.read_bytes()).hexdigest(), base)
+            self.assertFalse((root / "escape.js").exists())
+            self.assertFalse((root / "untrusted").exists())
+            (src / "assets/link.js").symlink_to(asset)
+            with self.assertRaises(ValueError):
+                web["fingerprint"](src)
 
     def test_hosted_cache_owns_distinct_bounded_phases_without_local_opt_in(self):
         environment = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",

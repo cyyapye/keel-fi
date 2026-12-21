@@ -560,9 +560,23 @@ def browser_build(group):
     with ThreadPoolExecutor(max_workers=2) as pool:
         packages = pool.submit(install_system_packages, rootless=False, browser=True, early_index=True)
         browser = pool.submit(prepare_browser, packages, os.environ.copy(), group != "development")
-        run("pnpm", "--filter", "@keel/web", "build")
+        key = os.environ.get("KEEL_WEB_BUILD_KEY")
+        if key:
+            if group == "mocked":
+                raise ValueError("Clean build owner must not restore assets")
+            web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+            base = web["prefix"](web["CACHE"]["today"]())
+            if web["match"](key, base):
+                web["restore"](web["ARCHIVE"], web["DIST"], key, base)
+                run("node", "scripts/check-web-entry-budget.mjs")
+                print("Verified cached production assets and entry budget", flush=True)
+            else:
+                key = None  # The UTC day may change while the job is starting.
+        if not key:
+            run("pnpm", "--filter", "@keel/web", "build")
         browser.result()
     assert_rootful_docker_disabled()
+    return bool(key)
 
 
 SCOPED_BROWSERS = ("web", "catalogue", "browser-tests", "feature")
@@ -590,7 +604,10 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
         if (build_browser not in groups or build_browser != os.environ.get("GROUP")
                 or tests_only or start_index or parallel):
             raise ValueError("Unexpected browser build host")
-        browser_build(build_browser)
+        restored = browser_build(build_browser)
+        web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+        with Path(".tugling/local/web-build.json").open("x") as output:
+            json.dump(dict(web=web["fingerprint"](web["DIST"]), restored=restored), output)
         return
     if start_index:
         group = os.environ.get("GROUP")

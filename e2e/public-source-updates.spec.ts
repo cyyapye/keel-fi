@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expectStableCapture } from "./stable-capture";
 import { resolve } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
@@ -99,6 +100,7 @@ test("keeps safe updates automatic and records each selected identity correction
   const label = `Synthetic review ${test.info().project.name}`;
   const fixture = await publicSourceFixture(label);
   await page.goto("/holdings/sources");
+  await waitForView(page, ".investment-institution");
   const source = page
     .locator(".investment-institution")
     .filter({ has: page.getByRole("heading", { name: label, exact: true }) });
@@ -231,6 +233,7 @@ test("keeps safe updates automatic and records each selected identity correction
     1_062_500,
   );
   await page.reload();
+  await waitForView(page, ".investment-institution");
   await expect(source.getByRole("button", { name: /Resolve/ })).toHaveCount(0);
   await source
     .getByRole("button", { name: "View activity", exact: true })
@@ -298,6 +301,7 @@ test("keeps safe updates automatic and records each selected identity correction
     preview.rows.find((item) => item.id === row.id)?.sourceReview?.decision,
   ).toBe("ignore");
   await page.reload();
+  await waitForView(page, ".investment-institution");
   await expect(source.getByRole("button", { name: /Resolve/ })).toHaveCount(0);
   expect(
     await page.evaluate(
@@ -315,6 +319,7 @@ test("a unique verified security match needs no human decision and keeps omissio
   const label = `Synthetic automatic ${test.info().project.name}`;
   await publicSourceFixture(label, true);
   await page.goto("/holdings/sources");
+  await waitForView(page, ".investment-institution");
   const source = page
     .locator(".investment-institution")
     .filter({ has: page.getByRole("heading", { name: label, exact: true }) });
@@ -353,6 +358,7 @@ for (const failurePhase of ["planning", "sources"] as const) {
       : "Same holding confirmed";
     const fixture = await publicSourceFixture(label, false, addition);
     await page.goto("/holdings/sources");
+    await waitForView(page, ".investment-institution");
     const source = page.locator(".investment-institution").filter({
       has: page.getByRole("heading", { name: label, exact: true }),
     });
@@ -603,6 +609,7 @@ for (const failurePhase of ["planning", "sources"] as const) {
         owned.find((position) => position.ticker === "ORBT")?.valueMinor,
       ).toBe(650_000);
       await page.goto("/holdings");
+      await waitForView(page, ".holdings-search");
       await page
         .getByRole("searchbox", { name: "Search holdings" })
         .fill("PHOT");
@@ -660,6 +667,7 @@ test("shows which positions updated when an account report omits cash", async ({
   );
   expect(response.ok(), await response.text()).toBe(true);
   await page.goto("/holdings/sources");
+  await waitForView(page, ".investment-institution");
   const source = page.locator(".investment-institution").filter({
     has: page.getByRole("heading", { name: label, exact: true }),
   });
@@ -702,6 +710,7 @@ test("shows which positions updated when an account report omits cash", async ({
   );
   expect(applied.ok(), await applied.text()).toBe(true);
   await page.reload();
+  await waitForView(page, ".investment-institution");
   await source.locator(".investment-institution__trigger").click();
   await source
     .getByRole("button", { name: "View activity", exact: true })
@@ -744,6 +753,7 @@ test("reconciles a complete brokerage inventory automatically and keeps historic
   });
   const originalId = updated.inventory!.closedPositions[0]!.positionId;
   await page.goto("/holdings/sources");
+  await waitForView(page, ".investment-institution");
   await expect(
     page.getByText(
       "Clear updates happen automatically. Missing holdings are removed only after a verified complete account report.",
@@ -858,6 +868,7 @@ test("reconciles a complete brokerage inventory automatically and keeps historic
     originalId,
   );
   await page.reload();
+  await waitForView(page, ".investment-institution");
   await source
     .getByRole("button", { name: "View activity", exact: true })
     .click();
@@ -875,6 +886,7 @@ test("reconciles a complete brokerage inventory automatically and keeps historic
   const empty = await reconcile(emptyId);
   expect(empty.inventory?.closedPositions).toHaveLength(4);
   await page.reload();
+  await waitForView(page, ".investment-institution");
   await expect(source.locator(".investment-institution__value")).toHaveText(
     "$0.00",
   );
@@ -903,6 +915,7 @@ test("reconciles a complete brokerage inventory automatically and keeps historic
   expect(partial.inventory?.acceptedAt).toBeNull();
   expect(partial.summary.autoAppliedCount).toBe(0);
   await page.reload();
+  await waitForView(page, ".investment-institution");
   // An incomplete report with no actual carryovers needs no carryover warning.
   await expect(
     source.getByText(/still counted|Missing positions have not been removed/),

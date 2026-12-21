@@ -279,6 +279,8 @@ def browser_seed_input_digest():
         ROOT / "scripts/ci-parallel.py",
         ROOT / "scripts/ci-shards.py",
         ROOT / "scripts/ci-disposable-linux.py",
+        ROOT / "scripts/ci-web-build.py",
+        ROOT / "scripts/ci-pdf-images.py",
         ROOT / ".github/workflows/native-verification.yml",
         ROOT / "scripts/reset-e2e-state.mjs",
         ROOT / "scripts/local-seed-scenarios.ts",

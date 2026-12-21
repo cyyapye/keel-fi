@@ -48,7 +48,7 @@
     },
     {
       "id": "build-and-entry-budget",
-      "description": "Build the production web assets, check the entry budget and verify Chromium.",
+      "description": "Verify production assets against a clean build, check the entry budget and verify Chromium.",
       "argv": [
         "python3",
         "-I",
@@ -61,7 +61,10 @@
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
         "scripts/ci-shards.py",
-        "scripts/ci-disposable-linux.py"
+        "scripts/ci-disposable-linux.py",
+        "scripts/ci-web-build.py",
+        "scripts/ci-pdf-images.py",
+        "scripts/check-web-entry-budget.mjs"
       ],
       "runtime": null,
       "depends_on": []

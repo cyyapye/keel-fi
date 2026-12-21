@@ -152,6 +152,34 @@ missing control here was Keel's upload policy and executable gates. This change
 adds those controls locally; it does not require another generic skill or alter
 the accepted Tugling release.
 
+## Static web builds
+
+[The web build helper](../../scripts/ci-web-build.py) stores only generated
+production assets. It never transports installed packages, browser profiles,
+test outputs or verification results. One clean build runs on the isolated mock
+host. All browser hosts verify the entry budget, run every assigned case and
+compare their complete file trees with that fresh build. Files must remain
+unchanged throughout the tests and through packing. A different tree fails the
+gate.
+
+The key covers the UTC day, platform, source trees, tools, lockfile, workflow,
+producer attempt and SHA-256 of the stored ZIP. Reuse requires the same
+successful producer and independent job-step checks as the PDF cache, with the
+web job and its own key digest. Main accepts only main. A same-repository PR can
+also use its own successful runs. Forks, merge groups and dispatches build
+locally on the runner. A miss or unavailable inventory requires a fresh build. A
+corrupt exact hit fails verification. Only allowlisted static paths may be
+recreated in an empty directory. Each file is written as a new regular file
+after checksum verification.
+
+Reserve 24 MiB for up to 512 uncompressed files including the ZIP directory and
+2 MiB for transport overhead. Before each save, require the complete repository
+cache inventory. Stop above 128 MiB for non-main web entries, 256 MiB for all
+web entries or 7 GiB total including another concurrent PDF reservation. Stop if
+any web entry is seven UTC days old. At the maximum size, four PR and five main
+saves fit even if all are retained. More runs can still build fresh. Keep all
+existing spending stops, diagnostic caps and retention.
+
 ## Daily PDF images
 
 GitHub Actions may cache only the reader, scanner and probe image layers from a

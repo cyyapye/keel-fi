@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import {
   adjustOverlappingCash,
   reviewUpdatedCash,
@@ -197,6 +198,7 @@ test(
     });
 
     await page.goto("/holdings");
+    await waitForView(page, ".holdings-search");
     const unavailable = page.locator(".portfolio-baseline--error");
     await expect(
       unavailable.getByRole("heading", {
@@ -355,6 +357,7 @@ test(
 
     await page.clock.install();
     await page.goto("/holdings");
+    await waitForView(page, ".holdings-search");
     await expect(
       page.getByRole("heading", { name: "1 baseline change is ready" }),
     ).toBeVisible();
@@ -478,6 +481,7 @@ test(
     });
 
     await page.goto("/holdings");
+    await waitForView(page, ".holdings-search");
     await expect(
       page.getByRole("heading", { name: "120 sources need your decision" }),
     ).toBeVisible();
@@ -669,6 +673,7 @@ test(
       await route.fulfill({ status: 201, json: automaticConfirmationResult });
     });
     await page.goto("/holdings");
+    await waitForView(page, ".holdings-search");
     await expect(
       page.getByRole("heading", { name: "2 sources need your decision" }),
     ).toBeVisible({ timeout: 15_000 });
@@ -750,6 +755,7 @@ test(
       otherFiEligibleLiquidMinor: 2_000_000,
     });
     await page.reload();
+    await waitForView(page, ".holdings-search");
     await expect(
       page.getByRole("heading", { name: "1 source needs your decision" }),
     ).toBeVisible();

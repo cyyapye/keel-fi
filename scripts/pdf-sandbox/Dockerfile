@@ -11,19 +11,16 @@ RUN sed -i 's|URIs: http://|URIs: https://|g; s/^Components: .*/Components: main
     && ! grep -q '^URIs: http://' /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get update --error-on=any -o Acquire::Languages=none -o Acquire::GzipIndexes=true \
     && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends ca-certificates poppler-utils python3 \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' poppler-utils)" ge 24.02.0-1ubuntu9.9
+    && apt-get install -y --no-install-recommends ca-certificates python3
 COPY boundary.py /opt/keel/boundary.py
 ENV PATH=/usr/bin:/bin LANG=C.UTF-8 LC_ALL=C.UTF-8
 WORKDIR /tmp
 LABEL keel.pdf-sandbox.protocol="1"
 
-FROM packages AS base
+# The watchdog needs the same kernel boundary and Python, but no PDF parser.
+FROM packages AS probe
 RUN rm -rf /var/lib/apt/lists/*
 USER 65532:65532
-
-# Adversarial probes are a separate test image, never in the reader image.
-FROM base AS probe
 COPY probe.py /opt/keel/reader.py
 ENTRYPOINT ["/usr/bin/timeout", "--signal=KILL", "32", "/usr/bin/python3", "-I", "-B", "/opt/keel/reader.py"]
 
@@ -38,6 +35,10 @@ COPY scanner.py /opt/keel/scanner.py
 USER 65532:65532
 ENTRYPOINT ["/usr/bin/timeout", "--signal=KILL", "95", "/usr/bin/python3", "-I", "-B", "/opt/keel/scanner.py"]
 
-FROM base AS reader
+FROM packages AS reader
+RUN apt-get install -y --no-install-recommends poppler-utils \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' poppler-utils)" ge 24.02.0-1ubuntu9.9 \
+    && rm -rf /var/lib/apt/lists/*
+USER 65532:65532
 COPY reader.py /opt/keel/reader.py
 ENTRYPOINT ["/usr/bin/timeout", "--signal=KILL", "32", "/usr/bin/python3", "-I", "-B", "/opt/keel/reader.py"]

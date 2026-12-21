@@ -2168,6 +2168,8 @@
     "test_ci_verification.DisposableSetupTests.test_rejects_ambiguous_or_unsafe_subordinate_ranges",
     "test_ci_verification.DisposableSetupTests.test_requires_hosted_ubuntu_before_any_provisioning",
     "test_ci_verification.DisposableSetupTests.test_restart_rejects_a_worker_ancestor_owned_by_the_user_manager",
+    "test_ci_verification.DisposableSetupTests.test_web_reuse_rejects_unsafe_assets_and_requires_a_fresh_matching_build",
+    "test_ci_verification.DisposableSetupTests.test_web_reuse_requires_verified_scope_and_bounded_storage",
     "test_ci_verification.DraftSelectionTests.test_requires_complete_git_history_and_reviewed_file_ownership",
     "test_ci_verification.ImpactTests.test_browser_edits_bind_real_history_and_isolated_mocks_to_exact_cases",
     "test_ci_verification.ImpactTests.test_eligibility_requires_a_successful_full_base_and_exact_diff",

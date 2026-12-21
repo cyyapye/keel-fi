@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { HoldingsPageSchema } from "../packages/domain/src/holdings-page";
 import {
@@ -72,6 +73,7 @@ async function chooseDate(page: Page, label: string, iso: string) {
 async function openHolding(page: Page, id: string) {
   await page.clock.setFixedTime(new Date("2026-10-02T12:00:00Z"));
   await page.goto(`/holdings?position=${encodeURIComponent(id)}`);
+  await waitForView(page, ".spv-holding");
   await expect(workspace(page)).toBeVisible();
 }
 
@@ -510,6 +512,7 @@ test("source links tolerate unfinished typing and persist only valid URLs", asyn
       ?.sourceUrl,
   ).toBe(url);
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(
     workspace(page).getByRole("group", {
       name: "Reported remaining value · Before carry",
@@ -593,6 +596,7 @@ test("source links tolerate unfinished typing and persist only valid URLs", asyn
   await save.click();
   expect((await estimateSaved).status()).toBe(201);
   await page.reload();
+  await waitForView(page, ".spv-holding");
   const estimateLink = workspace(page).getByRole("link", {
     name: "My estimate",
     exact: true,
@@ -626,6 +630,7 @@ test("source links tolerate unfinished typing and persist only valid URLs", asyn
   await save.click();
   expect((await cleared).status()).toBe(201);
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(
     workspace(page).getByRole("group", {
       name: "My estimate of remaining value · Before carry",
@@ -731,10 +736,12 @@ test("stock distribution recalculates carry and persists correction, other edits
     (await current(page, prepared.positionId)).purchaseContext!.receipt,
   ).toEqual(first);
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(workspace(page).locator(".holding-return")).toHaveCount(0);
   const confirmed = await confirmRemaining(page);
   expect(confirmed.details.distributionReview).toEqual(review);
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await afterValue(page, "$36,200");
   await expect(
     workspace(page).getByLabel(/^Return before remaining carry /u),
@@ -844,6 +851,7 @@ test("stock distribution recalculates carry and persists correction, other edits
     preserved.details.lots[0]!.quantityDetails?.shareBasis.unitsPerOriginal,
   ).toBe(5);
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await afterValue(page, "$36,000");
   await page
     .getByRole("button", { name: "Edit distributions", exact: true })
@@ -864,6 +872,7 @@ test("stock distribution recalculates carry and persists correction, other edits
     removed,
   );
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(workspace(page)).toContainText("No distributions recorded");
   await checkHistoryControls(page);
   await expect(
@@ -1020,6 +1029,7 @@ test("pending writes lock controls and real receipt conflicts retain drafts with
   await capture(page, "distribution-conflict");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await page
     .getByRole("button", { name: "Edit distributions", exact: true })
     .click();
@@ -1081,6 +1091,7 @@ test("cash receipts preserve unknown amounts and keep mixed-inclusion returns un
     unknownValue.details.distributionReview!.events[0]!.investorValueMinor,
   ).toBeNull();
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await page
     .getByRole("button", { name: "Edit distributions", exact: true })
     .click();
@@ -1236,6 +1247,7 @@ test("an explicitly undated provider review stays undated in detail and collecti
   const accepted = await saveReview(page, prepared.positionId);
   expectPreserved(accepted, prepared.receipt);
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(
     workspace(page).getByRole("group", { name: /value.*after carry/i }),
   ).toHaveCount(0);
@@ -1294,6 +1306,7 @@ for (const carryStatus of ["unknown", "after_carry"] as const)
       await expect(workspace(page)).toBeVisible();
     }
     await page.reload();
+    await waitForView(page, ".spv-holding");
     const carry = workspace(page)
       .getByRole("region", { name: "Position summary" })
       .getByRole("region", {
@@ -1391,6 +1404,7 @@ test("a reviewed remaining total is independent of carry classification and expi
     "remaining_only",
   );
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(summary).toContainText(
     "20% above $30,000.00 (cash after refunds)",
   );
@@ -1416,6 +1430,7 @@ test("a reviewed remaining total is independent of carry classification and expi
   await select(page, "Valuation before or after carry", "Before carry");
   await saveValuation(page);
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(summary).toContainText("Remaining carry estimate$8,000.00");
   await expect(summary).toContainText("Carry already charged$125.50");
   await expect(summary).not.toContainText("Synthetic carry GP statement");
@@ -1493,6 +1508,7 @@ test("a reviewed remaining total is independent of carry classification and expi
   await select(page, coverageLabel, "No · Includes distributions");
   await saveValuation(page);
   await page.reload();
+  await waitForView(page, ".spv-holding");
   const inclusive = summary.getByRole("group", {
     name: "Reported value including distributions · Before carry",
     exact: true,
@@ -1548,6 +1564,7 @@ test("a reviewed remaining total is independent of carry classification and expi
     (await current(page, prepared.positionId)).purchaseContext!.receipt,
   ).toEqual(corrected);
   await page.reload();
+  await waitForView(page, ".spv-holding");
   await expect(summary).toContainText(scopePrompt);
   await edit.click();
   await page

@@ -24,12 +24,13 @@ allowance.
 
 ## Pull request checks
 
-Every PR and merge group runs the secret scan. PRs fetch 32 levels with full
-file contents first. Only after proving the candidate parents, commit count,
-range and boundary objects may checkout omit older file contents while
-completing the commit graph. An inconclusive proof requires full history with
-all objects. Merge groups always fetch full history. Both paths require the
-exact revision and complete ancestry before scanning and selecting work.
+Every PR and merge group runs the secret scan. PRs first fetch 8 levels for up
+to 6 commits, 16 for up to 14 and 32 otherwise, including all file contents.
+Only after proving the candidate parents, commit count, range and boundary
+objects may checkout omit older file contents while completing the commit graph.
+An inconclusive proof requires full history with all objects. Merge groups
+always fetch full history. Both paths require the exact revision and complete
+ancestry before scanning and selecting work.
 
 The required Secret scan checks every incoming commit for private identity
 metadata, messages and file changes before Gitleaks and route selection. PRs use
@@ -41,15 +42,16 @@ older history alone and do not publish the matched values.
 On the full parallel path, `native-verification.yml` runs once at the exact
 event SHA. The complete gate, Quality, D1 migration and synthetic seed, and
 Critical browser flows receive the same eighteen job results directly. Each
-independently validates the pinned proofs, deadlines and matching databases.
-Each parallel receipt consumer fetches the public verifier at the exact pin
-while checking out Keel. It joins the fetch and validates both revisions and the
-clean helper source before reading evidence. Only the complete gate can upload
-the combined PR receipt. Single-host and scoped executions pass their receipt to
-those same four checks. Post-merge verification still assembles the receipt
-before making any delivery decision. A failed or cancelled native run cannot
-supply a passing receipt. The separate Tugling candidate workflow runs on manual
-dispatch. See [CI performance](../../docs/engineering/ci-performance.md).
+independently validates the pinned proofs, deadlines, matching databases and
+identical production browser files from a fresh build. Each parallel receipt
+consumer fetches the public verifier at the exact pin while checking out Keel.
+It joins the fetch and validates both revisions and the clean helper source
+before reading evidence. Only the complete gate can upload the combined PR
+receipt. Single-host and scoped executions pass their receipt to those same four
+checks. Post-merge verification still assembles the receipt before making any
+delivery decision. A failed or cancelled native run cannot supply a passing
+receipt. The separate Tugling candidate workflow runs on manual dispatch. See
+[CI performance](../../docs/engineering/ci-performance.md).
 
 ### Change-based verification
 
@@ -202,18 +204,19 @@ copies, server/browser startup, tests, reporting and teardown. The optional
 isolated browser timing step has the same five-minute cap and rejects a late
 successful completion.
 
-The pinned Node and pnpm checks overlap the store restore. The locked Playwright
-installer can begin after these checks. Every browser consumer joins its own
-download, dependency check and signed package transaction before using Chromium.
-The full path starts eighteen standard Ubuntu VMs after secret scanning. Only an
-unchanged selector and its reviewed dependencies can run during the scan. Its
-result cannot release any work until the scan passes. Each downloads the Linux
-x64 Node and pnpm archives alongside the pinned verifier fetch and checkout.
-Both SHA-256 pins must match before extraction. Check new pins against the Node
-release manifest and the npm tarball integrity on each toolchain update. The
-jobs restore only the existing lockfile-specific setup-node store and still
-validate tool versions and run the frozen installation on every host. Regular
-setup-node jobs populate the store. A miss costs a cold installation.
+The pinned Node and pnpm checks and optional build lookup overlap the store
+restore. The locked Playwright installer can begin after these checks. Every
+browser consumer joins its own download, dependency check and signed package
+transaction before using Chromium. The full path starts eighteen standard Ubuntu
+VMs after secret scanning. Only an unchanged selector and its reviewed
+dependencies can run during the scan. Its result cannot release any work until
+the scan passes. Each downloads the Linux x64 Node and pnpm archives alongside
+the pinned verifier fetch and checkout. Both SHA-256 pins must match before
+extraction. Check new pins against the Node release manifest and the npm tarball
+integrity on each toolchain update. The jobs restore the lockfile-specific
+setup-node store and still validate tool versions and run the frozen
+installation on every host. Regular setup-node jobs populate the store. A miss
+costs a cold installation.
 
 The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
 the 64 MiB bound. Each history size uses separate populated bases for 0089
@@ -260,33 +263,38 @@ copies. On the recovery host a third worker exercises real Chrome restarts in
 private temporary profiles alongside the two app workers. It needs no web
 server, API or D1 seed. Each app lane owns its ports and mutable state. Each of
 the two dedicated mock hosts runs four workers for its complete API-blocked
-suite and rejects database access. All production browser hosts build only the
-web workspace and check the entry budget. The tooling host overlaps unfiltered
-browser discovery with D1 fixture preparation. Both must pass before Vitest. Its
-non-web builds and API dry run run alongside the tests. A dedicated host runs
-the Wrangler CLI replay on full runs. The development lane still uses Vite. The
-two typed quality hosts split compiler and lint work by complete project. The
-root and data host also owns formatting, data and migration policy checks. The
-scale host gives each cost test a private copy of a closed synthetic fixture.
-All four stateful browser hosts replay the migrations in order on a single fresh
-local Wrangler binding per host. Each verifies the closed fixture using
-Wrangler. The gate and each receipt consumer require identical schema and row
-digests, ignoring only the migration clock and whitespace in Wrangler's
-bookkeeping DDL. Two hosts run PDF verification. The deadline host copies one
-daily probe by image ID to a second rootless daemon on that disposable VM. The
-30-second caller timeout and 32-second orphan watchdog run concurrently with
-separate sockets, data roots, admission locks and one-container limits. Both
-engines and both cleanup paths must pass. Each PDF group has 300 seconds of
-native execution and eight minutes including provisioning. A failure requires a
-fresh complete attempt, since receipts cannot cross attempts. The document host
-runs Compose and stages the reader, probe and scanner in a private candidate
-directory. Chromium must download the exact 512-stream agreement, prove a clean
-scan tied to its digest and read the expected issuer and page before promoting
-that directory. A Linux child subreaper owns just this capture. After Node
-succeeds it waits up to two seconds for any adopted helpers to exit, inside the
-same 60-second deadline. It keeps the original process group for cancellation
-and the verifier's independent cleanup check. A failed capture or a surviving
-helper blocks the remaining proof.
+suite and rejects database access. Every production browser host checks the
+entry budget. The isolated mock host builds the production web workspace from
+source. Up to six peers can reuse a
+[verified static build](../../docs/engineering/github-storage-budget.md#static-web-builds)
+with matching inputs. Each host hashes all files before and after its tests. All
+digests must equal the current clean build. Without the mock host all remaining
+browser hosts build independently. The tooling host overlaps unfiltered browser
+discovery with D1 fixture preparation. Both must pass before Vitest. Its non-web
+builds and API dry run run alongside the tests. A dedicated host runs the
+Wrangler CLI replay on full runs. The development lane still uses Vite. The two
+typed quality hosts split compiler and lint work by complete project. The root
+and data host also owns formatting, data and migration policy checks. The scale
+host gives each cost test a private copy of a closed synthetic fixture. All four
+stateful browser hosts replay the migrations in order on a single fresh local
+Wrangler binding per host. Each verifies the closed fixture using Wrangler. The
+gate and each receipt consumer require identical schema and row digests,
+ignoring only the migration clock and whitespace in Wrangler's bookkeeping DDL.
+Two hosts run PDF verification. The deadline host copies one daily probe by
+image ID to a second rootless daemon on that disposable VM. The 30-second caller
+timeout and 32-second orphan watchdog run concurrently with separate sockets,
+data roots, admission locks and one-container limits. Both engines and both
+cleanup paths must pass. Each PDF group has 300 seconds of native execution and
+eight minutes including provisioning. A failure requires a fresh complete
+attempt, since receipts cannot cross attempts. The document host runs Compose
+and stages the reader, probe and scanner in a private candidate directory.
+Chromium must download the exact 512-stream agreement, prove a clean scan tied
+to its digest and read the expected issuer and page before promoting that
+directory. A Linux child subreaper owns just this capture. After Node succeeds
+it waits up to two seconds for any adopted helpers to exit, inside the same
+60-second deadline. It keeps the original process group for cancellation and the
+verifier's independent cleanup check. A failed capture or a surviving helper
+blocks the remaining proof.
 
 After that clean proof, a second network-isolated rootless engine imports the
 exact scanner image by ID for the compressed signature in stream 512. The
@@ -297,9 +305,10 @@ caller death, contention and kernel probes remain mandatory.
 Both PDF hosts can load the exact same-day image archive under the
 [cache budget](../../docs/engineering/github-storage-budget.md#daily-pdf-images).
 Cache misses build the daily targets on each rootless host. The document host
-builds the common base with the reader, then joins the independent scanner and
-probe builds before capture. No result, scanner process or configuration crosses
-runs. Both hosts are mandatory for a full run. The early routing decision admits
+builds the shared updated Python base and watchdog probe, then installs Poppler
+in the reader and ClamAV in the scanner concurrently. Both builds must finish
+before capture. No result, scanner process or configuration crosses runs. Both
+hosts are mandatory for a full run. The early routing decision admits
 distributed scopes only on a verified baseline. The receipt consumers
 reconstruct the scope from the checked-out merge. A missing baseline selects the
 complete gate.
@@ -507,7 +516,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v33` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v34` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

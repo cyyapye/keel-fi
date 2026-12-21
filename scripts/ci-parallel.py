@@ -114,8 +114,9 @@ def projection(config, mapping, group):
             else:
                 require(group in BROWSER_GROUPS, "unexpected web build owner")
                 data["argv"] = ["python3", "-I", "scripts/ci-disposable-linux.py", "--build-browser", group]
-                data["sources"].append("scripts/ci-disposable-linux.py")
-                data["description"] = "Build the production web assets, check the entry budget and verify Chromium."
+                data["sources"].extend(["scripts/ci-disposable-linux.py", "scripts/ci-web-build.py",
+                                        "scripts/ci-pdf-images.py", "scripts/check-web-entry-budget.mjs"])
+                data["description"] = "Verify production assets against a clean build, check the entry budget and verify Chromium."
         if name in (UNIT, BROWSER):
             original = "vitest-main" if name == UNIT else "playwright-prepared"
             require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", original],
@@ -311,6 +312,18 @@ def verify_databases(receipts, *, scoped=False, reference=None):
             "browser databases disagree with the canonical CLI replay")
 
 
+def verify_web_builds(receipts):
+    hosts = set(receipts).intersection(BROWSER_GROUPS)
+    owner = "mocked" if "mocked" in hosts else "browsers"
+    expected = receipts.get(owner, {}).get("web")
+    require(isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected)
+            and receipts[owner].get("restored") is False, "missing clean web build")
+    for name in hosts:
+        require(receipts[name].get("web") == expected and type(receipts[name].get("restored")) is bool
+                and ("mocked" in hosts or not receipts[name]["restored"]),
+                "browser assets differ from the clean production build")
+
+
 def run(group, helper, source, validate):
     local = ROOT / ".tugling/local"
     local.mkdir(parents=True, exist_ok=True)
@@ -321,6 +334,15 @@ def run(group, helper, source, validate):
     evidence = json.loads(report.read_bytes())["flow_verification"]["evidence"]
     check_group(validate, source, group, evidence)
     receipt = {"evidence": evidence}
+    if group in BROWSER_GROUPS:
+        web = runpy.run_path(str(ROOT / "scripts/ci-web-build.py"))
+        before = json.loads((local / "web-build.json").read_bytes())
+        require(before["web"] == web["fingerprint"](web["DIST"]), "production assets changed during browser checks")
+        receipt.update(web=before["web"], restored=before["restored"])
+        if group == "mocked":
+            require(before["restored"] is False, "clean web build required before export")
+            web["CACHE"]["output"]("web", before["web"])
+        print(f"Production web build {receipt['web']} restored={receipt['restored']}", flush=True)
     if group in ("upgrades", "scale"):
         # Derive the flag from the actual validated cases, never from job inputs.
         native = runpy.run_path(str(ROOT / "scripts/pilot_native.py"))
@@ -406,6 +428,7 @@ def main():
     groups = {name: data["evidence"] for name, data in receipts.items()}
     reference = runpy.run_path(str(ROOT / "scripts/ci-impact.py"))["seed_reference"]()
     verify_databases(receipts, scoped=bool(scope), reference=reference)
+    verify_web_builds(receipts)
     check_groups(validate, source, groups)
     elapsed = verify_window(groups, master, omitted=omitted, scoped=bool(scope))
     if scope:

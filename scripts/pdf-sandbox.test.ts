@@ -179,10 +179,31 @@ describe("PDF sandbox policy", () => {
     expect(rejection).toBeGreaterThan(rewrite);
     const update = dockerfile.indexOf("apt-get update --error-on=any");
     expect(update).toBeGreaterThan(rejection);
-    expect(dockerfile.indexOf("apt-get upgrade -y")).toBeGreaterThan(update);
+    const upgrade = dockerfile.indexOf("apt-get upgrade -y");
+    expect(upgrade).toBeGreaterThan(update);
     expect(dockerfile.slice(0, update)).toContain("ARG SECURITY_REFRESH_DATE");
-    expect(dockerfile).toContain(
-      "apt-get install -y --no-install-recommends ca-certificates poppler-utils python3",
+    const [common, ...targets] = dockerfile.split(/^FROM packages AS /mu);
+    expect(common!.slice(upgrade)).toContain(
+      "apt-get install -y --no-install-recommends ca-certificates python3",
+    );
+    const reader = targets.find((stage) => stage.startsWith("reader\n"));
+    const scanner = targets.find((stage) => stage.startsWith("scanner\n"));
+    const probe = targets.find((stage) => stage.startsWith("probe\n"));
+    for (const stage of [reader, scanner, probe]) {
+      expect(stage).toContain("USER 65532:65532");
+      expect(stage).toContain("rm -rf /var/lib/apt/lists/*");
+    }
+    expect([common, scanner, probe].join("\n")).not.toContain("poppler-utils");
+    expect([common, reader, probe].join("\n")).not.toContain("clamav");
+    expect(reader).toContain(
+      "apt-get install -y --no-install-recommends poppler-utils",
+    );
+    expect(reader).toContain(
+      "dpkg --compare-versions \"$(dpkg-query -W -f='${Version}' poppler-utils)\" ge 24.02.0-1ubuntu9.9",
+    );
+    expect(scanner).toContain("clamav clamav-freshclam");
+    expect(scanner).toContain(
+      "freshclam --config-file=/opt/keel/freshclam.conf",
     );
   });
   it("leaves cleanup headroom before the unchanged 35-second orphan absence check", async () => {

@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import {
   CreateLegalEntityInputSchema,
@@ -335,6 +336,7 @@ async function setup(
     });
   });
   await page.goto("/holdings/entities");
+  await waitForView(page, ".legal-entities");
   await page.getByRole("button", { name: /^Needs your review/u }).click();
   // Match the existing legal-entity screenshots: sticky navigation is not
   // part of a tall form's element capture. Functional tests keep its layout.
@@ -521,6 +523,7 @@ test("confirms the cited LLC without retyping its name or including the interest
   ]);
   await page.getByRole("button", { name: "Back to legal entities" }).click();
   await page.reload();
+  await waitForView(page, ".legal-entities");
   await page
     .getByRole("searchbox", { name: "Search legal entities" })
     .fill("Systems");
@@ -602,6 +605,7 @@ test(
         .getByRole("button", { name: "Back to legal entities", exact: true })
         .click();
     await page.reload();
+    await waitForView(page, ".legal-entities");
     await expect(
       page
         .locator(".legal-entity-candidate:visible, .entity-review")
@@ -758,6 +762,7 @@ test(
         .getByRole("button", { name: "Back to legal entities", exact: true })
         .click();
     await page.reload();
+    await waitForView(page, ".legal-entities");
     await page
       .getByRole("link", { name: "Open Demo Recognized LLC details" })
       .click();
@@ -808,6 +813,7 @@ test(
         .getByRole("button", { name: "Back to legal entities", exact: true })
         .click();
     await page.reload();
+    await waitForView(page, ".legal-entities");
     await page.getByRole("button", { name: /^Needs your review/u }).click();
     const rows = page.locator(
       ".legal-entity-candidate:visible, .entity-review",

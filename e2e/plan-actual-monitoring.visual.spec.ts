@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test, type Page } from "@playwright/test";
 import type { AlphaData } from "../packages/domain/src/index";
 
@@ -109,6 +110,7 @@ async function hideStickyTopbar(page: Page) {
 async function waitForOverviewLayout(page: Page) {
   // History loads separately after the metrics and can move monitoring again.
   // Both populated and empty histories show a note once the request settles.
+  await waitForView(page, ".portfolio-snapshot__metrics");
   await expect(page.locator(".portfolio-snapshot__metrics")).toBeVisible();
   await expect(page.locator(".wealth-history__note")).toBeVisible();
 }
