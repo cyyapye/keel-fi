@@ -1,5 +1,6 @@
 """Exercise receipt transport without weakening the existing native verifier."""
 import base64
+import fnmatch
 import importlib.util
 import json
 import os
@@ -38,7 +39,7 @@ class DisposableSetupTests(unittest.TestCase):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 main = root / "docker.sock"
-                probe = root / "keel-timeout/docker.sock"
+                probe = root / "keel-proof/docker.sock"
                 started = threading.Barrier(2, timeout=5)
                 if failure == "existing":
                     main.touch()
@@ -62,9 +63,9 @@ class DisposableSetupTests(unittest.TestCase):
                     uid = os.getuid() + int(failure == "wrong-owner")
                     if failure:
                         with self.assertRaises((ValueError, RuntimeError)):
-                            setup.start_pdf_engines(root, uid, deadlines=True)
+                            setup.start_pdf_engines(root, uid)
                     else:
-                        self.assertEqual(setup.start_pdf_engines(root, uid, deadlines=True), main)
+                        self.assertEqual(setup.start_pdf_engines(root, uid), main)
                         self.assertTrue(main.is_socket() and probe.is_socket())
 
     def test_pdf_cache_requires_matching_day_inputs_scope_producer_and_bytes(self):
@@ -435,6 +436,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 'for bound in Acquire::http::Timeout=10 Acquire::https::Timeout=10 Acquire::Retries=2; do\n'
                 '  case " $* " in *" -o $bound "*) ;; *) exit 19 ;; esac\n'
                 'done\n'
+                'if [ "$1" = install ]; then printf "%s\\n" "$@" > install.args; fi\n'
                 'if [ "$1" = "$FAIL" ]; then exit 17; fi\n')
             apt.chmod(0o700)
             setup.start_package_index()
@@ -447,6 +449,18 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 marker = probe.stderr.splitlines()[-1].encode()
                 with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, marker)):
                     self.assertEqual(setup.last_package_phase("synthetic.service"), expected[-1])
+            # Exercise the shell-expanded filters. Never lose browser fonts,
+            # security files or licence notices to a documentation wildcard.
+            args = (Path(cwd) / "install.args").read_text().splitlines()
+            filters = [arg.split("=", 2)[1:] for arg in args if arg.startswith("Dpkg::Options::=--path-")]
+            for name, keep in (("man/man1/tool.1.gz", False), ("doc/tool/README", False),
+                               ("doc/tool/copyright", True), ("fonts/truetype/test.ttf", True),
+                               ("keyrings/archive.gpg", True)):
+                included = True
+                for flag, glob in filters:
+                    if fnmatch.fnmatchcase("/usr/share/" + name, glob):
+                        included = flag == "--path-include"
+                self.assertEqual(included, keep, name)
             with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"private")):
                 self.assertEqual(setup.last_package_phase("synthetic.service"), "unknown")
 
@@ -460,6 +474,11 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.assertRaisesRegex(ValueError, "extras selection"):
                 setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
             os.environ["KEEL_CI_INSTALL_EXTRAS"] = str(int(requested))
+            # The signed install cannot compensate for failed user-manager
+            # preparation. Both must finish before any engine can be started.
+            with (patch.object(setup, "stage_user_delegation", side_effect=RuntimeError("delegation")),
+                  self.assertRaisesRegex(RuntimeError, "delegation")):
+                setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
             setup.bootstrap_dependencies(rootless=True, browser=False, early_index=True)
             commands = [call.args for call in install.call_args_list]
             started, = [cmd for cmd in commands if "--no-block" in cmd]

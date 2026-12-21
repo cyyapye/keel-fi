@@ -15,6 +15,7 @@ import {
   assertSandboxEngine,
   loadSandboxConfig,
   PdfSandboxConfigSchema,
+  runDocumentScan,
   runSandbox,
   sandboxCreateArgs,
   type SandboxCommand,
@@ -36,14 +37,16 @@ import {
 } from "./test-support/watchdog-removal";
 import { syntheticManyStreamPdf } from "./test-support/scanner-documents";
 
-// Copy only this run's immutable probe. The host does not publish images or
-// share Docker state. Both engines must independently enforce the full policy.
-async function verifyConcurrentTimeout(
-  probe: PdfSandboxConfig,
+// Import the immutable local image into an independent, bridge-free daemon.
+// Each engine keeps the normal capacity owner, kernel checks and cleanup.
+async function verifyOnSecondEngine(
+  config: PdfSandboxConfig,
   directory: string,
   source: SandboxCommand,
+  verify: (copy: PdfSandboxConfig, engine: SandboxCommand) => Promise<void>,
 ) {
-  const socket = `/run/user/${process.getuid!()}/keel-timeout/docker.sock`;
+  const socket = `/run/user/${process.getuid!()}/keel-proof/docker.sock`;
+  assert.notEqual(config.socket, socket);
   const destination = dockerCommand(socket, directory);
   const identity = async (engine: SandboxCommand) => {
     const info = await engine(["info", "--format", "{{json .}}"]);
@@ -61,12 +64,15 @@ async function verifyConcurrentTimeout(
   const separate = await identity(destination);
   assert.notEqual(original.ID, separate.ID);
   assert.notEqual(original.DockerRootDir, separate.DockerRootDir);
-  const archive = join(directory, "probe.tar");
+  const archive = join(directory, "proof.tar");
   const limit = { timeoutMs: 30_000 };
-  console.log("Transferring the daily probe to the independent timeout engine");
+  console.log(
+    "Transferring a verified local image to the independent proof engine",
+  );
   try {
     assert.equal(
-      (await source(["image", "save", "-o", archive, probe.image], limit)).code,
+      (await source(["image", "save", "-o", archive, config.image], limit))
+        .code,
       0,
     );
     assert.equal(
@@ -76,19 +82,8 @@ async function verifyConcurrentTimeout(
   } finally {
     await rm(archive, { force: true });
   }
-  // runSandbox uses --pull=never and verifies the created container's
-  // image digest, ownership, kernel handshake and limits on this engine.
-  await assert.rejects(
-    runSandbox(
-      { ...probe, socket },
-      Buffer.from('{"mode":"timeout"}'),
-      destination,
-    ),
-    {
-      message: "limit_reached",
-      diagnostic: { stage: "execute", reason: "execution_timeout" },
-    },
-  );
+  // --pull=never and container inspection must prove the exact image ID.
+  await verify({ ...config, socket }, destination);
   const remaining = await destination([
     "ps",
     "--all",
@@ -99,7 +94,6 @@ async function verifyConcurrentTimeout(
   ]);
   assert.equal(remaining.code, 0);
   assert.equal(remaining.output.trim(), "");
-  console.log("PASS: timeout limit terminates the sandbox and cleans up");
 }
 
 // Mandatory real-runtime proof, separate from mocked unit tests. Never skip or
@@ -260,21 +254,63 @@ async function main() {
     }
   }
 
+  // Standard inert antivirus test string, never a live malware sample. It
+  // exists only in memory in this synthetic proof and never reaches R2.
+  const eicar = Buffer.from(
+    "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
+  );
+  async function verifyEmbeddedSignature(
+    scan: (input: Uint8Array) => ReturnType<typeof scanDocumentInSandbox>,
+  ) {
+    const embedded = syntheticManyStreamPdf(512, eicar);
+    assert.equal(Buffer.from(embedded).includes(eicar), false);
+    const result = await scan(embedded);
+    assert.equal(result.outcome, "blocked");
+    assert.equal(result.findings[0]?.reason, "malware_signature");
+    assert.match(result.findings[0]?.signature ?? "", /EICAR/iu);
+    console.log("PASS: inert antivirus marker in stream 512 is detected");
+  }
   try {
-    if (checkDocuments) await verifyReaders();
-    // The scanner/reader fixtures and kernel boundary probes share the same
-    // cross-process capacity owner and unchanged resource budgets. Await both branches
-    // even after failure so their finally blocks finish before shared cleanup.
+    // The contention proof requires the primary engine to itself. The second
+    // engine can work independently once the clean capture has passed.
+    const readers = checkDocuments ? verifyReaders() : Promise.resolve();
     const verification = await Promise.allSettled([
       (async () => {
-        if (deadlines)
-          return verifyConcurrentTimeout(probe, temporary, command);
-        if (!checkDocuments) return;
-        // Standard inert antivirus test string, never a live malware sample. It
-        // exists only in memory in this synthetic proof and never reaches R2.
-        const eicar = Buffer.from(
-          "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
+        if (!documents) return;
+        const scanner = await loadSandboxConfig("scanner");
+        assert.equal(scanner.socket, config.socket);
+        await verifyOnSecondEngine(
+          scanner,
+          temporary,
+          command,
+          (copy, engine) =>
+            verifyEmbeddedSignature((input) =>
+              runDocumentScan(copy, input, engine),
+            ),
         );
+      })(),
+      (async () => {
+        await readers;
+        if (deadlines) {
+          await verifyOnSecondEngine(
+            probe,
+            temporary,
+            command,
+            (copy, engine) =>
+              assert.rejects(
+                runSandbox(copy, Buffer.from('{"mode":"timeout"}'), engine),
+                {
+                  message: "limit_reached",
+                  diagnostic: { stage: "execute", reason: "execution_timeout" },
+                },
+              ),
+          );
+          console.log(
+            "PASS: timeout limit terminates the sandbox and cleans up",
+          );
+          return;
+        }
+        if (!checkDocuments) return;
         // On the document host the final compressed stream must produce
         // this same verdict. Layout drafts lack that probe and keep the raw one.
         if (!documents) {
@@ -383,20 +419,12 @@ async function main() {
           console.log(
             "LAYOUT DRAFT: the late embedded signature probe runs in full verification",
           );
-        } else {
-          // The inert marker is compressed in the final stream, beyond the old
-          // boundary. A scanner that only checks the outer bytes or stops after
-          // 100 streams cannot satisfy this assertion.
-          const embedded = syntheticManyStreamPdf(512, eicar);
-          assert.equal(Buffer.from(embedded).includes(eicar), false);
-          const embeddedThreat = await scanDocumentInSandbox(embedded);
-          assert.equal(embeddedThreat.outcome, "blocked");
-          assert.equal(embeddedThreat.findings[0]?.reason, "malware_signature");
-          assert.match(embeddedThreat.findings[0]?.signature ?? "", /EICAR/iu);
-          console.log("PASS: inert antivirus marker in stream 512 is detected");
+        } else if (!documents) {
+          await verifyEmbeddedSignature(scanDocumentInSandbox);
         }
       })(),
       (async () => {
+        await readers;
         if (checkDocuments) {
           const access = await invoke("access");
           const checks = z

@@ -51,17 +51,20 @@ storage budgets alone do not reserve D1 account capacity.
 ## Complete repository checks
 
 GitHub Actions owns verification. On a PR, merge group or main verification, the
-existing native workflow can schedule seventeen disposable Ubuntu jobs
+existing native workflow can schedule eighteen disposable Ubuntu jobs
 concurrently. Reviewed distributed changes can omit either or both PDF jobs. The
 deadline host builds or restores the daily PDF probe and copies the exact image
 locally to a second rootless daemon for the caller timeout. The original daemon
-checks the orphan independently. Each runs one probe at a time. The extra
-service starts once, has a 30-second startup deadline, stops after the proof and
-has a 420-second lifetime limit if cleanup is interrupted. It has no scheduled
-work, application requests or retries. The document host owns the only scanner
-refresh, caller races and production extraction. Each PDF job may restore one
-same-day image archive. Only the document host can save one archive after a
-successful proof, with the
+checks the orphan independently. After clean capture the document host copies
+its scanner image locally to an independent rootless daemon for the embedded
+signature probe. The primary daemon retains the expansion limit check. Each VM
+uses at most one temporary transfer file and removes it after the import. Each
+daemon runs one probe at a time. Each extra service starts once, has a 30-second
+startup deadline, stops after the proof and has a 420-second lifetime limit if
+cleanup is interrupted. It has no scheduled work, application requests or
+retries. The document host owns the only scanner refresh, caller races and
+production extraction. Each PDF job may restore one same-day image archive. Only
+the document host can save one archive after a successful proof, with the
 [storage limit](github-storage-budget.md#daily-pdf-images) enforced before
 export. The three live scans cover a clean capture, an expansion limit and an
 embedded signature. No daemon runs more than one admitted container. Each group

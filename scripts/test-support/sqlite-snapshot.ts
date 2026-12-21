@@ -42,8 +42,9 @@ export function fixtureSourceKey(
 
 export function providedFixtureBytes(key: string): Buffer | undefined {
   const snapshot = globalThis.keelSqliteFixtureSnapshot;
-  if (!snapshot?.keys.includes(key)) return undefined;
+  if (snapshot === null || snapshot === undefined) return undefined;
   const proof = snapshotSchema.parse(snapshot);
+  if (!proof.keys.includes(key)) return undefined;
   const packed = Buffer.from(proof.packed, "base64");
   if (
     packed.length > maxPackedBytes ||

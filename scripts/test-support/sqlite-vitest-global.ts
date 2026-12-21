@@ -8,6 +8,7 @@ import {
   fixtureSourceKey,
   maxImageBytes,
   maxPackedBytes,
+  snapshotSchema,
   type SqliteFixtureSnapshot,
 } from "./sqlite-snapshot";
 
@@ -57,6 +58,6 @@ export default function setup(project: TestProject) {
   files.push("packages/database/seed/synthetic.sql");
   project.provide(
     "keelSqliteFixtureSnapshot",
-    prepareFixtureSnapshot(directory, files),
+    snapshotSchema.nullable().parse(prepareFixtureSnapshot(directory, files)),
   );
 }

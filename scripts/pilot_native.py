@@ -559,6 +559,17 @@ def browser_manifest():
     ], cwd=ROOT, text=True))
 
 
+def dedicated_mock_execution(projects, execution):
+    # Only a single, whole API-blocked lane can occupy every slot on a VM.
+    # A split project, an additional lane or a D1 writer needs its own plan.
+    if len(projects) != 1:
+        raise ValueError("dedicated browser host must own exactly one lane")
+    lane, project = next(iter(projects.items()))
+    if project is not None or execution[lane]["server"] != "mocked":
+        raise ValueError("dedicated browser host requires a complete API-isolated lane")
+    return {**execution, lane: dict(execution[lane], workers=BROWSER_MAX_ACTIVE_WORKERS)}
+
+
 def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, selection=None):
     if manifest is None:
         manifest = browser_manifest()
@@ -567,9 +578,11 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
     assert_browser_ports_available(ports)
     inventory = json.loads(INVENTORY.read_text())
     projects = dict.fromkeys(BROWSER_LANES)
+    mock_host = False
     if shard:
         plan = load_module("ci-shards")
         projects = plan.BROWSER_GROUPS[shard]
+        mock_host = shard in plan.MOCK_HOSTS
         inventory = plan.browser_shards(inventory, lanes)[shard]
     if selection is not None:
         if shard or not selection or not set(selection) <= set(lanes):
@@ -582,20 +595,17 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
                 raise ValueError("partial stateful browser lane")
         lanes = selection
     required = tuple(projects)
-    # Catalogue cases have independent contexts and reject unhandled API calls.
-    # Only the API-blocked catalogue VM owns all four worker slots.
-    # Never parallelize writes on a D1 profile.
-    if "catalogue" in required and (shard or selection):
-        if lanes["catalogue"] != ["ui-catalogue.visual.spec.ts"]:
-            raise ValueError("unexpected catalogue ownership")
-        execution = {**execution, "catalogue": dict(execution["catalogue"], workers=4 if shard == "gallery" else 2)}
-    # Dedicate workers only to complete API-blocked suites, never mixed scopes.
-    dedicated = shard in ("mocked", "simulated")
-    if (dedicated or set(required) == {"mocked", "mocked-development"}) and all(
+    if "catalogue" in required and (shard or selection) and lanes["catalogue"] != ["ui-catalogue.visual.spec.ts"]:
+        raise ValueError("unexpected catalogue ownership")
+    if mock_host:
+        execution = dedicated_mock_execution(projects, execution)
+    elif selection and "catalogue" in required:
+        execution = {**execution, "catalogue": dict(execution["catalogue"], workers=2)}
+    elif set(required) == {"mocked", "mocked-development"} and all(
             lanes[lane] == manifest["lanes"][lane] for lane in required):
         if any(execution[lane]["server"] != "mocked" for lane in required):
             raise ValueError("parallel mocks require API isolation")
-        execution = {**execution, **{lane: dict(execution[lane], workers=3 if dedicated else 2) for lane in required}}
+        execution = {**execution, **{lane: dict(execution[lane], workers=2) for lane in required}}
     if shard:
         # The local worker dependency only reserves slots on the same host.
         schedule = {lane: [] for lane in schedule}
@@ -624,9 +634,6 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
         signal.signal(name, interrupt)
     original_failure = None
     try:
-        mock_host = shard is not None and shard in plan.MOCK_HOSTS
-        if mock_host and any(execution[lane]["server"] != "mocked" for lane in required):
-            raise ValueError("stateful lane cannot use a mock-only host")
         if mock_host or (selection and all(
                 execution[lane]["server"] in ("mocked", "standalone") for lane in required)):
             remove_browser_profiles()

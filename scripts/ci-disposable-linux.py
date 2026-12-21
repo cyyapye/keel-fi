@@ -259,6 +259,13 @@ UPDATE_OPTIONS = (
     "-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
 )
 INSTALL_OPTIONS = (*TRANSPORT_OPTIONS, "-y", "--no-install-recommends")
+# Disposable VMs never render manual pages. Scope dpkg's path filters to
+# this one signed install, keeping copyright notices, fonts and locale data.
+CI_DOCUMENT_FILTERS = (
+    "-o", "Dpkg::Options::=--path-exclude=/usr/share/man/*",
+    "-o", "Dpkg::Options::=--path-exclude=/usr/share/doc/*",
+    "-o", "Dpkg::Options::=--path-include=/usr/share/doc/*/copyright",
+)
 
 
 def package_plan(rootless, *, browser, prepare):
@@ -285,7 +292,7 @@ def package_plan(rootless, *, browser, prepare):
 def start_package_index(*, rootless=False, browser=True):
     _, extras, sources, packages, unit = package_plan(rootless, browser=browser, prepare=True)
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
-    install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *packages)
+    install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS, *packages)
     command = ("/bin/sh", "-ec", "echo keel-apt-update >&2 && " + shlex.join(command)
                + " && echo keel-apt-install >&2 && exec " + shlex.join(install))
     run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={unit}",
@@ -320,11 +327,24 @@ def require_package_index(unit):
     run("sudo", "systemctl", "stop", unit)
 
 
+def stage_user_delegation(uid):
+    delegation = f"/etc/systemd/system/user@{uid}.service.d"
+    run("sudo", "install", "-d", "-m", "0755", delegation)
+    write_system_file(delegation + "/keel-ci.conf", "[Service]\nDelegate=cpu cpuset io memory pids\n")
+    run("sudo", "systemctl", "daemon-reload")
+
+
 def install_system_packages(*, rootless, browser, early_index):
     if rootless or browser:
         version, _, sources, packages, unit = package_plan(rootless, browser=browser, prepare=not early_index)
         if early_index:
+            # Overlap the drop-in with the signed install and workspace.
+            # Restart and engine admission still require both to succeed.
+            if rootless:
+                stage_user_delegation(os.getuid())
+            started = time.monotonic()
             require_package_index(unit)
+            print(json.dumps({"signedPackageWait": round(time.monotonic() - started, 3)}), flush=True)
         else:
             run("sudo", "apt-get", "update", *sources, *UPDATE_OPTIONS)
             run("sudo", "apt-get", "install", *sources, *INSTALL_OPTIONS, *packages)
@@ -378,17 +398,17 @@ def assert_rootful_docker_disabled():
         raise ValueError("Rootful Docker socket remains available")
 
 
-def start_pdf_engine(runtime, uid, *, timeout_probe):
+def start_pdf_engine(runtime, uid, *, secondary):
     # Use systemd's readiness notification instead of installing a persistent
     # user service and Docker CLI context on a disposable runner. The build
     # engine needs network access for the signed refresh. The second daemon
-    # only imports the kernel probe and never needs a bridge.
-    name = "keel-timeout" if timeout_probe else "keel-pdf"
+    # only imports one local image by digest and never needs a bridge.
+    name = "keel-proof" if secondary else "keel-pdf"
     state = runtime / name
     data = Path.home() / ".local/share" / name
     state.mkdir(mode=0o700)
     data.mkdir(mode=0o700, parents=True)
-    endpoint = (state if timeout_probe else runtime) / "docker.sock"
+    endpoint = (state if secondary else runtime) / "docker.sock"
     if os.path.lexists(endpoint):
         raise ValueError("PDF Docker socket must be fresh")
     isolation = ("--bridge=none", "--iptables=false", "--ip-masq=false", "--ip-forward=false")
@@ -398,25 +418,25 @@ def start_pdf_engine(runtime, uid, *, timeout_probe):
         f"--setenv=DOCKERD_ROOTLESS_ROOTLESSKIT_STATE_DIR={state}/rootlesskit",
         "/usr/bin/dockerd-rootless.sh", f"--host=unix://{endpoint}", f"--data-root={data}",
         f"--exec-root={state}/exec", f"--pidfile={state}/docker.pid",
-        *(isolation if timeout_probe else ()))
+        *(isolation if secondary else ()))
     info = endpoint.lstat()
     if not stat.S_ISSOCK(info.st_mode) or info.st_uid != uid:
         raise ValueError("Invalid PDF Docker socket")
     return endpoint
 
 
-def start_pdf_engines(runtime, uid, *, deadlines):
-    # A failed or incomplete daemon must never admit either timeout proof.
-    if not deadlines:
-        return start_pdf_engine(runtime, uid, timeout_probe=False)
+def start_pdf_engines(runtime, uid):
+    # Both hosted groups require two attested engines, each with its own
+    # cgroups, data root and one-container admission lock.
     with ThreadPoolExecutor(max_workers=1) as pool:
-        second = pool.submit(start_pdf_engine, runtime, uid, timeout_probe=True)
-        primary = start_pdf_engine(runtime, uid, timeout_probe=False)
+        second = pool.submit(start_pdf_engine, runtime, uid, secondary=True)
+        primary = start_pdf_engine(runtime, uid, secondary=False)
         second.result()
         return primary
 
 
-def prepare_rootless_engine(user, uid, *, parallel=False, deadlines=False):
+def prepare_rootless_engine(user, uid, *, parallel=False):
+    started = time.monotonic()
     if Path(shutil.which("rootlesskit") or "").resolve() != Path("/usr/bin/rootlesskit"):
         raise ValueError("Use the package-installed rootlesskit AppArmor path")
     apparmor = json.loads(run("sudo", "aa-status", "--json", capture=True))
@@ -426,10 +446,8 @@ def prepare_rootless_engine(user, uid, *, parallel=False, deadlines=False):
     if options:
         run("sudo", "usermod", *options, user)
     assert_worker_outside_manager("/proc", os.getpid(), uid)
-    delegation = f"/etc/systemd/system/user@{uid}.service.d"
-    run("sudo", "install", "-d", "-m", "0755", delegation)
-    write_system_file(delegation + "/keel-ci.conf", "[Service]\nDelegate=cpu cpuset io memory pids\n")
-    run("sudo", "systemctl", "daemon-reload")
+    if not parallel:
+        stage_user_delegation(uid)
     run("sudo", "loginctl", "enable-linger", user)
     run("sudo", "systemctl", "restart", f"user@{uid}.service")
     runtime = Path(f"/run/user/{uid}")
@@ -445,7 +463,11 @@ def prepare_rootless_engine(user, uid, *, parallel=False, deadlines=False):
     disable_rootful_docker()
     run("dockerd-rootless-setuptool.sh", "check")
     if parallel:
-        return runtime, controllers, start_pdf_engines(runtime, uid, deadlines=deadlines)
+        prepared = time.monotonic()
+        endpoint = start_pdf_engines(runtime, uid)
+        print(json.dumps({"rootlessPreparation": round(prepared - started, 3),
+                          "rootlessStart": round(time.monotonic() - prepared, 3)}), flush=True)
+        return runtime, controllers, endpoint
     run("dockerd-rootless-setuptool.sh", "install")
     run("systemctl", "--user", "start", "docker.service")
     socket = runtime / "docker.sock"
@@ -599,9 +621,9 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     else:
         bootstrap_dependencies(shell_only=os.environ.get("GROUP") == "pdf", rootless=True, browser=not deadlines,
                                early_index=parallel)
-        runtime, controllers, socket = prepare_rootless_engine(user, uid, parallel=parallel, deadlines=deadlines)
+        runtime, controllers, socket = prepare_rootless_engine(user, uid, parallel=parallel)
     if deadlines and not parallel:
-        start_pdf_engine(runtime, uid, timeout_probe=True)
+        start_pdf_engine(runtime, uid, secondary=True)
     os.environ["KEEL_PDF_SANDBOX_SOCKET"] = str(socket)
     os.environ["DOCKER_HOST"] = f"unix://{socket}"
     run("node", "--import", "tsx", "--input-type=module", "-e",

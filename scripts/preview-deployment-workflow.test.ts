@@ -216,6 +216,7 @@ describe("post-merge preview deployment workflow", () => {
       "native-verification.yml": [
         "units",
         "checks",
+        "activity",
         "upgrades",
         "replay",
         "scale",

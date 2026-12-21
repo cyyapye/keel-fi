@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v30
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v31
 
 defaults:
   run:
@@ -220,11 +220,11 @@ jobs:
           resource_sampler_pid=$!
           trap 'kill "$resource_sampler_pid" 2>/dev/null || true; wait "$resource_sampler_pid" 2>/dev/null || true' EXIT
           python3 -I scripts/ci-parallel.py "$GROUP"
-      - name: Stop the independent timeout engine
+      - name: Stop the independent PDF proof engine
         if:
-          always() && env.GROUP == 'deadlines' && steps.proof.outcome !=
-          'skipped'
-        run: systemctl --user stop keel-timeout.service
+          always() && (env.GROUP == 'deadlines' || env.GROUP == 'pdf') &&
+          steps.proof.outcome != 'skipped'
+        run: systemctl --user stop keel-proof.service
       - name: Export verified PDF images within the cache budget
         id: bundle
         if: >-
@@ -269,6 +269,17 @@ jobs:
     timeout-minutes: 32
     env:
       GROUP: checks
+    outputs:
+      receipt: ${{ steps.proof.outputs.receipt }}
+    steps: *native-steps
+
+  activity:
+    name: Watch and investment history
+    if: inputs.parallel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GROUP: activity
     outputs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
@@ -451,6 +462,7 @@ jobs:
       [
         units,
         checks,
+        activity,
         replay,
         scale,
         gallery,

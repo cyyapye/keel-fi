@@ -1,6 +1,6 @@
 """Deterministic owners for disposable hosted jobs. No test result cache."""
 
-UNIT_GROUPS = ("units", "checks", "upgrades", "costs", "scale")
+UNIT_GROUPS = ("units", "checks", "upgrades", "costs", "scale", "activity")
 # Each app lane owns one server and (when stateful) a private mutable D1 copy.
 # Split production lanes only between independent desktop and mobile projects.
 DESKTOP = "chromium"
@@ -32,7 +32,19 @@ SCALE_FILES = {
     "scripts/provider-agent-d1-cost.test.ts",
     "scripts/automatic-investment-review-d1-cost.test.ts",
     "scripts/price-proxy-d1-cost.test.ts",
+}
+
+# Keep these independent workerd suites off the host also building TypeScript
+# packages. Each owns a separate D1 instance, including the full polling day.
+ACTIVITY_FILES = {
+    "scripts/portfolio-watch-activity.test.ts",
+    "scripts/d1-read-budgets.test.ts",
+    "scripts/investment-history.test.ts",
+    "scripts/investment-history-sync.test.ts",
+    "scripts/keel-session-check.test.ts",
+    "scripts/app-access.test.ts",
     "scripts/purchase-details-d1-cost.test.ts",
+    "scripts/manual-holdings-d1-cost.test.ts",
 }
 
 
@@ -61,6 +73,8 @@ def unit_owner(path, strict):
     # Share both sealed history bundles between their only two consumers.
     if path in ("scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts"):
         return "upgrades"
+    if path in ACTIVITY_FILES:
+        return "activity"
     if path in SCALE_FILES:
         return "scale"
     return "costs" if path.endswith("-cost.test.ts") else "checks"
