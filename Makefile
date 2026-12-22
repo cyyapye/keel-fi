@@ -61,6 +61,7 @@ help:
 	@echo "  make verify        Run the complete local verification suite"
 	@echo "  make feedback      Check formatting, typed lint and direct tests on mixed changes (partial only)"
 	@echo "  make verify-plan     Show local verification scope and expensive checks without running them"
+	@echo "  make agent-preflight TASK=docs|mechanical|migration|ui|full|changed  Check local prerequisites only"
 	@echo "  make verify-changed  Check reviewed changes vs origin/main (BASE=... to override), otherwise run verify"
 	@echo "  make verify-cloud  Run Cloud checks and defer live PDF verification to GitHub Actions"
 	@echo "  make pilot-verify  Run the isolated Tugling pilot required gate (TUGLING_PILOT_SOURCE required)"
@@ -341,6 +342,10 @@ verify:
 feedback verify-plan verify-changed: export BASE ?= origin/main
 feedback:
 	python3 -I scripts/ci-draft-checks.py --feedback
+
+.PHONY: agent-preflight
+agent-preflight:
+	@python3 -I scripts/agent-preflight.py --from-make
 
 verify-plan:
 	@python3 -I scripts/ci-draft-checks.py --explain

@@ -316,7 +316,9 @@ export async function registerPdfSandbox(options: SetupOptions = {}) {
   });
 }
 
-export async function bootstrapPdfSandbox(options: SetupOptions = {}) {
+type BootstrapOptions = SetupOptions & { bindOnly?: boolean };
+
+export async function bootstrapPdfSandbox(options: BootstrapOptions = {}) {
   if (process.platform !== "darwin" || process.env.CI)
     return bootstrapUnlocked(options);
   const configPath =
@@ -338,16 +340,21 @@ export async function bootstrapPdfSandbox(options: SetupOptions = {}) {
   );
 }
 
-async function bootstrapUnlocked(options: SetupOptions) {
+async function bootstrapUnlocked(options: BootstrapOptions) {
   const configPath =
     options.configPath ?? resolve(".keel-local/pdf-sandbox.json");
   const sharedPath = options.sharedPath ?? sharedPdfSandboxPath();
-  const complete = (
-    await Promise.all(
-      profiles.map((profile) => exists(profilePath(configPath, profile))),
-    )
-  ).every(Boolean);
-  if (complete) {
+  const present = await Promise.all(
+    profiles.map((profile) => exists(profilePath(configPath, profile))),
+  );
+  // Recheck under the publication lock. A concurrent setup must never
+  // turn a worktree-only repair into registration or a partial overwrite.
+  if (
+    options.bindOnly &&
+    (present.some(Boolean) || (await exists(`${configPath}.scanner.receipt`)))
+  )
+    throw new Error("Existing PDF files preserved. Check worktree bindings.");
+  if (present.every(Boolean)) {
     const bindings = await checkPdfSandbox({ ...options, configPath });
     if (
       process.platform === "darwin" &&
