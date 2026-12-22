@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v40
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v41
 
 defaults:
   run:
@@ -182,6 +182,20 @@ jobs:
                 ) > "$KEEL_TOOLS/browser.log" 2>&1 &
                 ;;
             esac
+            # The pinned pnpm checks release policy while the Actions store
+            # restores. Its lockfile-only mode can rewrite the file, so use
+            # a private checkout and store. Never persist the policy cache.
+            trap 'echo failed > "$KEEL_TOOLS/checked"' ERR
+            policy="$KEEL_TOOLS/lock-check"
+            mkdir -m 700 "$policy"
+            git --no-replace-objects checkout-index --all --prefix="$policy/"
+            test -f "$policy/pnpm-lock.yaml"
+            test ! -L "$policy/pnpm-lock.yaml"
+            cmp pnpm-lock.yaml "$policy/pnpm-lock.yaml"
+            timeout 60 pnpm --dir "$policy" install --lockfile-only --frozen-lockfile --ignore-scripts \
+              --store-dir="$KEEL_TOOLS/lock-store"
+            cmp pnpm-lock.yaml "$policy/pnpm-lock.yaml"
+            trap - ERR
             echo ok > "$KEEL_TOOLS/checked"
           ) </dev/null > "$KEEL_TOOLS/check.log" 2>&1 &
       - name: Prepare signed system packages while setting up Node
@@ -226,6 +240,7 @@ jobs:
             cat "$KEEL_TOOLS/fetch.log" "$KEEL_TOOLS/check.log"
             exit 1
           fi
+          grep -E '^. Lockfile passes supply-chain policies \([0-9]+ entries in [0-9.]+(s|ms)\)$' "$KEEL_TOOLS/check.log" || true
           echo "$KEEL_TOOLS/node/bin" >> "$GITHUB_PATH"
       # Only static asset consumers can overlap restore with installation.
       # Keep rootless setup attached to the worker for its ancestry check.

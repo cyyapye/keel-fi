@@ -163,6 +163,12 @@ let sourceDigest = "";
 const populatedMigrationFixture = populatedMigrationFixtures();
 
 const histories = new Map<string, ReturnType<typeof prepareHistorySeed>>();
+// Seal the empty 0088 database once. Its verified copies still receive the
+// exact OLD schema and independent population for each history and lineage.
+let emptySchema: ReturnType<typeof preparePopulatedMigrationSeed> | undefined;
+function schema(fixture: PopulatedMigrationFixture) {
+  return (emptySchema ??= preparePopulatedMigrationSeed(fixture, "schema"));
+}
 
 async function openOldSchema(fixture: PopulatedMigrationFixture) {
   const history = fixture.history;
@@ -171,8 +177,8 @@ async function openOldSchema(fixture: PopulatedMigrationFixture) {
   const key = base + "/" + history;
   let prepared = histories.get(key);
   if (!prepared) {
-    prepared = populatedMigrationFixture(history, base).then(
-      prepareHistorySeed,
+    prepared = populatedMigrationFixture(history, base).then(async (start) =>
+      prepareHistorySeed(start, await schema(start)),
     );
     histories.set(key, prepared);
   }
@@ -191,6 +197,7 @@ beforeAll(() => {
 afterAll(async () => {
   for (const result of await Promise.allSettled(histories.values()))
     if (result.status === "fulfilled") result.value.seed.close();
+  (await emptySchema)?.close();
   if (
     !compactComplete ||
     !historicalProfiles.every((history) => completedRegressions.has(history)) ||
@@ -409,7 +416,11 @@ describe("populated OLD-schema D1 migration safety", () => {
         households: 2,
       });
       expect(fixture.foreignKeys.filter((fk) => !fk.indexed)).toHaveLength(14);
-      const seed = await preparePopulatedMigrationSeed(fixture);
+      const seed = await preparePopulatedMigrationSeed(
+        fixture,
+        "populated",
+        await schema(fixture),
+      );
       try {
         const original = await populatedMigrationDatabase(fixture, { seed });
         let originalReads: number;
@@ -1384,7 +1395,8 @@ describe("populated OLD-schema D1 migration safety", () => {
                       JSON.stringify(
                         reversedRows
                           .map((values) => JSON.stringify(values))
-                          .sort(),
+                          .sort()
+                          .map((text) => JSON.parse(text) as unknown[]),
                       ),
                     ),
                   },

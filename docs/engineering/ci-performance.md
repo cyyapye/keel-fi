@@ -68,13 +68,17 @@ old debugger endpoint and attach to the new browser's socket. Populated
 migration proofs use up to two independent D1 instances at once. Independent
 12-capture cases can start alongside the historical comparison. The two history
 sizes can finish in either order. Growth checks require both sets of
-measurements before the complete receipt. Private populated copies share setup
-through 0091 and start from a separate base at 0092. The independent
-applied-schema baseline runs at 24 captures. The SQLite reference reads every
-table at every frontier and reuses a digest only for identical column and row
-bytes. D1 projects each row in column order as a JSON array and freshly sorts
-and hashes all rows for every preservation check. The migration Worker prepares
-and binds each foreign-key lookup on the same database as the migration. The
+measurements before the complete receipt. The migration suite starts each
+population from a verified private copy of the same empty 0088 schema. Within
+one history size, private populated copies share setup through 0091 and start
+from a separate base at 0092. The independent applied-schema baseline runs at 24
+captures. The SQLite reference reads every table at every frontier and reuses a
+digest only for identical column and row bytes. D1 projects each row in column
+order as a JSON array and freshly sorts and hashes all rows for every
+preservation check. The digest input is a JSON array of those ordered rows,
+including duplicates. The independent fixture generator keeps the original
+receipt hash over the serialized row strings. The migration Worker prepares and
+binds each foreign-key lookup on the same database as the migration. The
 inventory Worker meters the latest and missing-cash captures separately. The
 host independently checks the IDs, readbacks and budgets. Reject unresolved
 references, recursive references and oversized reconstructed fixtures. Every

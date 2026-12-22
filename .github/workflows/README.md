@@ -222,41 +222,48 @@ isolated browser timing step has the same five-minute cap and rejects a late
 successful completion.
 
 The pinned Node and pnpm checks and optional build lookup overlap the store
-restore. The locked Playwright installer can begin after these checks. Every
-browser consumer joins its own download, dependency check and signed package
-transaction before using Chromium. The full path starts eighteen standard Ubuntu
-VMs after secret scanning. Only an unchanged selector and its reviewed
-dependencies can run during the scan. Its result cannot release any work until
-the scan passes. Each downloads the Linux x64 Node and pnpm archives alongside
-the pinned verifier fetch and checkout. Both SHA-256 pins must match before
-extraction. Check new pins against the Node release manifest and the npm tarball
-integrity on each toolchain update. The jobs restore the lockfile-specific
-setup-node store and still validate tool versions and run the frozen
-installation on every host. Regular setup-node jobs populate the store. A miss
-costs a cold installation. Browser jobs that restore static assets can install
-the workspace during that restore. They must join a successful installation
-before accepting its environment or using the build. Both PDF jobs keep setup
-attached to the Actions worker so the user manager restart checks the actual
-worker ancestry.
+restore. Once the tools pass, the Playwright download and pnpm's lockfile policy
+checks can run together. The policy check uses a private copy of the tracked
+files and a separate temporary store. It runs with a frozen lockfile and scripts
+disabled. Compare the lockfile bytes before and after the check. Any failure
+stops setup. Only pnpm's own policy checks on this VM can authorize reuse of its
+verification record during the normal frozen installation. Never upload that
+record or the copied workspace. Every browser consumer joins its own download,
+dependency check and signed package transaction before using Chromium. The full
+path starts eighteen standard Ubuntu VMs after secret scanning. Only an
+unchanged selector and its reviewed dependencies can run during the scan. Its
+result cannot release any work until the scan passes. Each downloads the Linux
+x64 Node and pnpm archives alongside the pinned verifier fetch and checkout.
+Both SHA-256 pins must match before extraction. Check new pins against the Node
+release manifest and the npm tarball integrity on each toolchain update. The
+jobs restore the lockfile-specific setup-node store and still validate tool
+versions and run the frozen installation on every host. Regular setup-node jobs
+populate the store. A miss costs a cold installation. Browser jobs that restore
+static assets can install the workspace during that restore. They must join a
+successful installation before accepting its environment or using the build.
+Both PDF jobs keep setup attached to the Actions worker so the user manager
+restart checks the actual worker ancestry.
 
 The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
-the 64 MiB bound. Each history size uses separate populated bases for 0089
-through 0091 and for 0092 onward. Each case gets a private copy. Later frontiers
-verify the shared rows, apply the remaining OLD schema and add the extra rows.
-Incremental inserts temporarily remove triggers on the target tables and restore
-any trigger groups whose creation order differs from the reference. Replacement
-semantics require the complete trigger reset. The two slots can work across
-history sizes. The second completed member of each growth pair must validate
-both sizes before a receipt can be emitted. From 0092 the mutable company
-revision counter is inserted at the target frontier. Every case checks its
-complete history and schema before metering pending SQL. The two variants of the
-historical regression keep separate copies of 0088. Public-source probes each
-clone a sealed populated 0092 history before issuing writes. The SQLite
-reference collects ordered values directly from each row and still validates
-every cell independently of workerd. Linux cost tests can use the existing
-private memory-backed scratch directory when capacity admits the concurrent
-fixtures. Otherwise they select disk before opening D1. An execution or
-integrity failure cannot trigger a storage retry.
+the 64 MiB bound. The empty schema through 0088 is built once for the migration
+suite. Clone verified bytes into a new directory for each population. Each
+history size uses separate populated bases for 0089 through 0091 and for 0092
+onward. Each case gets a private copy. Later frontiers verify the shared rows,
+apply the remaining OLD schema and add the extra rows. Incremental inserts
+temporarily remove triggers on the target tables and restore any trigger groups
+whose creation order differs from the reference. Replacement semantics require
+the complete trigger reset. The two slots can work across history sizes. The
+second completed member of each growth pair must validate both sizes before a
+receipt can be emitted. From 0092 the mutable company revision counter is
+inserted at the target frontier. Every case checks its complete history and
+schema before metering pending SQL. The two variants of the historical
+regression keep separate copies of 0088. Public-source probes each clone a
+sealed populated 0092 history before issuing writes. The SQLite reference
+collects ordered values directly from each row and still validates every cell
+independently of workerd. Linux cost tests can use the existing private
+memory-backed scratch directory when capacity admits the concurrent fixtures.
+Otherwise they select disk before opening D1. An execution or integrity failure
+cannot trigger a storage retry.
 
 Six jobs share the Vitest inventory. The integrity host owns the strict
 preflight and the Python checks that run without Chromium. The activity host
@@ -518,29 +525,30 @@ per download. The service retains its single 120-second deadline and uses
 noninteractive debconf defaults. Setup failures report only the last phase
 marker when available. After successful setup, `signedPackageSeconds` reports
 update and installation times, splitting installation at the first dpkg hook
-when available. Missing journal data returns null. Service success is always
-required. The service identity binds the exact sources, package selection and
-original Docker version on PDF hosts. The timeout host installs only rootless
-prerequisites. The capture host includes Chromium libraries and fonts. On the
-seven parallel browser hosts and the PDF capture host, the exact Playwright
-installer downloads alongside frozen workspace installation. Its tarball must
-match the reviewed SHA-512 in the lockfile before extraction. The workspace CLI
-rechecks the browser installation and system dependencies. A failed download,
-package service, dependency check, Docker isolation check or build blocks
-browser startup. The integrity host requires a frozen workspace and Docker
-isolation without a package index refresh or Chromium installation. Both PDF
-hosts verify the engine and extras versions after installation. Playwright
-checks the resulting system dependencies with `install-deps chromium --dry-run`.
-A missing package fails verification. Only PDF hosts provision rootless Docker
-with a user systemd session and delegated cgroup-v2 controllers. On the
-dedicated capture VM, Docker startup requires the frozen workspace and verified
-system packages. It can overlap the headless Chromium download and dependency
-check. Both branches must succeed before the job exposes the socket to
-verification. The parallel jobs start transient user services with a 30-second
-startup limit and wait for daemon readiness. The deadline host starts its two
-daemons together, each with private state, a separate data root and an owned
-socket. If either fails, neither proof can start. Missing prerequisites fail the
-job. The helper never changes a developer or provider runtime registry.
+when available. Selected package triggers report their start offsets from that
+hook. Missing journal data returns null. Service success is always required. The
+service identity binds the exact sources, package selection and original Docker
+version on PDF hosts. The timeout host installs only rootless prerequisites. The
+capture host includes Chromium libraries and fonts. On the seven parallel
+browser hosts and the PDF capture host, the exact Playwright installer downloads
+alongside frozen workspace installation. Its tarball must match the reviewed
+SHA-512 in the lockfile before extraction. The workspace CLI rechecks the
+browser installation and system dependencies. A failed download, package
+service, dependency check, Docker isolation check or build blocks browser
+startup. The integrity host requires a frozen workspace and Docker isolation
+without a package index refresh or Chromium installation. Both PDF hosts verify
+the engine and extras versions after installation. Playwright checks the
+resulting system dependencies with `install-deps chromium --dry-run`. A missing
+package fails verification. Only PDF hosts provision rootless Docker with a user
+systemd session and delegated cgroup-v2 controllers. On the dedicated capture
+VM, Docker startup requires the frozen workspace and verified system packages.
+It can overlap the headless Chromium download and dependency check. Both
+branches must succeed before the job exposes the socket to verification. The
+parallel jobs start transient user services with a 30-second startup limit and
+wait for daemon readiness. The deadline host starts its two daemons together,
+each with private state, a separate data root and an owned socket. If either
+fails, neither proof can start. Missing prerequisites fail the job. The helper
+never changes a developer or provider runtime registry.
 
 On runners with
 [GitHub's Azure-first Ubuntu mirror list](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh),
@@ -568,7 +576,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v40` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v41` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

@@ -32,6 +32,10 @@ NON_BUILD_INPUT = re.compile(
     rb"|scripts/(?:ci-(?:shards|disposable-linux|parallel|impact|prune-pdf)|pilot_native|test_ci_verification|test_tugling_pilot)\.py"
     rb"|scripts/(?:preview-deployment-(?:config|evidence|migrations|smoke|storage|workflow)|browser-test-lanes)(?:\.test)?\.ts"
     rb"|scripts/browser-test-files\.json"
+    # Reviewed D1-only proofs and helpers. Do not exempt the entire support
+    # directory or a suffix that could match a future catalogue input.
+    rb"|scripts/(?:populated-migration|public-source-reviews)-d1-cost\.test\.ts"
+    rb"|scripts/test-support/(?:populated-migration|public-inventory-cost-worker)\.ts"
 )
 
 

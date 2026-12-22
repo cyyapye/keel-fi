@@ -19,7 +19,7 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v40"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v41"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {
@@ -45,15 +45,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "7c129cac803d292951704da4ff12ebef27ef498db4dfd2af7c57c85aff5cd598"
-PDF_PARTITION = "1402610867d2c72ea7e553360353dbabaa6a02dd6ded4dd34afc1e0b5b0f4c8a"
+UPGRADE_PARTITION = "f8509fb20b3bcf4288d874ea2c1c779b75a0ca68d6d0c097bf855c5ead7c1972"
+PDF_PARTITION = "7727278e87e09bcaa1aa5ea7f71d482d1513d70130f9236c492209fd0aa21cde"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "9f412e1d5113dd36b7b45e7a98cde42740cedeb96251eccca167413a4fd4e065"
-SERVER_PARTITION = "c180ee5583497e88b1924d61c8607bd443303dde79b050572ca28308682c7288"
-MOCK_PARTITION = "cc12b8cc559bdef95dec1d095a991b2725b892f6e53aa60567b4109252342e10"
+APP_PARTITION = "39c4905525e8b407ff1d8ae23ade1938283a36e06f52350cccff3b675aa39dbe"
+SERVER_PARTITION = "755d0320f0da83dcc812451a08160e9bdbcc313996acbcc490e83e6f8df02dae"
+MOCK_PARTITION = "44f0a4c8da11a5edd5a9e2ddedce095fc1d812b5ec277079c8afe807dfbfa608"
 FEATURE_PARTITIONS = [
     "6a2d5d503fe428699e243317ae6d822abbf801960de8c0d3975dc27b2f52b40f",
     "d7eb62e9d3002c361d34594a753ba4c0a5da9be0ebe7562ab7ee13c7c8fd93b9",
@@ -95,7 +95,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "052ca48f42dbb1c23a12c3092bd78f5cfa6eed47f4e8e25bf5357bbdf1fc7c2d"
+PARTITION = "983300780b7ab98fc5cad460e15f9dc4e10e689e1c9098a6e6692baa1c66d4d6"
 
 
 def require(condition, reason):
@@ -110,7 +110,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "f48e7ea28c3f524bcaf9fd0c7d6784b5f447e89affb8bc5b163d56cacf19bd4e"
+SEED_INPUT = "d9a0042494ecc62171c70f768429c46062149246435999f6a71e5d8a4f0f73e7"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
