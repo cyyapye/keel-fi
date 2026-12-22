@@ -1,9 +1,8 @@
-import { StrictMode, Suspense } from "react";
+import { StrictMode, Suspense, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 import "@keel/ui/styles.css";
 import { AppRecovery, ErrorBoundary } from "./AppRecovery";
-import { DeferredApp } from "./DeferredApp";
 import { InitialShell } from "./InitialShell";
 import { startInitialDataPreload } from "./initial-data";
 import "./styles.css";
@@ -15,13 +14,22 @@ if (root === null) {
 }
 
 startInitialDataPreload();
+const appRoot = createRoot(root);
 
-createRoot(root).render(
-  <StrictMode>
-    <ErrorBoundary fallback={<AppRecovery />}>
-      <Suspense fallback={<InitialShell />}>
-        <DeferredApp />
-      </Suspense>
-    </ErrorBoundary>
-  </StrictMode>,
+function render(content: ReactNode) {
+  appRoot.render(
+    <StrictMode>
+      <ErrorBoundary fallback={<AppRecovery />}>
+        <Suspense fallback={<InitialShell />}>{content}</Suspense>
+      </ErrorBoundary>
+    </StrictMode>,
+  );
+}
+
+// Show the shell while the code loads. A normal root update can use the
+// preloaded data immediately, without waiting for a Suspense retry.
+render(<InitialShell />);
+void import("./App").then(
+  ({ App }) => render(<App />),
+  () => render(<AppRecovery />),
 );
