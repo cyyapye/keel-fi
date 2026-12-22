@@ -7,6 +7,30 @@ import { z } from "zod";
 
 import { readMigrationSafetyRegistry } from "./d1-migration-safety";
 
+// Only these two complete histories are valid. The original Preview releases
+// shipped #135 before #136 and #262 before #264. Both pairs precede 0089.
+// Never sort the ledger or independently permit a subset of these reversals.
+function recordedOrder(canonical: string[], observed: string[]) {
+  if (observed.every((name, i) => name === canonical[i])) return canonical;
+  const recorded = [...canonical];
+  for (const [later, earlier] of [
+    [
+      "0039_reviewed_position_economics.sql",
+      "0040_holdings_read_performance.sql",
+    ],
+    ["0070_private_purchase_details.sql", "0071_investment_events.sql"],
+  ] as const) {
+    const i = recorded.indexOf(later);
+    if (i < 0 || recorded[i + 1] !== earlier || i + 1 >= observed.length)
+      throw new Error("Invalid recorded migration pair");
+    recorded[i] = earlier;
+    recorded[i + 1] = later;
+  }
+  if (observed.some((name, i) => name !== recorded[i]))
+    throw new Error("Unrecognized Preview migration order");
+  return recorded;
+}
+
 const maxMigrations = 1024;
 // Fetch one extra entry so an oversized ledger can never look complete.
 const appliedQuery = `SELECT id, name, count(*) OVER () AS total
@@ -28,14 +52,15 @@ const history = z.tuple([
   }),
 ]);
 
-function reviewedPlan(appliedBefore: number) {
+function reviewedPlan(appliedBefore: number, observed: string[]) {
   // Also checks the ordered SQL files and their digests against the reviewed
   // migration cases. A file diff cannot establish the deployed frontier.
   const registry = readMigrationSafetyRegistry();
-  const migrations = [
+  const canonical = [
     ...registry.immutableMigrations,
     ...registry.cases.flatMap((review) => review.migrations),
   ].map(({ name }) => name);
+  const migrations = recordedOrder(canonical, observed);
   const frontier = migrations[appliedBefore - 1];
   if (!frontier || migrations.length > maxMigrations)
     throw new Error("Unknown Preview migration frontier");
@@ -60,21 +85,23 @@ function reviewedPlan(appliedBefore: number) {
 
 export function previewMigrationPlan(result: unknown) {
   const [{ results }] = history.parse(result);
-  const plan = reviewedPlan(results.length);
   if (
     results.some(
       (row, i) =>
-        row.total !== results.length ||
-        row.name !== plan.migrations[i] ||
-        (i > 0 && row.id <= results[i - 1]!.id),
+        row.total !== results.length || (i > 0 && row.id <= results[i - 1]!.id),
     )
   )
     throw new Error(
       "D1 history is not a complete prefix of reviewed migrations",
     );
-  return plan;
+  return reviewedPlan(
+    results.length,
+    results.map((row) => row.name),
+  );
 }
 
+// Only fixed phase names may leave the protected runner on failure.
+let phase: "query" | "json" | "history" | "evidence" = "query";
 async function inspect() {
   // Wrangler migrations list initializes the bookkeeping table. Use only a
   // bounded SELECT against the generated Preview binding before any backup.
@@ -93,7 +120,10 @@ async function inspect() {
     ],
     { timeout: 30_000, maxBuffer: 256 * 1024 },
   );
-  return previewMigrationPlan(JSON.parse(stdout) as unknown);
+  phase = "json";
+  const value: unknown = JSON.parse(stdout);
+  phase = "history";
+  return previewMigrationPlan(value);
 }
 
 const attempt = z.object({
@@ -142,11 +172,10 @@ export async function readMigrationPlan(raw: NodeJS.ProcessEnv) {
     throw new Error(
       "Schema evidence does not match or belongs to a different deployment attempt",
     );
-  const expected = reviewedPlan(plan.data.appliedBefore);
+  const expected = reviewedPlan(plan.data.appliedBefore, plan.data.migrations);
   if (
     plan.data.action !== expected.action ||
-    plan.data.migrations.length !== expected.migrations.length ||
-    plan.data.migrations.some((name, i) => name !== expected.migrations[i])
+    plan.data.migrations.length !== expected.migrations.length
   )
     throw new Error("Schema evidence does not match the reviewed upgrade");
   return expected;
@@ -154,18 +183,22 @@ export async function readMigrationPlan(raw: NodeJS.ProcessEnv) {
 
 async function main() {
   const plan = await inspect();
+  phase = "evidence";
   if (process.argv[2] === "plan") {
     await saveMigrationPlan(process.env, plan);
     await appendFile(
       z.string().min(1).parse(process.env.GITHUB_OUTPUT),
       `action=${plan.action}\n`,
     );
-  } else if (
-    process.argv[2] !== "verify" ||
-    plan.action !== "current" ||
-    (await readMigrationPlan(process.env)).action !== "apply"
-  ) {
-    throw new Error("Migration did not reach the reviewed frontier");
+  } else {
+    const before = await readMigrationPlan(process.env);
+    if (
+      process.argv[2] !== "verify" ||
+      plan.action !== "current" ||
+      before.action !== "apply" ||
+      before.migrations.some((name, i) => name !== plan.migrations[i])
+    )
+      throw new Error("Migration did not reach the reviewed frontier");
   }
 }
 
@@ -175,7 +208,7 @@ if (
 ) {
   main().catch(() => {
     console.error(
-      "Could not verify Preview D1 history. Provider output withheld.",
+      `Could not verify Preview D1 history (${phase}). Provider output withheld.`,
     );
     process.exitCode = 1;
   });
