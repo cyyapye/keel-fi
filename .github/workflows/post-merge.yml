@@ -55,7 +55,7 @@ jobs:
         env:
           TARGET: "."
           DEPTH: "2"
-        run: |
+        run: &public-fetch |
           set -euo pipefail
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$DEPTH" =~ ^(1|2|8|16|32)$ ]]
@@ -261,7 +261,18 @@ jobs:
             wait "$pnpm_pid" || result=failed
             echo "$result" > ready
           ) </dev/null > fetch.log 2>&1 &
+      - name: Fetch the public release without credentials
+        id: public
+        if: >-
+          github.repository == 'cyyapye/keel-fi' &&
+          github.event.repository.visibility == 'public' && github.event_name ==
+          'push'
+        env:
+          TARGET: "."
+          DEPTH: "1"
+        run: *public-fetch
       - name: Check out the exact verified SHA
+        if: steps.public.outputs.ready != 'true'
         uses: actions/checkout@v5
         with:
           persist-credentials: false
@@ -274,6 +285,37 @@ jobs:
           test "$DELIVERY" = deploy
           test "$GITHUB_REF" = "refs/heads/main"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Verify tools and lockfile policy during store restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkfifo "$KEEL_TOOLS/checked"
+          # The policy check uses its own copy and store, without lifecycle
+          # scripts. Keep the release checkout and restored store untouched.
+          export PNPM_HOME=/home/runner/setup-pnpm/node_modules/.bin
+          echo "PNPM_HOME=$PNPM_HOME" >> "$GITHUB_ENV"
+          (
+            trap 'echo failed > "$KEEL_TOOLS/checked"' ERR
+            test "$(timeout 75 cat "$KEEL_TOOLS/ready")" = ok
+            tools="$KEEL_TOOLS/node/bin"
+            ln -s "$KEEL_TOOLS/pnpm/bin/pnpm.mjs" "$tools/pnpm"
+            ln -s "$KEEL_TOOLS/pnpm/bin/pnpx.mjs" "$tools/pnpx"
+            export PATH="$tools:$PATH"
+            test "$(node --version)" = v22.13.0
+            test "$(pnpm --version)" = 11.9.0
+            test "$(pnpm store path --silent)" = "$PNPM_HOME/store/v11"
+            policy="$KEEL_TOOLS/lock-check"
+            mkdir -m 700 "$policy"
+            git --no-replace-objects checkout-index --all --prefix="$policy/"
+            test -f "$policy/pnpm-lock.yaml"
+            test ! -L "$policy/pnpm-lock.yaml"
+            cmp pnpm-lock.yaml "$policy/pnpm-lock.yaml"
+            timeout 60 pnpm --dir "$policy" install --lockfile-only --frozen-lockfile --ignore-scripts \
+              --store-dir="$KEEL_TOOLS/lock-store"
+            cmp pnpm-lock.yaml "$policy/pnpm-lock.yaml"
+            trap - ERR
+            echo ok > "$KEEL_TOOLS/checked"
+          ) </dev/null > "$KEEL_TOOLS/check.log" 2>&1 &
       # Keep setup-node's existing cache namespace. The pinned action saves
       # only the pnpm store, after successful deployment and private cleanup.
       - name: Restore locked pnpm store
@@ -285,18 +327,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(timeout 75 cat "$KEEL_TOOLS/ready")" = ok
+          test "$(timeout 140 cat "$KEEL_TOOLS/checked")" = ok
           tools="$KEEL_TOOLS/node/bin"
-          ln -s "$KEEL_TOOLS/pnpm/bin/pnpm.mjs" "$tools/pnpm"
-          ln -s "$KEEL_TOOLS/pnpm/bin/pnpx.mjs" "$tools/pnpx"
           export PATH="$tools:$PATH"
-          export PNPM_HOME=/home/runner/setup-pnpm/node_modules/.bin
-          test "$(node --version)" = v22.13.0
-          test "$(pnpm --version)" = 11.9.0
-          test "$(pnpm store path --silent)" = "$PNPM_HOME/store/v11"
           pnpm install --frozen-lockfile
           echo "$tools" >> "$GITHUB_PATH"
-          echo "PNPM_HOME=$PNPM_HOME" >> "$GITHUB_ENV"
       # Vite needs only the verified source and the frozen workspace. Finish it
       # before creating private configuration or staging any backup material.
       - name: Build web assets and verify entry budget

@@ -91,6 +91,26 @@ describe("post-merge preview deployment workflow", () => {
     const download = steps.find(
       (step) => step.name === "Start verified Linux toolchain downloads",
     )!.run!;
+    const policy = steps.find(
+      (step) =>
+        step.name === "Verify tools and lockfile policy during store restore",
+    )!.run!;
+    const source = steps.find((step) => step.id === "public")!;
+    expect(source.env).toEqual({ TARGET: ".", DEPTH: "1" });
+    expect(source.if).toContain(
+      "github.event.repository.visibility == 'public'",
+    );
+    expect(source.run).toContain("git --no-replace-objects checkout");
+    expect(
+      steps.find((step) => step.uses === "actions/checkout@v5"),
+    ).toMatchObject({
+      if: "steps.public.outputs.ready != 'true'",
+      with: {
+        ref: "${{ github.sha }}",
+        "persist-credentials": false,
+        "fetch-depth": 1,
+      },
+    });
     const install = steps.find(
       (step) =>
         step.name === "Verify both tools and install frozen dependencies",
@@ -99,10 +119,13 @@ describe("post-merge preview deployment workflow", () => {
       (step) => step.run === "pnpm --filter @keel/web build",
     );
     expect(steps.findIndex((step) => step.run === download)).toBeLessThan(
-      steps.findIndex(
-        (step) => step.name === "Check out the exact verified SHA",
-      ),
+      steps.indexOf(source),
     );
+    const gate = steps.findIndex(
+      (step) => step.name === "Confirm exact main SHA",
+    );
+    expect(gate).toBeGreaterThan(steps.indexOf(source));
+    expect(gate).toBeLessThan(steps.findIndex((step) => step.run === policy));
     expect(build).toBeGreaterThan(
       steps.findIndex((step) => step.run === install),
     );
@@ -113,6 +136,12 @@ describe("post-merge preview deployment workflow", () => {
     // additional paths or fallback keys in the protected job.
     const cache = steps.filter((step) =>
       step.uses?.startsWith("actions/cache"),
+    );
+    expect(steps.findIndex((step) => step.run === policy)).toBeLessThan(
+      steps.indexOf(cache[0]!),
+    );
+    expect(steps.indexOf(cache[0]!)).toBeLessThan(
+      steps.findIndex((step) => step.run === install),
     );
     const nativePin = native.match(
       /actions\/cache\/restore@([a-f0-9]{40})/u,
@@ -151,7 +180,13 @@ describe("post-merge preview deployment workflow", () => {
           'case "$*" in',
           "  --version) echo 11.9.0 ;;",
           '  "store path --silent") echo "$PNPM_HOME/store/v11" ;;',
-          '  "install --frozen-lockfile") test "$FAIL" != install && echo installed ;;',
+          "  --dir*)",
+          '    test "$2" = "$KEEL_TOOLS/lock-check"',
+          '    test "$*" = "--dir $2 install --lockfile-only --frozen-lockfile --ignore-scripts --store-dir=$KEEL_TOOLS/lock-store"',
+          '    test "$FAIL" != policy',
+          '    if test "$FAIL" = rewrite; then echo changed > "$2/pnpm-lock.yaml"; fi',
+          '    touch "$KEEL_TOOLS/policy-ran" ;;',
+          '  "install --frozen-lockfile") test -f "$KEEL_TOOLS/policy-ran" && test "$FAIL" != install && echo installed ;;',
           "  *) exit 1 ;;",
           "esac",
         ].join("\n"),
@@ -161,10 +196,33 @@ describe("post-merge preview deployment workflow", () => {
         await writeFile(join(root, name), `#!/bin/sh\nset -eu\n${body}\n`, {
           mode: 0o700,
         });
-      for (const failure of ["node", "pnpm", "version", "install", "none"]) {
+      await writeFile(join(root, "pnpm-lock.yaml"), "synthetic\n");
+      for (const args of [
+        ["init", "-q"],
+        ["add", "pnpm-lock.yaml"],
+      ]) {
+        expect(
+          spawnSync("git", args, {
+            cwd: root,
+            env: { PATH: process.env.PATH, HOME: root },
+          }).status,
+        ).toBe(0);
+      }
+      for (const failure of [
+        "node",
+        "pnpm",
+        "version",
+        "policy",
+        "rewrite",
+        "install",
+        "none",
+      ]) {
         const result = spawnSync(
           "bash",
-          ["-euc", `${download}\nsource "$GITHUB_ENV"\n${install}`],
+          [
+            "-euc",
+            `(\n${download}\n)\nset -a\nsource "$GITHUB_ENV"\nset +a\n${policy}\n${install}`,
+          ],
           {
             cwd: root,
             env: {
@@ -184,6 +242,9 @@ describe("post-merge preview deployment workflow", () => {
           readFile(join(root, "unsafe-extraction")),
         ).rejects.toMatchObject({ code: "ENOENT" });
         expect(result.stdout.includes("installed")).toBe(failure === "none");
+        expect(await readFile(join(root, "pnpm-lock.yaml"), "utf8")).toBe(
+          "synthetic\n",
+        );
         if (failure !== "none")
           await expect(
             readFile(join(root, failure + ".path")),

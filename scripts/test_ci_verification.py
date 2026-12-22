@@ -1280,15 +1280,16 @@ class ImpactTests(unittest.TestCase):
             # depth proofs. All public entry points use the same fetch body.
             native = (ci.ROOT / ".github/workflows/native-verification.yml").read_text()
             checkout = textwrap.dedent(workflow.split("run: &public-fetch |\n", 1)[1].split("\n      - ", 1)[0])
-            for event in (post, native):
-                script = event.split("id: public\n", 1)[1].split("run: |\n", 1)[1].split("\n      - ", 1)[0]
+            for event, anchor in ((post, "&public-fetch "), (native, "")):
+                script = event.split("id: public\n", 1)[1].split(f"run: {anchor}|\n", 1)[1].split("\n      - ", 1)[0]
                 self.assertEqual(textwrap.dedent(script), checkout)
             origin = "https://github.com/cyyapye/keel-fi.git"
             self.assertIn(origin, checkout)
-            for tip, depth, target in ((merge, "1", "keel"), (head, "2", "."), ("f" * 40, "8", ".")):
-                directory = Path(temp, "exact-" + depth)
+            for i, (tip, depth, target) in enumerate(((merge, "1", "keel"), (head, "1", "."),
+                                                     (head, "2", "."), ("f" * 40, "8", "."))):
+                directory = Path(temp, f"exact-{i}")
                 directory.mkdir()
-                output = Path(temp, "result-" + depth)
+                output = Path(temp, f"result-{i}")
                 output.touch()
                 subprocess.run(["bash", "-c", checkout.replace(origin, source.as_uri())],
                                cwd=directory, check=True, timeout=10, capture_output=True,
