@@ -1,16 +1,14 @@
 import { createHash } from "node:crypto";
-import {
-  appendFile,
-  readdir,
-  readFile,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { appendFile, readFile, stat, writeFile } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { z } from "zod";
+import {
+  readMigrationPlan,
+  readPrivateEvidence,
+} from "./preview-deployment-migrations";
 
 const GitShaSchema = z.string().regex(/^[0-9a-f]{40}$/);
 const Sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
@@ -175,24 +173,23 @@ export async function writeBackupManifest(
   );
 }
 
-export async function writeReleaseEvidence(
-  rawEnvironment: NodeJS.ProcessEnv,
-  repositoryRoot = process.cwd(),
-): Promise<void> {
-  const configuration = ReleaseEnvironmentSchema.parse(rawEnvironment);
-  const [versions, backupContents, storageContents, migrationEntries] =
-    await Promise.all([
-      readDeploymentVersions(rawEnvironment),
-      readFile(configuration.KEEL_PREVIEW_BACKUP_MANIFEST_PATH, "utf8"),
-      readFile(configuration.KEEL_PREVIEW_BACKUP_STORAGE_RECEIPT_PATH, "utf8"),
-      readdir(resolve(repositoryRoot, "packages/database/migrations")),
-    ]);
-  const backup = BackupManifestSchema.parse(
-    JSON.parse(backupContents) as unknown,
-  );
-  const storage = StorageReceiptSchema.parse(
-    JSON.parse(storageContents) as unknown,
-  );
+export async function deploymentDatabaseEvidence(raw: NodeJS.ProcessEnv) {
+  const plan = await readMigrationPlan(raw);
+  if (plan.action === "current") return plan;
+  const configuration = ReleaseEnvironmentSchema.pick({
+    GITHUB_SHA: true,
+    GITHUB_RUN_ID: true,
+    GITHUB_RUN_ATTEMPT: true,
+    KEEL_PREVIEW_BACKUP_MANIFEST_PATH: true,
+    KEEL_PREVIEW_BACKUP_STORAGE_RECEIPT_PATH: true,
+    KEEL_PREVIEW_BACKUP_BUCKET: true,
+  }).parse(raw);
+  const [backupContents, storageContents] = await Promise.all([
+    readPrivateEvidence(configuration.KEEL_PREVIEW_BACKUP_MANIFEST_PATH),
+    readPrivateEvidence(configuration.KEEL_PREVIEW_BACKUP_STORAGE_RECEIPT_PATH),
+  ]);
+  const backup = BackupManifestSchema.parse(backupContents);
+  const storage = StorageReceiptSchema.parse(storageContents);
   if (
     backup.gitSha !== configuration.GITHUB_SHA ||
     storage.gitSha !== configuration.GITHUB_SHA ||
@@ -207,29 +204,35 @@ export async function writeReleaseEvidence(
       "Backup evidence belongs to a different deployment attempt.",
     );
   }
-  const migrationNames = migrationEntries
-    .filter((name) => name.endsWith(".sql"))
-    .sort();
-  if (migrationNames.length === 0) {
-    throw new Error("No D1 migrations were found for release evidence.");
-  }
+  return {
+    ...plan,
+    backupStorage: storage,
+    backupEncryptedSha256: backup.encryptedSha256,
+  };
+}
 
+export async function writeReleaseEvidence(
+  rawEnvironment: NodeJS.ProcessEnv,
+): Promise<void> {
+  const configuration = ReleaseEnvironmentSchema.parse(rawEnvironment);
+  const [versions, d1] = await Promise.all([
+    readDeploymentVersions(rawEnvironment),
+    deploymentDatabaseEvidence(rawEnvironment),
+  ]);
   const runUrl = `${configuration.GITHUB_SERVER_URL}/${configuration.GITHUB_REPOSITORY}/actions/runs/${configuration.GITHUB_RUN_ID}/attempts/${configuration.GITHUB_RUN_ATTEMPT}`;
   const evidence = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     environment: "preview",
     gitSha: configuration.GITHUB_SHA,
+    runId: configuration.GITHUB_RUN_ID,
+    runAttempt: configuration.GITHUB_RUN_ATTEMPT,
     deployedAt: new Date().toISOString(),
     githubActionsRun: runUrl,
     workers: {
       apiVersionId: versions.apiVersionId,
       webVersionId: versions.webVersionId,
     },
-    d1: {
-      backupStorage: storage,
-      backupEncryptedSha256: backup.encryptedSha256,
-      migrations: migrationNames,
-    },
+    d1,
     verifiedSmokes: [
       "access_missing_denied",
       "access_invalid_denied",
@@ -255,8 +258,10 @@ export async function writeReleaseEvidence(
       "",
       `- Git SHA: \`${configuration.GITHUB_SHA}\``,
       "- Worker versions verified against the deployed revision",
-      "- Encrypted D1 backup stored privately and read-back verified",
-      `- Migrations represented: ${migrationNames.length}`,
+      d1.action === "current"
+        ? "- D1 history verified current. No migration or backup required."
+        : "- Encrypted D1 backup stored privately and read-back verified",
+      `- Migrations represented: ${d1.migrations.length}`,
       "- Access, dashboard, D1, R2, Queue, and exact-version smokes: passed",
       "",
     ].join("\n"),

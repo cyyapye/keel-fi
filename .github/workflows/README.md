@@ -587,16 +587,20 @@ frozen install and finishes the web build and entry check before handling
 private configuration or backups. Each independent set of public rejection
 checks settles before any dependent request, with at most four in flight.
 
-The preview deployment is serialized and fail-closed. It exports, encrypts and
-round-trip verifies D1, then stores the encrypted export and manifest privately
-and verifies their complete read-back before applying forward-only migrations.
-It deploys the API before the web Worker, runs protected Access/dashboard/D1/R2/
-Queue smokes, and verifies both Worker version IDs and Git SHA. It never runs a
-remote seed, reset, import or restore command. Private R2 retention locks and
-lifecycle rules retain backups for 14 days and release records for 90 days.
-Attempt-specific object keys and conditional PUTs refuse replacement. Bucket
-privacy, retention and the 300 MiB retained-byte budget are checked before each
-publication; missing or malformed storage evidence fails closed.
+The preview deployment is serialized and fail-closed. It checks D1 history
+against the verified revision. A current schema skips migration and backup.
+Pending SQL requires a fresh encrypted export, local round-trip verification and
+complete private read-back of the ciphertext and manifest before applying
+forward-only migrations. The job then checks that no SQL remains pending.
+Missing or inconsistent history blocks release. Both paths check storage policy
+and reserve room for release evidence before deployment. The job deploys the API
+before the web Worker, runs protected Access/dashboard/D1/R2/Queue smokes, and
+verifies both Worker version IDs and Git SHA. It never runs a remote seed,
+reset, import or restore command. Private R2 retention locks and lifecycle rules
+retain backups for 14 days and release records for 90 days. Attempt-specific
+object keys and conditional PUTs refuse replacement. Bucket privacy, retention
+and the 300 MiB retained-byte budget are checked before each publication;
+missing or malformed storage evidence fails closed.
 
 Wrangler's deployment and migration output stays out of the job log, including
 on failure. Protected smokes and release verification read the exact versions
@@ -619,8 +623,9 @@ to `main`, and configure these environment secrets.
 
 Keep the origin and backup bucket in environment secrets. Actions can expose
 parts of ordinary variables in step headers before any shell command runs. Only
-configuration and smoke steps need the origin. Only storage and release
-verification steps need the backup bucket.
+configuration and smoke steps need the origin. Only storage admission,
+publication and release verification steps need the backup bucket. Only a
+pending migration receives the backup passphrase during export.
 
 The existing Cloudflare API token must support R2 policy reads and temporary
 credential issuance for the backup bucket. The job verifies its active parent

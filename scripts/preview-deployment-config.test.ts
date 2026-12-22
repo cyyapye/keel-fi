@@ -11,6 +11,7 @@ import {
   macAgentApiOrigin,
   plaidWebhookUrl,
   writePreviewApiSecrets,
+  writePreviewBackupPassphrase,
   writePreviewDeploymentFiles,
 } from "./preview-deployment-config";
 
@@ -242,7 +243,18 @@ describe("preview deployment configuration", () => {
       "synthetic-preview-service-secret-for-tests",
     );
     expect((await stat(paths.apiSecretsPath)).mode & 0o777).toBe(0o600);
-    expect((await stat(paths.backupPassphrasePath)).mode & 0o777).toBe(0o600);
+    const backup = environment(root);
+    await expect(
+      stat(join(backup.RUNNER_TEMP!, "keel-preview-backup-passphrase")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(
+      writePreviewBackupPassphrase({
+        ...backup,
+        KEEL_PREVIEW_BACKUP_PASSPHRASE: "",
+      }),
+    ).rejects.toThrow();
+    const passphrase = await writePreviewBackupPassphrase(backup);
+    expect((await stat(passphrase)).mode & 0o777).toBe(0o600);
     const disabled = environment(root);
     delete disabled.KEEL_PREVIEW_MASSIVE_API_KEY;
     await expect(writePreviewDeploymentFiles(disabled, root)).rejects.toThrow(

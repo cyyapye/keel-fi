@@ -16,7 +16,27 @@ to ordinary issues, or store them unencrypted.
 
 ## Automatic preview release backup
 
-Before each preview migration, the post-merge workflow exports remote D1 to
+The serialized post-merge job reads the applied migration names from Preview D1
+with a bounded, read-only query. It compares the complete ordered result with
+the reviewed, hash-checked migration files on the exact verified revision. Never
+infer the deployed schema from the latest Git diff. A missing, empty, truncated,
+out-of-order or unknown history blocks deployment. Initialize a new database
+separately.
+
+- If the ledger matches, skip passphrase staging, export, backup upload and
+  migration commands. Verify private R2 policy and space for the release record
+  before deploying. Preserve the exact Worker checks and smokes.
+- If a nonempty prefix matches and migrations remain, require a new verified
+  recovery point immediately before applying them. Recheck the ledger after
+  applying. Every retry inspects the remote ledger anew. If an earlier attempt
+  applied all SQL before failing later, the retry creates no second backup.
+  Never reuse an earlier attempt's backup to authorize outstanding SQL.
+
+This trigger covers automatic Preview migrations. It adds no scheduled export or
+independent writer. Separately authorized destructive maintenance still requires
+its own recovery plan.
+
+When migration work is pending, the post-merge workflow exports remote D1 to
 owner-only ephemeral runner files and encrypts it with GPG AES-256 using the
 GitHub `preview` environment passphrase. It decrypts a verification copy,
 byte-compares the export, records both SHA-256 hashes in a versioned manifest,
@@ -42,9 +62,11 @@ verification returning 401 or 403 selects the fixed account-token verification
 endpoint once. Both token types must verify active; invalid tokens still fail
 closed, while transport, rate-limit and server errors are not retried.
 
-After exact Worker-version smokes pass, the release JSON binds the verified
-backup receipt, ciphertext hash, migration names, Worker versions, Git SHA and
-workflow attempt. It is stored and read-back verified under
+After exact Worker-version smokes pass, version 3 of the release record binds
+the checked migration list and prior applied count, Worker versions, Git SHA and
+workflow attempt. Only a migration release includes a verified backup receipt
+and ciphertext hash. A current-schema release records its explicit decision and
+never claims a backup. It is stored and read-back verified under
 `releases/<git-sha>/<run-id>-<attempt>/release.json`. A release-record storage
 failure fails the deployment job even when Workers have already changed; inspect
 the recorded versions before retrying. GitHub artifact availability is not a
@@ -77,8 +99,10 @@ continuation followed by an empty terminal page; a short page alone is not
 completion. Malformed, duplicate, truncated or over-budget inventory fails
 closed. The serialized deployment lane is the sole writer; do not add an
 independent writer without atomic capacity admission. Backups and manifests must
-fit whole within 16 MiB; release JSON is capped at 256 KiB. No remote deletion
-is performed to obtain headroom.
+fit whole within 16 MiB. Reserve another 256 KiB for the release record before a
+backup upload and check actual bytes again on publication. R2 lifecycle rules
+automatically expire both object classes after their respective locks. Never
+delete recovery points to obtain headroom.
 
 The passphrase must be available to the recovery owner separately from R2
 credentials. A verified ciphertext read-back is not a full restore drill:
