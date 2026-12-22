@@ -280,7 +280,7 @@ CI_DOCUMENT_FILTERS = (
 
 
 # Azure archive downloads can keep a connection open at a trickle until the
-# service deadline. Reorder only the runner image's exact three-mirror list.
+# service deadline. Reorder only the runner image's exact three-mirror lists.
 # Never pass runner-selected URLs, keys or apt options to a privileged writer.
 APT_MIRRORS = Path("/etc/apt/apt-mirrors.txt")
 ARCHIVE_FIRST = "/run/keel-apt-mirrors.txt"
@@ -288,19 +288,29 @@ ARCHIVE_FIRST = "/run/keel-apt-mirrors.txt"
 
 def package_mirrors():
     azure = "http://azure.archive.ubuntu.com/ubuntu/"
+    aws = "http://us-east-2.ec2.archive.ubuntu.com/ubuntu/"
     archive = "https://archive.ubuntu.com/ubuntu/"
     security = "https://security.ubuntu.com/ubuntu/"
 
     def ordered(*urls):
         return "".join(f"{url}\tpriority:{i}\n" for i, url in enumerate(urls, 1))
 
-    if (APT_MIRRORS.is_file() and not APT_MIRRORS.is_symlink()
-            and APT_MIRRORS.read_bytes() == ordered(azure, archive, security).encode()):
+    if not APT_MIRRORS.is_file() or APT_MIRRORS.is_symlink():
+        return None
+    original = APT_MIRRORS.read_bytes()
+    if original == ordered(azure, archive, security).encode():
         return ordered(archive, azure, security)
+    if original == ordered(aws, archive, security).encode():
+        # AWS already serves packages quickly. Prefer the Ubuntu archive
+        # for indexes only. Preserve all three choices for both downloads.
+        return (f"{archive}\tpriority:1 type:index\n"
+                f"{aws}\tpriority:2\n"
+                f"{archive}\tpriority:3 type:deb\n"
+                f"{security}\tpriority:4\n")
     return None
 
 
-def package_plan(rootless, *, browser, prepare):
+def package_plan(rootless, *, browser, prepare, early_index=False):
     version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True) if rootless else None
     if rootless and not re.fullmatch(r"[a-zA-Z0-9.+:~-]+", version):
         raise ValueError("Unexpected Docker engine version")
@@ -317,7 +327,7 @@ def package_plan(rootless, *, browser, prepare):
             extras = (f"docker-ce-rootless-extras={version}",)
     sources = apt_sources(docker=bool(extras), prepare=prepare)
     chromium = CHROMIUM_PACKAGES if browser else ()
-    if rootless and browser and os.environ.get("GROUP") == "pdf":
+    if early_index and rootless and browser and os.environ.get("GROUP") == "pdf":
         chromium = tuple(name for name in chromium if name not in CAPTURE_UNUSED_FONTS)
     packages = chromium + (ROOTLESS_PACKAGES if rootless else ()) + extras
     mirrors = package_mirrors()
@@ -326,14 +336,17 @@ def package_plan(rootless, *, browser, prepare):
 
 
 def start_package_index(*, rootless=False, browser=True):
-    _, extras, sources, packages, mirrors, unit = package_plan(rootless, browser=browser, prepare=True)
+    _, extras, sources, packages, mirrors, unit = package_plan(
+        rootless, browser=browser, prepare=True, early_index=True)
     bindings = ()
     if mirrors:
         # A private, read-only bind keeps the system mirror list and the
         # identity of the signed indexes unchanged for other commands.
         write_system_file(ARCHIVE_FIRST, mirrors)
         bindings = (f"--property=BindReadOnlyPaths={ARCHIVE_FIRST}:{APT_MIRRORS}",)
-    print(json.dumps({"ubuntuMirror": "archive-first" if mirrors else "runner-default"}), flush=True)
+    mode = ("runner-default" if not mirrors else
+            "archive-index" if "type:index" in mirrors else "archive-first")
+    print(json.dumps({"ubuntuMirror": mode}), flush=True)
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
     # The transient service has no terminal. Feed debconf its unattended
     # defaults and distinguish package retrieval from unpacking and hooks.
@@ -425,7 +438,8 @@ def stage_user_delegation(uid):
 
 def install_system_packages(*, rootless, browser, early_index):
     if rootless or browser:
-        version, _, sources, packages, _, unit = package_plan(rootless, browser=browser, prepare=not early_index)
+        version, _, sources, packages, _, unit = package_plan(
+            rootless, browser=browser, prepare=not early_index, early_index=early_index)
         if early_index:
             # Overlap the drop-in with the signed install and workspace.
             # Restart and engine admission still require both to succeed.

@@ -595,11 +595,12 @@ separate data root and an owned socket. If either fails, neither proof can
 start. Missing prerequisites fail the job. The helper never changes a developer
 or provider runtime registry.
 
-On runners with
-[GitHub's Azure-first Ubuntu mirror list](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh),
-the signed package service prefers Ubuntu's HTTPS archive. Azure and the
-security mirror remain available as fallbacks. A read-only mount limits the
-change to that service. All other mirror lists keep their original order.
+The signed package service recognizes two exact
+[GitHub runner mirror lists](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh).
+On Azure it prefers Ubuntu's HTTPS archive. On AWS it prefers that archive for
+indexes and keeps the regional mirror first for packages. Both paths retain all
+three mirrors and signed index verification. A read-only mount limits the change
+to that service. All other lists keep their original order.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
