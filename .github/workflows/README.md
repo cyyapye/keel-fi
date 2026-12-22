@@ -599,6 +599,14 @@ separate data root and an owned socket. If either fails, neither proof can
 start. Missing prerequisites fail the job. The helper never changes a developer
 or provider runtime registry.
 
+While the signed service runs, the unprivileged launcher asks Linux to read
+ahead on installed dpkg metadata and, only for PDF hosts, the Docker tools. It
+accepts only regular root-owned files without group or public write access. It
+stops issuing hints after 250 ms, at most 32 MiB of package metadata and 384 MiB
+of engine files. The `readAhead` record reports bytes requested and elapsed
+time. These optional page-cache hints produce no persistent files or proof.
+Unavailable hints leave all installation and engine checks in place.
+
 The signed package service recognizes the exact three-entry
 [GitHub runner mirror list](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh)
 with Azure or the EC2 mirrors in us-east-1, us-east-2 and us-west-2.
@@ -629,7 +637,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v48` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v49` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.
