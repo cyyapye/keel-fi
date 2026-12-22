@@ -237,12 +237,16 @@ x64 Node and pnpm archives alongside the pinned verifier fetch and checkout.
 Both SHA-256 pins must match before extraction. Check new pins against the Node
 release manifest and the npm tarball integrity on each toolchain update. The
 jobs restore the lockfile-specific setup-node store and still validate tool
-versions and run the frozen installation on every host. Regular setup-node jobs
-populate the store. A miss costs a cold installation. Browser jobs that restore
-static assets can install the workspace during that restore. They must join a
-successful installation before accepting its environment or using the build.
-Both PDF jobs keep setup attached to the Actions worker so the user manager
-restart checks the actual worker ancestry.
+versions and run the frozen installation on every host. On disposable Linux
+verification hosts, pnpm links the installed executables directly when
+supported. This avoids generating shell wrappers while keeping the lockfile,
+store integrity checks and existing build script policy. Local bootstrap and the
+protected Preview deployment keep their default launchers. Regular setup-node
+jobs populate the store. A miss costs a cold installation. Browser jobs that
+restore static assets can install the workspace during that restore. They must
+join a successful installation before accepting its environment or using the
+build. Both PDF jobs keep setup attached to the Actions worker so the user
+manager restart checks the actual worker ancestry.
 
 The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
 the 64 MiB bound. The empty schema through 0088 is built once for the migration
@@ -578,7 +582,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v42` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v43` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

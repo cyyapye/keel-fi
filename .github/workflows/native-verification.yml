@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v42
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v43
 
 defaults:
   run:
@@ -752,9 +752,9 @@ jobs:
         run: |
           node scripts/check-toolchain.mjs
           if [[ "$PROFILE" == docs || "$PROFILE" == parallel || "$PROFILE" == application ]]; then
-            pnpm --filter keel install --frozen-lockfile --ignore-scripts
+            pnpm --filter keel install --frozen-lockfile --ignore-scripts --config.prefer-symlinked-executables=true
           else
-            pnpm install --frozen-lockfile
+            pnpm install --frozen-lockfile --config.prefer-symlinked-executables=true
           fi
       - name: Overlap locked workspace and canonical browser setup
         if: *scoped-browser
