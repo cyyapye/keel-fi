@@ -48,7 +48,7 @@
     },
     {
       "id": "build-and-entry-budget",
-      "description": "Verify production assets against a clean build, check the entry budget and verify Chromium.",
+      "description": "Verify production assets against a clean build and check the entry budget.",
       "argv": [
         "python3",
         "-I",
@@ -71,7 +71,7 @@
     },
     {
       "id": "browser-workflows",
-      "description": "Run and account for the positions partition of browser-workflows.",
+      "description": "Verify Chromium before starting test workers. Run and account for the positions partition of browser-workflows.",
       "argv": [
         "python3",
         "-I",
@@ -84,7 +84,11 @@
       "sources": [
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
-        "scripts/ci-shards.py"
+        "scripts/ci-shards.py",
+        "scripts/ci-disposable-linux.py",
+        "scripts/pilot_native.py",
+        "playwright.config.ts",
+        "scripts/browser-test-provision.ts"
       ],
       "runtime": {
         "owner": "native-command",

@@ -65,6 +65,11 @@ const serverOptions = {
 
 export default defineConfig({
   testDir: "./e2e",
+  ...(process.env.KEEL_BROWSER_PROVISION_FD !== undefined && {
+    globalSetup: fileURLToPath(
+      new URL("./scripts/browser-test-provision.ts", import.meta.url),
+    ),
+  }),
   fullyParallel: true,
   workers: browserLane.workers,
   forbidOnly: Boolean(process.env.CI),

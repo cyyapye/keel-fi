@@ -4,7 +4,7 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, nullcontext
 from datetime import datetime
 import fcntl
 import hashlib
@@ -123,7 +123,9 @@ def merge_browser_reports(reports, required=BROWSER_LANES):
     }
 
 
-def check_browser_lane(lane, report, files, inventory, execution):
+def check_browser_lane(lane, report, files, inventory, execution, *, hosted=False):
+    if hosted and report["config"].get("metadata", {}).get("browserProvisioned") is not True:
+        raise ValueError("missing browser provisioning evidence")
     expected_workers = execution[lane]["workers"]
     if report["config"]["workers"] != expected_workers:
         raise ValueError(f"{lane} browser lane used an unexpected worker count")
@@ -635,7 +637,29 @@ def hosted_browser_execution(projects, execution, *, guard=False):
     return execution
 
 
-def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, selection=None):
+def launch_browser_hosts(launch, provision, required, processes, start_guard=None):
+    # Distributed hosts fit in one wave. Each Playwright process inherits
+    # only the read end. Its global setup runs after server readiness but
+    # before any test worker can launch Chromium. No grant survives a job.
+    reader, writer = os.pipe()
+    try:
+        launch((reader,))
+        if set(processes) != set(required) or not processes:
+            raise ValueError("incomplete browser host launch")
+        provision.result()
+        if os.write(writer, b"1" * len(processes)) != len(processes):
+            raise ValueError("incomplete browser host admission")
+        if start_guard:
+            start_guard()
+    finally:
+        os.close(writer)
+        os.close(reader)
+
+
+def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, selection=None,
+                      provision=None, start_guard=None):
+    if (shard is None) != (provision is None):
+        raise ValueError("distributed browser hosts require dedicated provisioning")
     if manifest is None:
         manifest = browser_manifest()
     lanes, execution, schedule = manifest["lanes"], manifest["execution"], manifest["schedule"]
@@ -714,7 +738,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
         started = set(external)
         completed = set(external)
 
-        def start_lane(lane):
+        def start_lane(lane, pass_fds):
             if active_browser_workers(processes, execution) + execution[lane]["workers"] > BROWSER_MAX_ACTIVE_WORKERS:
                 raise ValueError("browser lane scheduler exceeded four active workers")
             lane_output = ARTIFACTS / f"playwright-{lane}.json"
@@ -722,6 +746,9 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
                    "PLAYWRIGHT_JSON_OUTPUT_FILE": str(lane_output)}
             env.pop("KEEL_BROWSER_MOCK_PROJECTS", None)
             env.pop("KEEL_DISTRIBUTION_PEER", None)
+            env.pop("KEEL_BROWSER_PROVISION_FD", None)
+            if pass_fds:
+                env["KEEL_BROWSER_PROVISION_FD"] = str(pass_fds[0])
             if pool:
                 env["KEEL_BROWSER_MOCK_PROJECTS"] = json.dumps(pool)
             if "peer" in execution[lane]:
@@ -741,7 +768,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
                 command.append("--project=" + projects[lane])
             signal_state["registering"] = True
             try:
-                process = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
+                process = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True, pass_fds=pass_fds)
                 processes[lane] = process
             finally:
                 signal_state["registering"] = False
@@ -749,16 +776,19 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
                 raise SystemExit(128 + signal_state["pending"])
             started.add(lane)
 
-        def launch_ready():
+        def launch_ready(pass_fds=()):
             # Omitting intermediate lanes can make both ends of a worker
             # chain ready together. Count reserved slots until cleanup ends.
             available = BROWSER_MAX_ACTIVE_WORKERS - sum(execution[lane]["workers"] for lane in processes)
             for lane in ready_browser_lanes(started, completed, schedule):
                 if execution[lane]["workers"] <= available:
-                    start_lane(lane)
+                    start_lane(lane, pass_fds)
                     available -= execution[lane]["workers"]
 
-        launch_ready()
+        if provision is not None:
+            launch_browser_hosts(launch_ready, provision, required, processes, start_guard)
+        else:
+            launch_ready()
         while len(completed) < len(BROWSER_LANES):
             finished = []
             for lane in BROWSER_LANES:
@@ -771,7 +801,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             for lane, returncode in finished:
                 try:
                     report = json.loads((ARTIFACTS / f"playwright-{lane}.json").read_text())
-                    check_browser_lane(lane, report, lanes[lane], inventory, execution)
+                    check_browser_lane(lane, report, lanes[lane], inventory, execution, hosted=shard is not None)
                 except (ValueError, OSError, json.JSONDecodeError) as error:
                     raise ValueError(f"{lane} browser lane produced invalid evidence: {error}") from error
                 if returncode or report["errors"]:
@@ -1602,18 +1632,30 @@ def run_suite(runner, *, record_timings=False, shard=None):
         plan = load_module("ci-shards")
         manifest = browser_manifest()
         expected = plan.browser_shards(inventory, manifest["lanes"])[shard]
-        if shard == plan.PYTHON_GUARD_HOST:
+        guard_host = shard == plan.PYTHON_GUARD_HOST
+        if guard_host:
             workers = sum(manifest["execution"][lane]["workers"] for lane in plan.BROWSER_GROUPS[shard])
             if shard not in plan.FAST_SEED or workers + 1 > BROWSER_MAX_ACTIVE_WORKERS:
                 raise ValueError("no dedicated worker slot for the live Python guard")
-            # Keep the lane scheduler (and its signal handlers) on the main
-            # thread. Both suites must finish before reporting success.
-            with native_lease("python"), ThreadPoolExecutor(max_workers=1) as pool:
+        # Only the isolated servers can warm up before provisioning succeeds.
+        # The Python probe also launches a browser, outside Playwright.
+        lease = native_lease("python") if guard_host else nullcontext()
+        with lease, ThreadPoolExecutor(max_workers=2) as pool:
+            provision = pool.submit(load_module("ci-disposable-linux").require_host_browser, shard)
+
+            guard = None
+
+            def start_guard():
+                nonlocal guard
                 guard = pool.submit(run_python, inventory, "browser", record_timings)
-                returncode = run_browser_lanes(output, prepared=True, manifest=manifest, shard=shard)
+
+            returncode = run_browser_lanes(output, prepared=True, manifest=manifest, shard=shard,
+                                           provision=provision, start_guard=start_guard if guard_host else None)
+            provision.result()
+            if guard_host:
+                if guard is None:
+                    raise ValueError("live browser guard was not started")
                 guard.result()
-        else:
-            returncode = run_browser_lanes(output, prepared=True, manifest=manifest, shard=shard)
     else:
         returncode = run_browser_lanes(output, prepared=runner == "playwright-prepared")
     report = json.loads(output.read_text())

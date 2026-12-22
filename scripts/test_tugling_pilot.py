@@ -295,6 +295,10 @@ class NativeAccountingTests(unittest.TestCase):
             workers = execution[lane]["workers"]
             correct = report(f"{lane}.spec.ts", workers)
             native.check_browser_lane(lane, correct, [f"{lane}.spec.ts"], inventory, execution)
+            with self.assertRaisesRegex(ValueError, "provisioning evidence"):
+                native.check_browser_lane(lane, correct, [f"{lane}.spec.ts"], inventory, execution, hosted=True)
+            correct["config"]["metadata"] = {"browserProvisioned": True}
+            native.check_browser_lane(lane, correct, [f"{lane}.spec.ts"], inventory, execution, hosted=True)
             other = next(candidate for candidate in native.BROWSER_LANES if candidate != lane)
             for incorrect in (report(f"{other}.spec.ts", workers), report(f"{lane}.spec.ts", 3)):
                 with self.assertRaises(ValueError):
@@ -612,7 +616,9 @@ class NativeAccountingTests(unittest.TestCase):
             fixture = root / "cancellation.spec.ts"
             fixture.write_text(
                 "import {test} from '@playwright/test';\n"
+                "import {writeFileSync} from 'node:fs';\n"
                 "test('waits for owned cancellation',async()=>{"
+                "if(process.env.KEEL_TEST_STARTED) writeFileSync(process.env.KEEL_TEST_STARTED,'started');"
                 "await new Promise(resolve=>setTimeout(resolve,60000));});\n"
             )
 
@@ -678,7 +684,7 @@ class NativeAccountingTests(unittest.TestCase):
                     raise ValueError("webServer identity did not name its live process group")
                 return identity["pgrp"]
 
-            def start_playwright(name, *, port=None, fail_after_ready=False):
+            def start_playwright(name, *, port=None, fail_after_ready=False, gate=None):
                 port = port or available_port()
                 server_identity = root / f"{name}-server.json"
                 command = " ".join(
@@ -691,8 +697,21 @@ class NativeAccountingTests(unittest.TestCase):
                     )
                 )
                 config = root / f"{name}.config.cjs"
+                environment = os.environ.copy()
+                environment.pop("KEEL_BROWSER_PROVISION_FD", None)
+                environment.pop("KEEL_TEST_STARTED", None)
+                pass_fds = ()
+                prefix = "module.exports="
+                if gate:
+                    reader, writer, grant = gate
+                    pass_fds = (reader.fileno(),)
+                    environment["KEEL_BROWSER_PROVISION_FD"] = str(reader.fileno())
+                    environment["KEEL_TEST_STARTED"] = str(root / f"{name}-started")
+                    config = root / f"{name}.config.ts"
+                    source = json.dumps(str(pilot.ROOT / "playwright.config.ts"))
+                    prefix = f"import keel from {source};\nexport default {{globalSetup:keel.globalSetup,..."
                 config.write_text(
-                    "module.exports="
+                    prefix
                     + json.dumps(
                         {
                             "testDir": str(root),
@@ -706,7 +725,7 @@ class NativeAccountingTests(unittest.TestCase):
                             },
                         }
                     )
-                    + ";\n"
+                    + ("};\n" if gate else ";\n")
                 )
                 playwright = subprocess.Popen(
                     [
@@ -719,6 +738,8 @@ class NativeAccountingTests(unittest.TestCase):
                         f"--output={root / f'{name}-results'}",
                     ],
                     cwd=pilot.ROOT,
+                    pass_fds=pass_fds,
+                    env=environment,
                     start_new_session=True,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
@@ -731,10 +752,17 @@ class NativeAccountingTests(unittest.TestCase):
                     )
                     server_group = read_owned_server_group(server_identity)
                     self.assertNotEqual(playwright.pid, server_group)
+                    if gate:
+                        self.assertFalse((root / f"{name}-started").exists())
+                        if grant:
+                            writer.write(b"1")
+                        writer.close()
                     if fail_after_ready:
                         raise RuntimeError("synthetic startup validation failure")
                     return playwright, port, server_group
                 except BaseException as error:
+                    if gate:
+                        writer.close()
                     native.cleanup_browser_processes([playwright])
                     if server_identity.exists() and not server_identity.is_symlink():
                         try:
@@ -804,10 +832,32 @@ class NativeAccountingTests(unittest.TestCase):
                 )
                 old_signal.stdout.close()
 
-            playwright, port, server_group = start_playwright("sigint")
+            # Run the real configured hook. The web server must be reachable
+            # before admission, and EOF must tear it down without a test.
+            def start_gated(name, grant):
+                read_fd, write_fd = os.pipe()
+                with os.fdopen(read_fd, "rb") as reader, os.fdopen(write_fd, "wb") as writer:
+                    return start_playwright(name, gate=(reader, writer, grant))
+
+            denied, denied_port, denied_group = start_gated("denied", False)
+            try:
+                output, _ = denied.communicate(timeout=10)
+                self.assertNotEqual(denied.returncode, 0)
+                self.assertIn("Browser provisioning did not complete", output)
+                self.assertFalse((root / "denied-started").exists())
+                wait_for(lambda: not native.browser_process_group_alive(denied_group),
+                         "denied admission left the server running")
+                self.assertFalse(port_open(denied_port))
+            finally:
+                if denied.poll() is None:
+                    native.cleanup_browser_processes([denied])
+                denied.stdout.close()
+
+            playwright, port, server_group = start_gated("sigint", True)
             runtime = root / ".keel-local" / "e2e-lanes"
             (runtime / "stateful-a").mkdir(parents=True)
             try:
+                wait_for((root / "sigint-started").exists, "valid grant never reached the test")
                 native.cleanup_browser_processes([playwright])
                 wait_for(
                     lambda: not native.browser_process_group_alive(server_group),
@@ -1656,6 +1706,37 @@ with native.native_lease('playwright'):
                         if process.poll() is None:
                             process.kill()
 
+    def test_browser_provisioning_releases_only_the_verified_wave(self):
+        for failure in ("partial", "provision", None):
+            with self.subTest(failure=failure), ExitStack() as cleanup:
+                readers = {}
+                def launch(fds):
+                    descriptor, = fds
+                    for lane in ("a", "b"):
+                        readers[lane] = os.dup(descriptor)
+                        cleanup.callback(os.close, readers[lane])
+                        if failure == "partial":
+                            return
+
+                def verify():
+                    self.assertEqual(set(readers), {"a", "b"})
+                    self.assertFalse(select.select(list(readers.values()), [], [], 0)[0])
+                    if failure:
+                        raise ValueError("failed provision")
+
+                provision = SimpleNamespace(result=verify)
+                guard = Mock()
+                with self.assertRaisesRegex(ValueError, "incomplete|failed provision") if failure else ExitStack():
+                    native.launch_browser_hosts(launch, provision, ("a", "b"), readers, guard)
+                if failure:
+                    guard.assert_not_called()
+                else:
+                    guard.assert_called_once_with()
+                for descriptor in readers.values():
+                    os.set_blocking(descriptor, False)
+                    self.assertEqual(os.read(descriptor, 1), b"" if failure else b"1")
+                self.assertEqual(os.read(readers["a"], 1), b"")
+
     def test_live_guard_failure_blocks_browser_receipt(self):
         plan = native.load_module("ci-shards")
         inventory = json.loads(native.INVENTORY.read_text())
@@ -1672,21 +1753,40 @@ with native.native_lease('playwright'):
             self.assertTrue(ready.wait(5))
             return [(guard, "skipped", 0)]
         def completed_lanes(*args, **kwargs):
+            kwargs["provision"].result()
+            kwargs["start_guard"]()
             ready.set()
             return 0
+        setup = SimpleNamespace(require_host_browser=Mock())
         # Even if the application lanes finish successfully first, a skipped
         # negative probe must fail the whole browser command.
         manifest = {"execution": {lane: {"workers": 1} for lane in plan.BROWSER_GROUPS[owner]}, "lanes": {}}
         with (tempfile.TemporaryDirectory() as temp,
               patch.object(native, "ARTIFACTS", Path(temp)),
-              patch.object(native, "load_module", return_value=plan),
+              patch.object(native, "load_module", side_effect={
+                  "ci-shards": plan, "ci-disposable-linux": setup,
+              }.__getitem__),
               patch.object(native, "browser_manifest", return_value=manifest),
               patch.object(plan, "browser_shards", return_value={owner: {}}),
               patch.object(native, "collect_python_observations", side_effect=failed_probe),
-              patch.object(native, "run_browser_lanes", side_effect=completed_lanes)):
+              patch.object(native, "run_browser_lanes", side_effect=completed_lanes) as lanes):
             with self.assertRaisesRegex(ValueError, "unexpected_outcomes"):
                 native.run_suite("playwright-prepared", shard=owner)
             self.assertTrue(ready.is_set())
+
+            # The executor still joins the verifier on a failed launch.
+            # A late success must never start a new live browser on teardown.
+            aborted = threading.Event()
+            def abort(*args, **kwargs):
+                self.assertFalse(kwargs["provision"].done())
+                aborted.set()
+                raise RuntimeError("launch aborted")
+            lanes.side_effect = abort
+            setup.require_host_browser.side_effect = lambda group: self.assertTrue(aborted.wait(5))
+            with patch.object(native, "run_python") as probe:
+                with self.assertRaisesRegex(RuntimeError, "launch aborted"):
+                    native.run_suite("playwright-prepared", shard=owner)
+                probe.assert_not_called()
 
     def test_rejects_replacement_identity_duplicates_and_unexpected_success(self):
         inventory = {"python": ["accepted"], "exclusions": []}
@@ -1768,8 +1868,8 @@ with native.native_lease('playwright'):
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v43", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v43", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v44", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v44", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

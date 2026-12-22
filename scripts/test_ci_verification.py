@@ -723,9 +723,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     setup.stage_browser(shell_only=False)
 
         # No successful build can mask browser provisioning failure or vice versa.
-        hosts = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
         for group in ("positions", "development", "browsers"):
-            shell_only = setup.browser_shell_only(group, hosts)
             with (self.subTest(group=group), tempfile.TemporaryDirectory() as temp,
                   patch.dict(os.environ, GROUP=group, GITHUB_ENV=str(Path(temp, "env")), RUNNER_TEMP=temp),
                   patch.object(setup, "require_hosted_vm"),
@@ -738,15 +736,19 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 setup.main(tests_only=True, parallel=True)
                 stage.assert_called_once_with(shell_only=group != "browsers")
                 workspace.assert_called_once_with(shell_only=group != "browsers")
-            for failure in ("packages", "build", "install", "install-deps", "docker", None):
+                with self.assertRaisesRegex(ValueError, "verification host"):
+                    setup.require_host_browser("sources")
+            for failure in ("packages", "build", "install", "install-deps", "docker-before", "docker-after", None):
                 completed = set()
                 def event(name):
                     if name == failure:
                         raise subprocess.CalledProcessError(1, name)
                     if name == "install-deps":
                         self.assertTrue({"packages", "install"} <= completed)
-                    if name == "docker":
-                        self.assertTrue({"build", "install-deps"} <= completed)
+                    if name == "docker-before":
+                        self.assertIn("build", completed)
+                    if name == "docker-after":
+                        self.assertTrue({"docker-before", "install-deps"} <= completed)
                     completed.add(name)
 
                 def command(*args, **kwargs):
@@ -758,16 +760,24 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                             self.assertEqual("--only-shell" in args, group != "browsers")
                         event(args[2])
 
+                def verify():
+                    setup.browser_build(group)
+                    setup.require_host_browser(group)
+
                 with (self.subTest(group=group, failure=failure),
+                      patch.dict(os.environ, GROUP=group, KEEL_WEB_BUILD_KEY=""),
+                      patch.object(setup, "require_hosted_vm"),
+                      patch.object(setup.platform, "freedesktop_os_release", return_value={}),
                       patch.object(setup, "run", side_effect=command),
                       patch.object(setup, "install_system_packages", side_effect=lambda **kw: event("packages")),
-                      patch.object(setup, "assert_rootful_docker_disabled", side_effect=lambda: event("docker"))):
+                      patch.object(setup, "assert_rootful_docker_disabled", side_effect=lambda:
+                                   event("docker-after" if "docker-before" in completed else "docker-before"))):
                     if failure:
                         with self.assertRaises(subprocess.CalledProcessError):
-                            setup.browser_build(group, shell_only=shell_only)
+                            verify()
                     else:
-                        setup.browser_build(group, shell_only=shell_only)
-                        self.assertIn("docker", completed)
+                        verify()
+                        self.assertIn("docker-after", completed)
 
         for browser, rootless, shell, target in (
             (True, True, True, "bootstrap-shell-ci"),
