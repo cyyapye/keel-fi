@@ -353,15 +353,24 @@ def last_package_phase(unit):
 
 
 def package_seconds(unit):
-    # Read only the service's phase markers from this boot. Log neither
-    # repository URLs nor arbitrary journal messages. Telemetry grants no trust.
+    # Limit this boot's journal lookup to phase markers and known dpkg
+    # triggers. Only return elapsed times and fixed names, never log text.
     try:
         result = subprocess.run([
             "sudo", "-n", "journalctl", "--quiet", "--no-pager", "--boot", "--unit", unit,
-            "--output=json", "--output-fields=MESSAGE", "--grep=^keel-apt-(update|install|dpkg|done)$",
-            "--reverse", "--lines=4",
+            "--output=json", "--output-fields=MESSAGE",
+            "--grep=^(keel-apt-(update|install|dpkg|done)|Processing triggers for (man-db|libc-bin|fontconfig|dbus) .*)$",
+            "--reverse", "--lines=12",
         ], capture_output=True, check=True, timeout=2)
-        markers = [json.loads(line) for line in reversed(result.stdout.splitlines())]
+        markers = []
+        triggers = []
+        for line in reversed(result.stdout.splitlines()):
+            event = json.loads(line)
+            trigger = re.match(r"Processing triggers for (man-db|libc-bin|fontconfig|dbus) ", event["MESSAGE"])
+            if trigger:
+                triggers.append((trigger[1], int(event["__MONOTONIC_TIMESTAMP"])))
+            else:
+                markers.append(event)
         steps = [m["MESSAGE"] for m in markers]
         # A runner with every dependency already installed can skip dpkg.
         if steps not in (["keel-apt-update", "keel-apt-install", "keel-apt-done"],
@@ -375,6 +384,8 @@ def package_seconds(unit):
                     return None
                 times["beforeDpkg"] = round((dpkg[0] - install) / 1e6, 3)
                 times["dpkgAndHooks"] = round((end - dpkg[0]) / 1e6, 3)
+                if triggers and all(dpkg[0] <= at <= end for _, at in triggers):
+                    times["triggerStartsAfterDpkg"] = [[name, round((at - dpkg[0]) / 1e6, 3)] for name, at in triggers]
             return times
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
         pass

@@ -91,8 +91,9 @@ const runtimeTableDigests = new WeakMap<
 export const migrationDigest = (value: string | Uint8Array) =>
   createHash("sha256").update(value).digest("hex");
 const identifier = (value: string) => `"${value.replaceAll('"', '""')}"`;
-const canonicalRows = (rows: unknown[][]) =>
-  JSON.stringify(rows.map((row) => JSON.stringify(row)).sort());
+const sortedRows = (rows: unknown[][]) =>
+  rows.map((row) => JSON.stringify(row)).sort();
+const canonicalRows = (sorted: string[]) => "[" + sorted.join(",") + "]";
 const normalizedSql = (sql: unknown) =>
   String(sql)
     .split("\n")
@@ -337,6 +338,10 @@ async function buildFixture(
   // Re-read the SQLite oracle at every frontier. Only reuse the sort and
   // hash when the complete ordered cell and column bytes still match.
   const previous = new Map<string, z.infer<typeof Table>>();
+  // Keep the existing receipt identity (an array of serialized strings).
+  // Preservation hashes an array of rows instead, avoiding a second round
+  // of escaping and copying every nested document on each D1 readback.
+  const receiptHashes = new Map<string, string>();
   const sameCells = (row: unknown[], prior: unknown[]) =>
     row.length === prior.length &&
     row.every((value, index) => Object.is(value, prior[index]));
@@ -728,11 +733,13 @@ async function buildFixture(
         rows.every((row, index) => sameCells(row, prior.rows[index]!))
       )
         return prior;
+      const sorted = sortedRows(rows);
+      receiptHashes.set(name, migrationDigest(JSON.stringify(sorted)));
       return {
         name,
         columns,
         rows,
-        sha256: migrationDigest(canonicalRows(rows)),
+        sha256: migrationDigest(canonicalRows(sorted)),
       };
     });
     const foreignKeys = names.flatMap((child) =>
@@ -794,7 +801,13 @@ async function buildFixture(
       objects,
       counts,
       hash: migrationDigest(
-        JSON.stringify(tables.map(({ name, sha256 }) => ({ name, sha256 }))),
+        JSON.stringify(
+          tables.map(({ name }) => {
+            const sha256 = receiptHashes.get(name);
+            if (!sha256) throw new Error("Missing receipt table hash");
+            return { name, sha256 };
+          }),
+        ),
       ),
     });
     // Keep the validated table identity if every ordered cell matched.
@@ -1046,7 +1059,10 @@ export default { async fetch(request, env) {
   if (body.kind === 'digests') {
     return Response.json(results.map(result => ({
       rows: result.results.length,
-      sha256: createHash('sha256').update(JSON.stringify(result.results.map(row => row.encoded).sort())).digest('hex'),
+      sha256: createHash('sha256').update('[' + result.results.map(row => {
+        if (typeof row.encoded !== 'string' || row.encoded.length < 2) throw new Error('Missing preservation row');
+        return row.encoded;
+      }).sort().join(',') + ']').digest('hex'),
     })));
   }
   return Response.json(results.map((result, statement) => ({statement, rowsRead:result.meta.rows_read, rowsWritten:result.meta.rows_written})));
@@ -1191,13 +1207,19 @@ function checkpointHistory(directory: string) {
 export async function preparePopulatedMigrationSeed(
   fixture: PopulatedMigrationFixture,
   kind: PopulatedMigrationSeed["kind"] = "populated",
+  schema?: PopulatedMigrationSeed,
 ): Promise<PopulatedMigrationSeed> {
+  if (schema && (kind !== "populated" || schema.kind !== "schema"))
+    throw new Error("Seed setup requires a pristine schema");
   const directory = mkdtempSync(join(tmpdir(), "keel-migration-seed-"));
   try {
-    const source = await populatedMigrationDatabase(fixture, {
-      resourcePersistencePath: directory,
-      schemaOnly: kind === "schema",
-    });
+    const source = await openMigrationRuntime(
+      fixture,
+      {
+        ...(schema && { seed: schema }),
+      },
+      { directory, kind },
+    );
     let platformSchemaObjects: z.infer<typeof SchemaObject>[];
     try {
       platformSchemaObjects = z
@@ -1206,7 +1228,7 @@ export async function preparePopulatedMigrationSeed(
     } finally {
       await source.close();
     }
-    if (kind === "populated") checkpointHistory(directory);
+    checkpointHistory(directory);
     sealCostSeed(
       directory,
       populatedMigrationSeedInput(fixture, platformSchemaObjects, kind),
@@ -1228,7 +1250,10 @@ export async function preparePopulatedMigrationSeed(
 // revision counter is replaced by later fixture setup, so always insert it
 // at the target frontier. Never use a pending migration to prepare its own OLD
 // database. The caller checks every OLD table and object before metering.
-export async function prepareHistorySeed(fixture: PopulatedMigrationFixture) {
+export async function prepareHistorySeed(
+  fixture: PopulatedMigrationFixture,
+  schema?: PopulatedMigrationSeed,
+) {
   if (fixture.frontier !== "0089" && fixture.frontier !== basis)
     throw new Error("Expected an 0089 or 0092 history");
   const initial = {
@@ -1240,7 +1265,10 @@ export async function prepareHistorySeed(fixture: PopulatedMigrationFixture) {
     ),
   };
   indexTables(initial);
-  return { initial, seed: await preparePopulatedMigrationSeed(initial) };
+  return {
+    initial,
+    seed: await preparePopulatedMigrationSeed(initial, "populated", schema),
+  };
 }
 
 export function additionalHistory(
@@ -1277,16 +1305,25 @@ export function additionalHistory(
   return { ...target, tables };
 }
 
-export async function populatedMigrationDatabase(
+type MigrationRuntimeOptions = {
+  seed?: PopulatedMigrationSeed;
+  initial?: PopulatedMigrationFixture;
+  replayWorker?: string;
+};
+
+export function populatedMigrationDatabase(
   fixture: PopulatedMigrationFixture,
-  options: {
-    resourcePersistencePath?: string;
-    schemaOnly?: boolean;
-    seed?: PopulatedMigrationSeed;
-    initial?: PopulatedMigrationFixture;
-    replayWorker?: string;
-  } = {},
+  options: MigrationRuntimeOptions = {},
 ) {
+  return openMigrationRuntime(fixture, options);
+}
+
+async function openMigrationRuntime(
+  fixture: PopulatedMigrationFixture,
+  options: MigrationRuntimeOptions,
+  staging?: Pick<PopulatedMigrationSeed, "directory" | "kind">,
+) {
+  const schemaOnly = staging?.kind === "schema";
   const { directory } = allocateCostDirectory(
     options.seed && process.env.CI === "true"
       ? process.env.KEEL_PROVIDER_DAY_SCRATCH
@@ -1302,15 +1339,16 @@ export async function populatedMigrationDatabase(
     }
   };
   try {
-    if (options.seed && options.resourcePersistencePath)
-      throw new Error("A migration seed must use a fresh owned destination");
     if (
-      options.initial &&
-      (options.seed?.kind !== "populated" || options.schemaOnly)
+      staging &&
+      (options.initial ||
+        options.replayWorker ||
+        options.seed?.kind === "populated")
     )
+      throw new Error("A migration seed must use a fresh owned destination");
+    if (options.initial && (options.seed?.kind !== "populated" || schemaOnly))
       throw new Error("History requires a sealed populated seed");
-    const resourcePersistencePath =
-      options.resourcePersistencePath ?? directory;
+    const resourcePersistencePath = staging?.directory ?? directory;
     const persist = join(resourcePersistencePath, "d1");
     const carriedPlatformObjects = options.seed
       ? z.array(SchemaObject).parse(options.seed.platformSchemaObjects)
@@ -1419,13 +1457,13 @@ export default { fetch(request, env, context) {
             `Old-schema bootstrap failed with ${response.status}`,
           );
       };
-      const frontier = options.schemaOnly ? schemaFrontier : fixture.frontier;
+      const frontier = schemaOnly ? schemaFrontier : fixture.frontier;
       const after =
         options.initial?.frontier ?? (options.seed ? schemaFrontier : "");
       if (frontier < after)
         throw new Error("Migration seed is ahead of the fixture");
       await bootstrap(schemaBatches(frontier, after));
-      if (!options.schemaOnly) {
+      if (!schemaOnly) {
         const population = options.initial
           ? additionalHistory(options.initial, fixture)
           : fixture;
@@ -1531,8 +1569,10 @@ export async function preserveMigrationFixtures(
         rows: result.results.length,
         sha256: migrationDigest(
           canonicalRows(
-            result.results.map((row) =>
-              tables[index]!.columns.map((column) => row[column]),
+            sortedRows(
+              result.results.map((row) =>
+                tables[index]!.columns.map((column) => row[column]),
+              ),
             ),
           ),
         ),

@@ -140,6 +140,53 @@ class DisposableSetupTests(unittest.TestCase):
             body = workflow.split("      - name: " + name, 1)[1].split("run: |\n", 1)[1]
             return textwrap.dedent(body.split("\n      - name:", 1)[0])
 
+        # Exercise the real tools barrier. A policy failure or an unexpectedly
+        # rewritten lock must not release the normal workspace installation.
+        tools = step("Start tool checks and the locked browser installer")
+        for mode in ("pass", "reject", "rewrite"):
+            with self.subTest(policy=mode), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                source = root / "checkout"
+                source.mkdir()
+                lock = source / "pnpm-lock.yaml"
+                lock.write_text("synthetic")
+                subprocess.run(["git", "init", "-q"], cwd=source, check=True, timeout=5)
+                subprocess.run(["git", "add", "pnpm-lock.yaml"], cwd=source, check=True, timeout=5)
+                binary = root / "node/bin"
+                binary.mkdir(parents=True)
+                (root / "pnpm/bin").mkdir(parents=True)
+                (root / "ready").write_text("ok\n")
+                node = binary / "node"
+                node.write_text("#!/bin/sh\necho v22.13.0\n")
+                pnpm = root / "pnpm/bin/pnpm.mjs"
+                pnpm.write_text(textwrap.dedent("""\
+                    #!/bin/sh
+                    case "$1" in
+                      --version) echo 11.9.0 ;;
+                      store) echo "$PNPM_HOME/store/v11" ;;
+                      --dir)
+                        test "$2" != "$PWD" || exit 9
+                        case " $* " in *" --store-dir=$KEEL_TOOLS/lock-store "*) ;; *) exit 10 ;; esac
+                        for flag in --frozen-lockfile --lockfile-only --ignore-scripts; do
+                          case " $* " in *" $flag "*) ;; *) exit 11 ;; esac
+                        done
+                        case "$MODE" in
+                          reject) exit 1 ;;
+                          rewrite) echo modified > "$2/pnpm-lock.yaml" ;;
+                        esac ;;
+                      *) exit 12 ;;
+                    esac
+                """))
+                for file in (node, pnpm):
+                    file.chmod(0o700)
+                observed = subprocess.check_output(
+                    ["bash", "-c", tools + '\ncat "$KEEL_TOOLS/checked"'], cwd=source, timeout=10,
+                    env=dict(os.environ, KEEL_TOOLS=temp, GROUP="units", GITHUB_ENV=str(root / "env"), MODE=mode),
+                    text=True,
+                )
+                self.assertEqual(observed.strip(), "ok" if mode == "pass" else "failed")
+                self.assertEqual(lock.read_text(), "synthetic")
+
         start = step("Start locked setup while restoring static assets")
         join = step("Require successful locked setup before using the environment")
         for group, restoring in (("positions", True), ("mocked", False), ("pdf", True), ("deadlines", True)):
@@ -423,6 +470,8 @@ class DisposableSetupTests(unittest.TestCase):
             self.assertEqual(update("scripts/ci-disposable-linux.py", b"host"), initial)
             for path in ("e2e/position.spec.ts", "e2e/position.spec.ts-snapshots/image.png",
                          "scripts/pilot_native.py", "scripts/browser-test-files.json",
+                         "scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts",
+                         "scripts/test-support/populated-migration.ts", "scripts/test-support/public-inventory-cost-worker.ts",
                          "scripts/preview-deployment-migrations.ts", "docs/engineering/ci-performance.md"):
                 self.assertEqual(update(path, b"verification only"), initial)
             previous = initial
@@ -437,6 +486,8 @@ class DisposableSetupTests(unittest.TestCase):
                     ("apps/web/src/fixture.test.tsx", False, True),
                     ("docs/product/ui-library.md", False, True),
                     ("scripts/browser-test-readiness.ts", False, True),
+                    ("scripts/test-support/new-helper.ts", False, True),
+                    ("scripts/new-d1-cost.test.ts", False, True),
                     ("scripts/ui-catalogue-plugin.ts", False, True),
                     ("pnpm-lock.yaml", True, True)]:
                 current = update(file, b"changed")
@@ -921,7 +972,11 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                             for i, name in enumerate(markers)]
                     self.assertEqual(markers, ["keel-apt-update", "keel-apt-install", "keel-apt-dpkg", "keel-apt-done"])
                     complete = {"update": 1.5, "install": 3, "beforeDpkg": 1.5, "dpkgAndHooks": 1.5}
+                    trigger = dict(MESSAGE="Processing triggers for fontconfig (synthetic version) ...",
+                                   __MONOTONIC_TIMESTAMP="3375000")
                     for sample, timings in ((rows, complete), (rows[:2] + rows[3:], {"update": 1.5, "install": 3}),
+                                            (rows[:3] + [trigger, rows[3]],
+                                             dict(complete, triggerStartsAfterDpkg=[["fontconfig", 0.375]])),
                                             (rows[1:], None), (rows[::-1], None), ([{}], None)):
                         def journal(args, **kwargs):
                             entries = reversed(sample) if "--reverse" in args else sample
