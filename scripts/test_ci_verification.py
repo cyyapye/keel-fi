@@ -34,6 +34,63 @@ images = importlib.util.module_from_spec(images_spec)
 images_spec.loader.exec_module(images)
 
 
+prune_spec = importlib.util.spec_from_file_location("ci_prune", Path(__file__).with_name("ci-prune-pdf.py"))
+prune = importlib.util.module_from_spec(prune_spec)
+prune_spec.loader.exec_module(prune)
+
+
+class PdfCleanupTests(unittest.TestCase):
+    day = prune.date(2026, 1, 10)
+    env = dict(GITHUB_REPOSITORY=prune.REPO, GITHUB_REF=prune.MAIN, GITHUB_EVENT_NAME="schedule",
+               GITHUB_RUN_ATTEMPT="1", GITHUB_WORKFLOW_REF=f"{prune.REPO}/.github/workflows/full-verification.yml@{prune.MAIN}")
+    key = "keel-pdf-ubuntu24-x64-v2-2026-01-09-" + "a"*64 + "-17-2" + "".join("-" + c*64 for c in "bcde")
+    old = dict(key=key, ref=prune.MAIN, size_in_bytes=123, created_at="2026-01-09T23:59:59.999Z")
+
+    def listing(self, *changes):
+        return dict(total_count=len(changes), actions_caches=[
+            dict(self.old, id=i, **change) for i, change in enumerate(changes, 1)])
+
+    def test_pdf_cleanup_keeps_unrelated_and_current_archives(self):
+        listing = self.listing(
+            {}, dict(key=self.key.replace("-v2-", "-v1-"), ref="refs/pull/42/merge"),
+            dict(key="keel-web-build"), dict(key=self.key + "-extra"), dict(ref="refs/heads/topic"),
+            dict(key=self.key.replace("-v2-", "-v3-")), dict(key=self.key.replace("b"*64, "c"*64)),
+            dict(created_at="2026-01-10T00:00:00Z"), dict(key=self.key.replace("01-09", "01-10")),
+            dict(size_in_bytes=0), dict(size_in_bytes=images.RESERVE + 1))
+        self.assertFalse(prune.plan(listing, self.day.replace(day=9)))
+        self.assertEqual(prune.plan(listing, self.day), {1: 123, 2: 123})
+
+    def test_pdf_cleanup_refuses_ambiguous_or_oversized_batches(self):
+        duplicate = self.listing({}, {})
+        duplicate["actions_caches"][1]["id"] = 1
+        with (patch.object(prune.subprocess, "check_output") as read, patch.object(prune.subprocess, "run") as delete):
+            for invalid in (duplicate, dict(self.listing({}), total_count=2), self.listing({}, dict(size_in_bytes=-1)),
+                            self.listing(*[{}]*101), self.listing(*[dict(size_in_bytes=images.RESERVE)]*10)):
+                read.return_value = json.dumps(invalid)
+                with self.assertRaises(ValueError):
+                    prune.prune(True, self.env, self.day)
+            delete.assert_not_called()
+
+    def test_pdf_cleanup_limits_deletes_to_scheduled_main_ids(self):
+        listing = self.listing(*[{}]*21)
+        with (patch.object(prune.subprocess, "check_output", return_value=json.dumps(listing)) as read,
+              patch.object(prune.subprocess, "run") as delete):
+            for key in self.env:
+                with self.assertRaises(ValueError):
+                    prune.prune(True, dict(self.env, **{key: "other"}), self.day)
+            read.assert_not_called()
+            prune.prune(False, {}, self.day)
+            delete.assert_not_called()
+            prune.prune(True, self.env, self.day)
+            self.assertEqual([call.args[0] for call in delete.call_args_list], [
+                ["gh", "api", "--method", "DELETE", f"repos/cyyapye/keel-fi/actions/caches/{i}"] for i in range(1, 21)])
+            delete.reset_mock()
+            delete.side_effect = subprocess.TimeoutExpired("gh", 4)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                prune.prune(True, self.env, self.day)
+            delete.assert_called_once()
+
+
 class DisposableSetupTests(unittest.TestCase):
     def test_capture_waits_for_its_own_descendants_without_masking_errors(self):
         script = Path(__file__).with_name("ci-pdf-capture.py")

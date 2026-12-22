@@ -329,7 +329,7 @@ describe("post-merge preview deployment workflow", () => {
         "draft-checks",
         "draft-layout",
       ],
-      "full-verification.yml": ["admission", "verify"],
+      "full-verification.yml": ["admission", "prune-pdf", "verify"],
       "linux-test-cleanup.yml": ["lifecycle"],
       "native-verification.yml": [
         "units",
@@ -370,6 +370,7 @@ describe("post-merge preview deployment workflow", () => {
         z.array(z.string()),
         z.record(z.string(), z.unknown()),
       ]),
+      permissions: z.unknown(),
       jobs: z.record(z.string(), z.unknown()),
     });
     for (const name of workflowNames) {
@@ -523,7 +524,38 @@ describe("post-merge preview deployment workflow", () => {
             },
           },
         });
-        expect(source).not.toMatch(/secrets[.]|deploy|: write/u);
+        // No other job may inherit write access or run with the cleanup token.
+        expect(workflow.permissions).toEqual({
+          contents: "read",
+          actions: "read",
+        });
+        expect(source).not.toMatch(/secrets[.]|deploy/u);
+        for (const job of ["admission", "verify"]) {
+          expect(workflow.jobs[job]).not.toHaveProperty("permissions");
+        }
+        expect(workflow.jobs["prune-pdf"]).toEqual({
+          name: "Trim expired PDF caches",
+          if: "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event_name == 'schedule' && github.run_attempt == '1' && github.event.repository.visibility == 'public'",
+          permissions: { contents: "read", actions: "write" },
+          "runs-on": "ubuntu-24.04",
+          "timeout-minutes": 2,
+          steps: [
+            {
+              uses: "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+              with: {
+                ref: "${{ github.sha }}",
+                "persist-credentials": false,
+                "sparse-checkout-cone-mode": false,
+                "sparse-checkout": "/scripts/ci-prune-pdf.py",
+              },
+            },
+            {
+              name: "Delete only expired PDF archives by cache ID",
+              env: { GH_TOKEN: "${{ github.token }}" },
+              run: "python3 -I scripts/ci-prune-pdf.py --apply",
+            },
+          ],
+        });
       } else if (triggers.includes("schedule"))
         expect(name).toBe("tugling.yml");
       if (name === "preview-daily-prices.yml")

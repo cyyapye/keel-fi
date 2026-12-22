@@ -194,15 +194,30 @@ older entry remains in storage.
 Before exporting, [the admission check](../../scripts/ci-pdf-images.py) requires
 a complete repository cache inventory. Sum every entry across refs and refuse
 new saves if any PDF entry is seven UTC days old. The repository owner checks
-the 10 GB and seven-day settings separately. Keep workflow access read-only even
-when the settings API refuses the job token. Reserve 448 MiB for the raw tar and
-8 MiB for overhead. Refuse writes above 4 GiB across PDF keys or 7 GiB across
-all caches, including this reservation. For PR writes, also refuse a total above
-2 GiB across non-main PDF keys including the reservation. This leaves half the
-PDF allowance available for main images reusable across PRs. That leaves over 2
-GB of headroom below 10 GB for concurrent writes and lag. An incomplete or
-unreadable inventory disables the save. No job changes limits, deletes existing
-entries or requests paid space.
+the 10 GB and seven-day settings separately. Keep verification jobs read-only
+even when the settings API refuses the job token. Reserve 448 MiB for the raw
+tar and 8 MiB for overhead. Refuse writes above 4 GiB across PDF keys or 7 GiB
+across all caches, including this reservation. For PR writes, also refuse a
+total above 2 GiB across non-main PDF keys including the reservation. This
+leaves half the PDF allowance available for main images reusable across PRs.
+That leaves over 2 GB of headroom below 10 GB for concurrent writes and lag. An
+incomplete or unreadable inventory disables the save. These are admission
+limits. Concurrent saves can observe the same inventory. No job changes limits
+or requests paid space.
+
+GitHub's eviction clock is based on last use. The daily verification schedule
+therefore runs
+[a separate cleanup job](../../.github/workflows/full-verification.yml) on the
+first attempt on public main only. Preview the batch with
+`python3 -I scripts/ci-prune-pdf.py`. The job validates the full inventory
+before deleting by numeric ID. Only complete v1 or v2 PDF keys for main or PR
+merge refs qualify. The UTC key day and creation day must match and precede
+today. Keep current entries, other formats, other refs and unrelated caches.
+Reject ambiguous IDs, incomplete listings and batches above 4 GiB. Process at
+most 20 IDs per day, lowest first. A failure stops deletion. Inspect the next
+inventory and the scheduled job summary before any manual intervention. The job
+never downloads an archive or reads a PR checkout. PRs, manual runs, reruns and
+all verification jobs have no cache deletion permission.
 
 The exact key binds the Ubuntu architecture, UTC day, committed build context
 and tooling, producer run and attempt, three immutable image IDs and SHA-256 of
