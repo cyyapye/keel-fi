@@ -26,8 +26,10 @@ separately.
 - If the ledger matches, skip passphrase staging, export, backup upload and
   migration commands. Verify private R2 policy and space for the release record
   before deploying. Preserve the exact Worker checks and smokes.
-- If a nonempty prefix matches and migrations remain, require a new verified
-  recovery point immediately before applying them. Recheck the ledger after
+- If migrations remain, the starting schema and **entire** pending sequence must
+  match one reviewed populated upgrade on this revision. Refuse legacy rebuilds
+  and combinations of separately tested upgrades before export. Require a fresh
+  verified recovery point before applying SQL. Recheck the ledger after
   applying. Every retry inspects the remote ledger anew. If an earlier attempt
   applied all SQL before failing later, the retry creates no second backup.
   Never reuse an earlier attempt's backup to authorize outstanding SQL.

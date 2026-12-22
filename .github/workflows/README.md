@@ -592,15 +592,17 @@ against the verified revision. A current schema skips migration and backup.
 Pending SQL requires a fresh encrypted export, local round-trip verification and
 complete private read-back of the ciphertext and manifest before applying
 forward-only migrations. The job then checks that no SQL remains pending.
-Missing or inconsistent history blocks release. Both paths check storage policy
-and reserve room for release evidence before deployment. The job deploys the API
-before the web Worker, runs protected Access/dashboard/D1/R2/Queue smokes, and
-verifies both Worker version IDs and Git SHA. It never runs a remote seed,
-reset, import or restore command. Private R2 retention locks and lifecycle rules
-retain backups for 14 days and release records for 90 days. Attempt-specific
-object keys and conditional PUTs refuse replacement. Bucket privacy, retention
-and the 300 MiB retained-byte budget are checked before each publication;
-missing or malformed storage evidence fails closed.
+Missing or inconsistent history blocks release. Before export, require one
+reviewed populated upgrade covering the starting schema and every pending file.
+Both paths check storage policy and reserve room for release evidence before
+deployment. The job deploys the API before the web Worker, runs protected
+Access/dashboard/D1/R2/Queue smokes, and verifies both Worker version IDs and
+Git SHA. It never runs a remote seed, reset, import or restore command. Private
+R2 retention locks and lifecycle rules retain backups for 14 days and release
+records for 90 days. Attempt-specific object keys and conditional PUTs refuse
+replacement. Bucket privacy, retention and the 300 MiB retained-byte budget are
+checked before each publication; missing or malformed storage evidence fails
+closed.
 
 Wrangler's deployment and migration output stays out of the job log, including
 on failure. Protected smokes and release verification read the exact versions

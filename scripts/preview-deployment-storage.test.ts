@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readMigrationSafetyRegistry } from "./d1-migration-safety";
 import {
   previewMigrationPlan,
   saveMigrationPlan,
@@ -30,6 +31,7 @@ afterEach(async () => {
   );
 });
 const gitSha = "a".repeat(40);
+const terminalUpgrade = readMigrationSafetyRegistry().cases.at(-1)!;
 const policies = () => ({
   managed: { enabled: false },
   custom: { domains: [] as unknown[] },
@@ -152,7 +154,9 @@ async function fixture(action: "apply" | "current" = "apply") {
     KEEL_PREVIEW_API_WORKER: "synthetic-api",
     KEEL_PREVIEW_WEB_WORKER: "synthetic-web",
   };
-  const results = await migrationRows(action === "apply" ? 1 : 0);
+  const results = await migrationRows(
+    action === "apply" ? terminalUpgrade.migrations.length : 0,
+  );
   await saveMigrationPlan(
     env,
     previewMigrationPlan([{ success: true, results }]),
@@ -192,8 +196,14 @@ describe("private preview deployment storage", () => {
     const inspect = (results: unknown) =>
       previewMigrationPlan([{ success: true, results }]);
     expect(inspect(rows).action).toBe("current");
-    for (const pending of [1, 2]) {
-      expect(inspect(await migrationRows(pending)).action).toBe("apply");
+    const pending = terminalUpgrade.migrations.length;
+    expect(inspect(await migrationRows(pending)).action).toBe("apply");
+    const legacy = rows.findIndex(
+      (row) => row.name === "0089_manual_holdings.sql",
+    );
+    for (const applied of [legacy, rows.length - pending - 1]) {
+      const prefix = await migrationRows(rows.length - applied);
+      expect(() => inspect(prefix)).toThrow(/complete pending sequence/);
     }
     for (const results of [
       [],
@@ -282,6 +292,19 @@ describe("private preview deployment storage", () => {
         objects: store.request,
       }),
     ).rejects.toMatchObject({ phase: "storage-capacity" });
+    expect(store.calls).toEqual([]);
+    const path = env.KEEL_PREVIEW_MIGRATION_PLAN_PATH;
+    const plan = JSON.parse(await readFile(path, "utf8"));
+    await writeFile(
+      path,
+      JSON.stringify({ ...plan, appliedBefore: plan.appliedBefore - 1 }),
+    );
+    await expect(
+      storePreviewEvidence("backup", env, {
+        management: management().request,
+        objects: store.request,
+      }),
+    ).rejects.toThrow(/complete pending sequence/);
     expect(store.calls).toEqual([]);
     const { env: current } = await fixture("current");
     await authorizePreviewRelease(current, noRoom().request);
