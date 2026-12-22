@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v47
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v48
 
 defaults:
   run:
@@ -162,7 +162,8 @@ jobs:
           echo "PNPM_HOME=$PNPM_HOME" >> "$GITHUB_ENV"
           (
             trap 'echo failed > "$KEEL_TOOLS/checked"' ERR
-            test "$(timeout 75 cat "$KEEL_TOOLS/ready")" = ok
+            downloaded=$(timeout 75 cat "$KEEL_TOOLS/ready")
+            test "$downloaded" = ok
             tools="$KEEL_TOOLS/node/bin"
             ln -s "$KEEL_TOOLS/pnpm/bin/pnpm.mjs" "$tools/pnpm"
             ln -s "$KEEL_TOOLS/pnpm/bin/pnpx.mjs" "$tools/pnpx"
@@ -235,8 +236,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(timeout 60 cat "$RUNNER_TEMP/verifier-ready")" = ok
-          if [[ "$(timeout 90 cat "$KEEL_TOOLS/checked")" != ok ]]; then
+          verifier=$(timeout 60 cat "$RUNNER_TEMP/verifier-ready")
+          test "$verifier" = ok
+          if ! checked=$(timeout 90 cat "$KEEL_TOOLS/checked") || [[ "$checked" != ok ]]; then
             cat "$KEEL_TOOLS/fetch.log" "$KEEL_TOOLS/check.log"
             exit 1
           fi
@@ -266,7 +268,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -p "$KEEL_TOOLS/selection" ]]; then
-            if [[ "$(timeout 50 cat "$KEEL_TOOLS/selection")" == ok ]]; then
+            if status=$(timeout 50 cat "$KEEL_TOOLS/selection") && [[ "$status" == ok ]]; then
               if [[ -f "$KEEL_TOOLS/selected" ]]; then
                 cat "$KEEL_TOOLS/selected" >> "$GITHUB_OUTPUT"
               fi
@@ -738,7 +740,10 @@ jobs:
           persist-credentials: false
       - name: Require the pinned verifier
         if: inputs.parallel
-        run: test "$(timeout 60 cat "$RUNNER_TEMP/verifier-ready")" = ok
+        run: |
+          set -euo pipefail
+          verifier=$(timeout 60 cat "$RUNNER_TEMP/verifier-ready")
+          test "$verifier" = ok
       - uses: ./keel/.github/actions/setup-verification-tools
         if:
           ${{ !inputs.parallel || vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}

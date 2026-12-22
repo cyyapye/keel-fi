@@ -208,7 +208,40 @@ class DisposableSetupTests(unittest.TestCase):
 
         def step(name):
             body = workflow.split("      - name: " + name, 1)[1].split("run: |\n", 1)[1]
-            return textwrap.dedent(body.split("\n      - name:", 1)[0])
+            return textwrap.dedent(body.split("\n      - ", 1)[0])
+
+        # A timed read may emit the whole token and still fail. A required
+        # read must block the next step. An optional lookup must discard its key.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for log in ("selection.log", "fetch.log", "check.log", "verifier-fetch.log"):
+                (root / log).touch()
+            os.mkfifo(root / "selection")
+            (root / "selected").write_text("key=synthetic\n")
+            env = dict(os.environ, KEEL_TOOLS=temp, RUNNER_TEMP=temp, GITHUB_PATH=str(root / "path"),
+                       GITHUB_OUTPUT=str(root / "output"), GITHUB_SHA="e" * 40,
+                       PARALLEL="true", BASELINE="", NATIVE_RECEIPT="")
+            shims = """
+                timeout() { echo ok; [[ "${3##*/}" != "$FAIL_READ" ]] || return 124; }
+                git() { echo "$GITHUB_SHA"; }
+                python3() { echo publish; }
+            """
+            receipt = (ci.ROOT / ".github/actions/verify-native-receipt/action.yml").read_text()
+            for script, inputs in ((step("Require both verified tools"), ("checked", "verifier-ready")),
+                                   (step("Require the pinned verifier"), ("verifier-ready",)),
+                                   (textwrap.dedent(receipt.split("run: |\n", 1)[1]), ("verifier-ready",)),
+                                   (step("Collect the optional build selection"), ("selection",))):
+                for failure in ("", *inputs):
+                    (root / "output").write_text("")
+                    (root / "path").write_text("")
+                    result = subprocess.run(["bash", "-euc", shims + script], cwd=root, timeout=5,
+                                            env=dict(env, FAIL_READ=failure), capture_output=True, text=True)
+                    optional = "selection" in inputs
+                    self.assertEqual(result.returncode == 0, optional or not failure, result.stderr)
+                    self.assertEqual((root / "output").read_text(), "key=synthetic\n" if optional and not failure else "")
+                    if failure:
+                        self.assertEqual((root / "path").read_text(), "")
+                        self.assertNotIn("publish", result.stdout)
 
         # Exercise the real tools barrier. A policy failure or an unexpectedly
         # rewritten lock must not release the normal workspace installation.
@@ -1280,15 +1313,16 @@ class ImpactTests(unittest.TestCase):
             # depth proofs. All public entry points use the same fetch body.
             native = (ci.ROOT / ".github/workflows/native-verification.yml").read_text()
             checkout = textwrap.dedent(workflow.split("run: &public-fetch |\n", 1)[1].split("\n      - ", 1)[0])
-            for event in (post, native):
-                script = event.split("id: public\n", 1)[1].split("run: |\n", 1)[1].split("\n      - ", 1)[0]
+            for event, anchor in ((post, "&public-fetch "), (native, "")):
+                script = event.split("id: public\n", 1)[1].split(f"run: {anchor}|\n", 1)[1].split("\n      - ", 1)[0]
                 self.assertEqual(textwrap.dedent(script), checkout)
             origin = "https://github.com/cyyapye/keel-fi.git"
             self.assertIn(origin, checkout)
-            for tip, depth, target in ((merge, "1", "keel"), (head, "2", "."), ("f" * 40, "8", ".")):
-                directory = Path(temp, "exact-" + depth)
+            for i, (tip, depth, target) in enumerate(((merge, "1", "keel"), (head, "1", "."),
+                                                     (head, "2", "."), ("f" * 40, "8", "."))):
+                directory = Path(temp, f"exact-{i}")
                 directory.mkdir()
-                output = Path(temp, "result-" + depth)
+                output = Path(temp, f"result-{i}")
                 output.touch()
                 subprocess.run(["bash", "-c", checkout.replace(origin, source.as_uri())],
                                cwd=directory, check=True, timeout=10, capture_output=True,

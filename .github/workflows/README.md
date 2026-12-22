@@ -265,6 +265,10 @@ join a successful installation before accepting its environment or using the
 build. Both PDF jobs keep setup attached to the Actions worker so the user
 manager restart checks the actual worker ancestry.
 
+Required setup and verifier pipes must return the success token and exit
+successfully. A timed-out optional cache selection starts a fresh build, even if
+the reader received the token.
+
 The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
 the 64 MiB bound. The empty schema through 0088 is built once for the migration
 suite. Clone verified bytes into a new directory for each population. Each
@@ -625,7 +629,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v47` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v48` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.
@@ -650,11 +654,17 @@ docs-only or test-only push leaves the running versions unchanged. A missing
 delivery decision fails before credential use. Manual dispatch on `main` always
 runs the complete gate and deploys.
 
-Preview downloads and checks the same pinned tool archives while fetching the
-verified revision. It restores only the lockfile-specific pnpm store, requires a
-frozen install and finishes the web build and entry check before handling
-private configuration or backups. Each independent set of public rejection
-checks settles before any dependent request, with at most four in flight.
+On a public main push, Preview uses the same credential-free fetch as the secret
+scan with depth one. An unavailable public revision falls back to checkout at
+the same SHA. The release still requires the deployment decision, main ref and
+exact detached revision. Downloads of both pinned tool archives overlap
+checkout. Tool and lockfile policy checks run during the restore of the
+lockfile-specific pnpm store. The policy check uses a separate tracked copy and
+temporary store with scripts disabled. Both lockfiles must match before and
+after the check. Only then can the frozen install start. The web build and entry
+check finish before handling private configuration or backups. Each independent
+set of public rejection checks settles before any dependent request, with at
+most four in flight.
 
 The preview deployment is serialized and fail-closed. It checks D1 history
 against the verified revision. A current schema skips migration and backup.
