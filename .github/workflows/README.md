@@ -50,19 +50,22 @@ older history alone and do not publish the matched values. The scanner batches
 larger changes by commit, checks blob type, identity, length and framing, and
 retains exact per-file reads for older Git clients and small changes.
 
-Once Git proves a complete PR range or a single main commit, the runner
-downloads Gitleaks while completing the ancestry check. It verifies the Linux
-x64 archive against the pinned SHA-256 before extraction. Keep both workflows on
-the same release as the fallback and verify the checksum against the
+Both workflows download Gitleaks during checkout. Before execution they verify
+the Linux x64 archive and [scan helper](../scan-incoming.py) against their
+pinned SHA-256 values. Keep both workflows aligned with the
 [release manifest](https://github.com/gitleaks/gitleaks/releases/tag/v8.24.3).
-The CLI scans every commit reachable from the exact event revision outside the
+The CLI walks every commit reachable from the exact event revision outside the
 base, including merged side branches. It compares each merge with its first
-parent so changes introduced by the merge itself are covered. The scanner
-redacts findings and needs no GitHub token or report upload.
+parent to cover changes introduced by the merge. Manual releases scan all refs
+and the selected revision. Missing history, unexpected parents and ambiguous
+event ranges block verification.
 
-Events without that range proof keep the Gitleaks action. A failed download,
-checksum, history check or scan blocks the run. The route requires one
-successful scanner and one skipped scanner before releasing any work.
+A private Git wrapper records the log arguments only after the actual Git
+process succeeds. The helper checks that record against the event range. A
+missing or interrupted log cannot clear the scan. The summary includes a count
+and up to twenty redacted finding locations. No matched text, raw filenames,
+command record or report is uploaded. Scan success is required before the route
+can release work.
 
 On the full parallel path, `native-verification.yml` runs once at the exact
 event SHA. The complete gate, Quality, D1 migration and synthetic seed, and

@@ -191,6 +191,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Download the pinned scanner alongside checkout
+        id: scanner
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d "$RUNNER_TEMP/keel-scanner.XXXXXXXX")
+          echo "root=$dir" >> "$GITHUB_OUTPUT"
+          mkfifo "$dir/ready"
+          (
+            if curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 --max-filesize 12582912 \
+              https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz -o "$dir/archive"; then
+              echo ok > "$dir/ready"
+            else
+              echo failed > "$dir/ready"
+            fi
+          ) </dev/null > "$dir/fetch.log" 2>&1 &
       - name: Fetch the public scan range
         id: public
         if: >-
@@ -250,22 +265,6 @@ jobs:
           except (OSError, subprocess.CalledProcessError):
               print("Full history required")
           PYTHON
-      - name: Download the pinned scanner during history verification
-        id: scanner
-        if: steps.history.outputs.complete == 'true'
-        run: |
-          set -euo pipefail
-          dir=$(mktemp -d "$RUNNER_TEMP/keel-scanner.XXXXXXXX")
-          echo "root=$dir" >> "$GITHUB_OUTPUT"
-          mkfifo "$dir/ready"
-          (
-            if curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 --max-filesize 12582912 \
-              https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz -o "$dir/archive"; then
-              echo ok > "$dir/ready"
-            else
-              echo failed > "$dir/ready"
-            fi
-          ) </dev/null > "$dir/fetch.log" 2>&1 &
       # The selector requires complete ancestry. Retain the first checkout's
       # full PR objects and omit only older blobs outside the proven range.
       - name: Finish the proven public revision without fetching other refs
@@ -297,8 +296,10 @@ jobs:
           persist-credentials: false
       - name: Require complete history and exact revision
         run: |
-          test "$(git rev-parse --is-shallow-repository)" = false
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          shallow=$(git rev-parse --is-shallow-repository)
+          head=$(git rev-parse HEAD)
+          test "$shallow" = false
+          test "$head" = "$GITHUB_SHA"
       - name: Check publication privacy across incoming commits
         run: node scripts/check-public-data.mjs --ci
       - name: Prepare the verified base route during secret scanning
@@ -338,42 +339,28 @@ jobs:
           ) </dev/null > "$dir/log" 2>&1 &
       - name: Scan the complete incoming range and merge result
         id: scan
-        if: steps.history.outputs.complete == 'true'
         env:
           SCANNER: ${{ steps.scanner.outputs.root }}
-          BASE: ${{ github.event.pull_request.base.sha }}
           HOME: ${{ runner.temp }}
-          GIT_NO_REPLACE_OBJECTS: "1"
         run: |
           set -euo pipefail
-          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse --is-shallow-repository)" = false
-          git merge-base --is-ancestor "$BASE" "$GITHUB_SHA"
-          test "$BASE" != "$GITHUB_SHA"
-          test "$(timeout 65 cat "$SCANNER/ready")" = ok
+          status=$(timeout 65 cat "$SCANNER/ready")
+          test "$status" = ok
           echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  $SCANNER/archive" | sha256sum --check --strict
           tar -xOzf "$SCANNER/archive" gitleaks > "$SCANNER/gitleaks"
           chmod 700 "$SCANNER/gitleaks"
-          # Show merges against their first parent without limiting the history walk.
-          "$SCANNER/gitleaks" detect --redact --exit-code=2 --no-banner \
-            --log-opts="--diff-merges=first-parent $BASE..$GITHUB_SHA"
-      - uses: gitleaks/gitleaks-action@v2
-        id: fallback
-        if: steps.history.outputs.complete != 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
-          HOME: ${{ runner.temp }}
+          echo "48318cdad1e866f5eaf3a84de7d3c8c8414b9b5047e4576c8f7061a755ade2c0  .github/scan-incoming.py" | sha256sum --check --strict
+          python3 -I .github/scan-incoming.py
       - name: Publish the route only after the secret scan passes
         id: partition
         env:
           ROUTE: ${{ steps.route.outputs.root }}
-          SCANS: ${{ steps.scan.outcome }}/${{ steps.fallback.outcome }}
+          SCAN: ${{ steps.scan.outcome }}
         run: |
           set -euo pipefail
-          [[ "$SCANS" == success/skipped || "$SCANS" == skipped/success ]]
-          test "$(timeout 60 cat "$ROUTE/ready")" = ok
+          test "$SCAN" = success
+          status=$(timeout 60 cat "$ROUTE/ready")
+          test "$status" = ok
           grep -Eq '^parallel=(true|false)$' "$ROUTE/plan"
           cat "$ROUTE/plan" >> "$GITHUB_OUTPUT"
           cat "$ROUTE/log"

@@ -45,15 +45,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "d24f5586639ada69837ddce921d2f5d92f6fb2c356d20081d896acf497595254"
-PDF_PARTITION = "7a8e73d009c01837a8a23280ca921e6c9d9df3a2dbfa01b25089dfaa25f0e19d"
+UPGRADE_PARTITION = "d776ba581e8348086978d0983484570e559a43177ed93f13ad600b831470cf39"
+PDF_PARTITION = "021b837214101d193689bcb15f5465932e1c1c59d1d06eb685e71b911ef893b8"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "b3458e59302b55c905ce701dde981e01990502dc5d1701378a1ef524c75d7faa"
-SERVER_PARTITION = "e69261d83fbe5f624c08631c808da08b7176f100a6120323148352ab22906c65"
-MOCK_PARTITION = "109c33e5a3f4d54236c7b553283db07d81c35cc663b6da57f9be7f7acdd3a813"
+APP_PARTITION = "6ab03ee05a340b05ad356ded5ea554f0df7e3c14e50074ff250fb0c69d0dcffe"
+SERVER_PARTITION = "2a635d62e4b05364da59fd377d2c9ae14cc35d2f5eeaab5946d1b0eaeab88df9"
+MOCK_PARTITION = "4873b73a7d3098080f60a757e0b71aa3285104177fb796c9999851d53971c26b"
 FEATURE_PARTITIONS = [
     "438966cfa4f11d3f732f9101b696eb6163b059f6033a18a340543774d8632793",
     "c6c83618073a15365c2575672d6be22603947a1565336e4b70f6b49944aeaf22",
@@ -95,7 +95,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "36050887af70c1b2a1df5e8427a30908f43665db8f43820839b0ed1e3c7cc6c9"
+PARTITION = "9b51ef00de813939d8c71ba557bad7463be5ca4124c57cea3297b683dec066d3"
 
 
 def require(condition, reason):

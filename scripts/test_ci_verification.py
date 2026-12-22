@@ -39,6 +39,76 @@ prune = importlib.util.module_from_spec(prune_spec)
 prune_spec.loader.exec_module(prune)
 
 
+class SecretScanTests(unittest.TestCase):
+    scanner = runpy.run_path(str(ci.ROOT / ".github/scan-incoming.py"))
+
+    def test_long_pr_and_merged_push_walk_all_parents_and_the_merge_patch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=Synthetic", "-c", "user.email=123+synthetic@users.noreply.github.com",
+                     *args], cwd=root, input="", text=True).strip()
+            git("init", "-q")
+            tree = git("mktree")
+            def commit(label, *parents):
+                return git("commit-tree", tree, "-m", label, *(x for p in parents for x in ("-p", p)))
+            base = commit("base")
+            branch = [commit("topic", base)]
+            for i in range(40):  # Beyond the default API page and the initial shallow checkout.
+                branch.append(commit(f"topic {i}", branch[-1]))
+            parent = commit("new base", base)
+            tip = commit("combined", parent, branch[-1])
+            git("update-ref", "HEAD", tip)
+            options = self.scanner["log_options"]
+            with patch.dict(options.__globals__, git=git):
+                for kind, event in (
+                    ("pull_request", {"pull_request": {"base": {"sha": parent}, "head": {"sha": branch[-1]}}}),
+                    ("merge_group", {"merge_group": {"base_sha": parent, "head_sha": tip}}),
+                    ("push", {"before": parent}),
+                ):
+                    with self.subTest(kind=kind):
+                        opts = options(kind, event, tip)
+                        self.assertIn("--diff-merges=first-parent", opts)
+                        self.assertEqual(set(git("log", "--format=%H", *opts).splitlines()), {tip, *branch})
+                with self.assertRaises(ValueError):
+                    options("pull_request", {"pull_request": {"base": {"sha": parent},
+                                                             "head": {"sha": branch[0]}}}, tip)
+                self.assertIn(base, git("log", "--format=%H", *options("workflow_dispatch", {}, tip)))
+
+    def test_clean_scanner_result_cannot_hide_partial_git_output_or_a_different_range(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            git = root / "git"
+            git.write_text('#!/bin/bash\necho partial\nexit "$SYNTHETIC_GIT_EXIT"\n')
+            git.chmod(0o700)
+            scanner = root / "scanner"
+            # Model the CLI consuming partial output and ignoring the producer's wait status.
+            scanner.write_text("""#!/bin/bash
+for arg in "$@"; do
+  case "$arg" in --report-path=*) echo '[]' > "${arg#*=}" ;; esac
+done
+git -C . log -p -U0 --diff-merges=first-parent "$SYNTHETIC_RANGE" || :
+""")
+            scanner.chmod(0o700)
+            def check(code, actual):
+                with (tempfile.TemporaryDirectory(dir=root) as slot,
+                      patch.dict(os.environ, PATH=f"{root}:{os.environ['PATH']}",
+                                 SYNTHETIC_GIT_EXIT=str(code), SYNTHETIC_RANGE=actual)):
+                    return self.scanner["scan"](scanner, Path(slot), ["--diff-merges=first-parent", "base..tip"])
+            self.assertEqual(check(0, "base..tip"), [])
+            with self.assertRaises((OSError, ValueError)):
+                check(9, "base..tip")
+            with self.assertRaises(ValueError):
+                check(0, "base..other")
+            location = self.scanner["finding_location"]({
+                "Commit": "a"*40, "StartLine": 27, "File": "private-path", "RuleID": "synthetic", "Secret": "hidden"})
+            self.assertIn("synthetic", location)
+            self.assertIn("R27", location)
+            self.assertNotIn("private-path", location)
+            self.assertNotIn("hidden", location)
+
+
 class PdfCleanupTests(unittest.TestCase):
     day = prune.date(2026, 1, 10)
     env = dict(GITHUB_REPOSITORY=prune.REPO, GITHUB_REF=prune.MAIN, GITHUB_EVENT_NAME="schedule",
