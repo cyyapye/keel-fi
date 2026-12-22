@@ -355,6 +355,23 @@ class NativeAccountingTests(unittest.TestCase):
             native.validate_browser_execution(lanes, execution, schedule),
             [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31039, 32039, 31036, 32036, 31037, 32037, 31038],
         )
+        # A shorter selection can spend spare workers only on blocked APIs.
+        for selected, reserved in (
+            (("catalogue",), 4), (("catalogue", "mocked-development"), 4),
+            (("mocked",), 3), (("mocked", "mocked-development"), 4),
+            (("catalogue", "mocked", "mocked-development"), 4),
+            (("stateful-source", "catalogue"), 3), (("sessions", "mocked"), 2),
+        ):
+            scoped = native.scoped_browser_execution(selected, execution)
+            self.assertEqual(sum(scoped[lane]["workers"] for lane in selected), reserved)
+            if "catalogue" in selected:
+                self.assertTrue(all(scoped[lane]["workers"] == 1 for lane in selected if lane != "catalogue"))
+            for lane in selected:
+                if execution[lane]["server"] != "mocked":
+                    self.assertEqual(scoped[lane], execution[lane])
+                self.assertEqual(execution[lane]["workers"], 1)
+        with self.assertRaisesRegex(ValueError, "API isolation"):
+            native.scoped_browser_execution(("catalogue",), {**execution, "catalogue": execution["stateful-a"]})
         for lane in ("mocked", "mocked-development"):
             projects = {lane: "chromium", "catalogue": "mobile-chromium"}
             dedicated = native.dedicated_mock_execution(projects, execution)

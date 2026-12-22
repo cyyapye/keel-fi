@@ -162,7 +162,11 @@ verification and redeployment path.
 Playwright, local selection and the independent receipt checkers. An edit to an
 existing spec runs both projects for that spec on isolated mocks. Stateful tests
 run the entire affected lane to preserve ordering, account history and readback.
-The separate catalogue lane is independently selectable because its
+When only the catalogue spec changes, it can use all four workers. A change to a
+catalogue view also runs the pricing spec, reserving one of those workers for
+pricing. Other isolated mock selections use up to three workers for one lane or
+two per lane for two lanes. Mixed selections keep one writer per D1 profile. The
+separate catalogue lane is independently selectable because its
 [mock fixture](../../e2e/api-mocked-test.ts) blocks unhandled API traffic. The
 existing browser budget, worker cap, platform exclusions, exact case accounting
 and canonical pixel comparisons apply to selected hosted checks. Local

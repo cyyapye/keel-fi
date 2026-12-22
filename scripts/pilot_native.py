@@ -590,6 +590,24 @@ def dedicated_mock_execution(projects, execution):
     return {**execution, server: dict(execution[server], workers=BROWSER_MAX_ACTIVE_WORKERS)}
 
 
+def scoped_browser_execution(required, execution):
+    # The catalogue is much larger than its pricing companion. Let it fill
+    # unused slots only for API-blocked selections. Mixed selections retain
+    # the original catalogue pair and one writer per local database.
+    mocks = {"catalogue", "mocked", "mocked-development"}.intersection(required)
+    if any(execution[lane]["server"] != "mocked" for lane in mocks):
+        raise ValueError("parallel mocks require API isolation")
+    isolated = mocks == set(required)
+    if "catalogue" in mocks:
+        workers = BROWSER_MAX_ACTIVE_WORKERS - (len(mocks) - 1) if isolated else 2
+        return {**execution, "catalogue": dict(execution["catalogue"], workers=workers)}
+    if mocks and isolated:
+        # A fourth worker in small pools mostly adds browser startup cost.
+        workers = min(3, BROWSER_MAX_ACTIVE_WORKERS // len(mocks))
+        return {**execution, **{lane: dict(execution[lane], workers=workers) for lane in mocks}}
+    return execution
+
+
 def hosted_browser_execution(projects, execution, *, guard=False):
     # Each restart chain owns its Chrome profile. Each distribution imports
     # a unique position. Reserve an otherwise idle production server and a
@@ -650,13 +668,8 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
         projects = {server: None}
     elif shard:
         execution = hosted_browser_execution(projects, execution, guard=shard == plan.PYTHON_GUARD_HOST)
-    elif selection and "catalogue" in required:
-        execution = {**execution, "catalogue": dict(execution["catalogue"], workers=2)}
-    elif set(required) == {"mocked", "mocked-development"} and all(
-            lanes[lane] == manifest["lanes"][lane] for lane in required):
-        if any(execution[lane]["server"] != "mocked" for lane in required):
-            raise ValueError("parallel mocks require API isolation")
-        execution = {**execution, **{lane: dict(execution[lane], workers=2) for lane in required}}
+    elif selection:
+        execution = scoped_browser_execution(required, execution)
     if shard:
         # The local worker dependency only reserves slots on the same host.
         schedule = {lane: [] for lane in schedule}
