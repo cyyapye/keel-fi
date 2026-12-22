@@ -45,15 +45,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "50dd20986573cd8abb38d0825ef725d2a37784d493e3a0e11ed5c0d294b03a0b"
-PDF_PARTITION = "4f34a903d99ba7de316945b82c3a3cf93e18727d9e1ca9263b9404fb45c0f316"
+UPGRADE_PARTITION = "c81c115dd63a8124363170a445b81e27898ffed96835538d6cfbe443bcae7e70"
+PDF_PARTITION = "3b2edde798789bd2083a7b59adad891bfdf0232fc2fe66298ca822a3a02d7a17"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "b717da1a556aadd66484053cdb696182b9a4ebc7739c5768ae4d53770fac64d7"
-SERVER_PARTITION = "74e0d8fe1157fc8cb4a991f219f3708b008a2781b69b3ea3a7873e62f1b3e539"
-MOCK_PARTITION = "51466c6344023fc64756f953e905799e3304c4ad916b3f8fbea1d19220ffe1d9"
+APP_PARTITION = "74fbf9ede906d6b847e02ec174e6adaaf81ae44d32c8a6406107e9bc4f6d7ffa"
+SERVER_PARTITION = "fb82442544e6a37c40d5091c7ed5d3b54c87676534bc877a8453a3215de7c730"
+MOCK_PARTITION = "b46aa348ceca6424ff736e96322f8c139022bcb16a75b7604fa24aa2b2e306c1"
 FEATURE_PARTITIONS = [
     "6bf6123471666c3912fe0eb59aff198894fd8e1a284af15e3268cb7096bc147a",
     "2ed27ffe2900e66612f7309d08dbe902a9de12e19df2e624d4f60fb6a194f3b2",
@@ -95,7 +95,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "7da48d7081b711c5fdf7bfafa221408366a4176b4f197a1268748e655159fa07"
+PARTITION = "592cd464541957a7a75e2bb63e8e7e163f556183d480e284080457101b0e74fc"
 
 
 def require(condition, reason):
@@ -653,20 +653,30 @@ def verify_browser_edits(paths, registry, *, canonical, catalogue=False):
     native = runpy.run_path(str(SCRIPTS / "pilot_native.py"))
     native["load_module"]("tugling-pilot").require_unfiltered_environment()
     sources = [p for p in paths if p.endswith(".ts")]
+
+    def build_web():
+        # Match Makefile's local pin, including machines without global pnpm.
+        pnpm = ["pnpm"] if os.environ.get("GITHUB_ACTIONS") == "true" else ["npx", "--yes", "pnpm@11.9.0"]
+        command(*pnpm, "--filter", "@keel/web", "build")
+
     with ThreadPoolExecutor(max_workers=2) as pool:
         seed = None
         if any(lane.startswith("stateful-") for lane in selection):
             seed = pool.submit(command, sys.executable, "-I", "scripts/ci-impact.py", "scoped-seed")
+        # Vite writes only ignored output. Keep compiler and build overlap
+        # away from D1 setup and join both before launching any browser.
+        isolated = set(selection) <= MOCK_LANES
+        build = pool.submit(build_web) if isolated else None
         if catalogue:
-            command("make", "lint-typecheck", timeout=600)
+            command("make", "lint-typecheck", f"KEEL_BROWSER_TYPECHECK={int(isolated)}", timeout=600)
         elif sources:
             lint = pool.submit(command, "node_modules/.bin/eslint", "--max-warnings=0", *sources)
             command("node_modules/.bin/tsc", "--noEmit", "-p", "tsconfig.json")
             lint.result()
-        if set(selection) - {"stateful-development", "sessions"}:
-            # Match Makefile's local pin, including machines without global pnpm.
-            pnpm = ["pnpm"] if os.environ.get("GITHUB_ACTIONS") == "true" else ["npx", "--yes", "pnpm@11.9.0"]
-            command(*pnpm, "--filter", "@keel/web", "build")
+        if build:
+            build.result()
+        elif set(selection) - {"stateful-development", "sessions"}:
+            build_web()
         if seed:
             seed.result()
             command(sys.executable, "-I", "scripts/pilot_native.py", "browser-fixture")

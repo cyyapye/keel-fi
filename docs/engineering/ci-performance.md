@@ -181,6 +181,12 @@ TypeScript data also feeds cash, watch and burn tests and retains web coverage.
 Review all importers outside the isolated views before changing
 `CATALOGUE_PARTITION`. An importer change disables the narrower catalogue path.
 
+For selections using only API-blocked browsers, the web build runs alongside the
+source checks. Where full lint and typechecks are required, hosts with at least
+four available CPUs and 12 GiB of memory check both compiler assignments in
+parallel. Smaller hosts use the serial compiler. Browsers wait for the build and
+all source checks to pass. Stateful selections keep the original scheduling.
+
 The search matcher now checks every former area and alias in Vitest. Both
 browser projects exercise keyboard and pointer navigation, history and focus.
 Desktop owns the 1053 and 1440 pixel layout checks. Mobile owns 320, 390 and 393

@@ -2184,6 +2184,7 @@
     "test_ci_verification.DisposableSetupTests.test_web_reuse_requires_verified_scope_and_bounded_storage",
     "test_ci_verification.DraftSelectionTests.test_requires_complete_git_history_and_reviewed_file_ownership",
     "test_ci_verification.ImpactTests.test_browser_edits_bind_real_history_and_isolated_mocks_to_exact_cases",
+    "test_ci_verification.ImpactTests.test_browser_edits_require_the_build_and_every_source_check_before_launch",
     "test_ci_verification.ImpactTests.test_eligibility_requires_a_successful_full_base_and_exact_diff",
     "test_ci_verification.ImpactTests.test_historical_coverage_cannot_disappear_from_a_full_or_sensitive_run",
     "test_ci_verification.ImpactTests.test_main_audit_requires_secret_scan_full_receipt_and_cli_on_the_exact_attempt",

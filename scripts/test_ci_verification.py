@@ -1443,6 +1443,22 @@ class ImpactTests(unittest.TestCase):
                 with self.subTest(path=path), self.assertRaises(ValueError):
                     impact.classify({test: "M", path: "M"}, base, "other")
 
+    def test_browser_edits_require_the_build_and_every_source_check_before_launch(self):
+        registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
+        for catalogue, failed in ((True, "build"), (True, "lint-typecheck"), (False, "build"),
+                                  (False, "node_modules/.bin/eslint"), (False, "node_modules/.bin/tsc")):
+            def command(*args, **kwargs):
+                if failed in args:
+                    raise subprocess.CalledProcessError(1, args)
+
+            with (self.subTest(catalogue=catalogue, failed=failed),
+                  patch.object(impact, "command", side_effect=command),
+                  patch.object(impact, "run_selected_browsers") as launch):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    impact.verify_browser_edits(impact.CATALOGUE_SPECS, registry,
+                                                canonical=True, catalogue=catalogue)
+                launch.assert_not_called()
+
     def test_browser_edits_bind_real_history_and_isolated_mocks_to_exact_cases(self):
         registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
         isolated = "e2e/company-names.visual.spec.ts"
