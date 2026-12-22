@@ -328,13 +328,17 @@ keeps the original process group for cancellation and the verifier's independent
 cleanup check. A failed capture or a surviving helper blocks the remaining
 proof.
 
-During capture a second network-isolated rootless engine imports the scanner
-image by ID. Transfer and clean capture must both succeed before promotion. Both
-engine identities, independent storage roots and the image ID are checked again
-before testing the compressed signature in stream 512. The original engine
-proves the expansion limit. Each engine must attest its own container limits and
-cleanup. Both verdicts are required. The plain reader, caller death, contention
-and kernel probes remain mandatory.
+During capture a second network-isolated rootless engine imports the scanner. A
+warm document host rechecks the authenticated archive checksum before that
+import. Cold hosts stream images by ID between the two Docker clients, each with
+its existing 30-second deadline. The watchdog always transfers just the probe.
+The document host transfers just the scanner unless cache admission permits a
+single bounded export of all three images. Transfer and clean capture must both
+succeed before promotion. Both engine identities, independent storage roots and
+the image ID are checked again before testing the compressed signature in
+stream 512. The original engine proves the expansion limit. Each engine must
+attest its own container limits and cleanup. Both verdicts are required. The
+plain reader, caller death, contention and kernel probes remain mandatory.
 
 Both PDF hosts can load the exact same-day image archive under the
 [cache budget](../../docs/engineering/github-storage-budget.md#daily-pdf-images).
@@ -552,7 +556,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v37` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v38` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

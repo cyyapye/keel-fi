@@ -191,19 +191,20 @@ documents or verdicts belong in this archive. Keep the default 10 GB cache limit
 and at most seven days of retention. Reuse expires at midnight UTC even if an
 older entry remains in storage.
 
-Before exporting, [the admission check](../../scripts/ci-pdf-images.py) requires
-a complete repository cache inventory. Sum every entry across refs and refuse
-new saves if any PDF entry is seven UTC days old. The repository owner checks
-the 10 GB and seven-day settings separately. Keep verification jobs read-only
-even when the settings API refuses the job token. Reserve 448 MiB for the raw
-tar and 8 MiB for overhead. Refuse writes above 4 GiB across PDF keys or 7 GiB
-across all caches, including this reservation. For PR writes, also refuse a
-total above 2 GiB across non-main PDF keys including the reservation. This
-leaves half the PDF allowance available for main images reusable across PRs.
-That leaves over 2 GB of headroom below 10 GB for concurrent writes and lag. An
-incomplete or unreadable inventory disables the save. These are admission
-limits. Concurrent saves can observe the same inventory. No job changes limits
-or requests paid space.
+Before private staging and again before saving,
+[the admission check](../../scripts/ci-pdf-images.py) requires a complete
+repository cache inventory. Sum every entry across refs and refuse new saves if
+any PDF entry is seven UTC days old. The repository owner checks the 10 GB and
+seven-day settings separately. Keep verification jobs read-only even when the
+settings API refuses the job token. Reserve 448 MiB for the raw tar and 8 MiB
+for overhead. Refuse writes above 4 GiB across PDF keys or 7 GiB across all
+caches, including this reservation. For PR writes, also refuse a total above 2
+GiB across non-main PDF keys including the reservation. This leaves half the PDF
+allowance available for main images reusable across PRs. That leaves over 2 GB
+of headroom below 10 GB for concurrent writes and lag. An incomplete or
+unreadable inventory disables the save. These are admission limits. Concurrent
+saves can observe the same inventory. No job changes limits or requests paid
+space.
 
 GitHub's eviction clock is based on last use. The daily verification schedule
 therefore runs
@@ -218,6 +219,14 @@ most 20 IDs per day, lowest first. A failure stops deletion. Inspect the next
 inventory and the scheduled job summary before any manual intervention. The job
 never downloads an archive or reads a PR checkout. PRs, manual runs, reruns and
 all verification jobs have no cache deletion permission.
+
+On an eligible cold run, the document host streams all three images by ID to the
+independent proof engine and retains the same bytes in the private candidate
+directory. At the raw size limit it stops staging any excess and completes the
+live proof without saving. A successful clean capture promotes the directory.
+After all document proofs pass, the job checks storage again and matches every
+promoted ID and the complete archive checksum to the original export. Only the
+tar enters the cache. The local transfer and export share one disk reservation.
 
 The exact key binds the Ubuntu architecture, UTC day, committed build context
 and tooling, producer run and attempt, three immutable image IDs and SHA-256 of

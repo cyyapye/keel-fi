@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { z } from "zod";
 import {
   assertSandboxEngine,
@@ -37,7 +39,13 @@ async function restorePdfImages(command: SandboxCommand) {
   if (!process.env.KEEL_CI_PDF_IMAGES) return;
   const image = PdfSandboxConfigSchema.shape.image;
   const images = z
-    .object({ day: z.iso.date(), reader: image, probe: image, scanner: image })
+    .object({
+      day: z.iso.date(),
+      checksum: z.string().regex(/^[a-f0-9]{64}$/u),
+      reader: image,
+      probe: image,
+      scanner: image,
+    })
     .strict()
     .parse(JSON.parse(process.env.KEEL_CI_PDF_IMAGES));
   if (images.day !== new Date().toISOString().slice(0, 10)) return;
@@ -91,26 +99,26 @@ export async function prepareProofImage(
   assert.notEqual(original.ID, separate.ID);
   assert.notEqual(original.DockerRootDir, separate.DockerRootDir);
   if (action === "transfer") {
-    const directory = destination.ownership.directory;
     const started = performance.now();
-    const archive = join(directory, "proof.tar");
-    const limit = { timeoutMs: 30_000 };
+    assert.equal(config.socket, `/run/user/${process.getuid!()}/docker.sock`);
     console.log(
       "Transferring an immutable local image to the independent proof engine",
     );
-    try {
-      assert.equal(
-        (await source(["image", "save", "-o", archive, config.image], limit))
-          .code,
-        0,
-      );
-      assert.equal(
-        (await destination(["image", "load", "-q", "-i", archive], limit)).code,
-        0,
-      );
-    } finally {
-      await rm(archive, { force: true });
-    }
+    await promisify(execFile)(
+      "/usr/bin/python3",
+      ["-I", "scripts/ci-pdf-images.py", "transfer", config.image],
+      {
+        timeout: 35_000,
+        maxBuffer: 16 * 1024,
+        env: {
+          GROUP: process.env.GROUP,
+          GITHUB_ACTIONS: process.env.GITHUB_ACTIONS,
+          RUNNER_ENVIRONMENT: process.env.RUNNER_ENVIRONMENT,
+          KEEL_CI_PDF_IMAGES: process.env.KEEL_CI_PDF_IMAGES,
+          KEEL_CI_PDF_EXPORT_DAY: process.env.KEEL_CI_PDF_EXPORT_DAY,
+        },
+      },
+    );
     console.log(
       JSON.stringify({
         proofImageTransferMs: Math.round(performance.now() - started),

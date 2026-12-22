@@ -502,7 +502,6 @@ describe("private preview deployment storage", () => {
   it("fails closed on malformed, inaccessible, repeated, incomplete and over-budget inventories", async () => {
     const { env } = await fixture();
     const cases = [
-      [page([{ key: "large-foreign-object", size: PREVIEW_STORAGE_LIMIT }])],
       [{ success: true, result: [], result_info: { is_truncated: true } }],
       [
         page([{ key: "repeat", size: 1 }], "next"),
@@ -543,9 +542,23 @@ describe("private preview deployment storage", () => {
       "page bound",
     );
     expect(bounded.urls).toHaveLength(9);
+    const capacity = management(policies(), [
+      page([{ key: "large-foreign-object", size: PREVIEW_STORAGE_LIMIT }]),
+    ]);
+    const error = await admitPreviewStorage(env, 1, capacity.request).catch(
+      (caught: unknown) => caught,
+    );
+    expect(capacity.urls.length).toBeLessThanOrEqual(6);
+    expect(publicStorageFailure(error)).toEqual({
+      error: "private-deployment-storage-failed",
+      phase: "storage-capacity",
+      status: null,
+      codes: [],
+      publicationVerified: false,
+    });
     await expect(
       admitPreviewStorage(env, 16 * 1024 ** 2 + 1, management().request),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ phase: "payload-limit" });
   });
 
   it("stores only ciphertext and manifest, verifies both read-backs, and binds the success receipt to this attempt", async () => {

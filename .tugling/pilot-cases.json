@@ -2169,6 +2169,8 @@
     "test_ci_verification.DisposableSetupTests.test_parallel_pdf_engines_require_both_owned_sockets",
     "test_ci_verification.DisposableSetupTests.test_pdf_cache_requires_matching_day_inputs_scope_producer_and_bytes",
     "test_ci_verification.DisposableSetupTests.test_pdf_cache_reserves_aggregate_headroom_and_refuses_incomplete_accounting",
+    "test_ci_verification.DisposableSetupTests.test_pdf_transport_binds_staged_export_to_promoted_capture_and_storage",
+    "test_ci_verification.DisposableSetupTests.test_pdf_transport_joins_both_clients_and_rechecks_warm_bytes",
     "test_ci_verification.DisposableSetupTests.test_preserves_subordinate_ranges_and_allocates_only_unused_ids",
     "test_ci_verification.DisposableSetupTests.test_rejects_ambiguous_or_unsafe_subordinate_ranges",
     "test_ci_verification.DisposableSetupTests.test_requires_hosted_ubuntu_before_any_provisioning",

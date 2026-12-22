@@ -19,7 +19,7 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v37"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v38"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {
@@ -45,20 +45,20 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "ccd57692402927480df383450ab842f9671df920541d2db2d778f7f12f8feb19"
-PDF_PARTITION = "35d85fee33677ebd404e824fd782851a79ffc191ae92849e8db3d872039c6a9c"
+UPGRADE_PARTITION = "322cd7b3e326ff6f87d58097d65eaca1dfc16ae2850cb0468a949fa9c095ac7b"
+PDF_PARTITION = "6ea00cc8100e3ab1e968c9f50c8d783f59929d241a8c266c81fd79eca78c3a65"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "d5222e6add75a3bcf46ab45be6a87f3eab732b7c79342614542f00ca9ecd1e17"
-SERVER_PARTITION = "3187245796a436a2961305842827306e28c38eb37b1280f1f64784f8ecce1ea1"
-MOCK_PARTITION = "347976686bfb6ebfe80f116f80e0b295cf521cc66a82f59c6acfaeb5b0ae07a2"
+APP_PARTITION = "3497fe2842410ce4a55d3ab1c0caec59582965bed305a1a6a305dd1ed5999a70"
+SERVER_PARTITION = "378cc17cf88f52b17fae7945316d15283fe2258931bd6933609bc51a18ef1bf4"
+MOCK_PARTITION = "93bb07b662e0c6f23ef0857416d489e07cf13bf9d444342092212be6f2e1532a"
 FEATURE_PARTITIONS = [
-    "6aae983718eb3199f7f61109947a6850ee188cefdfa103467d0ba7a426ea2d7c",
-    "f4ffe7afbfb429c4c93ea2b5b7c420b90da79fa552839703813cf9ec6663bd1b",
-    "064c958d350189641624041383d987a546b3806d5063ccc798de41f16dfca4a2",
-    "b81c49c05520e9215656b41ef847c04806129270994051c59b080e060141e654",
+    "28419301572d0c4a1899c22788336daade604051939b047ab3ca58bb8b1ae5f9",
+    "37c7c664f457849d93c814d9fba031fbc6039a06cf54f499b405f014320debfe",
+    "2265c2554d5cbc5ea7403e3d2caf9025847588198b78a85bd2ad0320b7ad0523",
+    "cb6fe963aab879a7e6f7ae2b0ffc7e29d7fc10a183a4d5d85cae7e230e5fce33",
 ]
 MAX_SCOPED_BASES = 4
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
@@ -95,7 +95,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "7f92c7518d58ff4ac8f38aff2389284822b42d3924834cf5f14e97ecefa0192e"
+PARTITION = "087b794d6f0cd4747e6b0e4a81d7a8298abd19e4784d919551ac06e74501c2f3"
 
 
 def require(condition, reason):
@@ -110,7 +110,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "6c22480f727879a819ff53df8257dd1bb5dd7e74e7b8257eca79136348532d59"
+SEED_INPUT = "f908e00255ee630808703afacad12be5153852cd4e78b9ad4450fe753b109851"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -173,7 +173,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "873bc845c05c7a76c105708090bb9da047b33e4c09bbfd42d5f9c85a19c64000"
+CATALOGUE_PARTITION = "c3b4bd00360b295b67ec9bbf8c5faf030562f4a0717b9c035204c3952feda4fa"
 
 
 def catalogue_partition(revision):

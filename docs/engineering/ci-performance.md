@@ -23,9 +23,11 @@ alongside the reader, kernel and lifecycle proofs. A cache hit changes image
 preparation only. See the
 [storage contract](github-storage-budget.md#daily-pdf-images).
 
-The document host reports `proofImageTransferMs` for transfer to the separate
-rootless engine. This overlaps the clean capture. Count each host's elapsed time
-once, including the wait for both operations.
+Both hosts report `proofImageTransferMs` for transfer to the separate rootless
+engine. On the document host this overlaps the clean capture. A cold
+save-eligible run includes the single image export in this interval. A warm
+document run rechecks and imports the original authenticated archive. Count each
+host's elapsed time once, including the wait for both operations.
 
 ## Elapsed time and aggregate compute
 

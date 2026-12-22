@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -229,4 +232,29 @@ export function readExpectedFixtureStore(root: string, history: 12 | 24) {
   if (JSON.stringify(currentInput()) !== JSON.stringify(input))
     throw new Error("Expected fixture sources changed during acquisition");
   return bundle;
+}
+
+export async function fixtureOutput(
+  history: 12 | 24,
+  frontier: z.infer<typeof PopulatedFixtureFrontierSchema> | "both",
+) {
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      fileURLToPath(new URL("./populated-migration.ts", import.meta.url)),
+      "fixture",
+      String(history),
+      frontier,
+    ],
+    { maxBuffer: POPULATED_FIXTURE_BYTE_LIMIT, timeout: 90_000 },
+  );
+  return stdout;
+}
+
+export async function preparePopulatedMigrationFixtureStore(root: string) {
+  await prepareExpectedFixtureStore(root, (history) =>
+    fixtureOutput(history, "both"),
+  );
 }

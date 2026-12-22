@@ -1,4 +1,5 @@
 """Bounded, same-day Docker image transport for isolated GitHub runners only."""
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -168,35 +169,89 @@ def verify(path, key, base, day):
     found = match(key, base)
     if not found or digest(path) != found[6]:
         raise ValueError("PDF archive does not match the selected cache key")
-    return dict(day=day, **{name: "sha256:" + found[i] for i, name in enumerate(TARGETS, 3)})
+    return dict(day=day, checksum=found[6], **{name: "sha256:" + found[i] for i, name in enumerate(TARGETS, 3)})
 
 
-def export_images():
-    # Only images from the directory promoted by the successful capture. Keep
-    # credentials, configurations, documents and test results off the transport.
+PENDING = Path(".keel-local/ci-pdf-pending")
+VERIFIED = Path(".keel-local/ci-pdf-verified")
+
+
+def image_ids(root):
     socket = f"/run/user/{os.getuid()}/docker.sock"
     ids = []
     for target in TARGETS:
         suffix = "" if target == "reader" else "." + target
-        path = Path(".keel-local/ci-pdf-verified/pdf-sandbox.json" + suffix)
-        config = json.loads(path.read_bytes())
+        config = json.loads((root / ("pdf-sandbox.json" + suffix)).read_bytes())
         if (config["version"] != 1 or config["socket"] != socket
                 or not re.fullmatch("sha256:" + HEX, config["image"])):
-            raise ValueError("Invalid verified PDF image")
+            raise ValueError("Invalid PDF image")
         ids.append(config["image"])
-    with tempfile.TemporaryDirectory() as directory, ARCHIVE.open("xb") as archive:
-        # Stream with a hard cap, even if a future Docker layer grows unexpectedly.
-        with subprocess.Popen(["docker", "--config", directory, "--host", f"unix://{socket}",
-                               "image", "save", *ids], cwd=directory, stdout=subprocess.PIPE,
-                              env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}) as child:
-            while chunk := child.stdout.read(MIB):
-                if archive.tell() + len(chunk) > MAX_BYTES:
-                    child.kill()
-                    raise ValueError("PDF archive exceeds budget")
-                archive.write(chunk)
-            if child.wait() != 0:
-                raise ValueError("PDF image export failed")
-    return "-".join([*(image[7:] for image in ids), digest(ARCHIVE)])
+    if len(set(ids)) != len(TARGETS):
+        raise ValueError("Duplicate PDF image")
+    return ids
+
+
+def payload(ids, checksum):
+    return "-".join([*(image[7:] for image in ids), checksum])
+
+
+def transfer(image, group):
+    # The native flow has attested both rootless daemons. Never inherit
+    # Docker contexts or credentials. Both clients stay in the flow group.
+    if group not in ("pdf", "deadlines") or not re.fullmatch("sha256:" + HEX, image):
+        raise ValueError("Invalid transfer target")
+    runtime = f"/run/user/{os.getuid()}"
+    day = today()
+    restored = json.loads(os.environ.get("KEEL_CI_PDF_IMAGES") or "{}")
+    with tempfile.TemporaryDirectory() as directory:
+        # Keep each client's original 30s limit, including blocked pipes.
+        docker = ["timeout", "--foreground", "-s", "KILL", "30", "docker", "--config", directory, "--host"]
+        options = dict(cwd=directory, stderr=subprocess.DEVNULL,
+                       env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"})
+        load = [*docker, f"unix://{runtime}/keel-proof/docker.sock", "image", "load", "-q"]
+        # The watchdog's small probe is cheaper to stream on either path.
+        if group == "pdf" and restored.get("day") == day:
+            if restored["scanner"] != image or digest(ARCHIVE) != restored["checksum"]:
+                raise ValueError("PDF proof archive differs from the verified selection")
+            subprocess.run([*load, "-i", str(ARCHIVE.absolute())], **options, stdout=subprocess.DEVNULL, check=True)
+            return
+
+        # Without cache admission, pipe only the proof image. With room
+        # for a save, snapshot all three once and tee the same bytes into
+        # private staging. An oversized export still completes live proof.
+        stage = group == "pdf" and os.environ.get("KEEL_CI_PDF_EXPORT_DAY") == day
+        ids = image_ids(PENDING) if stage else [image]
+        if ids[-1] != image:
+            raise ValueError("PDF scanner differs from the capture candidate")
+        save = [*docker, f"unix://{runtime}/docker.sock", "image", "save", *ids]
+        checksum = hashlib.sha256()
+        with (subprocess.Popen(save, **options, stdout=subprocess.PIPE) as source,
+              subprocess.Popen(load, **options, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as destination,
+              (PENDING / "images.tar").open("xb") if stage else nullcontext() as archive):
+            while chunk := source.stdout.read(MIB):
+                destination.stdin.write(chunk)
+                if stage and archive.tell() + len(chunk) > MAX_BYTES:
+                    stage = False
+                if stage:
+                    archive.write(chunk)
+                    checksum.update(chunk)
+            destination.stdin.close()
+            if source.wait() != 0 or destination.wait() != 0:
+                raise ValueError("PDF image transfer failed")
+        if stage:
+            (PENDING / "images.binding").write_text(payload(ids, checksum.hexdigest()))
+
+
+def publish_images():
+    # The capture promotes the private directory. After all live proofs
+    # and the final inventory check, rebind every ID and byte before save.
+    staged = VERIFIED / "images.tar"
+    binding = payload(image_ids(VERIFIED), digest(staged))
+    if (VERIFIED / "images.binding").read_text() != binding:
+        raise ValueError("PDF export differs from the promoted candidate")
+    os.link(staged, ARCHIVE)
+    staged.unlink()
+    return binding
 
 
 def output(name, value):
@@ -217,7 +272,10 @@ def main(mode):
             return
     base = prefix(day)
     if mode == "select":
-        key = choose(inventory(), ref, day, base)
+        entries = inventory()
+        key = choose(entries, ref, day, base)
+        if not key and env["GROUP"] == "pdf" and can_save(entries, day, ref):
+            output("pdf_export_day", day)
         output("key", key)
         output("day", day)
         print("Selected exact daily PDF cache" if key else "Building fresh PDF images")
@@ -233,7 +291,10 @@ def main(mode):
         if not can_save(inventory(), day, ref):
             print("Skipping PDF cache save due to storage limits")
             return
-        payload = export_images()
+        if not (VERIFIED / "images.binding").is_file():
+            print("No bounded PDF archive staged")
+            return
+        payload = publish_images()
         print(f"Prepared {ARCHIVE.stat().st_size} bytes of verified PDF images")
         key = f"{base}{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}-{payload}"
         if match(key, base) and day == today():
@@ -242,6 +303,12 @@ def main(mode):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "transfer":
+        if (sys.platform != "linux" or os.environ.get("GITHUB_ACTIONS") != "true"
+                or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
+            raise ValueError("PDF transfer requires a hosted Linux runner")
+        transfer(sys.argv[2], os.environ["GROUP"])
+        sys.exit(0)
     try:
         main(sys.argv[1])
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
