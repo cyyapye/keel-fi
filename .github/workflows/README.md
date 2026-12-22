@@ -237,12 +237,16 @@ x64 Node and pnpm archives alongside the pinned verifier fetch and checkout.
 Both SHA-256 pins must match before extraction. Check new pins against the Node
 release manifest and the npm tarball integrity on each toolchain update. The
 jobs restore the lockfile-specific setup-node store and still validate tool
-versions and run the frozen installation on every host. Regular setup-node jobs
-populate the store. A miss costs a cold installation. Browser jobs that restore
-static assets can install the workspace during that restore. They must join a
-successful installation before accepting its environment or using the build.
-Both PDF jobs keep setup attached to the Actions worker so the user manager
-restart checks the actual worker ancestry.
+versions and run the frozen installation on every host. On disposable Linux
+verification hosts, pnpm links the installed executables directly when
+supported. This avoids generating shell wrappers while keeping the lockfile,
+store integrity checks and existing build script policy. Local bootstrap and the
+protected Preview deployment keep their default launchers. Regular setup-node
+jobs populate the store. A miss costs a cold installation. Browser jobs that
+restore static assets can install the workspace during that restore. They must
+join a successful installation before accepting its environment or using the
+build. Both PDF jobs keep setup attached to the Actions worker so the user
+manager restart checks the actual worker ancestry.
 
 The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
 the 64 MiB bound. The empty schema through 0088 is built once for the migration
@@ -295,20 +299,25 @@ the TypeScript source graph. The tooling host and per-host receipts check exact
 case ownership.
 
 The [browser assignments](../../scripts/ci-shards.py) preserve one writer per
-database. Reconnect and Sources run in order on each platform. The reconnect
-checks use the same real API proxy and an isolated synthetic gateway. A scoped
-change to either file includes both. Mobile runs beside the other three mobile
-writers and seeds its own earlier brokerage. This keeps the later brokerage and
-its divider in view even when desktop runs on another host. Each distribution
-test imports a unique position. Desktop runs on the sources host and mobile runs
-on the recovery host. Each platform reserves a second production server with a
-separate copy of the same sealed seed. Each worker uses its own origin for
-browser and API writes. The desktop host runs two app workers and two
-independent Chrome restart workers. Each restart chain keeps its own temporary
-Chrome profile and remains serial. The recovery host includes the live Python
-guard in its four-worker limit. Every production browser host checks the entry
-budget. The isolated mock host builds the production web workspace from source.
-Up to six peers can reuse a
+database. Only the isolated Sources and local E2E launchers load a named fixture
+service alongside the API. It shares the API's D1 and R2 bindings. The fixture
+client uses the lane's private Wrangler registry and never opens the storage
+files. The normal HTTP handler and deployment entry stay unchanged.
+
+Reconnect and Sources run in order on each platform. The reconnect checks use
+the same real API proxy and an isolated synthetic gateway. A scoped change to
+either file includes both. Mobile runs beside the other three mobile writers and
+seeds its own earlier brokerage. This keeps the later brokerage and its divider
+in view even when desktop runs on another host. Each distribution test imports a
+unique position. Desktop runs on the sources host and mobile runs on the
+recovery host. Each platform reserves a second production server with a separate
+copy of the same sealed seed. Each worker uses its own origin for browser and
+API writes. The desktop host runs two app workers and two independent Chrome
+restart workers. Each restart chain keeps its own temporary Chrome profile and
+remains serial. The recovery host includes the live Python guard in its
+four-worker limit. Every production browser host checks the entry budget. The
+isolated mock host builds the production web workspace from source. Up to six
+peers can reuse a
 [verified static build](../../docs/engineering/github-storage-budget.md#static-web-builds)
 with matching inputs. Each host hashes all files before and after its tests. All
 digests must equal the current clean build. When a verified backend scope omits
@@ -578,7 +587,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v42` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v43` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

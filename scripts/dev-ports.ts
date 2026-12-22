@@ -39,6 +39,30 @@ function worktreeSlot(rootDir: string): number {
   return Number.parseInt(digest.slice(0, 8), 16) % WORKTREE_PORT_SLOTS;
 }
 
+// Wrangler and Miniflare both prefer Cloudflare's environment override to
+// the explicit registry path. Give each child the same absolute directory.
+export function isolatedWorkerRegistry(persist: string) {
+  const registry = path.resolve(persist, "registry");
+  return {
+    CLOUDFLARE_DEV_REGISTRY_PATH: registry,
+    WRANGLER_REGISTRY_PATH: registry,
+  };
+}
+
+// The client runs in the Playwright worker. Check Miniflare's effective
+// destination without changing the environment of other fixtures.
+export function isolatedClientRegistry(
+  persist: string,
+  resolvePath: (path: string) => string,
+) {
+  const registry = isolatedWorkerRegistry(persist).CLOUDFLARE_DEV_REGISTRY_PATH;
+  if (resolvePath(registry) !== registry)
+    throw new Error(
+      "Public source fixtures require the isolated worker registry.",
+    );
+  return registry;
+}
+
 function parsePort(
   value: string | undefined,
   name: string,

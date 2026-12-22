@@ -1,13 +1,17 @@
 import { resolve } from "node:path";
 import { test as base } from "@playwright/test";
-import { build } from "esbuild";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import {
+  Miniflare,
+  convertV4MiniflareOptions,
+  resolveDevRegistryPath,
+} from "miniflare";
 import { unstable_readConfig } from "wrangler";
 import { z } from "zod";
+import { isolatedClientRegistry } from "../scripts/dev-ports";
 import type { createPublicSourceFixture } from "./public-source-fixture-worker";
 
 const localConfig = z.object({
-  name: z.string(),
+  name: z.literal("keel-api-local"),
   compatibility_date: z.string(),
   compatibility_flags: z.array(z.string()),
   vars: z.object({
@@ -57,9 +61,10 @@ export const test = base.extend<
     async ({}, use) => {
       const persist = process.env.KEEL_LOCAL_PERSIST_TO;
       if (
+        process.env.KEEL_E2E_ISOLATED !== "1" ||
         !persist ||
         (resolve(persist) !== resolve(".keel-local/e2e") &&
-          !resolve(persist).startsWith(resolve(".keel-local/e2e-lanes") + "/"))
+          resolve(persist) !== resolve(".keel-local/e2e-lanes/stateful-source"))
       )
         throw new Error(
           "Public source fixtures require an isolated E2E profile.",
@@ -70,43 +75,35 @@ export const test = base.extend<
           env: "local",
         }),
       );
-      const bundled = await build({
-        entryPoints: ["e2e/public-source-fixture-worker.ts"],
-        bundle: true,
-        write: false,
-        format: "esm",
-        platform: "neutral",
-        target: "es2022",
-        conditions: ["workerd", "worker", "browser"],
-        mainFields: ["browser", "module", "main"],
-        external: ["node:*", "cloudflare:*"],
-        logLevel: "silent",
-      });
+      // This client can only call the lane's private service. Never open the
+      // server's SQLite files in a competing fixture runtime.
+      const registry = isolatedClientRegistry(persist, resolveDevRegistryPath);
       const runtime = new Miniflare(
         convertV4MiniflareOptions({
-          name: config.name,
-          script: bundled.outputFiles[0]!.text,
+          name: "keel-source-client",
+          script: "export default {};",
           modules: true,
           compatibilityDate: config.compatibility_date,
           compatibilityFlags: config.compatibility_flags,
-          resourcePersistencePath: resolve(persist, "v3"),
-          d1Databases: { DB: config.d1_databases[0].database_id },
-          r2Buckets: { DOCUMENTS: config.r2_buckets[0].bucket_name },
-          bindings: config.vars,
+          unsafeDevRegistryPath: registry,
+          serviceBindings: {
+            FIXTURE: { name: config.name, entrypoint: "PublicSourceFixture" },
+          },
         }),
       );
-      const dispatch = async (body: object) => {
-        const response = await runtime.dispatchFetch(
-          "https://synthetic-source-fixture.invalid/",
-          {
-            method: "POST",
-            body: JSON.stringify(body),
-          },
-        );
-        if (!response.ok) throw new Error("Synthetic source setup failed.");
-        return response.json();
-      };
       try {
+        const { FIXTURE } = await runtime.getBindings<{ FIXTURE: Fetcher }>();
+        const dispatch = async (body: object) => {
+          const response = await FIXTURE.fetch(
+            "https://synthetic-source-fixture.invalid/",
+            {
+              method: "POST",
+              body: JSON.stringify(body),
+            },
+          );
+          if (!response.ok) throw new Error("Synthetic source setup failed.");
+          return response.json();
+        };
         await use(
           async (
             label,

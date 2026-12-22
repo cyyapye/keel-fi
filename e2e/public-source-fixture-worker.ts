@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 import { normalizePlaidInvestmentsHoldings } from "../packages/connectors/src/plaid-investments-holdings";
 import { buildPlaidInvestmentsCanonicalScope } from "../apps/api/src/plaid-investments-sync";
@@ -587,9 +588,15 @@ const nextReports = new Map<
 >();
 let created = 0;
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+// Only the isolated E2E launchers select this module. HTTP and queue events
+// still go directly to the real API. Only a named service binding can set up
+// synthetic reports, inside the same workerd instance that owns D1 and R2.
+export { default } from "../apps/api/src/index";
+export class PublicSourceFixture extends WorkerEntrypoint<Env> {
+  override async fetch(request: Request): Promise<Response> {
+    const env = this.env;
     if (
+      env.ENVIRONMENT !== "local" ||
       request.method !== "POST" ||
       new URL(request.url).origin !== "https://synthetic-source-fixture.invalid"
     )
@@ -616,5 +623,5 @@ export default {
     const next = nextReports.get(input.nonce);
     if (!next) throw new Error("Synthetic inventory fixture is unavailable");
     return Response.json({ importId: await next(input.mode) });
-  },
-};
+  }
+}

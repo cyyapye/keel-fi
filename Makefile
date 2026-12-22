@@ -105,9 +105,11 @@ bootstrap:
 # The required migration flow owns reset and readback before CI consumers start.
 # Developer bootstrap above still prepares a ready-to-use local database.
 .PHONY: bootstrap-workspace-ci bootstrap-shell-ci
+# The disposable Linux runners can link the package binaries directly.
+# Keep the default launchers in local and managed Cloud installations.
 bootstrap-workspace-ci:
 	node scripts/check-toolchain.mjs
-	$(PNPM) install --frozen-lockfile
+	$(PNPM) install --frozen-lockfile $(if $(filter true,$(GITHUB_ACTIONS)),--config.prefer-symlinked-executables=true)
 
 # Python API-guard probes and PDF capture use the default headless shell.
 # Provider browser restarts in the full UI inventory also need headed Chrome.

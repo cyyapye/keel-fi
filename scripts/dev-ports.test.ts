@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { resolveDevRegistryPath } from "miniflare";
+import { describe, expect, it, vi } from "vitest";
 import {
   PRIMARY_API_PORT,
   PRIMARY_WEB_PORT,
+  isolatedWorkerRegistry,
+  isolatedClientRegistry,
   resolveDevPorts,
 } from "./dev-ports";
 
@@ -66,5 +69,30 @@ describe("resolveDevPorts", () => {
     expect(browserTests.apiPort).not.toBe(development.apiPort);
     expect(browserTests.webPort).toBeLessThan(45_000);
     expect(browserTests.apiPort).toBeLessThan(60_000);
+
+    const profile = rootDir + "/.keel-local/e2e";
+    const other = isolatedWorkerRegistry(
+      rootDir + "/.keel-local/e2e-lanes/stateful-source",
+    );
+    const server = isolatedWorkerRegistry(profile);
+    try {
+      for (const override of [
+        other.CLOUDFLARE_DEV_REGISTRY_PATH,
+        "relative-override",
+      ]) {
+        vi.stubEnv("CLOUDFLARE_DEV_REGISTRY_PATH", override);
+        expect(() =>
+          isolatedClientRegistry(profile, resolveDevRegistryPath),
+        ).toThrow(/isolated worker registry/);
+      }
+      for (const override of [undefined, server.CLOUDFLARE_DEV_REGISTRY_PATH]) {
+        vi.stubEnv("CLOUDFLARE_DEV_REGISTRY_PATH", override);
+        expect(isolatedClientRegistry(profile, resolveDevRegistryPath)).toBe(
+          server.WRANGLER_REGISTRY_PATH,
+        );
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

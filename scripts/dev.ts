@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
-import { DEV_HOST, resolveDevPorts } from "./dev-ports";
+import { DEV_HOST, isolatedWorkerRegistry, resolveDevPorts } from "./dev-ports";
 import {
   parseLocalSeedScenario,
   prepareLocalSeedScenario,
@@ -116,6 +116,7 @@ const childEnvironment = {
     : isE2eProfile
       ? {
           WRANGLER_LOG_PATH: path.join(e2ePersistRoot, "logs", "wrangler.log"),
+          ...isolatedWorkerRegistry(e2ePersistRoot),
         }
       : {}),
 };
@@ -164,6 +165,13 @@ start("API", [
   "exec",
   "wrangler",
   "dev",
+  ...(isE2eProfile
+    ? [
+        "../../e2e/public-source-fixture-worker.ts",
+        "--config",
+        "wrangler.jsonc",
+      ]
+    : []),
   "--env",
   "local",
   "--port",
