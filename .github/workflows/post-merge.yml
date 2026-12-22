@@ -131,7 +131,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v47
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v48
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")
@@ -296,7 +296,8 @@ jobs:
           echo "PNPM_HOME=$PNPM_HOME" >> "$GITHUB_ENV"
           (
             trap 'echo failed > "$KEEL_TOOLS/checked"' ERR
-            test "$(timeout 75 cat "$KEEL_TOOLS/ready")" = ok
+            downloaded=$(timeout 75 cat "$KEEL_TOOLS/ready")
+            test "$downloaded" = ok
             tools="$KEEL_TOOLS/node/bin"
             ln -s "$KEEL_TOOLS/pnpm/bin/pnpm.mjs" "$tools/pnpm"
             ln -s "$KEEL_TOOLS/pnpm/bin/pnpx.mjs" "$tools/pnpx"
@@ -327,7 +328,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(timeout 140 cat "$KEEL_TOOLS/checked")" = ok
+          checked=$(timeout 140 cat "$KEEL_TOOLS/checked")
+          test "$checked" = ok
           tools="$KEEL_TOOLS/node/bin"
           export PATH="$tools:$PATH"
           pnpm install --frozen-lockfile

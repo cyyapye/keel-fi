@@ -190,7 +190,13 @@ describe("post-merge preview deployment workflow", () => {
           "  *) exit 1 ;;",
           "esac",
         ].join("\n"),
-        timeout: 'shift; exec "$@"',
+        timeout: [
+          'shift; "$@"',
+          // A writer can deliver its token before a timed read fails.
+          'case "$FAIL:$*" in',
+          "  download-timeout:cat*/ready|check-timeout:cat*/checked) exit 124 ;;",
+          "esac",
+        ].join("\n"),
       };
       for (const [name, body] of Object.entries(commands))
         await writeFile(join(root, name), `#!/bin/sh\nset -eu\n${body}\n`, {
@@ -212,6 +218,8 @@ describe("post-merge preview deployment workflow", () => {
         "node",
         "pnpm",
         "version",
+        "download-timeout",
+        "check-timeout",
         "policy",
         "rewrite",
         "install",
@@ -237,7 +245,9 @@ describe("post-merge preview deployment workflow", () => {
           },
         );
         expect(result.error).toBeUndefined();
-        expect(result.status, result.stderr).toBe(failure === "none" ? 0 : 1);
+        const status =
+          failure === "none" ? 0 : failure === "check-timeout" ? 124 : 1;
+        expect(result.status, result.stderr).toBe(status);
         await expect(
           readFile(join(root, "unsafe-extraction")),
         ).rejects.toMatchObject({ code: "ENOENT" });

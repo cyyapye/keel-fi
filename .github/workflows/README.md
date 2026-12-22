@@ -265,6 +265,10 @@ join a successful installation before accepting its environment or using the
 build. Both PDF jobs keep setup attached to the Actions worker so the user
 manager restart checks the actual worker ancestry.
 
+Required setup and verifier pipes must return the success token and exit
+successfully. A timed-out optional cache selection starts a fresh build, even if
+the reader received the token.
+
 The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
 the 64 MiB bound. The empty schema through 0088 is built once for the migration
 suite. Clone verified bytes into a new directory for each population. Each
@@ -625,7 +629,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v47` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v48` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.
