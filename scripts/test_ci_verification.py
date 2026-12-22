@@ -749,6 +749,35 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     setup.assert_rootful_docker_disabled()
             socket_check.assert_not_called()
 
+    def test_only_pdf_capture_can_omit_reviewed_font_packs(self):
+        with (patch.dict(os.environ, GROUP="pdf", KEEL_CI_INSTALL_EXTRAS="0"),
+              patch.object(setup, "run", return_value="5:28.0")):
+            capture = setup.package_plan(True, browser=True, prepare=False)
+            os.environ["GROUP"] = "gallery"
+            visual = setup.package_plan(False, browser=True, prepare=False)
+            full = setup.package_plan(True, browser=True, prepare=False)
+        self.assertNotEqual(capture[-1], full[-1])
+        self.assertEqual(set(visual[3]), set(setup.CHROMIUM_PACKAGES))
+        self.assertEqual(set(full[3]) - set(capture[3]), setup.CAPTURE_UNUSED_FONTS)
+        self.assertTrue({"fonts-liberation", "libnss3", "libgbm1", "xvfb", "uidmap"} <= set(capture[3]))
+        self.assertTrue(all(name.startswith(("fonts-", "xfonts-")) for name in setup.CAPTURE_UNUSED_FONTS))
+
+        missing = "Missing system dependencies (1):\n  fonts-noto-color-emoji\n"
+        with patch.object(setup, "run") as command:
+            command.side_effect = subprocess.CalledProcessError(1, "install-deps", output=missing)
+            setup.check_chromium_dependencies({"GROUP": "pdf"}, capture=True)
+            with self.assertRaises(ValueError):
+                setup.check_chromium_dependencies({"GROUP": "gallery"}, capture=True)
+            with self.assertRaises(subprocess.CalledProcessError):
+                setup.check_chromium_dependencies({"GROUP": "gallery"})
+            for code, output in ((2, missing), (1, None), (1, ""), (1, missing.replace("(1)", "(2)")),
+                                 (1, missing.replace("fonts-noto-color-emoji", "libgbm1")),
+                                 (1, missing.replace("(1)", "(2)") + "  fonts-noto-color-emoji\n"),
+                                 (1, missing + "unexpected\n")):
+                command.side_effect = subprocess.CalledProcessError(code, "install-deps", output=output)
+                with self.subTest(code=code, output=output), self.assertRaises(subprocess.CalledProcessError):
+                    setup.check_chromium_dependencies({"GROUP": "pdf"}, capture=True)
+
     def test_requires_hosted_ubuntu_before_any_provisioning(self):
         environment = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
                        "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "ImageOS": "ubuntu24"}
@@ -896,10 +925,11 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     raise RuntimeError(step)
                 ready.add(step)
 
-            def install_tools(*args, env=None):
+            def install_tools(*args, env=None, capture=False):
                 if args[0] == "make":
                     complete("workspace")
                 elif "install-deps" in args:
+                    self.assertTrue(capture)
                     self.assertTrue({"download", "packages"} <= ready)
                     complete("dependencies")
                 else:
@@ -915,7 +945,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 complete("engine")
                 return "verified"
 
-            with (self.subTest(failure=failure), patch.dict(os.environ, {"KEEL_TOOLS": ""}),
+            with (self.subTest(failure=failure), patch.dict(os.environ, KEEL_TOOLS="", GROUP="pdf"),
                   patch.object(setup, "run", side_effect=install_tools),
                   patch.object(setup, "stage_browser", side_effect=lambda **kwargs: complete("stage")),
                   patch.object(setup, "install_system_packages", side_effect=lambda **kwargs: complete("packages")),
