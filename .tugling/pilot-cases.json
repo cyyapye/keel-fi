@@ -1576,6 +1576,7 @@
     "scripts/preview-deployment-storage.test.ts :: private preview deployment storage > never records backup success after failed or ambiguous writes, damaged reads, or manifest substitution",
     "scripts/preview-deployment-storage.test.ts :: private preview deployment storage > preflights the protected credential with one synthetic object and no recovery receipt",
     "scripts/preview-deployment-storage.test.ts :: private preview deployment storage > publishes exact release evidence only with this verified backup and refuses cross-attempt receipts",
+    "scripts/preview-deployment-storage.test.ts :: private preview deployment storage > recognizes only the complete recorded Preview order alongside canonical replay",
     "scripts/preview-deployment-storage.test.ts :: private preview deployment storage > rejects public buckets, missing retention, shared originals and invalid credentials before writes",
     "scripts/preview-deployment-storage.test.ts :: private preview deployment storage > reports only safe phases, statuses and allowlisted codes after provider failures",
     "scripts/preview-deployment-storage.test.ts :: private preview deployment storage > requires complete ordered remote history before deciding whether to export",

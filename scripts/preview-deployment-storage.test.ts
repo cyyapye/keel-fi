@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readMigrationSafetyRegistry } from "./d1-migration-safety";
 import {
   previewMigrationPlan,
+  readMigrationPlan,
   saveMigrationPlan,
 } from "./preview-deployment-migrations";
 import { privateR2 } from "./private-document-r2";
@@ -226,6 +227,39 @@ describe("private preview deployment storage", () => {
         { success: true, results: rows },
       ]),
     ).toThrow();
+  });
+
+  it("recognizes only the complete recorded Preview order alongside canonical replay", async () => {
+    const inspect = (results: Awaited<ReturnType<typeof migrationRows>>) =>
+      previewMigrationPlan([{ success: true, results }]);
+    const { env, root } = await fixture("current");
+    const rows = await migrationRows();
+    function reversePair(first: number) {
+      const a = rows[first - 1]!;
+      const b = rows[first]!;
+      [a.name, b.name] = [b.name, a.name];
+    }
+    reversePair(39);
+    expect(() => inspect(rows)).toThrow(/migration order/);
+    reversePair(70);
+    const plan = inspect(rows);
+    expect(plan.action).toBe("current");
+    expect(plan.migrations).toEqual(rows.map((row) => row.name));
+    const stored = {
+      ...env,
+      KEEL_PREVIEW_MIGRATION_PLAN_PATH: join(root, "recorded.json"),
+    };
+    await saveMigrationPlan(stored, plan);
+    expect(await readMigrationPlan(stored)).toEqual(plan);
+    const pending = rows.slice(0, -terminalUpgrade.migrations.length);
+    expect(
+      inspect(pending.map((row) => ({ ...row, total: pending.length }))).action,
+    ).toBe("apply");
+    reversePair(80);
+    expect(() => inspect(rows)).toThrow(/migration order/);
+    reversePair(80);
+    reversePair(39);
+    expect(() => inspect(rows)).toThrow(/migration order/);
   });
 
   it("deploys a current schema with only a release record and rejects stale or missing proof", async () => {

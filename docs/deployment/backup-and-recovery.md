@@ -20,8 +20,14 @@ The serialized post-merge job reads the applied migration names from Preview D1
 with a bounded, read-only query. It compares the complete ordered result with
 the reviewed, hash-checked migration files on the exact verified revision. Never
 infer the deployed schema from the latest Git diff. A missing, empty, truncated,
-out-of-order or unknown history blocks deployment. Initialize a new database
+unrecognized or incomplete history blocks deployment. Initialize a new database
 separately.
+
+Accept only canonical replay order or the exact historical Preview order.
+Preview shipped 0040 before 0039 (#135 then #136) and 0071 before 0070 (#262
+then #264). Both pairs lie within the immutable history before 0089. Keep the
+observed order in private evidence and recheck it after migration. A partial
+reversal or any other deviation blocks deployment.
 
 - If the ledger matches, skip passphrase staging, export, backup upload and
   migration commands. Verify private R2 policy and space for the release record
