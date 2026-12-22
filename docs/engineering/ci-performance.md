@@ -43,7 +43,7 @@ reports native runner-seconds from the validated execution windows. This counts
 overlapping work on one VM once and excludes setup and cleanup.
 
 Compare the complete set of browser hosts. Desktop pairs two app workers with
-two independent Chrome restart workers. The mobile host runs three app workers.
+two independent Chrome restart workers. The mobile host runs four app workers.
 Desktop legal and manual holding checks share the Sources host on a separate
 database. The recovery host also checks the live Python API guard. Account for
 both Python timing records together, including all exclusions, when comparing
@@ -58,9 +58,10 @@ The three API-blocked pools each have four workers. Desktop and mobile catalogue
 cases run on separate hosts alongside other mock tests. Compare all three hosts
 and both platforms together. Stateful browsers keep one writer per profile.
 Distribution workers have separate origins and copies of the same sealed seed.
-The Sources projects still use one profile in order. Regular native runs check
-distribution geometry and retain failure screenshots. Direct Playwright and
-material UI evidence runs also save the optional full-page attachments.
+Each Sources project runs in order on its own profile. Mobile creates and checks
+a previous synthetic brokerage independently of desktop. Regular native runs
+check distribution geometry and retain failure screenshots. Direct Playwright
+and material UI evidence runs also save the optional full-page attachments.
 Canonical reference comparisons run unchanged. Screenshot checks wait for fonts,
 scrolling and target geometry to settle. Synthetic Chrome restarts discard the
 old debugger endpoint and attach to the new browser's socket. Populated
@@ -72,9 +73,12 @@ through 0091 and start from a separate base at 0092. The independent
 applied-schema baseline runs at 24 captures. The SQLite reference reads every
 table at every frontier and reuses a digest only for identical column and row
 bytes. D1 projects each row in column order as a JSON array and freshly sorts
-and hashes all rows for every preservation check. Reject unresolved references,
-recursive references and oversized reconstructed fixtures. Every case still
-measures its own D1 work. The empty Wrangler replay is independent.
+and hashes all rows for every preservation check. The migration Worker prepares
+and binds each foreign-key lookup on the same database as the migration. The
+inventory Worker meters the latest and missing-cash captures separately. The
+host independently checks the IDs, readbacks and budgets. Reject unresolved
+references, recursive references and oversized reconstructed fixtures. Every
+case still measures its own D1 work. The empty Wrangler replay is independent.
 
 The preview asset test bundles the real catalogue in the single-worker
 preflight, away from the Wrangler replay and workspace compilers. Its

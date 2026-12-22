@@ -1429,7 +1429,11 @@ class ImpactTests(unittest.TestCase):
                     if any(case.startswith(f"e2e/{lane}.spec.ts :: ") for case in shard["playwright"])}
         self.assertEqual(len(project_owners("stateful-carry")), 2)
         self.assertEqual(project_owners("stateful-legal"), {"sources", "positions"})
-        self.assertEqual(len(project_owners("stateful-source")), 1)
+        # Each platform needs a fresh writable profile. Sharing one hides
+        # dependencies on an earlier platform's synthetic brokerage history.
+        self.assertEqual(project_owners("stateful-source"), {"sources", "positions"})
+        for host, platform in (("sources", "chromium"), ("positions", "mobile-chromium")):
+            self.assertIn(f"e2e/stateful-source.spec.ts :: {platform} :: test", browsers[host]["playwright"])
         self.assertEqual(project_owners("catalogue"), {"gallery", "simulated"})
         with self.assertRaisesRegex(ValueError, "unowned"):
             plan["browser_shards"](dict(fixture, playwright=[*cases, cases[0].replace("chromium", "new")]), lanes)

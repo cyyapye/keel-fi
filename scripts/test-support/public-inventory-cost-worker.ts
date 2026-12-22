@@ -4,6 +4,7 @@ import {
   D1HoldingImportRepository,
   type PlaidInvestmentsHoldingImportStageInput,
 } from "../../packages/database/src/holding-imports";
+import { measureD1 } from "./d1-meter";
 
 export function publicInventoryCostInput(
   round: number,
@@ -73,23 +74,57 @@ export function publicInventoryCostInput(
 
 export default {
   async fetch(request: Request, env: { DB: D1Database }) {
-    const { history } = z
-      .object({ history: z.union([z.literal(12), z.literal(24)]) })
+    const { history, kind } = z
+      .object({
+        history: z.union([z.literal(12), z.literal(24)]),
+        kind: z.enum(["replay", "latest", "partial"]),
+      })
       .strict()
       .parse(await request.json());
-    const imports = new D1HoldingImportRepository(env.DB);
-    const ids: string[] = [];
-    for (let round = 0; round < history; round++) {
+    const measured = measureD1(env.DB);
+    const imports = new D1HoldingImportRepository(
+      kind === "replay" ? env.DB : measured.database,
+    );
+    const capture = async (input: PlaidInvestmentsHoldingImportStageInput) => {
       const report = await imports.stagePlaidInvestmentsHoldingImport(
         "synthetic-access-subject",
-        publicInventoryCostInput(round, round % 2 === 1),
+        input,
       );
-      await imports.autoAdjudicatePlaidInvestmentsHoldingImport(
-        "synthetic-access-subject",
-        report.preview.id,
-      );
-      ids.push(report.preview.id);
+      const accepted =
+        await imports.autoAdjudicatePlaidInvestmentsHoldingImport(
+          "synthetic-access-subject",
+          report.preview.id,
+        );
+      return {
+        id: report.preview.id,
+        autoAppliedCount: accepted.autoAppliedCount,
+      };
+    };
+    if (kind === "replay") {
+      const ids: string[] = [];
+      for (let round = 0; round < history; round++) {
+        const result = await capture(
+          publicInventoryCostInput(round, round % 2 === 1),
+        );
+        ids.push(result.id);
+      }
+      return Response.json({ ids });
     }
-    return Response.json({ ids });
+    const input = publicInventoryCostInput(
+      kind === "latest" ? history : history + 1,
+      false,
+    );
+    if (kind === "partial") {
+      input.rows = input.rows
+        .filter((row) => row.securityType !== "cash")
+        .map((row) => ({
+          ...row,
+          quantityMicros: 2_000_000,
+          marketValueMinor: 24000,
+        }));
+      input.canonicalScope.rows = input.canonicalScope.rows.slice(0, -1);
+    }
+    const result = await capture(input);
+    return Response.json({ ...result, cost: measured.cost });
   },
 };

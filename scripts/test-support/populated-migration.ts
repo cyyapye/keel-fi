@@ -1037,6 +1037,11 @@ export default { async fetch(request, env) {
     for (const batch of body.batches) await env.DB.batch(batch.map(sql => env.DB.prepare(sql)));
     return Response.json({ok:true});
   }
+  if (body.kind === 'plans') {
+    const statements = body.lookups.map(({sql, value}) => env.DB.prepare(sql).bind(value));
+    const plans = await env.DB.batch(statements);
+    return Response.json(plans.map(plan => plan.results.map(row => row.detail)));
+  }
   const results = await env.DB.batch(body.sql.map(sql => env.DB.prepare(sql)));
   if (body.kind === 'digests') {
     return Response.json(results.map(result => ({
@@ -1643,7 +1648,10 @@ export async function immutableMigrationProbes(
 }
 
 export async function migrationForeignKeyPlans(
-  database: D1Database,
+  runtime: Pick<
+    Awaited<ReturnType<typeof populatedMigrationDatabase>>,
+    "dispatchFetch"
+  >,
   fixture: PopulatedMigrationFixture,
 ) {
   const lookups = fixture.foreignKeys.flatMap((fk) => {
@@ -1655,18 +1663,30 @@ export async function migrationForeignKeyPlans(
       ...(positive === undefined ? [] : [positive]),
     ].map((value) => ({ ...fk, value }));
   });
-  const results = await database.batch<Record<string, unknown>>(
-    lookups.map((lookup) =>
-      database
-        .prepare(
-          `EXPLAIN QUERY PLAN SELECT ${identifier(lookup.from)} FROM ${identifier(lookup.child)} WHERE ${identifier(lookup.from)}=?`,
-        )
-        .bind(lookup.value),
-    ),
+  // Keep prepare and bind beside D1. The host proxy otherwise makes two
+  // synchronous calls per lookup before it can submit the same batch.
+  const response = await runtime.dispatchFetch(
+    "https://synthetic-populated-migration.invalid",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        kind: "plans",
+        lookups: lookups.map(({ child, from, value }) => ({
+          sql: `EXPLAIN QUERY PLAN SELECT ${identifier(from)} FROM ${identifier(child)} WHERE ${identifier(from)}=?`,
+          value,
+        })),
+      }),
+    },
   );
+  if (!response.ok)
+    throw new Error(`Foreign key inspection failed with ${response.status}`);
+  const plans = z
+    .array(z.array(z.string().min(1)).min(1))
+    .length(lookups.length)
+    .parse(await response.json());
   return lookups.map((lookup, index) => ({
     ...lookup,
-    details: results[index]!.results.map((row) => String(row.detail)),
+    details: plans[index]!,
   }));
 }
 
