@@ -205,6 +205,10 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
         /^(?:apps\/web|packages\/ui)\/src\/.*\.(?:tsx|css)$/u.test(p),
     ),
   ).toEqual([]);
+  // The isolated Sources launcher wraps the real API with a named service.
+  // A reverse import would put synthetic write access in a deployable Worker.
+  const apiRuntime = await dependencies(["apps/api/src/index.ts"]);
+  expect([...apiRuntime].filter((path) => path.startsWith("e2e/"))).toEqual([]);
   const specs = Object.values(browserFiles).flat();
   // Vite, the pricing catalogue, the page-side search import and the provider
   // callback subprocess have separate entry points from the Playwright specs.

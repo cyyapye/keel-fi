@@ -299,20 +299,25 @@ the TypeScript source graph. The tooling host and per-host receipts check exact
 case ownership.
 
 The [browser assignments](../../scripts/ci-shards.py) preserve one writer per
-database. Reconnect and Sources run in order on each platform. The reconnect
-checks use the same real API proxy and an isolated synthetic gateway. A scoped
-change to either file includes both. Mobile runs beside the other three mobile
-writers and seeds its own earlier brokerage. This keeps the later brokerage and
-its divider in view even when desktop runs on another host. Each distribution
-test imports a unique position. Desktop runs on the sources host and mobile runs
-on the recovery host. Each platform reserves a second production server with a
-separate copy of the same sealed seed. Each worker uses its own origin for
-browser and API writes. The desktop host runs two app workers and two
-independent Chrome restart workers. Each restart chain keeps its own temporary
-Chrome profile and remains serial. The recovery host includes the live Python
-guard in its four-worker limit. Every production browser host checks the entry
-budget. The isolated mock host builds the production web workspace from source.
-Up to six peers can reuse a
+database. Only the isolated Sources and local E2E launchers load a named fixture
+service alongside the API. It shares the API's D1 and R2 bindings. The fixture
+client uses the lane's private Wrangler registry and never opens the storage
+files. The normal HTTP handler and deployment entry stay unchanged.
+
+Reconnect and Sources run in order on each platform. The reconnect checks use
+the same real API proxy and an isolated synthetic gateway. A scoped change to
+either file includes both. Mobile runs beside the other three mobile writers and
+seeds its own earlier brokerage. This keeps the later brokerage and its divider
+in view even when desktop runs on another host. Each distribution test imports a
+unique position. Desktop runs on the sources host and mobile runs on the
+recovery host. Each platform reserves a second production server with a separate
+copy of the same sealed seed. Each worker uses its own origin for browser and
+API writes. The desktop host runs two app workers and two independent Chrome
+restart workers. Each restart chain keeps its own temporary Chrome profile and
+remains serial. The recovery host includes the live Python guard in its
+four-worker limit. Every production browser host checks the entry budget. The
+isolated mock host builds the production web workspace from source. Up to six
+peers can reuse a
 [verified static build](../../docs/engineering/github-storage-budget.md#static-web-builds)
 with matching inputs. Each host hashes all files before and after its tests. All
 digests must equal the current clean build. When a verified backend scope omits

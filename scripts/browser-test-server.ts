@@ -118,6 +118,13 @@ function stopAll(signal: NodeJS.Signals): void {
 if (execution.server === "stateful") {
   start("API", "api", "wrangler/bin/wrangler.js", [
     "dev",
+    ...(lane === "stateful-source"
+      ? [
+          "../../e2e/public-source-fixture-worker.ts",
+          "--config",
+          "wrangler.jsonc",
+        ]
+      : []),
     "--env",
     "local",
     "--port",

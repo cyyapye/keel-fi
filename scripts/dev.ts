@@ -116,6 +116,7 @@ const childEnvironment = {
     : isE2eProfile
       ? {
           WRANGLER_LOG_PATH: path.join(e2ePersistRoot, "logs", "wrangler.log"),
+          WRANGLER_REGISTRY_PATH: path.join(e2ePersistRoot, "registry"),
         }
       : {}),
 };
@@ -164,6 +165,13 @@ start("API", [
   "exec",
   "wrangler",
   "dev",
+  ...(isE2eProfile
+    ? [
+        "../../e2e/public-source-fixture-worker.ts",
+        "--config",
+        "wrangler.jsonc",
+      ]
+    : []),
   "--env",
   "local",
   "--port",
