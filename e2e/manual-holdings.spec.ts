@@ -133,6 +133,31 @@ async function readResponse(response: Response | null, positionId: string) {
   return holding!;
 }
 
+// Exercise the actual dashboard link with a known D1 position on each
+// platform. Other suites must not supply the data for this assertion.
+async function checkPopulatedDashboardLink(page: Page, positionId: string) {
+  await page.goto("/");
+  await waitForView(page, ".portfolio-outlook__metric");
+  const [request] = await Promise.all([
+    page.waitForRequest(holdingsRequest),
+    page
+      .locator(".portfolio-outlook__metric")
+      .filter({ hasText: "FI-eligible liquid" })
+      .getByRole("button", { name: "View holdings" })
+      .click(),
+  ]);
+  await readResponse(await request.response(), positionId);
+  await expect(
+    page.getByRole("heading", { name: "Exposures", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", {
+      name: "Your holdings, in one place",
+      exact: true,
+    }),
+  ).toHaveCount(0);
+}
+
 test(
   "retains an uncertain holding draft through database quota exhaustion without replay",
   { tag: "@desktop-only" },
@@ -374,6 +399,7 @@ test(
     await expect(
       page.getByRole("button", { name: "Add valuation", exact: true }),
     ).toBeVisible();
+    await checkPopulatedDashboardLink(page, positionId);
   },
 );
 
@@ -830,5 +856,6 @@ test(
     ).toBeVisible();
     await expect(detail.locator("[aria-label^='Return ']")).toHaveCount(0);
     expect(purchaseSaves).toHaveLength(2);
+    await checkPopulatedDashboardLink(page, positionId);
   },
 );

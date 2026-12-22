@@ -2225,6 +2225,7 @@
     "test_tugling_pilot.NativeAccountingTests.test_hosted_cache_preserves_late_writes_after_failure_or_cancellation",
     "test_tugling_pilot.NativeAccountingTests.test_live_guard_failure_blocks_browser_receipt",
     "test_tugling_pilot.NativeAccountingTests.test_local_browsers_require_both_seed_and_checks_and_discard_failed_preparation",
+    "test_tugling_pilot.NativeAccountingTests.test_local_cancellation_stops_owned_groups_before_discarding_the_seed",
     "test_tugling_pilot.NativeAccountingTests.test_mocked_browser_guard_rejects_unknown_reads_and_unexpected_writes",
     "test_tugling_pilot.NativeAccountingTests.test_native_playwright_removed_skipped_and_filtered_cases_fail_accounting",
     "test_tugling_pilot.NativeAccountingTests.test_native_suite_leases_allow_independent_suites_but_reject_same_suite",

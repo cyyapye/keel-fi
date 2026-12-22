@@ -512,32 +512,33 @@ single-host browser scopes. The refresh prefers gzip and retains the other
 supported compression formats and signature checks. The same service immediately
 installs the reviewed packages after a successful refresh. Both operations limit
 idle HTTP and HTTPS connections to ten seconds with up to two transport retries
-per download. The service retains its single 120-second deadline. Setup failures
-report only the last phase marker when available. After successful setup,
-`signedPackageSeconds` reports separate update and installation times from the
-service journal, or null if unavailable. Service success is always required. The
-service identity binds the exact sources, package selection and original Docker
-version on PDF hosts. The timeout host installs only rootless prerequisites. The
-capture host includes Chromium libraries and fonts. On the seven parallel
-browser hosts and the PDF capture host, the exact Playwright installer downloads
-alongside frozen workspace installation. Its tarball must match the reviewed
-SHA-512 in the lockfile before extraction. The workspace CLI rechecks the
-browser installation and system dependencies. A failed download, package
-service, dependency check, Docker isolation check or build blocks browser
-startup. The integrity host requires a frozen workspace and Docker isolation
-without a package index refresh or Chromium installation. Both PDF hosts verify
-the engine and extras versions after installation. Playwright checks the
-resulting system dependencies with `install-deps chromium --dry-run`. A missing
-package fails verification. Only PDF hosts provision rootless Docker with a user
-systemd session and delegated cgroup-v2 controllers. On the dedicated capture
-VM, Docker startup requires the frozen workspace and verified system packages.
-It can overlap the headless Chromium download and dependency check. Both
-branches must succeed before the job exposes the socket to verification. The
-parallel jobs start transient user services with a 30-second startup limit and
-wait for daemon readiness. The deadline host starts its two daemons together,
-each with private state, a separate data root and an owned socket. If either
-fails, neither proof can start. Missing prerequisites fail the job. The helper
-never changes a developer or provider runtime registry.
+per download. The service retains its single 120-second deadline and uses
+noninteractive debconf defaults. Setup failures report only the last phase
+marker when available. After successful setup, `signedPackageSeconds` reports
+update and installation times, splitting installation at the first dpkg hook
+when available. Missing journal data returns null. Service success is always
+required. The service identity binds the exact sources, package selection and
+original Docker version on PDF hosts. The timeout host installs only rootless
+prerequisites. The capture host includes Chromium libraries and fonts. On the
+seven parallel browser hosts and the PDF capture host, the exact Playwright
+installer downloads alongside frozen workspace installation. Its tarball must
+match the reviewed SHA-512 in the lockfile before extraction. The workspace CLI
+rechecks the browser installation and system dependencies. A failed download,
+package service, dependency check, Docker isolation check or build blocks
+browser startup. The integrity host requires a frozen workspace and Docker
+isolation without a package index refresh or Chromium installation. Both PDF
+hosts verify the engine and extras versions after installation. Playwright
+checks the resulting system dependencies with `install-deps chromium --dry-run`.
+A missing package fails verification. Only PDF hosts provision rootless Docker
+with a user systemd session and delegated cgroup-v2 controllers. On the
+dedicated capture VM, Docker startup requires the frozen workspace and verified
+system packages. It can overlap the headless Chromium download and dependency
+check. Both branches must succeed before the job exposes the socket to
+verification. The parallel jobs start transient user services with a 30-second
+startup limit and wait for daemon readiness. The deadline host starts its two
+daemons together, each with private state, a separate data root and an owned
+socket. If either fails, neither proof can start. Missing prerequisites fail the
+job. The helper never changes a developer or provider runtime registry.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns

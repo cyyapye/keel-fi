@@ -1560,33 +1560,38 @@ runner["compare_cases"]("python", combined, inventory)
             prepared = root / ".keel-local" / "pilot-browser-seed"
             seal = prepared.with_suffix(".json")
             for failure in ("checks", "seed", "readback", None):
-                events = {"seed": threading.Event(), "checks": threading.Event()}
+                launched = []
 
-                def stage(command, *, check, cwd):
-                    self.assertTrue(check)
+                def stage(command, *, start_new_session, cwd):
+                    self.assertTrue(start_new_session)
                     self.assertEqual(cwd, root)
                     if command[1] == "-j3":
                         phase = "checks"
                         self.assertEqual(set(command[2:]), {"local-source", "local-pdf", "local-vitest", "local-guards"})
-                        events["checks"].set()
-                        self.assertTrue(events["seed"].wait(5))
+                        self.assertFalse(launched)
                     elif command[1] == "db-reset-e2e":
                         phase = "seed"
-                        events["seed"].set()
-                        self.assertTrue(events["checks"].wait(5))
+                        self.assertEqual(launched, ["checks"])
                         path = root / ".keel-local" / "e2e" / "v3" / "d1"
                         path.mkdir(parents=True)
                         (path / "store").write_bytes(b"synthetic")
                     else:
                         self.assertEqual(command[1], "db-check-e2e")
                         phase = "readback"
-                    if failure == phase:
-                        raise subprocess.CalledProcessError(1, command)
+                    launched.append(phase)
+
+                    def wait():
+                        if phase == "checks":
+                            native.validate_browser_seed_seal()
+                        return int(failure == phase)
+
+                    return Mock(args=command, wait=wait)
 
                 with (self.subTest(failure=failure), patch.object(native, "ROOT", root),
                       patch.object(native, "BROWSER_SEED", prepared), patch.object(native, "BROWSER_SEED_SEAL", seal),
                       patch.object(native, "browser_seed_input_digest", return_value="b" * 64),
-                      patch.object(native.subprocess, "run", side_effect=stage),
+                      patch.object(native.subprocess, "Popen", side_effect=stage),
+                      patch.object(native, "cleanup_browser_processes"),
                       patch.object(native, "run_suite") as run):
                     if failure:
                         with self.assertRaises(subprocess.CalledProcessError):
@@ -1598,6 +1603,56 @@ runner["compare_cases"]("python", combined, inventory)
                         run.assert_called_once_with("playwright-prepared")
                     self.assertFalse(prepared.exists())
                     self.assertFalse(seal.exists())
+
+    def test_local_cancellation_stops_owned_groups_before_discarding_the_seed(self):
+        # Use real process groups, a temporary makefile and a real sealed
+        # fixture. Interrupt once during setup and once during the checks join.
+        for stage, signum in (("setup", signal.SIGINT), ("join", signal.SIGTERM)):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                database = ".keel-local/e2e/v3/d1"
+                seal = root / ".keel-local/pilot-browser-seed.json"
+                seed = seal.with_suffix("")
+                reset = ("echo $$$$ > reset; exec sleep 20" if stage == "setup"
+                         else f"mkdir -p {database}; echo synthetic > {database}/store")
+                (root / "Makefile").write_text(
+                    "local-source:\n\t@echo $$$$ > worker; exec sleep 20\n"
+                    "local-pdf local-vitest local-guards db-check-e2e:\n\t@true\n"
+                    f"db-reset-e2e:\n\t@{reset}\n")
+                code = f"""import sys
+from pathlib import Path
+sys.path.insert(0, {str(pilot.ROOT / 'scripts')!r})
+import pilot_native as native
+native.ROOT = native.ARTIFACTS = Path.cwd()
+native.BROWSER_SEED = Path({str(seed)!r})
+native.BROWSER_SEED_SEAL = Path({str(seal)!r})
+native.browser_seed_input_digest = lambda: 'b' * 64
+with native.native_lease('playwright'):
+    native.run_local_verification()
+"""
+                with subprocess.Popen([sys.executable, "-I", "-c", code], cwd=root,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as process:
+                    try:
+                        paths = [root / "worker", root / "reset" if stage == "setup" else seal]
+                        deadline = time.monotonic() + 8
+                        while not all(p.is_file() and p.stat().st_size for p in paths):
+                            if process.poll() is not None or time.monotonic() >= deadline:
+                                self.fail("local verification did not reach cancellation point")
+                            time.sleep(0.02)
+                        if stage == "join":
+                            self.assertTrue(seed.is_dir())
+                        workers = [int(p.read_text()) for p in paths if p != seal]
+                        process.send_signal(signum)
+                        _, stderr = process.communicate(timeout=8)
+                        self.assertEqual(process.returncode, 128 + signum, stderr.decode())
+                        for worker in workers:
+                            with self.assertRaises(ProcessLookupError):
+                                os.kill(worker, 0)
+                        self.assertFalse(seed.exists())
+                        self.assertFalse(seal.exists())
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
 
     def test_live_guard_failure_blocks_browser_receipt(self):
         plan = native.load_module("ci-shards")

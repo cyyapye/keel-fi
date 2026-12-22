@@ -905,13 +905,15 @@ repository methods, accepted decisions and link records. The test still meters
 every positive, history, empty and unrelated-household read against real D1,
 with the same 120-position scale, row budgets and query-plan assertions.
 
-The full local browser gate runs ten lanes on four worker slots. The development
-API hands its slot to the provider mocks, followed by the isolated Chrome
-restart tests. The first mock lane releases its slot to distributions once
-development has also finished. The catalogue hands off to legal profiles. The
-two general production profiles run in sequence, followed by Sources. That keeps
-local execution within three simultaneous APIs. Each stateful profile has its
-own synthetic database. Mocked browsers cannot use a live API.
+The full local browser gate runs ten lanes on four worker slots. Development
+hands off to provider mocks, followed by isolated Chrome restarts. Production
+profile A waits for development and the first mock lane. Profile B can run
+alongside A and hands off to Sources. Distributions wait for profile B, Sources
+and development. Legal checks follow the catalogue. At most three APIs run
+together, each with its own synthetic database. Mocked browsers cannot use a
+live API. Both platforms check the populated dashboard link against a position
+saved within the same manual holding case. The separate dashboard suite can
+exercise empty holdings without relying on a write in another file.
 
 A November 8 Linux x64 canonical replay accounted for all 178 cases: 163 passed,
 15 existing exclusions, zero unexpected or flaky results. Its merged browser

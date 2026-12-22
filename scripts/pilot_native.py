@@ -397,7 +397,7 @@ def browser_database_digest(base):
         db.close()
 
 
-def prepare_browser_seed(shard=None, *, reference=None, local_cli=False):
+def prepare_browser_seed(shard=None, *, reference=None, local_run=None):
     local = ROOT / ".keel-local"
     base = local / "e2e"
     validate_owned_browser_path(local, "browser profile parent", allow_missing=True)
@@ -410,10 +410,10 @@ def prepare_browser_seed(shard=None, *, reference=None, local_cli=False):
     # has exited before copying; browser lanes receive independent mutable state.
     if reference is not None and shard is not None:
         raise ValueError("a scoped reference cannot replace a native shard")
-    if local_cli:
+    if local_run is not None:
         # Run the existing Wrangler migrations and seed only against the
         # isolated E2E directory. Never reset the developer's scenario.
-        subprocess.run(["make", "db-reset-e2e"], cwd=ROOT, check=True)
+        local_run(["make", "db-reset-e2e"])
     elif reference is not None or (shard is not None and shard in load_module("ci-shards").FAST_SEED):
         subprocess.run(["node", "--import", "tsx", "scripts/ci-browser-seed.ts", str(base)], cwd=ROOT, check=True)
     else:
@@ -422,7 +422,11 @@ def prepare_browser_seed(shard=None, *, reference=None, local_cli=False):
     validate_owned_browser_path(base / "v3" / "d1", "verified base D1 state", recursive=True)
     # Keep the independent browser binding/readback check, without replaying the
     # same migrations a second time. Explicit persistence cannot inherit an override.
-    subprocess.run(["make", "db-check-e2e", "E2E_PERSIST_TO=.keel-local/e2e"], cwd=ROOT, check=True)
+    readback = ["make", "db-check-e2e", "E2E_PERSIST_TO=.keel-local/e2e"]
+    if local_run is not None:
+        local_run(readback)
+    else:
+        subprocess.run(readback, cwd=ROOT, check=True)
     validate_owned_browser_path(base, "verified browser seed", recursive=True)
     if reference is not None and browser_database_digest(base) != reference:
         raise ValueError("fresh browser fixture differs from the verified CLI reference")
@@ -1495,19 +1499,51 @@ def run_python(inventory, part, record_timings):
 
 
 def run_local_verification():
-    # Hold the Playwright lease across setup, the join and every consumer.
-    # Neither the build nor the private database is usable on a partial pass.
-    try:
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            # Start the long targets first. The shorter Python probes take
-            # the next free slot without adding another concurrent worker.
-            targets = ["local-source", "local-pdf", "local-vitest", "local-guards"]
-            checks = pool.submit(subprocess.run, ["make", "-j3", *targets], cwd=ROOT, check=True)
-            prepare_browser_seed(local_cli=True)
-            checks.result()
-        run_suite("playwright-prepared")
-    finally:
-        remove_browser_seed()
+    # Keep the Playwright lease through child teardown and seed removal.
+    # Register each process group before acting on a pending cancellation.
+    active = set()
+    pending = None
+    defer = True
+
+    def interrupt(signum, _frame):
+        nonlocal pending
+        pending = signum
+        if not defer:
+            raise SystemExit(128 + signum)
+
+    def start(command):
+        nonlocal defer
+        defer = True
+        process = subprocess.Popen(command, cwd=ROOT, start_new_session=True)
+        active.add(process)
+        defer = False
+        if pending:
+            raise SystemExit(128 + pending)
+        return process
+
+    def join(process):
+        status = process.wait()
+        if status:
+            raise subprocess.CalledProcessError(status, process.args)
+        active.remove(process)
+
+    with ExitStack() as cleanup:
+        for name in (signal.SIGINT, signal.SIGTERM):
+            previous = signal.signal(name, interrupt)
+            cleanup.callback(signal.signal, name, previous)
+        cleanup.callback(remove_browser_seed)
+        cleanup.callback(cleanup_browser_processes, active)
+        try:
+            # Join the private Wrangler fixture and all build and test targets
+            # before starting any browser on their outputs.
+            checks = start(["make", "-j3", "local-source", "local-pdf", "local-vitest", "local-guards"])
+            prepare_browser_seed(local_run=lambda command: join(start(command)))
+            join(checks)
+            run_suite("playwright-prepared")
+        finally:
+            defer = True
+    if pending:
+        raise SystemExit(128 + pending)
 
 
 def run_suite(runner, *, record_timings=False, shard=None):

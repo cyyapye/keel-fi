@@ -869,13 +869,20 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 '    case " $* " in *" -o $bound "*) ;; *) exit 20 ;; esac\n'
                 '  done\n'
                 'fi\n'
-                'if [ "$1" = install ]; then printf "%s\\n" "$@" > install.args; fi\n'
+                'if [ "$1" = install ]; then\n'
+                '  test "$DEBIAN_FRONTEND" = noninteractive || exit 21\n'
+                '  printf "%s\\n" "$@" > install.args\n'
+                '  if [ "$FAIL" != install ]; then\n'
+                '    for arg do case "$arg" in DPkg::Pre-Invoke::=*) /bin/sh -ec "${arg#*=}" ;; esac; done\n'
+                '    if [ "$FAIL" = dpkg ]; then exit 17; fi\n'
+                '  fi\n'
+                'fi\n'
                 'if [ "$1" = "$FAIL" ]; then exit 17; fi\n')
             apt.chmod(0o700)
             setup.start_package_index()
             command = install.call_args.args[-1].replace("/usr/bin/apt-get", "./apt-get")
             for fail, expected in (("update", ["update"]), ("install", ["update", "install"]),
-                                   ("", ["update", "install"])):
+                                   ("dpkg", ["update", "install"]), ("", ["update", "install"])):
                 probe = subprocess.run(["/bin/sh", "-ec", command], cwd=cwd, env={"FAIL": fail},
                                        text=True, capture_output=True, timeout=5)
                 self.assertEqual((probe.returncode, probe.stdout.splitlines()), (17 if fail else 0, expected))
@@ -884,17 +891,19 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 if not fail:
                     rows = [dict(MESSAGE=name, __MONOTONIC_TIMESTAMP=str(i * 1_500_000))
                             for i, name in enumerate(markers)]
-                    for sample, timings in ((rows, {"update": 1.5, "install": 1.5}), (rows[1:], None),
-                                            (rows[::-1], None), ([{}], None)):
+                    self.assertEqual(markers, ["keel-apt-update", "keel-apt-install", "keel-apt-dpkg", "keel-apt-done"])
+                    complete = {"update": 1.5, "install": 3, "beforeDpkg": 1.5, "dpkgAndHooks": 1.5}
+                    for sample, timings in ((rows, complete), (rows[:2] + rows[3:], {"update": 1.5, "install": 3}),
+                                            (rows[1:], None), (rows[::-1], None), ([{}], None)):
                         def journal(args, **kwargs):
                             entries = reversed(sample) if "--reverse" in args else sample
                             output = "\n".join(map(json.dumps, entries)).encode()
                             return subprocess.CompletedProcess(args, 0, output)
                         with patch.object(setup.subprocess, "run", side_effect=journal):
                             self.assertEqual(setup.package_seconds("synthetic.service"), timings)
-                marker = markers[len(expected) - 1].encode()
+                marker = markers[-1 if fail else -2].encode()
                 with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, marker)):
-                    self.assertEqual(setup.last_package_phase("synthetic.service"), expected[-1])
+                    self.assertEqual(setup.last_package_phase("synthetic.service"), fail or "dpkg")
             # Exercise the shell-expanded filters. Never lose browser fonts,
             # security files or licence notices to a documentation wildcard.
             args = (Path(cwd) / "install.args").read_text().splitlines()

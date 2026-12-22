@@ -297,9 +297,13 @@ def package_plan(rootless, *, browser, prepare):
 def start_package_index(*, rootless=False, browser=True):
     _, extras, sources, packages, unit = package_plan(rootless, browser=browser, prepare=True)
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
-    install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS, *packages)
+    # The transient service has no terminal. Feed debconf its unattended
+    # defaults and distinguish package retrieval from unpacking and hooks.
+    install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS,
+               "-o", "DPkg::Pre-Invoke::=echo keel-apt-dpkg >&2", *packages)
     command = ("/bin/sh", "-ec", "echo keel-apt-update >&2 && " + shlex.join(command)
-               + " && echo keel-apt-install >&2 && " + shlex.join(install) + " && echo keel-apt-done >&2")
+               + " && echo keel-apt-install >&2 && DEBIAN_FRONTEND=noninteractive "
+               + shlex.join(install) + " && echo keel-apt-done >&2")
     run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={unit}",
         "--property=Type=oneshot", "--property=RemainAfterExit=yes", "--property=TimeoutStartSec=120",
         *command)
@@ -311,9 +315,9 @@ def last_package_phase(unit):
     try:
         result = subprocess.run(
             ["sudo", "-n", "journalctl", "--quiet", "--no-pager", "--boot", "--unit", unit,
-             "--output=cat", "--grep=^keel-apt-(update|install)$", "--lines=1"],
+             "--output=cat", "--grep=^keel-apt-(update|install|dpkg)$", "--lines=1"],
             capture_output=True, check=True, timeout=5)
-        return {b"keel-apt-update": "update", b"keel-apt-install": "install"}.get(
+        return {b"keel-apt-update": "update", b"keel-apt-install": "install", b"keel-apt-dpkg": "dpkg"}.get(
             result.stdout.strip(), "unknown")
     except (OSError, subprocess.SubprocessError):
         return "unknown"
@@ -325,14 +329,24 @@ def package_seconds(unit):
     try:
         result = subprocess.run([
             "sudo", "-n", "journalctl", "--quiet", "--no-pager", "--boot", "--unit", unit,
-            "--output=json", "--output-fields=MESSAGE", "--grep=^keel-apt-(update|install|done)$", "--reverse", "--lines=3",
+            "--output=json", "--output-fields=MESSAGE", "--grep=^keel-apt-(update|install|dpkg|done)$",
+            "--reverse", "--lines=4",
         ], capture_output=True, check=True, timeout=2)
         markers = [json.loads(line) for line in reversed(result.stdout.splitlines())]
-        if [m["MESSAGE"] for m in markers] == ["keel-apt-update", "keel-apt-install", "keel-apt-done"]:
-            begin, install, end = (int(m["__MONOTONIC_TIMESTAMP"]) for m in markers)
-            if 0 <= begin <= install <= end <= begin + 120_000_000:
-                return {"update": round((install - begin) / 1e6, 3),
-                        "install": round((end - install) / 1e6, 3)}
+        steps = [m["MESSAGE"] for m in markers]
+        # A runner with every dependency already installed can skip dpkg.
+        if steps not in (["keel-apt-update", "keel-apt-install", "keel-apt-done"],
+                         ["keel-apt-update", "keel-apt-install", "keel-apt-dpkg", "keel-apt-done"]):
+            return None
+        begin, install, *dpkg, end = (int(m["__MONOTONIC_TIMESTAMP"]) for m in markers)
+        if 0 <= begin <= install <= end <= begin + 120_000_000:
+            times = {"update": round((install - begin) / 1e6, 3), "install": round((end - install) / 1e6, 3)}
+            if dpkg:
+                if not install <= dpkg[0] <= end:
+                    return None
+                times["beforeDpkg"] = round((dpkg[0] - install) / 1e6, 3)
+                times["dpkgAndHooks"] = round((end - dpkg[0]) / 1e6, 3)
+            return times
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
         pass
     return None
