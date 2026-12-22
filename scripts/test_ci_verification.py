@@ -1443,6 +1443,8 @@ class ImpactTests(unittest.TestCase):
                 with self.subTest(path=path), self.assertRaises(ValueError):
                     impact.classify({test: "M", path: "M"}, base, "other")
 
+    # Model a clean invocation, even when this test runs under recursive make.
+    @patch.dict(os.environ, {}, clear=True)
     def test_browser_edits_require_the_build_and_every_source_check_before_launch(self):
         registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
         for catalogue, failed in ((True, "build"), (True, "lint-typecheck"), (False, "build"),
