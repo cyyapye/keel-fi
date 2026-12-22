@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
-import { DEV_HOST, resolveDevPorts } from "./dev-ports";
+import { DEV_HOST, isolatedWorkerRegistry, resolveDevPorts } from "./dev-ports";
 import {
   parseLocalSeedScenario,
   prepareLocalSeedScenario,
@@ -116,7 +116,7 @@ const childEnvironment = {
     : isE2eProfile
       ? {
           WRANGLER_LOG_PATH: path.join(e2ePersistRoot, "logs", "wrangler.log"),
-          WRANGLER_REGISTRY_PATH: path.join(e2ePersistRoot, "registry"),
+          ...isolatedWorkerRegistry(e2ePersistRoot),
         }
       : {}),
 };

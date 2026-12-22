@@ -8,7 +8,7 @@ import {
   type BrowserTestLane,
   validateProductionBrowserBuild,
 } from "./browser-test-lanes";
-import { DEV_HOST } from "./dev-ports";
+import { DEV_HOST, isolatedWorkerRegistry } from "./dev-ports";
 
 const rootDir = fileURLToPath(new URL("..", import.meta.url));
 const lane = process.env.KEEL_BROWSER_LANE as BrowserTestLane | undefined;
@@ -68,7 +68,7 @@ const environment = {
   ...(execution.server === "stateful"
     ? {
         KEEL_BROWSER_API_READINESS_PATH: "/api/holdings-page",
-        WRANGLER_REGISTRY_PATH: path.join(expectedPersistRoot, "registry"),
+        ...isolatedWorkerRegistry(expectedPersistRoot),
         WRANGLER_LOG_PATH: path.join(
           expectedPersistRoot,
           "logs",

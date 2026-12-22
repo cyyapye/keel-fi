@@ -1,8 +1,13 @@
 import { resolve } from "node:path";
 import { test as base } from "@playwright/test";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import {
+  Miniflare,
+  convertV4MiniflareOptions,
+  resolveDevRegistryPath,
+} from "miniflare";
 import { unstable_readConfig } from "wrangler";
 import { z } from "zod";
+import { isolatedClientRegistry } from "../scripts/dev-ports";
 import type { createPublicSourceFixture } from "./public-source-fixture-worker";
 
 const localConfig = z.object({
@@ -72,6 +77,7 @@ export const test = base.extend<
       );
       // This client can only call the lane's private service. Never open the
       // server's SQLite files in a competing fixture runtime.
+      const registry = isolatedClientRegistry(persist, resolveDevRegistryPath);
       const runtime = new Miniflare(
         convertV4MiniflareOptions({
           name: "keel-source-client",
@@ -79,7 +85,7 @@ export const test = base.extend<
           modules: true,
           compatibilityDate: config.compatibility_date,
           compatibilityFlags: config.compatibility_flags,
-          unsafeDevRegistryPath: resolve(persist, "registry"),
+          unsafeDevRegistryPath: registry,
           serviceBindings: {
             FIXTURE: { name: config.name, entrypoint: "PublicSourceFixture" },
           },
