@@ -2926,13 +2926,18 @@ test("reconciles fund attribution and a missing position value independently", a
     "NVDA",
   );
   await summary("NVDA").click();
+  // The position list stays mounted while its height animates. Clicking the
+  // next row during collapse can hit a different target on a narrow screen.
+  await expect(accounts).toHaveCount(0);
   await summary("Beacon Robotics").click();
-  await expect(
-    journey.getByRole("list", { name: "Beacon Robotics positions" }),
-  ).toContainText("Portfolio Watch estimate");
+  const beaconPositions = journey.getByRole("list", {
+    name: "Beacon Robotics positions",
+  });
+  await expect(beaconPositions).toContainText("Portfolio Watch estimate");
   await expect(summary("Beacon Robotics")).toContainText("$120K");
   await capture("single-company");
   await summary("Beacon Robotics").click();
+  await expect(beaconPositions).toHaveCount(0);
   await statement("40% Cloud disclosed");
   await expect(summary("Cloud Basket")).toContainText("$36K");
   await expect(summary("SYNF")).toContainText("$54K");
