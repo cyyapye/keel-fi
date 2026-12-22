@@ -540,6 +540,12 @@ daemons together, each with private state, a separate data root and an owned
 socket. If either fails, neither proof can start. Missing prerequisites fail the
 job. The helper never changes a developer or provider runtime registry.
 
+On runners with
+[GitHub's Azure-first Ubuntu mirror list](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh),
+the signed package service prefers Ubuntu's HTTPS archive. Azure and the
+security mirror remain available as fallbacks. A read-only mount limits the
+change to that service. All other mirror lists keep their original order.
+
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
 fresh image builds and real kernel isolation probes. The deployment job does not

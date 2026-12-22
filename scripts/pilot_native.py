@@ -1527,17 +1527,35 @@ def run_local_verification():
             raise subprocess.CalledProcessError(status, process.args)
         active.remove(process)
 
+    preparing = False
+
+    def run_seed_stage(command):
+        nonlocal preparing
+        # prepare_browser_seed already validated and created our private
+        # directory. Wrangler may have replaced it before being interrupted.
+        preparing = True
+        join(start(command))
+
+    def stop_children():
+        cleanup_browser_processes(active)
+        if preparing:
+            scratch = ROOT / ".keel-local" / "e2e"
+            validate_owned_browser_path(scratch, "incomplete browser seed", recursive=True, allow_missing=True)
+            if scratch.exists():
+                shutil.rmtree(scratch)
+
     with ExitStack() as cleanup:
         for name in (signal.SIGINT, signal.SIGTERM):
             previous = signal.signal(name, interrupt)
             cleanup.callback(signal.signal, name, previous)
         cleanup.callback(remove_browser_seed)
-        cleanup.callback(cleanup_browser_processes, active)
+        cleanup.callback(stop_children)
         try:
             # Join the private Wrangler fixture and all build and test targets
             # before starting any browser on their outputs.
             checks = start(["make", "-j3", "local-source", "local-pdf", "local-vitest", "local-guards"])
-            prepare_browser_seed(local_run=lambda command: join(start(command)))
+            prepare_browser_seed(local_run=run_seed_stage)
+            preparing = False
             join(checks)
             run_suite("playwright-prepared")
         finally:

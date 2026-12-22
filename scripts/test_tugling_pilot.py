@@ -1603,6 +1603,7 @@ runner["compare_cases"]("python", combined, inventory)
                         run.assert_called_once_with("playwright-prepared")
                     self.assertFalse(prepared.exists())
                     self.assertFalse(seal.exists())
+                    self.assertFalse((root / ".keel-local/e2e").exists())
 
     def test_local_cancellation_stops_owned_groups_before_discarding_the_seed(self):
         # Use real process groups, a temporary makefile and a real sealed
@@ -1650,6 +1651,7 @@ with native.native_lease('playwright'):
                                 os.kill(worker, 0)
                         self.assertFalse(seed.exists())
                         self.assertFalse(seal.exists())
+                        self.assertFalse((root / ".keel-local/e2e").exists())
                     finally:
                         if process.poll() is None:
                             process.kill()

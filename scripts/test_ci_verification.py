@@ -810,7 +810,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
         # Installation must neither consume them nor start a second refresh.
         with (patch.object(setup, "run") as install,
               patch.object(setup.subprocess, "run", side_effect=subprocess.TimeoutExpired("journalctl", 5))):
-            def reject_index(*args):
+            def reject_index(*args, **kwargs):
                 if args[:2] == ("sudo", "systemd-run") and "--wait" in args:
                     raise subprocess.CalledProcessError(1, args)
             install.side_effect = reject_index
@@ -851,6 +851,34 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                          run_vitest=lambda *args, **kw: None, run_python=lambda *args: self.fail("ran Python"))):
             with self.assertRaisesRegex(ValueError, "unsafe service"):
                 suite("preflight", shard="units")
+
+        # Prefer the official archive on the exact Azure image only. Keep
+        # the runner's file unchanged and the oneshot bound to its own plan.
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(setup, "run") as install,
+              patch.object(setup, "APT_MIRRORS", Path(tmp) / "mirrors")):
+            original = ("http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n"
+                        "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+                        "https://security.ubuntu.com/ubuntu/\tpriority:3\n")
+            setup.APT_MIRRORS.write_text(original)
+            setup.start_package_index()
+            written, service = install.call_args_list
+            self.assertEqual(written.args, ("sudo", "tee", setup.ARCHIVE_FIRST))
+            self.assertEqual(written.kwargs["contents"],
+                             "https://archive.ubuntu.com/ubuntu/\tpriority:1\n"
+                             "http://azure.archive.ubuntu.com/ubuntu/\tpriority:2\n"
+                             "https://security.ubuntu.com/ubuntu/\tpriority:3\n")
+            self.assertIn(f"--property=BindReadOnlyPaths={setup.ARCHIVE_FIRST}:{setup.APT_MIRRORS}", service.args)
+            self.assertEqual(setup.APT_MIRRORS.read_text(), original)
+            for changed in (None, original + "https://other.invalid/\n", original.replace("azure", "alternate")):
+                setup.APT_MIRRORS.unlink(missing_ok=True)
+                if changed is not None:
+                    setup.APT_MIRRORS.write_text(changed)
+                install.reset_mock()
+                setup.start_package_index()
+                install.assert_called_once()
+                self.assertNotIn("BindReadOnlyPaths", " ".join(install.call_args.args))
+                self.assertNotEqual(next(arg for arg in install.call_args.args if arg.startswith("--unit=")),
+                                    next(arg for arg in service.args if arg.startswith("--unit=")))
 
         # Execute the actual chained command against an unprivileged stand-in.
         # A stale index must never lead to install, and install errors must
