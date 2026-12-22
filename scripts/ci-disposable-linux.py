@@ -625,30 +625,38 @@ def prepare_capture_runtime(user, uid):
         return engine
 
 
-def browser_build(group, *, shell_only):
-    # The frozen workspace is installed before the native group starts. This
-    # flow blocks browser execution until the web build, download and signed
-    # package service have all succeeded. Keep one writer per build directory.
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        packages = pool.submit(install_system_packages, rootless=False, browser=True, early_index=True)
-        browser = pool.submit(prepare_browser, packages, os.environ.copy(), shell_only)
-        key = os.environ.get("KEEL_WEB_BUILD_KEY")
-        if key:
-            if group == "mocked":
-                raise ValueError("Clean build owner must not restore assets")
-            web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
-            base = web["prefix"](web["CACHE"]["today"]())
-            if web["match"](key, base):
-                web["restore"](web["ARCHIVE"], web["DIST"], key, base)
-                run("node", "scripts/check-web-entry-budget.mjs")
-                print("Verified cached production assets and entry budget", flush=True)
-            else:
-                key = None  # The UTC day may change while the job is starting.
-        if not key:
-            run("pnpm", "--filter", "@keel/web", "build")
-        browser.result()
+def browser_build(group):
+    # One writer per build directory. The locked workspace and pinned
+    # Chromium download are already complete. Leave the signed service
+    # running while Playwright warms the isolated application servers.
+    key = os.environ.get("KEEL_WEB_BUILD_KEY")
+    if key:
+        if group == "mocked":
+            raise ValueError("Clean build owner must not restore assets")
+        web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+        base = web["prefix"](web["CACHE"]["today"]())
+        if web["match"](key, base):
+            web["restore"](web["ARCHIVE"], web["DIST"], key, base)
+            run("node", "scripts/check-web-entry-budget.mjs")
+            print("Verified cached production assets and entry budget", flush=True)
+        else:
+            key = None  # The UTC day may change while the job is starting.
+    if not key:
+        run("pnpm", "--filter", "@keel/web", "build")
     assert_rootful_docker_disabled()
     return bool(key)
+
+
+def require_host_browser(group):
+    hosts = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
+    if group not in hosts or group != os.environ.get("GROUP"):
+        raise ValueError("Unexpected browser verification host")
+    require_hosted_vm(os.environ, platform.system(), platform.machine(),
+                      platform.freedesktop_os_release(), os.getuid())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        packages = pool.submit(install_system_packages, rootless=False, browser=True, early_index=True)
+        prepare_browser(packages, os.environ.copy(), browser_shell_only(group, hosts))
+    assert_rootful_docker_disabled()
 
 
 SCOPED_BROWSERS = ("web", "catalogue", "browser-tests", "feature")
@@ -684,7 +692,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
         if (build_browser not in groups or build_browser != os.environ.get("GROUP")
                 or tests_only or start_index or parallel):
             raise ValueError("Unexpected browser build host")
-        restored = browser_build(build_browser, shell_only=browser_shell_only(build_browser, groups))
+        restored = browser_build(build_browser)
         web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
         with Path(".tugling/local/web-build.json").open("x") as output:
             json.dump(dict(web=web["fingerprint"](web["DIST"]), restored=restored), output)

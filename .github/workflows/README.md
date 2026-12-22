@@ -217,9 +217,9 @@ The complete required browser flow has a 300-second elapsed budget. Its launcher
 times out and cleans up an overrun; receipt publication and validation also
 reject a late success. Quality, D1, browser checks and preview cannot pass with
 an over-budget browser receipt. The clock covers the browser command's profile
-copies, server/browser startup, tests, reporting and teardown. The optional
-isolated browser timing step has the same five-minute cap and rejects a late
-successful completion.
+copies, server/browser startup, the distributed dependency check, tests,
+reporting and teardown. The optional isolated browser timing step has the same
+five-minute cap and rejects a late successful completion.
 
 The pinned Node and pnpm checks and optional build lookup overlap the store
 restore. Once the tools pass, the Playwright download and pnpm's lockfile policy
@@ -546,20 +546,27 @@ alongside frozen workspace installation. Its tarball must match the reviewed
 SHA-512 in the lockfile before extraction. The workspace CLI rechecks the
 browser installation and system dependencies. A failed download, package
 service, dependency check, Docker isolation check or build blocks browser
-startup. The integrity host requires a frozen workspace and Docker isolation
-without a package index refresh or Chromium installation. Both PDF hosts verify
-the engine and extras versions after installation. Playwright checks the
-resulting system dependencies with `install-deps chromium --dry-run`. A missing
-package fails verification. Only PDF hosts provision rootless Docker with a user
-systemd session and delegated cgroup-v2 controllers. On the dedicated capture
-VM, Docker startup requires the frozen workspace and verified system packages.
-It can overlap the headless Chromium download and dependency check. Both
-branches must succeed before the job exposes the socket to verification. The
-parallel jobs start transient user services with a 30-second startup limit and
-wait for daemon readiness. The deadline host starts its two daemons together,
-each with private state, a separate data root and an owned socket. If either
-fails, neither proof can start. Missing prerequisites fail the job. The helper
-never changes a developer or provider runtime registry.
+startup. On the seven distributed hosts, the isolated servers can start once
+their build, applicable seed and initial Docker isolation checks succeed.
+Playwright's global setup waits on an inherited read-only pipe before starting
+test workers. The parent grants one byte per launcher only after the signed
+service, workspace browser check, dependency dry run and final Docker isolation
+check succeed. A failed check closes the pipe without a grant. The live Python
+probe waits on the same checks before launching its own browser. The integrity
+host requires a frozen workspace and Docker isolation without a package index
+refresh or Chromium installation. Both PDF hosts verify the engine and extras
+versions after installation. Playwright checks the resulting system dependencies
+with `install-deps chromium --dry-run`. A missing package fails verification.
+Only PDF hosts provision rootless Docker with a user systemd session and
+delegated cgroup-v2 controllers. On the dedicated capture VM, Docker startup
+requires the frozen workspace and verified system packages. It can overlap the
+headless Chromium download and dependency check. Both branches must succeed
+before the job exposes the socket to verification. The parallel jobs start
+transient user services with a 30-second startup limit and wait for daemon
+readiness. The deadline host starts its two daemons together, each with private
+state, a separate data root and an owned socket. If either fails, neither proof
+can start. Missing prerequisites fail the job. The helper never changes a
+developer or provider runtime registry.
 
 On runners with
 [GitHub's Azure-first Ubuntu mirror list](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh),
@@ -587,7 +594,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v43` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v44` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

@@ -1656,6 +1656,32 @@ with native.native_lease('playwright'):
                         if process.poll() is None:
                             process.kill()
 
+    def test_browser_provisioning_releases_only_the_verified_wave(self):
+        for failure in ("partial", "provision", None):
+            with self.subTest(failure=failure), ExitStack() as cleanup:
+                readers = {}
+                def launch(fds):
+                    descriptor, = fds
+                    for lane in ("a", "b"):
+                        readers[lane] = os.dup(descriptor)
+                        cleanup.callback(os.close, readers[lane])
+                        if failure == "partial":
+                            return
+
+                def verify():
+                    self.assertEqual(set(readers), {"a", "b"})
+                    self.assertFalse(select.select(list(readers.values()), [], [], 0)[0])
+                    if failure:
+                        raise ValueError("failed provision")
+
+                provision = SimpleNamespace(result=verify)
+                with self.assertRaisesRegex(ValueError, "incomplete|failed provision") if failure else ExitStack():
+                    native.launch_browser_hosts(launch, provision, ("a", "b"), readers)
+                for descriptor in readers.values():
+                    os.set_blocking(descriptor, False)
+                    self.assertEqual(os.read(descriptor, 1), b"" if failure else b"1")
+                self.assertEqual(os.read(readers["a"], 1), b"")
+
     def test_live_guard_failure_blocks_browser_receipt(self):
         plan = native.load_module("ci-shards")
         inventory = json.loads(native.INVENTORY.read_text())
@@ -1679,7 +1705,9 @@ with native.native_lease('playwright'):
         manifest = {"execution": {lane: {"workers": 1} for lane in plan.BROWSER_GROUPS[owner]}, "lanes": {}}
         with (tempfile.TemporaryDirectory() as temp,
               patch.object(native, "ARTIFACTS", Path(temp)),
-              patch.object(native, "load_module", return_value=plan),
+              patch.object(native, "load_module", side_effect={
+                  "ci-shards": plan, "ci-disposable-linux": SimpleNamespace(require_host_browser=Mock()),
+              }.__getitem__),
               patch.object(native, "browser_manifest", return_value=manifest),
               patch.object(plan, "browser_shards", return_value={owner: {}}),
               patch.object(native, "collect_python_observations", side_effect=failed_probe),
@@ -1768,8 +1796,8 @@ with native.native_lease('playwright'):
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v43", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v43", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v44", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v44", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

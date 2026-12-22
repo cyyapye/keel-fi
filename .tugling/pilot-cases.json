@@ -2222,6 +2222,7 @@
     "test_tugling_pilot.NativeAccountingTests.test_browser_lane_accounting_rejects_swapped_files_and_worker_counts",
     "test_tugling_pilot.NativeAccountingTests.test_browser_lane_reports_preserve_errors_and_require_complete_union",
     "test_tugling_pilot.NativeAccountingTests.test_browser_profiles_reject_symlinked_parent_and_unowned_entries",
+    "test_tugling_pilot.NativeAccountingTests.test_browser_provisioning_releases_only_the_verified_wave",
     "test_tugling_pilot.NativeAccountingTests.test_ci_selects_pr_head_and_keeps_privileged_actions_out",
     "test_tugling_pilot.NativeAccountingTests.test_cost_seed_cleanup_on_success_failure_and_cancellation",
     "test_tugling_pilot.NativeAccountingTests.test_hosted_cache_preserves_late_writes_after_failure_or_cancellation",
