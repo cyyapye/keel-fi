@@ -87,6 +87,8 @@ type Phase =
   | "policy-lifecycle"
   | "policy-lock"
   | "inventory"
+  | "storage-capacity"
+  | "payload-limit"
   | "parent-token"
   | "temporary-credentials"
   | "object-put"
@@ -268,7 +270,8 @@ export async function admitPreviewStorage(
   request: typeof fetch = fetch,
 ) {
   const config = configuration(raw);
-  z.number().int().positive().max(BACKUP_LIMIT).parse(proposedBytes);
+  z.number().int().positive().parse(proposedBytes);
+  if (proposedBytes > BACKUP_LIMIT) throw new StorageFailure("payload-limit");
   const resultSchema = <T extends z.ZodType>(schema: T) =>
     z.object({ success: z.literal(true), result: schema });
   const [, , lifecycle, locks] = await Promise.all([
@@ -330,11 +333,9 @@ export async function admitPreviewStorage(
         throw new Error("Duplicate private backup inventory item");
       seenKeys.add(object.key);
       bytes += object.size;
-      if (
-        !Number.isSafeInteger(bytes) ||
-        bytes + proposedBytes > PREVIEW_STORAGE_LIMIT
-      )
-        throw new Error("Private backup storage budget exceeded");
+      if (!Number.isSafeInteger(bytes)) throw new StorageFailure("inventory");
+      if (bytes + proposedBytes > PREVIEW_STORAGE_LIMIT)
+        throw new StorageFailure("storage-capacity");
     }
     if (
       data.result_info?.is_truncated === false ||
@@ -510,7 +511,8 @@ export async function preflightPreviewStorage(
 
 async function fileBytes(path: string, maximum: number) {
   const file = await lstat(path);
-  if (!file.isFile() || file.size <= 0 || file.size > maximum)
+  if (file.size > maximum) throw new StorageFailure("payload-limit");
+  if (!file.isFile() || file.size <= 0)
     throw new Error("Private backup file exceeds its envelope");
   const bytes = await readFile(path);
   if (bytes.length !== file.size)

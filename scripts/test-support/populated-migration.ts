@@ -1,7 +1,6 @@
 import { investmentMigrationHistory } from "./investment-migration-history";
 import { publicMigrationHistory } from "./public-migration-history";
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
 import {
   lstatSync,
   mkdtempSync,
@@ -12,7 +11,6 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { Miniflare, Log, LogLevel, convertV4MiniflareOptions } from "miniflare";
@@ -29,7 +27,7 @@ import {
   EncodedMigrationFixturesSchema,
   POPULATED_FIXTURE_BYTE_LIMIT,
   PopulatedFixtureFrontierSchema,
-  prepareExpectedFixtureStore,
+  fixtureOutput,
   readExpectedFixtureStore,
 } from "./populated-migration-fixture-store";
 
@@ -338,7 +336,10 @@ async function buildFixture(
   const db = new DatabaseSync(":memory:");
   // Re-read the SQLite oracle at every frontier. Only reuse the sort and
   // hash when the complete ordered cell and column bytes still match.
-  const previous = new Map<string, { encoded: string; sha256: string }>();
+  const previous = new Map<string, z.infer<typeof Table>>();
+  const sameCells = (row: unknown[], prior: unknown[]) =>
+    row.length === prior.length &&
+    row.every((value, index) => Object.is(value, prior[index]));
   // The pinned Node version returns keyed objects from StatementSync.all().
   // Collect the native SQL values in projection order without materializing
   // and copying a keyed object for each row. The oracle still visits every
@@ -719,13 +720,20 @@ async function buildFixture(
       } finally {
         collecting = undefined;
       }
-      const encoded = JSON.stringify([columns, rows]);
-      let digest = previous.get(name);
-      if (digest?.encoded !== encoded) {
-        digest = { encoded, sha256: migrationDigest(canonicalRows(rows)) };
-        previous.set(name, digest);
-      }
-      return { name, columns, rows, sha256: digest.sha256 };
+      const prior = previous.get(name);
+      if (
+        prior &&
+        sameCells(columns, prior.columns) &&
+        rows.length === prior.rows.length &&
+        rows.every((row, index) => sameCells(row, prior.rows[index]!))
+      )
+        return prior;
+      return {
+        name,
+        columns,
+        rows,
+        sha256: migrationDigest(canonicalRows(rows)),
+      };
     });
     const foreignKeys = names.flatMap((child) =>
       db
@@ -776,7 +784,7 @@ async function buildFixture(
         )
         .map((table) => [table.name, table.rows.length]),
     );
-    return FixtureSchema.parse({
+    const current = FixtureSchema.parse({
       frontier: boundary,
       history,
       mainPositions: 120,
@@ -789,6 +797,17 @@ async function buildFixture(
         JSON.stringify(tables.map(({ name, sha256 }) => ({ name, sha256 }))),
       ),
     });
+    // Keep the validated table identity if every ordered cell matched.
+    // Only the frozen 0092 basis can also reuse a packed digest.
+    for (const [index, table] of current.tables.entries()) {
+      const prior = previous.get(table.name);
+      if (prior && tables[index] === prior) current.tables[index] = prior;
+      else {
+        freezeTable(table);
+        previous.set(table.name, table);
+      }
+    }
+    return current;
   }
 }
 
@@ -800,22 +819,6 @@ export function migrationFiles(frontier: string): string[] {
 }
 
 const fixtureByteLimit = POPULATED_FIXTURE_BYTE_LIMIT;
-
-async function fixtureOutput(history: 12 | 24, frontier: Frontier | "both") {
-  const { stdout } = await promisify(execFile)(
-    process.execPath,
-    [
-      "--import",
-      "tsx",
-      fileURLToPath(import.meta.url),
-      "fixture",
-      String(history),
-      frontier,
-    ],
-    { maxBuffer: fixtureByteLimit, timeout: 90_000 },
-  );
-  return stdout;
-}
 
 // The public inventory frontier contains the large ledgers and evidence
 // used in subsequent cases. Share only byte-identical expected tables within
@@ -831,14 +834,18 @@ type Basis = Map<string, { table: z.infer<typeof Table>; bytes: number }>;
 
 const frozenDigests = new WeakMap<z.infer<typeof Table>, string>();
 
+function freezeTable(table: z.infer<typeof Table>) {
+  for (const row of table.rows) Object.freeze(row);
+  Object.freeze(table.rows);
+  Object.freeze(table.columns);
+  Object.freeze(table);
+}
+
 function indexTables(fixture: PopulatedMigrationFixture): Basis {
   return new Map(
     fixture.tables.map((table) => {
       const text = JSON.stringify(table);
-      for (const row of table.rows) Object.freeze(row);
-      Object.freeze(table.rows);
-      Object.freeze(table.columns);
-      Object.freeze(table);
+      freezeTable(table);
       const digest = migrationDigest(text);
       frozenDigests.set(table, digest);
       return [digest, { table, bytes: Buffer.byteLength(text) }];
@@ -850,7 +857,10 @@ function packFixture(fixture: PopulatedMigrationFixture, tables?: Basis) {
   let saved = 0;
   const encoded = fixture.tables.map((table) => {
     if (!tables || table.rows.length === 0) return table;
-    const ref = { from0092: migrationDigest(JSON.stringify(table)) };
+    const ref = {
+      from0092:
+        frozenDigests.get(table) ?? migrationDigest(JSON.stringify(table)),
+    };
     const same = tables.get(ref.from0092);
     if (!same) return table;
     saved += same.bytes - Buffer.byteLength(JSON.stringify(ref));
@@ -878,12 +888,6 @@ function unpack(
   if (fixture.history !== history || fixture.frontier !== frontier)
     throw new Error("Unexpected populated migration fixture boundary");
   return { fixture, bytes: data.length };
-}
-
-export async function preparePopulatedMigrationFixtureStore(root: string) {
-  await prepareExpectedFixtureStore(root, (history) =>
-    fixtureOutput(history, "both"),
-  );
 }
 
 export function populatedMigrationFixtures(selectedFrontier?: Frontier) {

@@ -1503,7 +1503,10 @@ for (const size of [1_000]) {
     await expectNoHorizontalOverflow(page);
     const moduleUrl = await routeCollectionSearchModule(page);
     const timings = await page.evaluate(
-      async ({ data, moduleUrl }) => {
+      async ({ projection, moduleUrl }) => {
+        // Match the projection's API wire format. Decode before the timer so
+        // Playwright need not serialize every field as a protocol object.
+        const data = JSON.parse(projection) as InvestmentHoldingsView;
         const { buildHoldingsSearchIndex, searchHoldings } = (await import(
           moduleUrl
         )) as typeof CollectionSearch;
@@ -1529,7 +1532,7 @@ for (const size of [1_000]) {
           resultLabels,
         };
       },
-      { data: scaleView, moduleUrl },
+      { projection: JSON.stringify(scaleView), moduleUrl },
     );
     await testInfo.attach(`holdings-search-${size}-timings.json`, {
       body: JSON.stringify(timings),

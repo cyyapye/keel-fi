@@ -31,7 +31,7 @@ const expected = args.length
   : syntheticAgreementPdf();
 const digest = createHash("sha256").update(expected).digest("hex");
 
-// Copy only an image, never any document or verdict. The proof daemon
+// Copy only images, never any document or verdict. The proof daemon
 // remains idle until the clean result has promoted this candidate.
 async function stageProofScanner() {
   const config = await loadSandboxConfig("scanner");

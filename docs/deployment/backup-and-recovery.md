@@ -103,6 +103,12 @@ never exports or changes D1, deploys Workers, reads the encryption passphrase,
 or uploads GitHub artifacts. A passing probe does not replace the release's full
 native gate, encrypted backup verification or protected smokes.
 
+A successful small probe does not guarantee room for the full encrypted backup.
+A `storage-capacity` failure means retained objects plus the proposed write
+exceed the destination budget. Wait for lifecycle expiry. A `payload-limit`
+failure means the proposed payload itself is too large. Keep both limits and all
+protected backups intact.
+
 Failures print only a fixed phase, HTTP status and numeric Cloudflare or
 allowlisted S3 error codes. Provider messages, bodies, object contents,
 credentials and exception stacks are omitted. Use the phase/code to distinguish

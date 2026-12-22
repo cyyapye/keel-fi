@@ -420,7 +420,7 @@ def start_pdf_engine(runtime, uid, *, secondary):
     # Use systemd's readiness notification instead of installing a persistent
     # user service and Docker CLI context on a disposable runner. The build
     # engine needs network access for the signed refresh. The second daemon
-    # only imports one local image by digest and never needs a bridge.
+    # imports only local images by digest and never needs a bridge.
     name = "keel-proof" if secondary else "keel-pdf"
     state = runtime / name
     data = Path.home() / ".local/share" / name

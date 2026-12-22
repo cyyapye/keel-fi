@@ -270,6 +270,106 @@ class DisposableSetupTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 images.digest(link)
 
+    def test_pdf_transport_joins_both_clients_and_rechecks_warm_bytes(self):
+        # Use real subprocess pipes, replacing only the isolated Docker endpoints.
+        popen = subprocess.Popen
+        image = "sha256:" + "1"*64
+        stream = b"synthetic"
+        broken = ""
+        calls = []
+
+        def engine(argv, **options):
+            self.assertEqual(set(options["env"]), {"PATH", "LANG"})
+            if "save" in argv:
+                self.assertEqual(argv[-1], image)
+                action = "save"
+                code = f"import sys; sys.stdout.buffer.write({stream!r})"
+            else:
+                self.assertIn("load", argv)
+                action = "load"
+                if "-i" in argv:
+                    self.assertEqual(argv[-1], str(images.ARCHIVE))
+                    code = "import sys"
+                else:
+                    code = f"import sys; assert sys.stdin.buffer.read() == {stream!r}"
+            calls.append(action)
+            return popen([sys.executable, "-I", "-c", code + f"; sys.exit({int(action == broken)})"], **options)
+
+        with (tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True),
+              patch.object(images, "ARCHIVE", Path(tmp).resolve() / "images"),
+              patch.object(images, "PENDING", Path(tmp).resolve() / "pending"),
+              patch.object(images.subprocess, "Popen", side_effect=engine)):
+            images.transfer(image, "pdf")
+            os.environ["KEEL_CI_PDF_EXPORT_DAY"] = images.today()
+            images.transfer(image, "deadlines")
+            self.assertFalse(images.ARCHIVE.exists())
+            for broken in ("save", "load"):
+                with self.assertRaisesRegex(ValueError, "transfer failed"):
+                    images.transfer(image, "deadlines")
+            broken = ""
+            images.ARCHIVE.write_bytes(stream)
+            os.environ["KEEL_CI_PDF_IMAGES"] = json.dumps(dict(
+                day=images.today(), scanner=image, checksum=images.digest(images.ARCHIVE)))
+            calls.clear()
+            images.transfer(image, "pdf")
+            self.assertEqual(calls, ["load"])
+            images.ARCHIVE.write_bytes(b"substitution")
+            with self.assertRaisesRegex(ValueError, "verified selection"):
+                images.transfer(image, "pdf")
+            self.assertEqual(calls, ["load"])
+
+    def test_pdf_transport_binds_staged_export_to_promoted_capture_and_storage(self):
+        import io
+        day = "2026-01-02"
+        with (tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, dict(
+                GITHUB_REF=images.MAIN, GITHUB_REPOSITORY=images.REPO, RUNNER_ENVIRONMENT="github-hosted",
+                ImageOS="ubuntu24", RUNNER_ARCH="X64", GROUP="pdf", GITHUB_EVENT_NAME="push", BUILD_DAY=day,
+                GITHUB_RUN_ID="41", GITHUB_RUN_ATTEMPT="1"), clear=True),
+              patch.object(images, "today", return_value=day), patch.object(images, "prefix", return_value="base-"),
+              patch.object(images, "PENDING", Path(tmp).resolve() / "pending"),
+              patch.object(images, "VERIFIED", Path(tmp).resolve() / "verified"),
+              patch.object(images, "ARCHIVE", Path(tmp).resolve() / "archive"),
+              patch.object(images, "inventory", return_value=[]) as listing,
+              patch.object(images, "output") as output, patch.object(images.subprocess, "Popen") as pipe):
+            images.main("select")
+            output.assert_any_call("pdf_export_day", day)
+            os.environ["KEEL_CI_PDF_EXPORT_DAY"] = day
+            ids = ["sha256:" + digit*64 for digit in "123"]
+            images.PENDING.mkdir()
+            for suffix, image in zip(("", ".probe", ".scanner"), ids):
+                (images.PENDING / ("pdf-sandbox.json" + suffix)).write_text(json.dumps(dict(
+                    socket=f"/run/user/{os.getuid()}/docker.sock", image=image, version=1)))
+            engine = pipe.return_value.__enter__.return_value
+            engine.wait.return_value = 0
+            stream = b"synthetic archive"
+            engine.stdout = io.BytesIO(stream)
+            with patch.object(images, "MAX_BYTES", len(stream)-1):
+                images.transfer(ids[-1], "pdf")
+            engine.stdin.write.assert_called_with(stream)
+            self.assertFalse((images.PENDING / "images.binding").exists())
+            (images.PENDING / "images.tar").unlink()
+            engine.stdout = io.BytesIO(stream)
+            images.transfer(ids[-1], "pdf")
+            self.assertEqual(pipe.call_args_list[-2].args[0][-3:], ids)
+            images.main("save")
+            self.assertFalse(images.ARCHIVE.exists(), "unpromoted capture")
+            images.PENDING.rename(images.VERIFIED)
+            listing.return_value = [dict(key="other", size_in_bytes=7*1024*images.MIB)]
+            images.main("save")
+            self.assertFalse(images.ARCHIVE.exists(), "storage no longer available")
+            listing.return_value = []
+            for file in ("images.tar", "pdf-sandbox.json.probe"):
+                candidate = images.VERIFIED / file
+                original = candidate.read_bytes()
+                candidate.write_bytes(b"changed" if file == "images.tar" else original.replace(b"2"*64, b"4"*64))
+                with self.assertRaisesRegex(ValueError, "promoted candidate"):
+                    images.main("save")
+                candidate.write_bytes(original)
+            images.main("save")
+            self.assertEqual(images.ARCHIVE.read_bytes(), stream)
+            key = output.call_args.args[1]
+            self.assertEqual(images.verify(images.ARCHIVE, key, "base-", day)["scanner"], ids[-1])
+
     def test_pdf_cache_reserves_aggregate_headroom_and_refuses_incomplete_accounting(self):
         day = "2026-01-10"
         ref = "refs/pull/5/merge"

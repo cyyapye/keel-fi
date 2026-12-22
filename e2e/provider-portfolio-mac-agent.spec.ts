@@ -120,23 +120,27 @@ for (const [provider, origin, control] of [
           false,
         );
         for (const optional of nonblockingMfaMarkup) {
-          html = `${responsive}${control}<div class="narrow-only">${optional}</div>`;
-          await page.reload();
+          await page.setContent(
+            `${responsive}${control}<div class="narrow-only">${optional}</div>`,
+          );
           await expect(providerPageReady(page, provider)).resolves.toBe(true);
         }
-        html = `${responsive}${control}<form class="narrow-only"><h1>Set up two-factor authentication</h1><button>Continue</button></form>`;
-        await page.reload();
+        await page.setContent(
+          `${responsive}${control}<form class="narrow-only"><h1>Set up two-factor authentication</h1><button>Continue</button></form>`,
+        );
         await expect(providerPageReady(page, provider)).resolves.toBe(true);
         for (const challenge of [
           "<button>Sign in with a passkey</button>",
           "<button>Log in with your passkey</button>",
           '<div role="dialog"><h2>Set up your passkey</h2><button>Continue</button></div>',
         ]) {
-          html = `${responsive}${control}<div class="narrow-only">${challenge}</div>`;
-          await page.reload();
+          await page.setContent(
+            `${responsive}${control}<div class="narrow-only">${challenge}</div>`,
+          );
           await expect(providerPageReady(page, provider)).resolves.toBe(false);
-          html = `${responsive}${control}<div class="wide-only">${challenge}</div>`;
-          await page.reload();
+          await page.setContent(
+            `${responsive}${control}<div class="wide-only">${challenge}</div>`,
+          );
           await expect(
             requireProviderPageReady(page, provider),
           ).resolves.toBeUndefined();
@@ -178,10 +182,12 @@ test(
     const origin = "https://app.tokenfolio.co";
     const control =
       '<button id="portfolio-tab-active" role="tab">Active Holdings0</button>';
-    let html = "";
+    // Establish the real portfolio URL through the route. Only static
+    // challenge markup varies here, so replace the document at that URL.
     await page.route(`${origin}/**`, (route) =>
-      route.fulfill({ body: html, contentType: "text/html" }),
+      route.fulfill({ body: "<!doctype html>", contentType: "text/html" }),
     );
+    await page.goto(`${origin}/portfolio`);
 
     for (const content of [
       "<button>Sign in with a passkey</button>",
@@ -191,27 +197,25 @@ test(
       "<form><h1>Set up two-factor authentication</h1><button>Continue</button></form>",
       `${control}<div role="dialog"><h2>Set up your passkey</h2><button>Continue</button></div>`,
     ]) {
-      html = content;
-      await page.goto(`${origin}/portfolio`);
+      await page.setContent(content);
       await expect(
         requireProviderPageReady(page, "tokenfolio", 100),
       ).rejects.toThrow("provider_sign_in_required");
     }
 
     for (const content of nonblockingMfaMarkup) {
-      html = content;
-      await page.goto(`${origin}/portfolio`);
+      await page.setContent(content);
       await expect(
         requireProviderPageReady(page, "tokenfolio", 100),
       ).rejects.toThrow("page_not_supported");
-      html = `${control}${content}`;
-      await page.reload();
+      await page.setContent(`${control}${content}`);
       await expect(providerPageReady(page, "tokenfolio")).resolves.toBe(true);
     }
 
     // Optional enrollment within the portfolio's settings is not a sign-in gate.
-    html = `${control}<form><h1>Set up two-factor authentication</h1><button>Continue</button></form>`;
-    await page.goto(`${origin}/portfolio`);
+    await page.setContent(
+      `${control}<form><h1>Set up two-factor authentication</h1><button>Continue</button></form>`,
+    );
     await expect(providerPageReady(page, "tokenfolio")).resolves.toBe(true);
 
     await page.route("https://unrelated.example/**", (route) =>

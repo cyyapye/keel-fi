@@ -11,6 +11,6 @@ if (!upgrades) {
 }
 if (fixtures !== undefined) {
   const { preparePopulatedMigrationFixtureStore } =
-    await import("./test-support/populated-migration");
+    await import("./test-support/populated-migration-fixture-store");
   await preparePopulatedMigrationFixtureStore(fixtures);
 }

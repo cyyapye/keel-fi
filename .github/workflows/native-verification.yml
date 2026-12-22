@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v37
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v38
 
 defaults:
   run:
@@ -324,6 +324,7 @@ jobs:
       - name: Execute the pinned native group
         id: proof
         env:
+          KEEL_CI_PDF_EXPORT_DAY: ${{ steps.images.outputs.pdf_export_day }}
           KEEL_WEB_BUILD_KEY:
             ${{ steps.web.outputs.cache-hit == 'true' &&
             steps.images.outputs.key || '' }}
