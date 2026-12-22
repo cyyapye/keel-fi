@@ -97,6 +97,11 @@ test("keeps safe updates automatic and records each selected identity correction
   page,
   publicSourceFixture,
 }) => {
+  // Mobile exercises a decision on a later brokerage, including its divider.
+  // Supply that context even when this project runs without the desktop tests.
+  const prior = "Synthetic prior brokerage";
+  const mobile = test.info().project.name === "mobile-chromium";
+  if (mobile) await publicSourceFixture(prior, true);
   const label = `Synthetic review ${test.info().project.name}`;
   const fixture = await publicSourceFixture(label);
   await page.goto("/holdings/sources");
@@ -303,6 +308,19 @@ test("keeps safe updates automatic and records each selected identity correction
   await page.reload();
   await waitForView(page, ".investment-institution");
   await expect(source.getByRole("button", { name: /Resolve/ })).toHaveCount(0);
+  if (mobile) {
+    const other = page.locator(".investment-institution").filter({
+      has: page.getByRole("heading", { name: prior, exact: true }),
+    });
+    await expect(
+      other.getByText(
+        "13 positions updated automatically. No decisions needed.",
+        {
+          exact: true,
+        },
+      ),
+    ).toBeVisible();
+  }
   expect(
     await page.evaluate(
       () =>

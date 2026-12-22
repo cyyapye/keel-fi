@@ -15,8 +15,6 @@ import {
 import { D1ExposureRepository } from "../packages/database/src/exposures";
 import { D1HoldingImportRepository } from "../packages/database/src/holding-imports";
 
-import { publicInventoryCostInput } from "./test-support/public-inventory-cost-worker";
-
 const costWorker = (entry: string) =>
   build({
     entryPoints: [entry],
@@ -37,7 +35,7 @@ const inventoryWorker = costWorker(
 const captureWorker = costWorker(
   "scripts/test-support/public-source-capture-cost-worker.ts",
 );
-const count = z.number().int().nonnegative();
+const count = z.number().int().safe().nonnegative();
 const captureResult = z
   .object({
     importId: z.string().min(1).max(256),
@@ -390,32 +388,33 @@ for (const history of [12, 24] as const) {
     try {
       const measured = measureD1(runtime.database);
       const imports = new D1HoldingImportRepository(measured.database);
-      const capture = async (round: number, empty: boolean) => {
-        const report = await imports.stagePlaidInvestmentsHoldingImport(
-          "synthetic-access-subject",
-          publicInventoryCostInput(round, empty),
+      // Run the production producer and meter inside workerd. Each measured
+      // capture has a fresh meter. Read back its effects independently here.
+      const replay = async (kind: "replay" | "latest" | "partial") => {
+        const response = await runtime.dispatchFetch(
+          "https://synthetic-public-inventory.invalid/replay",
+          { method: "POST", body: JSON.stringify({ history, kind }) },
         );
-        await imports.autoAdjudicatePlaidInvestmentsHoldingImport(
-          "synthetic-access-subject",
-          report.preview.id,
-        );
-        return report.preview.id;
+        if (!response.ok) throw new Error("Synthetic inventory capture failed");
+        return response.json();
       };
-      // Replay the same production producer inside workerd. Per-statement
-      // host-proxy handles are test transport, not part of this history holdout.
-      const prepared = await runtime.dispatchFetch(
-        "https://synthetic-public-inventory.invalid/replay",
-        { method: "POST", body: JSON.stringify({ history }) },
-      );
-      if (!prepared.ok) throw new Error(await prepared.text());
       const preparedHistory = z
-        .object({ ids: z.array(z.string().min(1)).length(history) })
+        .object({ ids: z.array(z.string().min(1).max(256)).length(history) })
         .strict()
-        .parse(await prepared.json());
+        .parse(await replay("replay"));
       expect(new Set(preparedHistory.ids).size).toBe(history);
-      measured.reset();
-      const latest = await capture(history, false);
-      const captureCost = { ...measured.cost };
+      const result = z
+        .object({
+          id: z.string().min(1).max(256),
+          autoAppliedCount: count,
+          cost: captureResult.shape.cost,
+        })
+        .strict();
+      const { id: latest, cost: captureCost } = result.parse(
+        await replay("latest"),
+      );
+      expect(preparedHistory.ids).not.toContain(latest);
+      expect(captureCost.rowsWritten).toBeGreaterThan(0);
       expect(captureCost.roundTrips).toBeLessThanOrEqual(40);
       expect(captureCost.rowsRead).toBeLessThanOrEqual(60000);
       expect(captureCost.rowsWritten).toBeLessThanOrEqual(8000);
@@ -449,29 +448,11 @@ for (const history of [12, 24] as const) {
         latest,
       );
       expect(measured.cost.rowsWritten).toBe(0);
-      const withoutCash = publicInventoryCostInput(history + 1, false);
-      withoutCash.rows = withoutCash.rows
-        .filter((row) => row.securityType !== "cash")
-        .map((row) => ({
-          ...row,
-          quantityMicros: 2_000_000,
-          marketValueMinor: 24000,
-        }));
-      withoutCash.canonicalScope.rows = withoutCash.canonicalScope.rows.slice(
-        0,
-        -1,
-      );
-      measured.reset();
-      const partial = await imports.stagePlaidInvestmentsHoldingImport(
-        "synthetic-access-subject",
-        withoutCash,
-      );
-      const partialResult =
-        await imports.autoAdjudicatePlaidInvestmentsHoldingImport(
-          "synthetic-access-subject",
-          partial.preview.id,
-        );
-      const partialCost = { ...measured.cost };
+      const partialResult = result.parse(await replay("partial"));
+      expect(preparedHistory.ids).not.toContain(partialResult.id);
+      expect(partialResult.id).not.toBe(latest);
+      const partialCost = partialResult.cost;
+      expect(partialCost.rowsWritten).toBeGreaterThan(0);
       expect(partialResult.autoAppliedCount).toBe(119);
       expect(partialCost.roundTrips).toBeLessThanOrEqual(40);
       expect(partialCost.rowsRead).toBeLessThanOrEqual(60000);

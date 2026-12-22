@@ -288,16 +288,18 @@ the TypeScript source graph. The tooling host and per-host receipts check exact
 case ownership.
 
 The [browser assignments](../../scripts/ci-shards.py) preserve one writer per
-database. Sources retain desktop and mobile on the same profile to preserve
-synthetic account history. Each distribution test imports a unique position.
-Desktop runs on the sources host and mobile runs on the recovery host. Each
-platform reserves a second production server with a separate copy of the same
-sealed seed. Each worker uses its own origin for browser and API writes. The
-desktop host runs two app workers and two independent Chrome restart workers.
-Each restart chain keeps its own temporary Chrome profile and remains serial.
-The recovery host includes the live Python guard in its four-worker limit. Every
-production browser host checks the entry budget. The isolated mock host builds
-the production web workspace from source. Up to six peers can reuse a
+database. Sources run in order within each project. Mobile runs beside the other
+three mobile writers and seeds its own earlier brokerage. This keeps the later
+brokerage and its divider in view even when desktop runs on another host. Each
+distribution test imports a unique position. Desktop runs on the sources host
+and mobile runs on the recovery host. Each platform reserves a second production
+server with a separate copy of the same sealed seed. Each worker uses its own
+origin for browser and API writes. The desktop host runs two app workers and two
+independent Chrome restart workers. Each restart chain keeps its own temporary
+Chrome profile and remains serial. The recovery host includes the live Python
+guard in its four-worker limit. Every production browser host checks the entry
+budget. The isolated mock host builds the production web workspace from source.
+Up to six peers can reuse a
 [verified static build](../../docs/engineering/github-storage-budget.md#static-web-builds)
 with matching inputs. Each host hashes all files before and after its tests. All
 digests must equal the current clean build. When a verified backend scope omits
@@ -557,14 +559,16 @@ of complete projects. Root and data share one VM. Web and contracts share
 another. Both derive the entire project list, validate the requested host and
 reject missing, foreign or repeated results. Every project and file keeps a
 single owner. Each hosted worker keeps the parser warm only during its own
-invocation. Local and single-host verification process the same projects
-serially. Stateful browser hosts copy the verified seed only for assigned lanes.
+invocation. Local and single-host verification normally process the same
+projects serially. A selection containing only API-blocked browsers can pair the
+compiler checks on a host with at least four available cores and 12 GiB of
+memory. Stateful browser hosts copy the verified seed only for assigned lanes.
 The catalogue uses Playwright's clock for synthetic delays after exercising
 pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v39` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v40` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

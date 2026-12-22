@@ -415,10 +415,7 @@ describe("populated OLD-schema D1 migration safety", () => {
         let originalReads: number;
         try {
           await preserveMigrationFixture(original.database, fixture, true);
-          const plans = await migrationForeignKeyPlans(
-            original.database,
-            fixture,
-          );
+          const plans = await migrationForeignKeyPlans(original, fixture);
           expect(
             plans
               .filter((plan) => !plan.indexed)
@@ -458,10 +455,7 @@ describe("populated OLD-schema D1 migration safety", () => {
           );
           expect(preparation.statements).toBe(14);
           expect(preparation.rowsWritten).toBeGreaterThan(0);
-          const plans = await migrationForeignKeyPlans(
-            corrected.database,
-            fixture,
-          );
+          const plans = await migrationForeignKeyPlans(corrected, fixture);
           expect(
             plans.every((plan) =>
               plan.details.every(
@@ -488,9 +482,8 @@ describe("populated OLD-schema D1 migration safety", () => {
           ).toBe(3);
           await preserveMigrationFixture(corrected.database, fixture);
           expect(
-            (await migrationForeignKeyPlans(corrected.database, fixture)).every(
-              (plan) =>
-                plan.details.every((detail) => /\bSEARCH\b/u.test(detail)),
+            (await migrationForeignKeyPlans(corrected, fixture)).every((plan) =>
+              plan.details.every((detail) => /\bSEARCH\b/u.test(detail)),
             ),
           ).toBe(true);
           console.info(
@@ -606,7 +599,7 @@ describe("populated OLD-schema D1 migration safety", () => {
               ],
             );
             const plans = (
-              await migrationForeignKeyPlans(runtime.database, terminal)
+              await migrationForeignKeyPlans(runtime, terminal)
             ).filter((p) => createdTable(p.child));
             expect(plans.length).toBeGreaterThan(0);
             expect(
@@ -725,7 +718,7 @@ describe("populated OLD-schema D1 migration safety", () => {
               ],
             );
             const plans = (
-              await migrationForeignKeyPlans(runtime.database, terminal)
+              await migrationForeignKeyPlans(runtime, terminal)
             ).filter(
               (plan) =>
                 !fixture.tables.some((table) => table.name === plan.child),
@@ -1294,7 +1287,7 @@ describe("populated OLD-schema D1 migration safety", () => {
       const runtime = await openOldSchema(fixture);
       let scenario: MigrationSafetyBaselineScenario;
       try {
-        const plans = await migrationForeignKeyPlans(runtime.database, fixture);
+        const plans = await migrationForeignKeyPlans(runtime, fixture);
         const foreignKeyPlanEvidence = {
           digest: migrationDigest(JSON.stringify(plans)),
           foreignKeys: fixture.foreignKeys.length,

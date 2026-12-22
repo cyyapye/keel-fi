@@ -9,13 +9,14 @@ BROWSER_GROUPS = {
     # The standalone Chrome sessions own their profiles and have no D1 writer.
     # Reserve two independent workers for cold restarts next to two D1 writers.
     "browsers": {"stateful-a": DESKTOP, "stateful-b": DESKTOP, "sessions": None},
-    "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE, "stateful-legal": MOBILE},
+    "positions": {"stateful-b": MOBILE, "stateful-a": MOBILE,
+                  "stateful-legal": MOBILE, "stateful-source": MOBILE},
     # Each carry case imports its own position. Give each platform its own
     # production server and D1 copy, alongside a different single writer.
     "development": {"stateful-development": None, "stateful-carry": MOBILE},
-    # Mobile source captures depend on the earlier desktop account history.
-    # Legal fixtures keep their own third profile and one writer.
-    "sources": {"stateful-source": None, "stateful-carry": DESKTOP, "stateful-legal": DESKTOP},
+    # Mobile Sources seeds its own previous brokerage. Keep each platform's
+    # six scenarios ordered on a separate single-writer profile.
+    "sources": {"stateful-source": DESKTOP, "stateful-carry": DESKTOP, "stateful-legal": DESKTOP},
     # One four-worker pool per API-blocked host. Pair the two most expensive
     # projects with lighter ones so all workers can draw from both suites.
     "gallery": {"catalogue": DESKTOP, "mocked-development": MOBILE},
