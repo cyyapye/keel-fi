@@ -1025,28 +1025,35 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             setup.start_package_index()
             written, service = install.call_args_list
             self.assertEqual(written.args, ("sudo", "tee", setup.ARCHIVE_FIRST))
+            updates = "https://security.ubuntu.com/ubuntu/\tpriority:1 release:noble-updates release:noble-security"
             self.assertEqual(written.kwargs["contents"],
-                             "https://archive.ubuntu.com/ubuntu/\tpriority:1\n"
-                             "http://azure.archive.ubuntu.com/ubuntu/\tpriority:2\n"
-                             "https://security.ubuntu.com/ubuntu/\tpriority:3\n")
+                             f"{updates}\n"
+                             "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+                             "http://azure.archive.ubuntu.com/ubuntu/\tpriority:3\n"
+                             "https://security.ubuntu.com/ubuntu/\tpriority:4\n")
             self.assertIn(f"--property=BindReadOnlyPaths={setup.ARCHIVE_FIRST}:{setup.APT_MIRRORS}", service.args)
             self.assertEqual(setup.APT_MIRRORS.read_text(), original)
             aws = original.replace("azure", "us-east-2.ec2")
-            setup.APT_MIRRORS.write_text(aws)
-            install.reset_mock()
-            setup.start_package_index()
-            written, aws_service = install.call_args_list
-            self.assertEqual(written.args, ("sudo", "tee", setup.ARCHIVE_FIRST))
-            self.assertEqual(written.kwargs["contents"],
-                             "https://archive.ubuntu.com/ubuntu/\tpriority:1 type:index\n"
-                             "http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:2\n"
-                             "https://archive.ubuntu.com/ubuntu/\tpriority:3 type:deb\n"
-                             "https://security.ubuntu.com/ubuntu/\tpriority:4\n")
-            self.assertEqual(setup.APT_MIRRORS.read_text(), aws)
-            self.assertNotEqual(next(arg for arg in aws_service.args if arg.startswith("--unit=")),
-                                next(arg for arg in service.args if arg.startswith("--unit=")))
+            units = {next(arg for arg in service.args if arg.startswith("--unit="))}
+            for region in ("us-east-1", "us-east-2", "us-west-2"):
+                original_aws = aws.replace("us-east-2", region)
+                setup.APT_MIRRORS.write_text(original_aws)
+                install.reset_mock()
+                setup.start_package_index()
+                written, aws_service = install.call_args_list
+                self.assertEqual(written.args, ("sudo", "tee", setup.ARCHIVE_FIRST))
+                self.assertEqual(written.kwargs["contents"],
+                                 f"{updates} type:index\n"
+                                 "https://archive.ubuntu.com/ubuntu/\tpriority:2 type:index\n"
+                                 f"http://{region}.ec2.archive.ubuntu.com/ubuntu/\tpriority:3\n"
+                                 "https://archive.ubuntu.com/ubuntu/\tpriority:4 type:deb\n"
+                                 "https://security.ubuntu.com/ubuntu/\tpriority:5\n")
+                self.assertEqual(setup.APT_MIRRORS.read_text(), original_aws)
+                unit = next(arg for arg in aws_service.args if arg.startswith("--unit="))
+                self.assertNotIn(unit, units)
+                units.add(unit)
             for changed in (None, original + "https://other.invalid/\n", original.replace("azure", "alternate"),
-                            aws.replace("east-2", "west-2"), aws + "https://other.invalid/\n"):
+                            aws.replace("east-2", "west-1"), aws + "https://other.invalid/\n"):
                 setup.APT_MIRRORS.unlink(missing_ok=True)
                 if changed is not None:
                     setup.APT_MIRRORS.write_text(changed)

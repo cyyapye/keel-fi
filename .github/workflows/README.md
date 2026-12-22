@@ -595,12 +595,15 @@ separate data root and an owned socket. If either fails, neither proof can
 start. Missing prerequisites fail the job. The helper never changes a developer
 or provider runtime registry.
 
-The signed package service recognizes two exact
-[GitHub runner mirror lists](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh).
-On Azure it prefers Ubuntu's HTTPS archive. On AWS it prefers that archive for
-indexes and keeps the regional mirror first for packages. Both paths retain all
-three mirrors and signed index verification. A read-only mount limits the change
-to that service. All other lists keep their original order.
+The signed package service recognizes the exact three-entry
+[GitHub runner mirror list](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh)
+with Azure or the EC2 mirrors in us-east-1, us-east-2 and us-west-2.
+[APT release filters](https://manpages.ubuntu.com/manpages/noble/man1/apt-transport-mirror.1.html)
+let the Ubuntu security mirror serve Noble updates and security indexes while
+the archive serves base and backports indexes. On Azure the package downloads
+use the same split. On AWS the regional mirror stays first for packages. Both
+paths retain all three mirrors and signed index verification. A read-only mount
+limits the change to that service. Other lists keep their original order.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -622,7 +625,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v46` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v47` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

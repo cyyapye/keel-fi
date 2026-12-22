@@ -288,25 +288,29 @@ ARCHIVE_FIRST = "/run/keel-apt-mirrors.txt"
 
 def package_mirrors():
     azure = "http://azure.archive.ubuntu.com/ubuntu/"
-    aws = "http://us-east-2.ec2.archive.ubuntu.com/ubuntu/"
     archive = "https://archive.ubuntu.com/ubuntu/"
     security = "https://security.ubuntu.com/ubuntu/"
+    # APT queues by host. Keep a suite's signed release and package lists
+    # together while the large base archive downloads on a separate queue.
+    updates = f"{security}\tpriority:1 release:noble-updates release:noble-security"
 
-    def ordered(*urls):
-        return "".join(f"{url}\tpriority:{i}\n" for i, url in enumerate(urls, 1))
+    def ordered(*urls, start=1):
+        return "".join(f"{url}\tpriority:{i}\n" for i, url in enumerate(urls, start))
 
     if not APT_MIRRORS.is_file() or APT_MIRRORS.is_symlink():
         return None
     original = APT_MIRRORS.read_bytes()
     if original == ordered(azure, archive, security).encode():
-        return ordered(archive, azure, security)
-    if original == ordered(aws, archive, security).encode():
-        # AWS already serves packages quickly. Prefer the Ubuntu archive
-        # for indexes only. Preserve all three choices for both downloads.
-        return (f"{archive}\tpriority:1 type:index\n"
-                f"{aws}\tpriority:2\n"
-                f"{archive}\tpriority:3 type:deb\n"
-                f"{security}\tpriority:4\n")
+        return updates + "\n" + ordered(archive, azure, security, start=2)
+    for region in ("us-east-2", "us-east-1", "us-west-2"):
+        aws = f"http://{region}.ec2.archive.ubuntu.com/ubuntu/"
+        if original == ordered(aws, archive, security).encode():
+            # Retain regional package downloads and all three fallbacks.
+            return (f"{updates} type:index\n"
+                    f"{archive}\tpriority:2 type:index\n"
+                    f"{aws}\tpriority:3\n"
+                    f"{archive}\tpriority:4 type:deb\n"
+                    f"{security}\tpriority:5\n")
     return None
 
 
@@ -345,7 +349,7 @@ def start_package_index(*, rootless=False, browser=True):
         write_system_file(ARCHIVE_FIRST, mirrors)
         bindings = (f"--property=BindReadOnlyPaths={ARCHIVE_FIRST}:{APT_MIRRORS}",)
     mode = ("runner-default" if not mirrors else
-            "archive-index" if "type:index" in mirrors else "archive-first")
+            "split-index" if "type:index" in mirrors else "split-suites")
     print(json.dumps({"ubuntuMirror": mode}), flush=True)
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
     # The transient service has no terminal. Feed debconf its unattended
