@@ -1,5 +1,6 @@
 import { waitForView } from "./stateful-view";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import type { TestInfo } from "@playwright/test";
+import { expect, test, type Page } from "./api-mocked-test";
 import {
   CreateLegalEntityInputSchema,
   ReviewLegalEntitySourceInputSchema,
@@ -838,10 +839,26 @@ test(
     await loadMore.click();
     await expect(rows).toHaveCount(50);
     const scrollBefore = await page.evaluate(() => window.scrollY);
+    // This synthetic queue has no corresponding saved position. Keep the
+    // missing-review path explicit and fail on any other request.
+    await expect(rows.nth(26)).toContainText("Demo 024 LLC");
+    await page.route(
+      "**/api/investment-positions/demo-scale-24/review",
+      (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({
+              status: 404,
+              json: { error: "Investment not found." },
+            })
+          : route.fallback(),
+    );
     await rows
       .nth(26)
       .getByRole("button", { name: "Review details", exact: true })
       .click();
+    await expect(page.getByRole("alert")).toContainText(
+      "Investment not found.",
+    );
     const draft = page
       .getByRole("tabpanel", { name: "Identity", exact: true })
       .getByLabel("Legal name", { exact: true });
