@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Response } from "@playwright/test";
 
 async function waitForCompletedRead(page: Page, pathname: string) {
   const request = await page.waitForRequest(
@@ -56,6 +56,60 @@ test(
     ).toBeHidden();
   },
 );
+
+test("opens preloaded holdings as soon as the delayed app is available", async ({
+  page,
+}) => {
+  const path = "/holdings?access=cash";
+  const reads: string[] = [];
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/holdings-page") reads.push(request.method());
+  });
+
+  // Hold the module until the shell is visible. Freeze timers so a deferred
+  // transition cannot pass just because the browser or network was slow.
+  await page.clock.install({ time: new Date("2026-11-01T18:44:00Z") });
+  await page.clock.pauseAt(new Date("2026-11-01T18:45:00Z"));
+  let release!: () => void;
+  const loading = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let moduleRequests = 0;
+  await page.route("**/src/App.tsx*", async (route) => {
+    moduleRequests += 1;
+    await loading;
+    await route.continue();
+  });
+  const data = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/holdings-page",
+  );
+  const message = page.getByText("Loading reviewed exposures…", {
+    exact: true,
+  });
+  let response: Response;
+  try {
+    await page.goto(path, { waitUntil: "commit" });
+    response = await data;
+    expect(response.status()).toBe(200);
+    await expect(message).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  } finally {
+    release();
+  }
+  // No clock advance or extra request is needed to replace the shell.
+  await expect(
+    page.getByRole("searchbox", { name: "Search holdings", exact: true }),
+  ).toBeVisible();
+  await expect(message).toBeHidden();
+  expect(await response.finished()).toBeNull();
+  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(path);
+  expect(moduleRequests).toBe(1);
+  expect(reads).toEqual(["GET"]);
+  expect(errors).toEqual([]);
+});
 
 test(
   "recovers from a failed main application without retrying on tab resume",
