@@ -157,14 +157,14 @@ export const BROWSER_TEST_SCHEDULE = {
   "mocked-development": ["stateful-development"],
   "stateful-development": [],
   "stateful-a": ["stateful-b"],
-  "stateful-legal": ["stateful-a"],
+  "stateful-legal": ["catalogue"],
   catalogue: [],
   "stateful-b": [],
   // Reuse completed worker slots; never overlap more than four browsers.
-  "stateful-source": ["mocked"],
+  "stateful-source": ["stateful-a"],
   sessions: ["mocked-development"],
-  // Reuse the catalogue's slot after development has released its API.
-  "stateful-carry": ["catalogue", "stateful-development"],
+  // Start distributions once the mock slot and development API are free.
+  "stateful-carry": ["mocked", "stateful-development"],
 } as const satisfies Record<
   keyof typeof BROWSER_TEST_LANES,
   readonly (keyof typeof BROWSER_TEST_LANES)[]

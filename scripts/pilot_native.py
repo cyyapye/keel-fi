@@ -167,12 +167,12 @@ def validate_browser_execution(lanes, execution, schedule):
         "mocked-development": ["stateful-development"],
         "stateful-development": [],
         "stateful-a": ["stateful-b"],
-        "stateful-legal": ["stateful-a"],
+        "stateful-legal": ["catalogue"],
         "catalogue": [],
         "stateful-b": [],
-        "stateful-source": ["mocked"],
+        "stateful-source": ["stateful-a"],
         "sessions": ["mocked-development"],
-        "stateful-carry": ["catalogue", "stateful-development"],
+        "stateful-carry": ["mocked", "stateful-development"],
     }
     if schedule != expected_schedule:
         raise ValueError("browser lane dependencies differ from the reviewed four-slot schedule")
@@ -191,6 +191,8 @@ def validate_browser_execution(lanes, execution, schedule):
     }
     for lane in BROWSER_LANES:
         config = execution[lane]
+        if "peer" in config:
+            raise ValueError("only the hosted scheduler can assign a browser peer")
         expected_server, expected_frontend = expected[lane]
         if (config["server"], config["frontend"], config["workers"]) != (
                 expected_server, expected_frontend, 1):
@@ -523,9 +525,17 @@ def cleanup_browser_processes(processes):
         raise ValueError(message)
 
 
+def owned_browser_profiles(lane, execution):
+    # The second server belongs to the same Playwright process. Reserve its
+    # profile and check both of its ports before accepting that process's exit.
+    peer = execution[lane].get("peer")
+    return (lane, peer) if peer else (lane,)
+
+
 def wait_for_browser_lane_teardown(lane, process, execution, timeout_seconds=5):
     process.wait(timeout=1)
-    ports = [execution[lane][key] for key in ("webPort", "apiPort") if execution[lane][key] is not None]
+    ports = [execution[profile][key] for profile in owned_browser_profiles(lane, execution)
+             for key in ("webPort", "apiPort") if execution[profile][key] is not None]
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         if not browser_process_group_alive(process.pid):
@@ -598,7 +608,9 @@ def hosted_browser_execution(projects, execution, *, guard=False):
     execution = {**execution, **{lane: dict(execution[lane], workers=2) for lane in extra}}
     if sum(execution[lane]["workers"] for lane in projects) + int(guard) > BROWSER_MAX_ACTIVE_WORKERS:
         raise ValueError("not enough isolated browser worker slots")
-    return execution, peer
+    if peer:
+        execution["stateful-carry"]["peer"] = peer
+    return execution
 
 
 def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, selection=None):
@@ -628,7 +640,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
     required = tuple(projects)
     if "catalogue" in required and (shard or selection) and lanes["catalogue"] != ["ui-catalogue.visual.spec.ts"]:
         raise ValueError("unexpected catalogue ownership")
-    pool = peer = None
+    pool = None
     if mock_host:
         execution = dedicated_mock_execution(projects, execution)
         pool = projects
@@ -637,7 +649,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
         lanes = {server: [file for lane in pool for file in lanes[lane]]}
         projects = {server: None}
     elif shard:
-        execution, peer = hosted_browser_execution(projects, execution, guard=shard == plan.PYTHON_GUARD_HOST)
+        execution = hosted_browser_execution(projects, execution, guard=shard == plan.PYTHON_GUARD_HOST)
     elif selection and "catalogue" in required:
         execution = {**execution, "catalogue": dict(execution["catalogue"], workers=2)}
     elif set(required) == {"mocked", "mocked-development"} and all(
@@ -680,7 +692,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             for lane in required:
                 (BROWSER_RUNTIME / lane).mkdir(mode=0o700)
         else:
-            profiles = (*required, peer) if peer else required
+            profiles = [profile for lane in required for profile in owned_browser_profiles(lane, execution)]
             prepare_browser_profiles({lane: execution[lane] for lane in profiles}, prepared=prepared)
         started = set(external)
         completed = set(external)
@@ -695,8 +707,8 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             env.pop("KEEL_DISTRIBUTION_PEER", None)
             if pool:
                 env["KEEL_BROWSER_MOCK_PROJECTS"] = json.dumps(pool)
-            if peer and lane == "stateful-carry":
-                env["KEEL_DISTRIBUTION_PEER"] = peer
+            if "peer" in execution[lane]:
+                env["KEEL_DISTRIBUTION_PEER"] = execution[lane]["peer"]
             if execution[lane]["server"] == "stateful":
                 env["KEEL_LOCAL_PERSIST_TO"] = str(BROWSER_RUNTIME / lane)
             command = ["node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
@@ -1474,8 +1486,10 @@ def run_local_verification():
     # Neither the build nor the private database is usable on a partial pass.
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
-            checks = pool.submit(subprocess.run, ["make", "-j3", "local-source", "local-units", "local-pdf"],
-                                 cwd=ROOT, check=True)
+            # Start the long targets first. The shorter Python probes take
+            # the next free slot without adding another concurrent worker.
+            targets = ["local-source", "local-pdf", "local-vitest", "local-guards"]
+            checks = pool.submit(subprocess.run, ["make", "-j3", *targets], cwd=ROOT, check=True)
             prepare_browser_seed(local_cli=True)
             checks.result()
         run_suite("playwright-prepared")

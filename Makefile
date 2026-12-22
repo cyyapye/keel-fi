@@ -177,7 +177,7 @@ test:
 build:
 	$(PNPM) build
 
-.PHONY: local-source local-units local-pdf verify-plan verify-changed feedback
+.PHONY: local-source local-units local-guards local-vitest local-pdf verify-plan verify-changed feedback
 # Reuse the hosted compiler pass, fixture owners and exhaustive case checks.
 # Only our recursive make's scheduling flags are internal to these recipes.
 local-source:
@@ -187,10 +187,16 @@ ifdef KEEL_UI_REPORTS
 endif
 	$(MAKE) build
 
-local-units:
+# The verifier probes use synthetic temporary projects. They do not read
+# the Vitest report or need to delay the first D1 fixture.
+local-units: local-guards local-vitest
+
+local-guards:
 	python3 -I scripts/test_agent_context.py
 	$(MAKE) pdf-sandbox-refresh-test
 	$(MAKE) ci-storage-test
+
+local-vitest:
 	env -u MAKEFLAGS -u MFLAGS python3 -I scripts/pilot_native.py vitest
 
 check:

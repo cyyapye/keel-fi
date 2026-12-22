@@ -342,13 +342,13 @@ class NativeAccountingTests(unittest.TestCase):
         schedule = {
             "mocked": [],
             "mocked-development": ["stateful-development"],
-            "stateful-carry": ["catalogue", "stateful-development"],
+            "stateful-carry": ["mocked", "stateful-development"],
             "stateful-development": [],
             "stateful-a": ["stateful-b"],
-            "stateful-legal": ["stateful-a"],
+            "stateful-legal": ["catalogue"],
             "catalogue": [],
             "stateful-b": [],
-            "stateful-source": ["mocked"],
+            "stateful-source": ["stateful-a"],
             "sessions": ["mocked-development"],
         }
         self.assertEqual(
@@ -367,7 +367,8 @@ class NativeAccountingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "dedicated browser host"):
                 native.dedicated_mock_execution(unsafe, execution)
         recovery = {"stateful-development": None, "stateful-carry": "mobile-chromium"}
-        hosted, peer = native.hosted_browser_execution(recovery, execution, guard=True)
+        hosted = native.hosted_browser_execution(recovery, execution, guard=True)
+        peer = hosted["stateful-carry"]["peer"]
         self.assertNotIn(peer, recovery)
         self.assertEqual(hosted["stateful-carry"]["workers"], 2)
         self.assertEqual(execution["stateful-carry"]["workers"], 1)
@@ -385,6 +386,7 @@ class NativeAccountingTests(unittest.TestCase):
             ("stateful-a", "webPort", 40000),
             ("stateful-b", "apiPort", 32032),
             ("stateful-legal", "workers", 2),
+            ("stateful-carry", "peer", "stateful-b"),
             ("stateful-source", "frontend", "development"),
         ):
             invalid = {name: dict(config) for name, config in execution.items()}
@@ -401,20 +403,6 @@ class NativeAccountingTests(unittest.TestCase):
         for invalid in invalid_schedules:
             with self.subTest(schedule=invalid), self.assertRaises(ValueError):
                 native.validate_browser_execution(lanes, execution, invalid)
-
-        schedule = {
-            "mocked": [],
-            "mocked-development": ["stateful-development"],
-            "stateful-carry": ["catalogue", "stateful-development"],
-            "stateful-development": [],
-            "stateful-a": ["stateful-b"],
-            "stateful-legal": ["stateful-a"],
-            "catalogue": [],
-            "stateful-b": [],
-            "stateful-source": ["mocked"],
-            "sessions": ["mocked-development"],
-        }
-        execution = {lane: {"workers": 1} for lane in native.BROWSER_LANES}
 
         class Process:
             def __init__(self, running=True):
@@ -436,7 +424,7 @@ class NativeAccountingTests(unittest.TestCase):
         started.update(initial)
         self.assertEqual(native.ready_browser_lanes(started, completed, schedule), [])
 
-        processes["mocked"].running = False
+        processes["catalogue"].running = False
         self.assertEqual(native.active_browser_workers(processes, execution), 3)
         self.assertEqual(native.ready_browser_lanes(started, completed, schedule), [])
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -444,7 +432,7 @@ class NativeAccountingTests(unittest.TestCase):
         listener.listen(1)
         previous_port = listener.getsockname()[1]
         teardown_execution = {
-            "mocked": {"webPort": previous_port, "apiPort": None}
+            "catalogue": {"webPort": previous_port, "apiPort": None}
         }
         try:
             with (
@@ -452,12 +440,24 @@ class NativeAccountingTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "did not release"),
             ):
                 native.release_browser_lane(
-                    "mocked",
+                    "catalogue",
                     processes,
                     teardown_execution,
                     timeout_seconds=0.05,
                 )
-            self.assertIn("mocked", processes)
+            self.assertIn("catalogue", processes)
+            # A detached secondary web server or API must block the same
+            # receipt even if the primary server and process have exited.
+            for port in ("webPort", "apiPort"):
+                pending = {"stateful-carry": Process(running=False)}
+                owned = {lane: dict(hosted[lane], webPort=None, apiPort=None)
+                         for lane in ("stateful-carry", peer)}
+                owned[peer][port] = previous_port
+                with (self.subTest(port=port),
+                      patch.object(native, "browser_process_group_alive", return_value=False),
+                      self.assertRaisesRegex(ValueError, "did not release")):
+                    native.release_browser_lane("stateful-carry", pending, owned, timeout_seconds=0.05)
+                self.assertIn("stateful-carry", pending)
             self.assertEqual(
                 native.ready_browser_lanes(started, completed, schedule), []
             )
@@ -465,17 +465,17 @@ class NativeAccountingTests(unittest.TestCase):
             listener.close()
         with patch.object(native, "browser_process_group_alive", return_value=False):
             native.release_browser_lane(
-                "mocked",
+                "catalogue",
                 processes,
                 teardown_execution,
                 timeout_seconds=0.05,
             )
-        self.assertNotIn("mocked", processes)
-        completed.add("mocked")
+        self.assertNotIn("catalogue", processes)
+        completed.add("catalogue")
         handoff = native.ready_browser_lanes(started, completed, schedule)
-        self.assertEqual(handoff, ["stateful-source"])
-        processes["stateful-source"] = Process()
-        started.add("stateful-source")
+        self.assertEqual(handoff, ["stateful-legal"])
+        processes["stateful-legal"] = Process()
+        started.add("stateful-legal")
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
         processes["stateful-development"].running = False
         self.assertEqual(native.active_browser_workers(processes, execution), 3)
@@ -484,8 +484,8 @@ class NativeAccountingTests(unittest.TestCase):
         processes["mocked-development"] = Process()
         started.add("mocked-development")
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
-        processes["catalogue"].running = False
-        completed.add("catalogue")
+        processes["mocked"].running = False
+        completed.add("mocked")
         self.assertEqual(native.ready_browser_lanes(started, completed, schedule), ["stateful-carry"])
         processes["stateful-carry"] = Process()
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
@@ -1542,7 +1542,7 @@ runner["compare_cases"]("python", combined, inventory)
                     self.assertEqual(cwd, root)
                     if command[1] == "-j3":
                         phase = "checks"
-                        self.assertEqual(set(command[2:]), {"local-source", "local-units", "local-pdf"})
+                        self.assertEqual(set(command[2:]), {"local-source", "local-pdf", "local-vitest", "local-guards"})
                         events["checks"].set()
                         self.assertTrue(events["seed"].wait(5))
                     elif command[1] == "db-reset-e2e":

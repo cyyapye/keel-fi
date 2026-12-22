@@ -268,10 +268,10 @@ describe("browser test lanes", () => {
       "stateful-development",
     ]);
     expect(BROWSER_TEST_SCHEDULE["stateful-carry"]).toEqual([
-      "catalogue",
+      "mocked",
       "stateful-development",
     ]);
-    expect(BROWSER_TEST_SCHEDULE["stateful-source"]).toEqual(["mocked"]);
+    expect(BROWSER_TEST_SCHEDULE["stateful-source"]).toEqual(["stateful-a"]);
     expect(
       Object.entries(BROWSER_TEST_SCHEDULE)
         .filter(([, dependencies]) => dependencies.length === 0)
