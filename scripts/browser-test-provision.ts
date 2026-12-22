@@ -1,9 +1,10 @@
 import { closeSync, fstatSync, readSync } from "node:fs";
+import type { FullConfig } from "@playwright/test";
 import { z } from "zod";
 
 // Playwright starts its web servers before global setup. Each launcher
 // consumes exactly one byte from the parent after dependency verification.
-export default function requireProvisionedBrowser(): void {
+export default function requireProvisionedBrowser(config: FullConfig): void {
   const fd = z.coerce
     .number()
     .int()
@@ -16,6 +17,7 @@ export default function requireProvisionedBrowser(): void {
     if (readSync(fd, token) !== 1 || token.toString() !== "1") {
       throw new Error("Browser provisioning did not complete");
     }
+    config.metadata.browserProvisioned = true;
   } finally {
     closeSync(fd);
   }

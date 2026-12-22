@@ -123,7 +123,9 @@ def merge_browser_reports(reports, required=BROWSER_LANES):
     }
 
 
-def check_browser_lane(lane, report, files, inventory, execution):
+def check_browser_lane(lane, report, files, inventory, execution, *, hosted=False):
+    if hosted and report["config"].get("metadata", {}).get("browserProvisioned") is not True:
+        raise ValueError("missing browser provisioning evidence")
     expected_workers = execution[lane]["workers"]
     if report["config"]["workers"] != expected_workers:
         raise ValueError(f"{lane} browser lane used an unexpected worker count")
@@ -635,7 +637,7 @@ def hosted_browser_execution(projects, execution, *, guard=False):
     return execution
 
 
-def launch_browser_hosts(launch, provision, required, processes):
+def launch_browser_hosts(launch, provision, required, processes, start_guard=None):
     # Distributed hosts fit in one wave. Each Playwright process inherits
     # only the read end. Its global setup runs after server readiness but
     # before any test worker can launch Chromium. No grant survives a job.
@@ -647,12 +649,15 @@ def launch_browser_hosts(launch, provision, required, processes):
         provision.result()
         if os.write(writer, b"1" * len(processes)) != len(processes):
             raise ValueError("incomplete browser host admission")
+        if start_guard:
+            start_guard()
     finally:
         os.close(writer)
         os.close(reader)
 
 
-def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, selection=None, provision=None):
+def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, selection=None,
+                      provision=None, start_guard=None):
     if (shard is None) != (provision is None):
         raise ValueError("distributed browser hosts require dedicated provisioning")
     if manifest is None:
@@ -781,7 +786,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
                     available -= execution[lane]["workers"]
 
         if provision is not None:
-            launch_browser_hosts(launch_ready, provision, required, processes)
+            launch_browser_hosts(launch_ready, provision, required, processes, start_guard)
         else:
             launch_ready()
         while len(completed) < len(BROWSER_LANES):
@@ -796,7 +801,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             for lane, returncode in finished:
                 try:
                     report = json.loads((ARTIFACTS / f"playwright-{lane}.json").read_text())
-                    check_browser_lane(lane, report, lanes[lane], inventory, execution)
+                    check_browser_lane(lane, report, lanes[lane], inventory, execution, hosted=shard is not None)
                 except (ValueError, OSError, json.JSONDecodeError) as error:
                     raise ValueError(f"{lane} browser lane produced invalid evidence: {error}") from error
                 if returncode or report["errors"]:
@@ -1638,15 +1643,18 @@ def run_suite(runner, *, record_timings=False, shard=None):
         with lease, ThreadPoolExecutor(max_workers=2) as pool:
             provision = pool.submit(load_module("ci-disposable-linux").require_host_browser, shard)
 
-            def guarded_probe():
-                provision.result()
-                run_python(inventory, "browser", record_timings)
+            guard = None
 
-            guard = pool.submit(guarded_probe) if guard_host else None
+            def start_guard():
+                nonlocal guard
+                guard = pool.submit(run_python, inventory, "browser", record_timings)
+
             returncode = run_browser_lanes(output, prepared=True, manifest=manifest, shard=shard,
-                                           provision=provision)
+                                           provision=provision, start_guard=start_guard if guard_host else None)
             provision.result()
-            if guard:
+            if guard_host:
+                if guard is None:
+                    raise ValueError("live browser guard was not started")
                 guard.result()
     else:
         returncode = run_browser_lanes(output, prepared=runner == "playwright-prepared")

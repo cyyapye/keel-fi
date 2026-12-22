@@ -418,6 +418,7 @@
         "e2e/api-mocked-test.ts",
         "scripts/browser-test-server.ts",
         "scripts/browser-test-readiness.ts",
+        "scripts/browser-test-provision.ts",
         "e2e/agreement-security.visual.spec.ts",
         "apps/web/vite.config.ts",
         "e2e/ui-catalogue.visual.spec.ts",
