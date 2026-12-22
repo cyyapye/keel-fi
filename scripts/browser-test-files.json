@@ -13,6 +13,7 @@
   ],
   "mocked-development": [
     "investment-holdings.visual.spec.ts",
+    "legal-name-resolution.visual.spec.ts",
     "provider-portfolio-mac-agent.spec.ts",
     "ui-catalogue-pricing.visual.spec.ts"
   ],
@@ -41,7 +42,6 @@
   ],
   "stateful-legal": [
     "legal-entities.visual.spec.ts",
-    "legal-name-resolution.visual.spec.ts",
     "manual-holdings.spec.ts"
   ],
   "stateful-source": [

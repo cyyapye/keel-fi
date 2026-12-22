@@ -1782,6 +1782,12 @@ class ImpactTests(unittest.TestCase):
             stateful = impact.browser_selection(["e2e/portfolio-dashboard.visual.spec.ts"], registry)
             self.assertIn("provider-legal-documents.spec.ts", stateful["stateful-b"])
             self.assertNotIn("purchase-details.visual.spec.ts", stateful["stateful-b"])
+            names = "e2e/legal-name-resolution.visual.spec.ts"
+            entities = "e2e/legal-entities.visual.spec.ts"
+            isolated_names = impact.browser_selection([names], registry)
+            self.assertEqual(impact.selected_cases(isolated_names, registry),
+                             [case for case in registry["playwright"] if case.startswith(names + " :: ")])
+            self.assertTrue(set(isolated_names) <= impact.MOCK_LANES)
             provider = "e2e/provider-portfolio-mac-agent.spec.ts"
             renewal = "e2e/sydecar-session-renewal.spec.ts"
             providers = impact.browser_selection([provider, renewal], registry)
@@ -1795,6 +1801,8 @@ class ImpactTests(unittest.TestCase):
                                                  "stateful-carry", "stateful-source", "sessions"})
                 self.assertIn(source, paths)
                 self.assertIn(renewal, paths)
+                self.assertIn(entities, paths)
+                self.assertNotIn(names, paths)
                 self.assertNotIn(provider, paths)
                 self.assertNotIn(isolated, paths)
                 self.assertFalse(set(blocked).intersection(paths))

@@ -321,6 +321,13 @@ reference from the compiled catalogue. Integration checks compare that list to
 the TypeScript source graph. The tooling host and per-host receipts check exact
 case ownership.
 
+Legal-name resolution uses the API-blocked browser fixture on both platforms.
+The large queue exercises an unavailable investment review and preserves the
+draft. The position route checks the missing investment response against a
+seeded database. Legal-entity export and manual holdings still use the real API
+profile. Backend verification keeps those integration cases and omits the
+isolated name examples.
+
 The [browser assignments](../../scripts/ci-shards.py) preserve one writer per
 database. Only the isolated Sources and local E2E launchers load a named fixture
 service alongside the API. It shares the API's D1 and R2 bindings. The fixture
@@ -637,7 +644,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v49` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v50` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

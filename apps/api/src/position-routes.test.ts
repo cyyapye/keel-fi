@@ -146,6 +146,18 @@ it("validates optional purchase details and scopes accepted writes to the authen
     expect((await postValuation(valuation, "foreign-position")).status).toBe(
       404,
     );
+    const missingReview = await app.request(
+      "/api/investment-positions/foreign-position/review",
+      {},
+      { ...env, DB: database.asD1() },
+    );
+    expect(missingReview.status).toBe(404);
+    expect(missingReview.headers.get("Cache-Control")).toBe(
+      "private, no-store",
+    );
+    expect(await missingReview.json()).toEqual({
+      error: "Investment not found.",
+    });
     const historyUrl = `/api/investment-positions/${position.id}/history`;
     const history = await app.request(
       historyUrl,
