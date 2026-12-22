@@ -19,8 +19,7 @@
   "stateful-development": [
     "app-recovery.visual.spec.ts",
     "navigation.visual.spec.ts",
-    "portfolio-watch.visual.spec.ts",
-    "provider-reconnect-access.spec.ts"
+    "portfolio-watch.visual.spec.ts"
   ],
   "stateful-a": [
     "app-access.spec.ts",
@@ -45,7 +44,10 @@
     "legal-name-resolution.visual.spec.ts",
     "manual-holdings.spec.ts"
   ],
-  "stateful-source": ["public-source-updates.spec.ts"],
+  "stateful-source": [
+    "provider-reconnect-access.spec.ts",
+    "public-source-updates.spec.ts"
+  ],
   "stateful-carry": ["carry-distributions.spec.ts"],
   "catalogue": ["ui-catalogue.visual.spec.ts"],
   "sessions": ["provider-session.spec.ts", "sydecar-session-renewal.spec.ts"]

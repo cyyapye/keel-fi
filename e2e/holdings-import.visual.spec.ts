@@ -1,3 +1,4 @@
+import { saveReviewImage } from "./stable-capture";
 import { waitForView } from "./stateful-view";
 import { expect, test, type Page } from "./api-mocked-test";
 import { resolve } from "node:path";
@@ -1703,7 +1704,7 @@ test("recovers a failed Sydecar browser start with one explicit retry", async ({
   await expect(sydecar.getByText("Preparing a private browser…")).toHaveCount(
     0,
   );
-  await sources.screenshot({
+  await saveReviewImage(sources, {
     path: test.info().outputPath("private-updates-preparing.png"),
     ...capture,
   });
@@ -1722,7 +1723,7 @@ test("recovers a failed Sydecar browser start with one explicit retry", async ({
   await expect(failure).toHaveCSS("font-weight", "500");
   await expect(reconnect).toBeEnabled();
   expect(starts).toBe(1);
-  await sources.screenshot({
+  await saveReviewImage(sources, {
     path: test.info().outputPath("private-updates-failed.png"),
     ...capture,
   });
@@ -1738,7 +1739,7 @@ test("recovers a failed Sydecar browser start with one explicit retry", async ({
   await expect(sydecar).toContainText(
     "Update computer last checked Aug 26, 2026.",
   );
-  await sources.screenshot({
+  await saveReviewImage(sources, {
     path: test.info().outputPath("private-updates-details.png"),
     ...capture,
   });

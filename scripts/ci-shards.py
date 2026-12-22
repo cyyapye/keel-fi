@@ -15,7 +15,8 @@ BROWSER_GROUPS = {
     # production server and D1 copy, alongside a different single writer.
     "development": {"stateful-development": None, "stateful-carry": MOBILE},
     # Mobile Sources seeds its own previous brokerage. Keep each platform's
-    # six scenarios ordered on a separate single-writer profile.
+    # six scenarios ordered on a separate single-writer profile. Reconnect
+    # checks use this same real proxy and a synthetic loopback gateway.
     "sources": {"stateful-source": DESKTOP, "stateful-carry": DESKTOP, "stateful-legal": DESKTOP},
     # One four-worker pool per API-blocked host. Pair the two most expensive
     # projects with lighter ones so all workers can draw from both suites.

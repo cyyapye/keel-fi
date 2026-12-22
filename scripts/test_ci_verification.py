@@ -1569,7 +1569,12 @@ class ImpactTests(unittest.TestCase):
             selection = impact.browser_selection([isolated, image], registry)
             self.assertEqual(selection["mocked"], [isolated.removeprefix("e2e/")])
             self.assertEqual(set(selection), {"mocked", "stateful-source"})
-            self.assertEqual(selection["stateful-source"], [source.removeprefix("e2e/")])
+            # Both files use the real app proxy. Select the entire single-writer
+            # history even for an edit to one screenshot in the other file.
+            reconnect = "e2e/provider-reconnect-access.spec.ts"
+            shared = [path.removeprefix("e2e/") for path in (reconnect, source)]
+            self.assertEqual(selection["stateful-source"], shared)
+            self.assertEqual(impact.browser_selection([reconnect], registry), {"stateful-source": shared})
             blocked = ["e2e/agreement-security.visual.spec.ts", "e2e/purchase-details.visual.spec.ts"]
             for path in blocked:
                 self.assertEqual(impact.browser_selection([path], registry), {"mocked": [path.removeprefix("e2e/")]})

@@ -118,6 +118,13 @@ selected group jobs, the exact skipped set and the gate's per-command summary on
 the exact Actions run and attempt. Failure of any group or receipt prevents
 deployment.
 
+The provider browser tests check the synthetic Chrome endpoint file locally for
+up to 20 seconds per launch. They check promptly during the first half second,
+then back off to at most one read per second after the first second. The limit
+is 28 reads per launch, including the immediate check. This check has no idle
+work and no deployed reads, writes, requests or retries, even on a failing day.
+The restart tests still require the new browser's exact socket.
+
 ## Preview release storage
 
 The automatic main-push release and explicit manual dispatch share one
