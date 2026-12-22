@@ -488,16 +488,44 @@ describe("post-merge preview deployment workflow", () => {
         }
       }
       if (name === "ci.yml" || name === "post-merge.yml") {
+        const proven = "steps.history.outputs.complete == 'true'";
         expect(workflow.jobs["secret-scan"], name).toMatchObject({
           steps: expect.arrayContaining([
+            expect.objectContaining({
+              id: "scanner",
+              if: proven,
+            }),
             expect.objectContaining({
               run: "node scripts/check-public-data.mjs --ci",
             }),
             expect.objectContaining({
+              id: "scan",
+              if: proven,
+              env: expect.objectContaining({
+                BASE:
+                  name === "ci.yml"
+                    ? "${{ github.event.pull_request.base.sha }}"
+                    : "${{ github.event.before }}",
+                GIT_NO_REPLACE_OBJECTS: "1",
+              }),
+              run: expect.stringMatching(
+                /[0-9a-f]{64} +\$SCANNER\/archive.*sha256sum --check --strict[\s\S]*detect --redact[\s\S]*--log-opts="--diff-merges=first-parent \$BASE\.\.\$GITHUB_SHA"/u,
+              ),
+            }),
+            expect.objectContaining({
               uses: "gitleaks/gitleaks-action@v2",
+              id: "fallback",
+              if: "steps.history.outputs.complete != 'true'",
               env: expect.objectContaining({
                 HOME: "${{ runner.temp }}",
                 GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false",
+              }),
+            }),
+            expect.objectContaining({
+              id: "partition",
+              env: expect.objectContaining({
+                SCANS:
+                  "${{ steps.scan.outcome }}/${{ steps.fallback.outcome }}",
               }),
             }),
           ]),

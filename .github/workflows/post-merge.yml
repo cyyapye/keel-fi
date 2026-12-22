@@ -73,6 +73,22 @@ jobs:
                 "$(git --no-replace-objects rev-list -1 --parents HEAD)" == "$GITHUB_SHA $BASE_SHA" ]]; then
             echo 'complete=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Download the pinned scanner during history verification
+        id: scanner
+        if: steps.history.outputs.complete == 'true'
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d "$RUNNER_TEMP/keel-scanner.XXXXXXXX")
+          echo "root=$dir" >> "$GITHUB_OUTPUT"
+          mkfifo "$dir/ready"
+          (
+            if curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 --max-filesize 12582912 \
+              https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz -o "$dir/archive"; then
+              echo ok > "$dir/ready"
+            else
+              echo failed > "$dir/ready"
+            fi
+          ) </dev/null > "$dir/fetch.log" 2>&1 &
       - name: Finish the proven public revision without fetching other refs
         id: ancestry
         if: >-
@@ -114,7 +130,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v44
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v45
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")
@@ -142,7 +158,31 @@ jobs:
             fi
             echo ok > "$dir/ready"
           ) </dev/null > "$dir/log" 2>&1 &
+      - name: Scan the complete incoming range and merge result
+        id: scan
+        if: steps.history.outputs.complete == 'true'
+        env:
+          SCANNER: ${{ steps.scanner.outputs.root }}
+          BASE: ${{ github.event.before }}
+          HOME: ${{ runner.temp }}
+          GIT_NO_REPLACE_OBJECTS: "1"
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git merge-base --is-ancestor "$BASE" "$GITHUB_SHA"
+          test "$BASE" != "$GITHUB_SHA"
+          test "$(timeout 65 cat "$SCANNER/ready")" = ok
+          echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  $SCANNER/archive" | sha256sum --check --strict
+          tar -xOzf "$SCANNER/archive" gitleaks > "$SCANNER/gitleaks"
+          chmod 700 "$SCANNER/gitleaks"
+          # Show merges against their first parent without limiting the history walk.
+          "$SCANNER/gitleaks" detect --redact --exit-code=2 --no-banner \
+            --log-opts="--diff-merges=first-parent $BASE..$GITHUB_SHA"
       - uses: gitleaks/gitleaks-action@v2
+        id: fallback
+        if: steps.history.outputs.complete != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
@@ -151,8 +191,10 @@ jobs:
         id: partition
         env:
           ROUTE: ${{ steps.route.outputs.root }}
+          SCANS: ${{ steps.scan.outcome }}/${{ steps.fallback.outcome }}
         run: |
           set -euo pipefail
+          [[ "$SCANS" == success/skipped || "$SCANS" == skipped/success ]]
           test "$(timeout 60 cat "$ROUTE/ready")" = ok
           grep -Eq '^parallel=(true|false)$' "$ROUTE/plan"
           cat "$ROUTE/plan" >> "$GITHUB_OUTPUT"

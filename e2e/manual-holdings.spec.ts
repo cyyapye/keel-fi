@@ -496,6 +496,7 @@ test(
     await page
       .getByRole("button", { name: "Edit holding details", exact: true })
       .click();
+    await waitForView(page, ".manual-holding-workspace input");
     await expect(
       page.getByLabel("SPV legal name", { exact: true }),
     ).toHaveValue(name);
@@ -786,6 +787,7 @@ test(
     await page
       .getByRole("button", { name: "Edit holding details", exact: true })
       .click();
+    await waitForView(page, ".manual-holding-workspace input");
     await page
       .getByLabel("SPV legal name", { exact: true })
       .fill(`${name} Renamed`);

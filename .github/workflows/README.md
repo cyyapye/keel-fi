@@ -50,6 +50,20 @@ older history alone and do not publish the matched values. The scanner batches
 larger changes by commit, checks blob type, identity, length and framing, and
 retains exact per-file reads for older Git clients and small changes.
 
+Once Git proves a complete PR range or a single main commit, the runner
+downloads Gitleaks while completing the ancestry check. It verifies the Linux
+x64 archive against the pinned SHA-256 before extraction. Keep both workflows on
+the same release as the fallback and verify the checksum against the
+[release manifest](https://github.com/gitleaks/gitleaks/releases/tag/v8.24.3).
+The CLI scans every commit reachable from the exact event revision outside the
+base, including merged side branches. It compares each merge with its first
+parent so changes introduced by the merge itself are covered. The scanner
+redacts findings and needs no GitHub token or report upload.
+
+Events without that range proof keep the Gitleaks action. A failed download,
+checksum, history check or scan blocks the run. The route requires one
+successful scanner and one skipped scanner before releasing any work.
+
 On the full parallel path, `native-verification.yml` runs once at the exact
 event SHA. The complete gate, Quality, D1 migration and synthetic seed, and
 Critical browser flows receive the same eighteen job results directly. Each
@@ -269,21 +283,23 @@ memory-backed scratch directory when capacity admits the concurrent fixtures.
 Otherwise they select disk before opening D1. An execution or integrity failure
 cannot trigger a storage retry.
 
-Six jobs share the Vitest inventory. The integrity host owns the strict
-preflight and the Python checks that run without Chromium. The activity host
-runs entire Watch, investment history, read-budget, access and holding cost
-suites on independent workerd databases. The tooling host retains unfiltered
-discovery and all non-web builds. After the strict single-worker cases finish,
-at most four Python children run at once under the same suite lease. The
-cancellation and test omission probes use separate processes. All children must
-exit cleanly and account for their partition before remaining units start. The
-recovery host owns the one Python guard that tests real Chromium rejection of
-unexpected API requests. It has a dedicated worker slot beside the browser
-suites. Both partitions require the guard to appear exactly once in the registry
-without an exclusion. Each host checks its assigned cases before its receipt can
-pass. Single-host checks still run the entire Python suite. The two cost hosts
-also run selected independent SQLite suites in separate Vitest isolates. Strict
-cases always stay with their one-use proof.
+Six jobs share the Vitest inventory. The integrity host runs strict files
+serially in fresh Vitest thread isolates, then runs the Python checks that
+operate without Chromium. The activity host runs entire Watch, investment
+history, read-budget, access and holding cost suites on independent workerd
+databases. It also runs selected SQLite suites in their own isolates alongside
+those probes. The tooling host retains unfiltered discovery and all non-web
+builds. After the strict single-worker cases finish, at most four Python
+children run at once under the same suite lease. The cancellation and test
+omission probes use separate processes. All children must exit cleanly and
+account for their partition before remaining units start. The recovery host owns
+the one Python guard that tests real Chromium rejection of unexpected API
+requests. It has a dedicated worker slot beside the browser suites. Both
+partitions require the guard to appear exactly once in the registry without an
+exclusion. Each host checks its assigned cases before its receipt can pass.
+Single-host checks still run the entire Python suite. The two cost hosts also
+run selected independent SQLite suites in separate Vitest isolates. Strict cases
+always stay with their one-use proof.
 
 Isolated compiler fixtures run on the provider and investment scale host, away
 from Wrangler, the real project compilers and Python checks.
@@ -594,7 +610,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v44` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v45` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

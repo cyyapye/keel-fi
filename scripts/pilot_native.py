@@ -1352,7 +1352,9 @@ def run_vitest(runner, inventory, *, shard=None):
         if scoped:
             env["KEEL_TEST_SCOPED_UPGRADES"] = "current"
         if strict:
-            command.extend(["--maxWorkers=1", *STRICT_VITEST_FILES])
+            # Keep strict files serial and in fresh isolates. A single worker
+            # thread avoids starting a new Node process for each file.
+            command.extend(["--maxWorkers=1", "--pool=threads", "--isolate", *STRICT_VITEST_FILES])
             returncode = subprocess.run(command, cwd=ROOT, check=False, env=env).returncode
         else:
             if excluded:
