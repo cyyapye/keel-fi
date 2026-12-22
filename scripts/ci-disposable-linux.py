@@ -339,6 +339,57 @@ def package_plan(rootless, *, browser, prepare, early_index=False):
     return version, bool(extras), sources, packages, mirrors, f"keel-index-{selection}.service"
 
 
+def advise_setup_files(rootless):
+    # Fresh VMs can block on first access to the preinstalled engine and
+    # dpkg file lists. Hint while apt refreshes. Never run a tool or treat
+    # page-cache residency as installation or verification evidence.
+    started = time.monotonic()
+    mib = 1024 * 1024
+    deadline = started + 0.25
+    advised = 0
+
+    def advise(path, limit):
+        nonlocal advised
+        if advised >= limit or time.monotonic() >= deadline:
+            return
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                    return
+                size = min(info.st_size, limit - advised)
+                for offset in range(0, size, mib):
+                    if time.monotonic() >= deadline:
+                        break
+                    length = min(mib, size - offset)
+                    os.posix_fadvise(fd, offset, length, os.POSIX_FADV_WILLNEED)
+                    advised += length
+            finally:
+                os.close(fd)
+        except OSError:
+            pass  # An unavailable hint changes no required check.
+
+    if rootless:
+        for path in ("/usr/bin/docker", "/usr/bin/dockerd", "/usr/bin/containerd",
+                     "/usr/libexec/docker/cli-plugins/docker-buildx", "/usr/libexec/docker/cli-plugins/docker-compose"):
+            advise(path, 384 * mib)
+    engines = advised
+    limit = engines + 32 * mib
+    advise("/var/lib/dpkg/status", limit)
+    try:
+        with os.scandir("/var/lib/dpkg/info") as entries:
+            for index, entry in enumerate(entries):
+                if index >= 16384 or advised >= limit or time.monotonic() >= deadline:
+                    break
+                if entry.name.endswith(".list"):
+                    advise(entry.path, limit)
+    except OSError:
+        pass
+    print(json.dumps({"readAhead": {"dockerBytes": engines, "packageBytes": advised - engines,
+                                    "seconds": round(time.monotonic() - started, 3)}}), flush=True)
+
+
 def start_package_index(*, rootless=False, browser=True):
     _, extras, sources, packages, mirrors, unit = package_plan(
         rootless, browser=browser, prepare=True, early_index=True)
@@ -770,6 +821,7 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
         if not rootless:
             disable_rootful_docker()
         extras = start_package_index(rootless=rootless, browser=group != "deadlines")
+        advise_setup_files(rootless)
         if rootless:
             with environment_file.open("a") as handle:
                 print(f"KEEL_CI_INSTALL_EXTRAS={int(extras)}", file=handle)

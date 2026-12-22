@@ -813,6 +813,40 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 with self.subTest(code=code, output=output), self.assertRaises(subprocess.CalledProcessError):
                     setup.check_chromium_dependencies({"GROUP": "pdf"}, capture=True)
 
+    def test_read_ahead_bounds_io_and_never_trusts_writable_files(self):
+        from types import SimpleNamespace
+
+        mib = 1024 * 1024
+        with (patch.object(setup.time, "monotonic", return_value=0) as clock,
+              patch.object(os, "open", return_value=99) as opened,
+              patch.object(os, "scandir", side_effect=PermissionError),
+              patch.object(os, "close") as closed, patch.object(os, "fstat") as info,
+              patch.object(os, "POSIX_FADV_WILLNEED", 3, create=True),
+              patch.object(os, "posix_fadvise", create=True) as hint, patch("builtins.print")):
+            def file(uid=0, mode=0o100644):
+                return SimpleNamespace(st_uid=uid, st_mode=mode, st_size=1024 * mib)
+
+            info.return_value = file()
+            setup.advise_setup_files(False)
+            opened.assert_called_once_with("/var/lib/dpkg/status", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            self.assertEqual(sum(call.args[2] for call in hint.call_args_list), 32 * mib)
+            hint.reset_mock()
+            setup.advise_setup_files(True)
+            self.assertEqual(sum(call.args[2] for call in hint.call_args_list), (384 + 32) * mib)
+            hint.reset_mock()
+            for unsafe in (file(uid=1001), file(mode=0o100664), file(mode=0o10644)):
+                info.return_value = unsafe
+                setup.advise_setup_files(True)
+            hint.assert_not_called()
+            info.return_value = file()
+            hint.side_effect = OSError
+            setup.advise_setup_files(True)
+            self.assertEqual(closed.call_count, opened.call_count)
+            opened.reset_mock()
+            clock.side_effect = iter([0, *([0.25] * 12)])
+            setup.advise_setup_files(True)
+            opened.assert_not_called()
+
     def test_requires_hosted_ubuntu_before_any_provisioning(self):
         environment = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
                        "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "ImageOS": "ubuntu24"}
