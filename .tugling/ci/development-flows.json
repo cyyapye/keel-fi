@@ -71,7 +71,7 @@
     },
     {
       "id": "browser-workflows",
-      "description": "Run and account for the development partition of browser-workflows.",
+      "description": "Run and account for the development partition of browser-workflows. Also require the isolated live Python mock API guard.",
       "argv": [
         "python3",
         "-I",

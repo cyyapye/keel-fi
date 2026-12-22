@@ -3,8 +3,15 @@
   "flows": [
     {
       "id": "gate-and-artifact-integrity",
-      "description": "Run strict CPU workloads without competing native flows, then reject substituted source, incomplete cases and unsafe cleanup.",
-      "argv": ["python3", "-I", "scripts/pilot_native.py", "preflight"],
+      "description": "Run the strict cases and every Python probe except the live Chromium guard.",
+      "argv": [
+        "python3",
+        "-I",
+        "scripts/pilot_native.py",
+        "preflight",
+        "--shard",
+        "units"
+      ],
       "timeout_seconds": 120,
       "sources": [
         ".tugling/pilot-verification.json",

@@ -14,6 +14,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from types import SimpleNamespace
 import unittest
@@ -333,6 +334,7 @@ class NativeAccountingTests(unittest.TestCase):
             "stateful-development": {"server": "stateful", "frontend": "development", "workers": 1, "webPort": 31035, "apiPort": 32035},
             "stateful-a": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31032, "apiPort": 32032},
             "stateful-b": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31033, "apiPort": 32033},
+            "stateful-legal": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31039, "apiPort": 32039},
             "stateful-source": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31036, "apiPort": 32036},
             "stateful-carry": {"server": "stateful", "frontend": "production", "workers": 1, "webPort": 31037, "apiPort": 32037},
         }
@@ -342,6 +344,7 @@ class NativeAccountingTests(unittest.TestCase):
             "stateful-carry": ["catalogue", "stateful-development"],
             "stateful-development": [],
             "stateful-a": ["stateful-b"],
+            "stateful-legal": ["stateful-a"],
             "catalogue": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
@@ -349,7 +352,7 @@ class NativeAccountingTests(unittest.TestCase):
         }
         self.assertEqual(
             native.validate_browser_execution(lanes, execution, schedule),
-            [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31036, 32036, 31037, 32037, 31038],
+            [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31039, 32039, 31036, 32036, 31037, 32037, 31038],
         )
         for lane in ("mocked", "mocked-development", "catalogue"):
             dedicated = native.dedicated_mock_execution({lane: None}, execution)
@@ -367,6 +370,7 @@ class NativeAccountingTests(unittest.TestCase):
             ("sessions", "apiPort", 32039),
             ("stateful-a", "webPort", 40000),
             ("stateful-b", "apiPort", 32032),
+            ("stateful-legal", "workers", 2),
             ("stateful-source", "frontend", "development"),
         ):
             invalid = {name: dict(config) for name, config in execution.items()}
@@ -390,6 +394,7 @@ class NativeAccountingTests(unittest.TestCase):
             "stateful-carry": ["catalogue", "stateful-development"],
             "stateful-development": [],
             "stateful-a": ["stateful-b"],
+            "stateful-legal": ["stateful-a"],
             "catalogue": [],
             "stateful-b": [],
             "stateful-source": ["mocked"],
@@ -824,6 +829,7 @@ class NativeAccountingTests(unittest.TestCase):
                 "stateful-development": {"server": "stateful"},
                 "stateful-a": {"server": "stateful"},
                 "stateful-b": {"server": "stateful"},
+                "stateful-legal": {"server": "stateful"},
                 "stateful-source": {"server": "stateful"},
                 "stateful-carry": {"server": "stateful"},
             }
@@ -864,13 +870,14 @@ class NativeAccountingTests(unittest.TestCase):
                 run.assert_not_called()
                 for lane in ("mocked", "mocked-development", "catalogue"):
                     self.assertEqual(list((runtime / lane).iterdir()), [])
-                for lane in ("stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry"):
+                for lane in ("stateful-development", "stateful-a", "stateful-b", "stateful-legal", "stateful-source", "stateful-carry"):
                     self.assertEqual(
                         (runtime / lane / "v3/d1/seed.sqlite").read_text(), "base synthetic"
                     )
                 (runtime / "stateful-a/v3/d1/seed.sqlite").write_text("changed")
                 self.assertEqual((canonical / "seed.sqlite").read_text(), "canonical synthetic")
                 self.assertEqual((runtime / "stateful-b/v3/d1/seed.sqlite").read_text(), "base synthetic")
+                self.assertEqual((runtime / "stateful-legal/v3/d1/seed.sqlite").read_text(), "base synthetic")
 
                 native.copy_browser_profiles({"stateful-b": execution["stateful-b"]}, canonical)
                 self.assertEqual(list(runtime.iterdir()), [runtime / "stateful-b"])
@@ -1469,7 +1476,7 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
             # The fixture has a new case unknown to the scheduler as well as
             # the filtered-run probes. All must run once, in separate processes.
             (scripts / "test_tugling_pilot.py").write_text(
-                "import os, unittest\nfrom pathlib import Path\nclass Probe(unittest.TestCase):\n"
+                "import os, unittest\nfrom pathlib import Path\nclass NativeAccountingTests(unittest.TestCase):\n"
                 "    def test_new(self): Path('main.pid').write_text(str(os.getpid()))\n"
                 + "".join(f"    def {name}(self): Path('{name}.pid').write_text(str(os.getpid()))\n"
                           for name in sorted(native.PILOT_FAULT_PROBES | {native.PILOT_BROWSER_GUARD}))
@@ -1478,12 +1485,21 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
 from pathlib import Path
 import runpy
 runner = runpy.run_path("scripts/pilot_native.py")
-rows = runner["collect_python_observations"]([("one",), ("two",), ("test_tugling_pilot",)])
+groups = [("one",), ("two",), ("test_tugling_pilot",)]
+rows = runner["collect_python_observations"](groups)
 faults = runner["PILOT_FAULT_PROBES"] | {runner["PILOT_BROWSER_GUARD"]}
-expected = ["one.Probe.test_case", "two.Probe.test_case", "test_tugling_pilot.Probe.test_new",
-            *("test_tugling_pilot.Probe." + name for name in sorted(faults))]
+expected = ["one.Probe.test_case", "two.Probe.test_case", "test_tugling_pilot.NativeAccountingTests.test_new",
+            *("test_tugling_pilot.NativeAccountingTests." + name for name in sorted(faults))]
 assert sorted((name, state) for name, state, _ in rows) == sorted((name, "passed") for name in expected)
 assert len({Path(name + ".pid").read_text() for name in faults | {"main"}}) == 3
+inventory = {"python": expected, "exclusions": []}
+combined = []
+for part in ("units", "browser"):
+    cases = runner["collect_python_observations"](groups, part=part)
+    observed = [(name, state) for name, state, _ in cases]
+    runner["compare_cases"]("python", observed, runner["python_inventory"](inventory, part))
+    combined.extend(observed)
+runner["compare_cases"]("python", combined, inventory)
 """
             # Pipes would hide a lingering helper by waiting for its EOF.
             with tempfile.TemporaryFile() as output:
@@ -1498,6 +1514,38 @@ assert len({Path(name + ".pid").read_text() for name in faults | {"main"}}) == 3
                 finally:
                     if process.poll() is None or native.browser_process_group_alive(process.pid):
                         native.cleanup_browser_processes([process])
+
+    def test_live_guard_failure_blocks_browser_receipt(self):
+        plan = native.load_module("ci-shards")
+        inventory = json.loads(native.INVENTORY.read_text())
+        guard, = native.python_inventory(inventory, "browser")["python"]
+        for invalid in ([], [guard, guard]):
+            with self.assertRaises(ValueError):
+                native.python_inventory({"python": invalid, "exclusions": []}, "units")
+        with self.assertRaises(ValueError):
+            native.python_inventory({"python": [guard], "exclusions": [{"id": guard}]}, "browser")
+
+        owner = plan.PYTHON_GUARD_HOST
+        ready = threading.Event()
+        def failed_probe(groups, *, part):
+            self.assertTrue(ready.wait(5))
+            return [(guard, "skipped", 0)]
+        def completed_lanes(*args, **kwargs):
+            ready.set()
+            return 0
+        # Even if the application lanes finish successfully first, a skipped
+        # negative probe must fail the whole browser command.
+        manifest = {"execution": {lane: {"workers": 1} for lane in plan.BROWSER_GROUPS[owner]}, "lanes": {}}
+        with (tempfile.TemporaryDirectory() as temp,
+              patch.object(native, "ARTIFACTS", Path(temp)),
+              patch.object(native, "load_module", return_value=plan),
+              patch.object(native, "browser_manifest", return_value=manifest),
+              patch.object(plan, "browser_shards", return_value={owner: {}}),
+              patch.object(native, "collect_python_observations", side_effect=failed_probe),
+              patch.object(native, "run_browser_lanes", side_effect=completed_lanes)):
+            with self.assertRaisesRegex(ValueError, "unexpected_outcomes"):
+                native.run_suite("playwright-prepared", shard=owner)
+            self.assertTrue(ready.is_set())
 
     def test_rejects_replacement_identity_duplicates_and_unexpected_success(self):
         inventory = {"python": ["accepted"], "exclusions": []}
@@ -1579,8 +1627,8 @@ assert len({Path(name + ".pid").read_text() for name in faults | {"main"}}) == 3
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v36", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v36", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v37", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v37", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

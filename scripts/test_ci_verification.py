@@ -657,37 +657,35 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.assertRaisesRegex(ValueError, "workspace-only"):
                 setup.bootstrap_dependencies(browser=False, early_index=True)
 
-        # The hosted integrity runner can start strict non-browser cases while
-        # apt finishes. It must join that transaction before any Python probe.
-        native = runpy.run_path(str(Path(__file__).with_name("pilot_native.py")))
-        suite = native["run_suite"]
-        for failure in ("packages", "playwright", "docker", None):
-            order = []
-            def observe(step):
-                order.append(step)
-                if step == failure:
-                    raise RuntimeError(step)
-            with (self.subTest(failure=failure),
-                  patch.dict(os.environ, GROUP="units", GITHUB_ACTIONS="true"),
-                  patch.object(setup.platform, "freedesktop_os_release", return_value=release),
-                  patch.object(setup, "require_hosted_vm"),
-                  patch.object(setup, "install_system_packages", side_effect=lambda **kw: observe("packages")) as packages,
-                  patch.object(setup, "run", side_effect=lambda *args: observe("playwright")) as playwright,
-                  patch.object(setup, "assert_rootful_docker_disabled", side_effect=lambda: observe("docker")),
-                  patch.dict(suite.__globals__, load_module=lambda name: setup,
-                             run_vitest=lambda *args: observe("strict"),
-                             native_lease=lambda name: tempfile.TemporaryDirectory(),
-                             run_suite=lambda name, **kw: observe(name))):
-                if failure:
-                    with self.assertRaisesRegex(RuntimeError, failure):
-                        suite("preflight")
-                    self.assertNotIn("python", order)
-                else:
-                    suite("preflight")
-                    self.assertEqual(order, ["strict", "packages", "playwright", "docker", "python"])
-                    packages.assert_called_once_with(rootless=False, browser=True, early_index=True)
-                    playwright.assert_called_once_with(
-                        "node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run")
+        # The hosted integrity VM has no browser consumer. It still has to
+        # disable rootful Docker, install the locked workspace and set up the
+        # isolated compile cache. Reject an accidental Chromium or apt launch.
+        with (tempfile.TemporaryDirectory() as temp,
+              patch.dict(os.environ, GROUP="units", GITHUB_ENV=str(Path(temp, "env")), RUNNER_TEMP=temp),
+              patch.object(setup, "require_hosted_vm"),
+              patch.object(setup, "run", return_value="cgroup2fs") as commands,
+              patch.object(setup, "disable_rootful_docker") as disable,
+              patch.object(setup, "prepare_unit_compile_cache", return_value=temp)):
+            Path(temp, "env").touch()
+            with self.assertRaisesRegex(ValueError, "package refresh"):
+                setup.main(start_index=True)
+            with self.assertRaisesRegex(ValueError, "staging host"):
+                setup.main(prefetch=True)
+            setup.main(tests_only=True, parallel=True)
+            disable.assert_called_once()
+            self.assertIn(("make", "bootstrap-workspace-ci"), [call.args for call in commands.call_args_list])
+            self.assertFalse(any("apt-get" in arg or "playwright" in arg
+                                 for call in commands.call_args_list for arg in call.args))
+            self.assertIn(setup.NODE_CACHE_VARIABLE + "=" + temp, Path(temp, "env").read_text())
+
+        # A rootful service returning during strict tests must still prevent
+        # all subsequent Python work, even without any package refresh.
+        suite = runpy.run_path(str(Path(__file__).with_name("pilot_native.py")))["run_suite"]
+        with (patch.object(setup, "assert_rootful_docker_disabled", side_effect=ValueError("unsafe service")),
+              patch.dict(suite.__globals__, load_module=lambda name: setup,
+                         run_vitest=lambda *args, **kw: None, run_python=lambda *args: self.fail("ran Python"))):
+            with self.assertRaisesRegex(ValueError, "unsafe service"):
+                suite("preflight", shard="units")
 
         # Execute the actual chained command against an unprivileged stand-in.
         # A stale index must never lead to install, and install errors must
@@ -887,6 +885,32 @@ class ImpactTests(unittest.TestCase):
             self.assertTrue(main_push(parent))
             self.assertFalse(main_push(parent, "true"))
             self.assertFalse(main_push(base))  # more than one change
+
+            # Exercise the actual credential-free checkout before relying on
+            # depth proofs. All public entry points use the same fetch body.
+            native = (ci.ROOT / ".github/workflows/native-verification.yml").read_text()
+            checkout = textwrap.dedent(workflow.split("run: &public-fetch |\n", 1)[1].split("\n      - ", 1)[0])
+            for event in (post, native):
+                script = event.split("id: public\n", 1)[1].split("run: |\n", 1)[1].split("\n      - ", 1)[0]
+                self.assertEqual(textwrap.dedent(script), checkout)
+            origin = "https://github.com/cyyapye/keel-fi.git"
+            self.assertIn(origin, checkout)
+            for tip, depth, target in ((merge, "1", "keel"), (head, "2", "."), ("f" * 40, "8", ".")):
+                directory = Path(temp, "exact-" + depth)
+                directory.mkdir()
+                output = Path(temp, "result-" + depth)
+                output.touch()
+                subprocess.run(["bash", "-c", checkout.replace(origin, source.as_uri())],
+                               cwd=directory, check=True, timeout=10, capture_output=True,
+                               env=dict(os.environ, GITHUB_SHA=tip, DEPTH=depth,
+                                        TARGET=target, GITHUB_OUTPUT=str(output)))
+                if tip == "f" * 40:
+                    self.assertEqual(output.read_text(), "")
+                    continue
+                self.assertEqual(output.read_text(), "ready=true\n")
+                self.assertEqual(git("-C", str(directory / target), "rev-parse", "HEAD"), tip)
+                self.assertEqual(git("-C", str(directory / target), "rev-list", "--count", "HEAD"), depth)
+                self.assertEqual(git("-C", str(directory / target), "status", "--porcelain"), "")
 
             # Exercise both public checkout paths against a filtered remote.
             # Unrelated refs stay out, but even a deleted PR blob must be local.
@@ -1202,6 +1226,7 @@ class ImpactTests(unittest.TestCase):
             return {group for group, shard in browsers.items()
                     if any(case.startswith(f"e2e/{lane}.spec.ts :: ") for case in shard["playwright"])}
         self.assertEqual(len(project_owners("stateful-carry")), 2)
+        self.assertEqual(project_owners("stateful-legal"), {"browsers", "positions"})
         self.assertEqual(len(project_owners("stateful-source")), 1)
         with self.assertRaisesRegex(ValueError, "unowned"):
             plan["browser_shards"](dict(fixture, playwright=[*cases, cases[0].replace("chromium", "new")]), lanes)
@@ -1274,7 +1299,7 @@ class ImpactTests(unittest.TestCase):
             for backend in ("api-only", "backend-only"):
                 paths = impact.backend_browser_specs(backend, registry)
                 retained = impact.browser_selection(paths, registry)
-                self.assertEqual(set(retained), {"stateful-a", "stateful-b", "stateful-development",
+                self.assertEqual(set(retained), {"stateful-a", "stateful-b", "stateful-legal", "stateful-development",
                                                  "stateful-carry", "stateful-source", "sessions"})
                 self.assertIn(source, paths)
                 self.assertIn(renewal, paths)

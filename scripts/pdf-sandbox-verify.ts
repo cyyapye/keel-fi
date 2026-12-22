@@ -13,7 +13,6 @@ import { checkPdfProbe } from "./pdf-sandbox-setup";
 import {
   dockerCommand,
   assertSandboxContainer,
-  assertSandboxEngine,
   loadSandboxConfig,
   PdfSandboxConfigSchema,
   runDocumentScan,
@@ -28,6 +27,8 @@ import { syntheticAgreementPdf } from "./test-support/legal-documents";
 import {
   assertPdfHost,
   prepareImages,
+  prepareProofImage,
+  proofSocket,
   verified,
 } from "./test-support/ci-pdf-images";
 import { startOrphanProbe } from "./test-support/pdf-orphan-client";
@@ -38,51 +39,18 @@ import {
 } from "./test-support/watchdog-removal";
 import { syntheticManyStreamPdf } from "./test-support/scanner-documents";
 
-// Import the immutable local image into an independent, bridge-free daemon.
+// Use the immutable local image on an independent, bridge-free daemon.
 // Each engine keeps the normal capacity owner, kernel checks and cleanup.
 async function verifyOnSecondEngine(
   config: PdfSandboxConfig,
   directory: string,
   source: SandboxCommand,
+  action: "transfer" | "check",
   verify: (copy: PdfSandboxConfig, engine: SandboxCommand) => Promise<void>,
 ) {
-  const socket = `/run/user/${process.getuid!()}/keel-proof/docker.sock`;
-  assert.notEqual(config.socket, socket);
+  const socket = proofSocket();
   const destination = dockerCommand(socket, directory);
-  const identity = async (engine: SandboxCommand) => {
-    const info = await engine(["info", "--format", "{{json .}}"]);
-    assert.equal(info.code, 0);
-    const parsed: unknown = JSON.parse(info.output);
-    assertSandboxEngine(parsed);
-    return z
-      .object({
-        ID: z.string().min(1),
-        DockerRootDir: z.string().min(1),
-      })
-      .parse(parsed);
-  };
-  const original = await identity(source);
-  const separate = await identity(destination);
-  assert.notEqual(original.ID, separate.ID);
-  assert.notEqual(original.DockerRootDir, separate.DockerRootDir);
-  const archive = join(directory, "proof.tar");
-  const limit = { timeoutMs: 30_000 };
-  console.log(
-    "Transferring a verified local image to the independent proof engine",
-  );
-  try {
-    assert.equal(
-      (await source(["image", "save", "-o", archive, config.image], limit))
-        .code,
-      0,
-    );
-    assert.equal(
-      (await destination(["image", "load", "-q", "-i", archive], limit)).code,
-      0,
-    );
-  } finally {
-    await rm(archive, { force: true });
-  }
+  await prepareProofImage(config, source, destination, action);
   // --pull=never and container inspection must prove the exact image ID.
   await verify({ ...config, socket }, destination);
   const remaining = await destination([
@@ -287,6 +255,7 @@ async function main() {
           scanner,
           temporary,
           command,
+          "check",
           (copy, engine) =>
             verifyEmbeddedSignature((input) =>
               runDocumentScan(copy, input, engine),
@@ -300,6 +269,7 @@ async function main() {
             probe,
             temporary,
             command,
+            "transfer",
             (copy, engine) =>
               assert.rejects(
                 runSandbox(copy, Buffer.from('{"mode":"timeout"}'), engine),

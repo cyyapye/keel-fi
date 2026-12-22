@@ -117,6 +117,11 @@ def projection(config, mapping, group):
                 data["sources"].extend(["scripts/ci-disposable-linux.py", "scripts/ci-web-build.py",
                                         "scripts/ci-pdf-images.py", "scripts/check-web-entry-budget.mjs"])
                 data["description"] = "Verify production assets against a clean build, check the entry budget and verify Chromium."
+        if name == PREFLIGHT:
+            require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", "preflight"],
+                    "review changes to preflight ownership")
+            data["argv"] = [*flow["argv"], "--shard", group]
+            data["description"] = "Run the strict cases and every Python probe except the live Chromium guard."
         if name in (UNIT, BROWSER):
             original = "vitest-main" if name == UNIT else "playwright-prepared"
             require(flow["argv"] == ["python3", "-I", "scripts/pilot_native.py", original],
@@ -124,6 +129,8 @@ def projection(config, mapping, group):
             runner = "vitest" if name == UNIT and group != "units" else original
             data["argv"] = [*flow["argv"][:-1], runner, "--shard", group]
             data["description"] = f"Run and account for the {group} partition of {name}."
+            if name == BROWSER and group == SHARDS["PYTHON_GUARD_HOST"]:
+                data["description"] += " Also require the isolated live Python mock API guard."
             data["runtime"] = dict(flow["runtime"],
                 launch="Run the committed shard with its own disposable runtime and isolated synthetic state.",
                 health="Match every assigned case to the registry and reviewed platform exclusions.")
@@ -173,6 +180,8 @@ def projection(config, mapping, group):
 def check_maps(sync=False):
     config = json.loads((ROOT / PILOT["CONFIG"]).read_bytes())
     mapping = json.loads((ROOT / config["project"]["verification"]).read_bytes())
+    require(SHARDS["PYTHON_GUARD_HOST"] in SHARDS["FAST_SEED"]
+            and BROWSER in GROUPS[SHARDS["PYTHON_GUARD_HOST"]], "missing mandatory live Python guard owner")
     assigned = [name for ids in GROUPS.values() for name in ids]
     expected = [f["id"] for f in mapping["flows"]]
     require(tuple(GROUPS) == SHARDS["GROUP_NAMES"] and len(expected) == len(set(expected))

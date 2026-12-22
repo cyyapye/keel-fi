@@ -42,7 +42,8 @@ PILOT_FAULT_PROBES = frozenset({
     "test_native_vitest_removed_skipped_and_filtered_cases_fail_accounting",
     "test_native_playwright_removed_skipped_and_filtered_cases_fail_accounting",
 })
-BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b", "stateful-source", "stateful-carry", "catalogue", "sessions")
+BROWSER_LANES = ("mocked", "mocked-development", "stateful-development", "stateful-a", "stateful-b",
+                 "stateful-legal", "stateful-source", "stateful-carry", "catalogue", "sessions")
 BROWSER_MAX_ACTIVE_WORKERS = 4
 BROWSER_RUNTIME = ROOT / ".keel-local/e2e-lanes"
 BROWSER_SEED = ROOT / ".keel-local/pilot-browser-seed"
@@ -166,6 +167,7 @@ def validate_browser_execution(lanes, execution, schedule):
         "mocked-development": ["stateful-development"],
         "stateful-development": [],
         "stateful-a": ["stateful-b"],
+        "stateful-legal": ["stateful-a"],
         "catalogue": [],
         "stateful-b": [],
         "stateful-source": ["mocked"],
@@ -183,6 +185,7 @@ def validate_browser_execution(lanes, execution, schedule):
         "stateful-development": ("stateful", "development"),
         "stateful-a": ("stateful", "production"),
         "stateful-b": ("stateful", "production"),
+        "stateful-legal": ("stateful", "production"),
         "stateful-source": ("stateful", "production"),
         "stateful-carry": ("stateful", "production"),
     }
@@ -1388,12 +1391,40 @@ with os.fdopen(int(sys.argv[2]), "w") as report:
         return json.load(report)
 
 
-def collect_python_observations(groups):
+def collect_python_observations(groups, *, part="all"):
+    if part == "browser":
+        return run_python_group(("test_tugling_pilot",), "browser")
+    if part not in ("all", "units"):
+        raise ValueError("unknown Python partition")
+    pilot = ("faults", "browser", "main") if part == "all" else ("faults", "main")
     with ThreadPoolExecutor(max_workers=4) as pool:
-        jobs = [pool.submit(run_python_group, modules, part)
+        jobs = [pool.submit(run_python_group, modules, selection)
                 for modules in groups
-                for part in (("faults", "browser", "main") if modules == ("test_tugling_pilot",) else ("all",))]
+                for selection in (pilot if modules == ("test_tugling_pilot",) else ("all",))]
         return [case for job in jobs for case in job.result()]
+
+
+def python_inventory(inventory, part):
+    if part == "all":
+        return inventory
+    guard = "test_tugling_pilot.NativeAccountingTests." + PILOT_BROWSER_GUARD
+    if (part not in ("browser", "units") or inventory["python"].count(guard) != 1
+            or any(entry["id"] == guard for entry in inventory["exclusions"])):
+        raise ValueError("missing, duplicated or excluded live Python guard")
+    cases = [name for name in inventory["python"] if (name == guard) == (part == "browser")]
+    return {"python": cases, "exclusions": [entry for entry in inventory["exclusions"]
+                                          if entry["runner"] == "python" and entry["id"] in cases]}
+
+
+def run_python(inventory, part, record_timings):
+    # The live API guard launches its own Playwright process with a private
+    # fixture and no application server. A failure or unexpected pass of
+    # either negative probe must fail its owner before a receipt is possible.
+    expected = python_inventory(inventory, part)
+    observations = collect_python_observations(PYTHON_GROUPS, part=part)
+    compare_cases("python", [(name, state) for name, state, _ in observations], expected)
+    if record_timings:
+        log_timings("python", observations, inventory, shard=None if part == "all" else part)
 
 
 def run_suite(runner, *, record_timings=False, shard=None):
@@ -1405,13 +1436,7 @@ def run_suite(runner, *, record_timings=False, shard=None):
         return
     inventory = json.loads(INVENTORY.read_text())
     if runner == "python":
-        # Browser cancellation and native CLI probes dominate the pilot suite.
-        # Keep its environment, signals and patched globals in a fresh process.
-        # All groups run under the same lease, after the strict CPU checks.
-        observations = collect_python_observations(PYTHON_GROUPS)
-        compare_cases(runner, [(name, state) for name, state, _ in observations], inventory)
-        if record_timings:
-            log_timings("python", observations, inventory)
+        run_python(inventory, "all", record_timings)
         return
     if runner in ("vitest", "vitest-main", "preflight"):
         if runner == "preflight":
@@ -1424,10 +1449,12 @@ def run_suite(runner, *, record_timings=False, shard=None):
         if record_timings and report is not None:
             log_timings("vitest", vitest_observations(report), inventory, shard=shard)
         if runner == "preflight":
-            if os.environ.get("GROUP") == "units" and os.environ.get("GITHUB_ACTIONS") == "true":
-                load_module("ci-disposable-linux").finish_unit_browser()
+            if shard:
+                # Keep the post-install service and socket check even though
+                # this VM no longer runs an apt transaction.
+                load_module("ci-disposable-linux").assert_rootful_docker_disabled()
             with native_lease("python"):
-                run_suite("python", record_timings=record_timings)
+                run_python(inventory, "units" if shard else "all", record_timings)
         return
     output = ARTIFACTS / "playwright.json"
     prepare_report(output)
@@ -1436,7 +1463,18 @@ def run_suite(runner, *, record_timings=False, shard=None):
         plan = load_module("ci-shards")
         manifest = browser_manifest()
         expected = plan.browser_shards(inventory, manifest["lanes"])[shard]
-        returncode = run_browser_lanes(output, prepared=True, manifest=manifest, shard=shard)
+        if shard == plan.PYTHON_GUARD_HOST:
+            workers = sum(manifest["execution"][lane]["workers"] for lane in plan.BROWSER_GROUPS[shard])
+            if shard not in plan.FAST_SEED or workers + 1 > BROWSER_MAX_ACTIVE_WORKERS:
+                raise ValueError("no dedicated worker slot for the live Python guard")
+            # Keep the lane scheduler (and its signal handlers) on the main
+            # thread. Both suites must finish before reporting success.
+            with native_lease("python"), ThreadPoolExecutor(max_workers=1) as pool:
+                guard = pool.submit(run_python, inventory, "browser", record_timings)
+                returncode = run_browser_lanes(output, prepared=True, manifest=manifest, shard=shard)
+                guard.result()
+        else:
+            returncode = run_browser_lanes(output, prepared=True, manifest=manifest, shard=shard)
     else:
         returncode = run_browser_lanes(output, prepared=runner == "playwright-prepared")
     report = json.loads(output.read_text())
@@ -1472,7 +1510,8 @@ def main():
         expected = ("playwright-prepared" if args.shard in plan.BROWSER_GROUPS else
                     "vitest-main" if args.shard == "units" else "vitest" if args.shard in plan.UNIT_GROUPS else None)
         seed = args.runner == "migration-seed" and args.shard in (*plan.FAST_SEED, plan.CLI_SEED)
-        if ((args.runner != expected and not seed) or os.environ.get("GROUP") != args.shard
+        preflight = args.runner == "preflight" and args.shard == "units"
+        if ((args.runner != expected and not seed and not preflight) or os.environ.get("GROUP") != args.shard
                 or os.environ.get("GITHUB_ACTIONS") != "true" or sys.platform != "linux"
                 or os.environ.get("KEEL_SCREENSHOT_MODE") != "canonical"):
             raise ValueError("invalid hosted shard invocation")

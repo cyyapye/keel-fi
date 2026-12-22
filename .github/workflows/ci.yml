@@ -70,8 +70,34 @@ jobs:
               echo failed > "$RUNNER_TEMP/verifier-ready"
             fi
           ) </dev/null > "$RUNNER_TEMP/verifier-fetch.log" 2>&1 &
+      - &public-merge
+        name: Fetch the exact public event revision
+        id: public
+        if: >-
+          github.repository == 'cyyapye/keel-fi' &&
+          github.event.repository.visibility == 'public' &&
+          needs.secret-scan.outputs.parallel == 'true' &&
+          needs.secret-scan.outputs.application == ''
+        env:
+          DEPTH: "1"
+          TARGET: keel
+        run: &public-fetch |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$DEPTH" =~ ^(1|2|8|16|32)$ ]]
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$TARGET"
+          cd "$TARGET"
+          git remote add origin https://github.com/cyyapye/keel-fi.git
+          # An unavailable public object falls back to checkout at the event SHA.
+          git -c credential.helper= -c protocol.version=2 fetch --quiet --no-tags \
+            --no-recurse-submodules --depth="$DEPTH" origin "$GITHUB_SHA" || exit 0
+          git --no-replace-objects checkout -q --detach "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
       - &checkout-merge
         uses: actions/checkout@v5
+        if: steps.public.outputs.ready != 'true'
         with:
           ref: ${{ github.sha }}
           path: keel
@@ -121,6 +147,7 @@ jobs:
     steps:
       - *require-success
       - *prepare-source
+      - *public-merge
       - *checkout-merge
       - *validate-receipt
       # The other three consumers never upload a second copy.
@@ -164,8 +191,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Fetch the public scan range
+        id: public
+        if: >-
+          github.repository == 'cyyapye/keel-fi' &&
+          github.event.repository.visibility == 'public' && github.event_name ==
+          'pull_request'
+        env:
+          TARGET: "."
+          DEPTH: >-
+            ${{ github.event.pull_request.commits <= 6 && 8 ||
+            github.event.pull_request.commits <= 14 && 16 || 32 }}
+        run: *public-fetch
       - uses: actions/checkout@v5
+        if: steps.public.outputs.ready != 'true'
         with:
+          ref: ${{ github.sha }}
           fetch-depth: >-
             ${{ github.event_name == 'pull_request' &&
             (github.event.pull_request.commits <= 6 && 8 ||
@@ -251,7 +292,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v36
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v37
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")

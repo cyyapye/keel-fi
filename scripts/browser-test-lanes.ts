@@ -66,7 +66,7 @@ const DEVELOPMENT_ONLY_STATEFUL_SPECS = [
 // still probes every port and fails before starting a server on collision.
 const portOffset = process.env.CI
   ? 0
-  : (resolveDevPorts({ env: {}, linkedWorktree: true }).webPort % 91) * 8;
+  : (resolveDevPorts({ env: {}, linkedWorktree: true }).webPort % 81) * 9;
 
 export const BROWSER_TEST_EXECUTION = {
   mocked: {
@@ -102,6 +102,13 @@ export const BROWSER_TEST_EXECUTION = {
     frontend: "production",
     server: "stateful",
     webPort: 31_033 + portOffset,
+    workers: 1,
+  },
+  "stateful-legal": {
+    apiPort: 32_039 + portOffset,
+    frontend: "production",
+    server: "stateful",
+    webPort: 31_039 + portOffset,
     workers: 1,
   },
   "stateful-source": {
@@ -150,6 +157,7 @@ export const BROWSER_TEST_SCHEDULE = {
   "mocked-development": ["stateful-development"],
   "stateful-development": [],
   "stateful-a": ["stateful-b"],
+  "stateful-legal": ["stateful-a"],
   catalogue: [],
   "stateful-b": [],
   // Reuse completed worker slots; never overlap more than four browsers.
@@ -244,6 +252,7 @@ export function validateMockedBrowserSpecs(e2eDirectory: string): void {
     ...BROWSER_TEST_LANES["mocked-development"],
     ...BROWSER_TEST_LANES["stateful-a"],
     ...BROWSER_TEST_LANES["stateful-b"],
+    ...BROWSER_TEST_LANES["stateful-legal"],
     ...BROWSER_TEST_LANES["stateful-source"],
     ...BROWSER_TEST_LANES["stateful-carry"],
   ]);

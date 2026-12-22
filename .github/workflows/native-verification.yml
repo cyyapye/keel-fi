@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v36
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v37
 
 defaults:
   run:
@@ -114,7 +114,34 @@ jobs:
             wait "$pnpm_pid" || result=failed
             echo "$result" > ready
           ) </dev/null > fetch.log 2>&1 &
+      - &public-event
+        name: Fetch the exact public event revision
+        id: public
+        if: >-
+          github.repository == 'cyyapye/keel-fi' &&
+          github.event.repository.visibility == 'public' && inputs.parallel &&
+          inputs.application == ''
+        working-directory: ${{ github.workspace }}
+        env:
+          DEPTH: "1"
+          TARGET: keel
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$DEPTH" =~ ^(1|2|8|16|32)$ ]]
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$TARGET"
+          cd "$TARGET"
+          git remote add origin https://github.com/cyyapye/keel-fi.git
+          # An unavailable public object falls back to checkout at the event SHA.
+          git -c credential.helper= -c protocol.version=2 fetch --quiet --no-tags \
+            --no-recurse-submodules --depth="$DEPTH" origin "$GITHUB_SHA" || exit 0
+          git --no-replace-objects checkout -q --detach "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
+        if: steps.public.outputs.ready != 'true'
         with:
           ref: ${{ github.sha }}
           path: keel
@@ -145,7 +172,7 @@ jobs:
             test "$(pnpm store path --silent)" = "$PNPM_HOME/store/v11"
             trap - ERR
             case "$GROUP" in
-              units|browsers|positions|development|sources|mocked|simulated|gallery|pdf)
+              browsers|positions|development|sources|mocked|simulated|gallery|pdf)
                 (
                   if python3 -I scripts/ci-disposable-linux.py --stage-browser; then
                     echo ok > "$KEEL_TOOLS/browser"
@@ -159,9 +186,8 @@ jobs:
           ) </dev/null > "$KEEL_TOOLS/check.log" 2>&1 &
       - name: Prepare signed system packages while setting up Node
         if:
-          contains(fromJSON('["units", "browsers", "positions", "development",
-          "sources", "mocked", "simulated", "gallery", "pdf", "deadlines"]'),
-          env.GROUP)
+          contains(fromJSON('["browsers", "positions", "development", "sources",
+          "mocked", "simulated", "gallery", "pdf", "deadlines"]'), env.GROUP)
         run: python3 -I scripts/ci-disposable-linux.py --start-index
       - name: Look up verified builds during the pnpm store restore
         if: >-
@@ -626,7 +652,9 @@ jobs:
               echo failed > "$RUNNER_TEMP/verifier-ready"
             fi
           ) </dev/null > "$RUNNER_TEMP/verifier-fetch.log" 2>&1 &
+      - *public-event
       - uses: actions/checkout@v5
+        if: steps.public.outputs.ready != 'true'
         with:
           ref: ${{ github.sha }}
           path: keel

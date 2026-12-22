@@ -438,7 +438,7 @@ describe("post-merge preview deployment workflow", () => {
             needs: ["secret-scan", "native"],
             if: "!cancelled() && (needs.secret-scan.result != 'success' || needs.secret-scan.outputs.plan == '')",
           });
-          expect(steps.slice(0, 4)).toMatchObject([
+          expect(steps.slice(0, 5)).toMatchObject([
             {
               env: {
                 SCAN_RESULT: "${{ needs.secret-scan.result }}",
@@ -455,7 +455,13 @@ describe("post-merge preview deployment workflow", () => {
               },
             },
             {
+              id: "public",
+              if: "github.repository == 'cyyapye/keel-fi' && github.event.repository.visibility == 'public' && needs.secret-scan.outputs.parallel == 'true' && needs.secret-scan.outputs.application == ''",
+              env: { DEPTH: "1", TARGET: "keel" },
+            },
+            {
               uses: "actions/checkout@v5",
+              if: "steps.public.outputs.ready != 'true'",
               with: { ref: "${{ github.sha }}", "persist-credentials": false },
             },
             {

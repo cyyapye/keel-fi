@@ -9,6 +9,7 @@ import {
   dockerCommand,
   PdfSandboxConfigSchema,
   type SandboxCommand,
+  type PdfSandboxConfig,
 } from "../pdf-sandbox";
 
 // These paths are private to one checkout on a disposable host. Neither path
@@ -58,6 +59,77 @@ async function restorePdfImages(command: SandboxCommand) {
   assert.deepEqual(inspect.output.trim().split("\n"), ids);
   console.log("Verified daily PDF image IDs against the exact cache key");
   return images;
+}
+
+// Transferring a digest is independent of running it. The document host
+// can preload the scanner on its idle daemon during the clean capture.
+// Recheck both daemons and the promoted digest before any negative probe.
+export async function prepareProofImage(
+  config: PdfSandboxConfig,
+  source: SandboxCommand,
+  destination: SandboxCommand,
+  action: "transfer" | "check",
+) {
+  assert.equal(source.ownership?.socket, config.socket);
+  assert.ok(destination.ownership);
+  assert.equal(destination.ownership.socket, proofSocket());
+  assert.notEqual(config.socket, proofSocket());
+  const identity = async (engine: SandboxCommand) => {
+    const info = await engine(["info", "--format", "{{json .}}"]);
+    assert.equal(info.code, 0);
+    const parsed: unknown = JSON.parse(info.output);
+    assertSandboxEngine(parsed);
+    return z
+      .object({
+        ID: z.string().min(1),
+        DockerRootDir: z.string().min(1),
+      })
+      .parse(parsed);
+  };
+  const original = await identity(source);
+  const separate = await identity(destination);
+  assert.notEqual(original.ID, separate.ID);
+  assert.notEqual(original.DockerRootDir, separate.DockerRootDir);
+  if (action === "transfer") {
+    const directory = destination.ownership.directory;
+    const started = performance.now();
+    const archive = join(directory, "proof.tar");
+    const limit = { timeoutMs: 30_000 };
+    console.log(
+      "Transferring an immutable local image to the independent proof engine",
+    );
+    try {
+      assert.equal(
+        (await source(["image", "save", "-o", archive, config.image], limit))
+          .code,
+        0,
+      );
+      assert.equal(
+        (await destination(["image", "load", "-q", "-i", archive], limit)).code,
+        0,
+      );
+    } finally {
+      await rm(archive, { force: true });
+    }
+    console.log(
+      JSON.stringify({
+        proofImageTransferMs: Math.round(performance.now() - started),
+      }),
+    );
+  }
+  const inspect = await destination([
+    "image",
+    "inspect",
+    "--format",
+    "{{.Id}}",
+    config.image,
+  ]);
+  assert.equal(inspect.code, 0);
+  assert.equal(inspect.output.trim(), config.image);
+}
+
+export function proofSocket() {
+  return `/run/user/${process.getuid!()}/keel-proof/docker.sock`;
 }
 
 // On a cold runner build only the targets needed by its proof. The deadline
@@ -119,17 +191,23 @@ export async function prepareImages(group: "pdf" | "deadlines") {
     if (group === "pdf") {
       await mkdir(dirname(pending), { recursive: true });
       await mkdir(pending, { mode: 0o700 });
-      // Pay for signed indexes and the upgraded Python base once. Poppler
-      // and ClamAV install independently from those same indexes. Join
-      // both before cleanup, including on failure.
-      const probe = await prepare("probe");
-      const [scanner, reader] = await Promise.allSettled([
+      // Give BuildKit all three targets together. They share the signed
+      // packages stage. Neither installer needs the probe export to finish.
+      // Wait for all writers before discarding the private staging area.
+      const [scanner, reader, probe] = await Promise.allSettled([
         prepare("scanner"),
         prepare("reader"),
+        prepare("probe"),
       ]);
       if (scanner.status === "rejected") throw scanner.reason;
       if (reader.status === "rejected") throw reader.reason;
-      return probe;
+      if (probe.status === "rejected") throw probe.reason;
+      assert.equal(
+        new Set([scanner.value.image, reader.value.image, probe.value.image])
+          .size,
+        3,
+      );
+      return probe.value;
     }
     return await prepare("probe");
   } finally {
