@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test, type Page } from "@playwright/test";
 
 import {
@@ -231,6 +232,7 @@ test(
     });
 
     await page.goto("/scenarios");
+    await waitForView(page, ".cash-flow");
     await page.addStyleTag({
       content:
         ".topbar { position: absolute !important; visibility: hidden !important; }",
@@ -364,6 +366,7 @@ test(
     });
 
     await page.goto("/scenarios");
+    await waitForView(page, ".cash-flow");
     await page.addStyleTag({
       content:
         ".topbar { position: absolute !important; visibility: hidden !important; }",
@@ -394,6 +397,7 @@ test(
   async ({ page }) => {
     const example = await installBurnPlanSource(page);
     await page.goto("/scenarios");
+    await waitForView(page, ".cash-flow");
     await expectBurnPlanFollowUp(page, async () => {
       expect(example.saved).toEqual([
         expect.objectContaining({

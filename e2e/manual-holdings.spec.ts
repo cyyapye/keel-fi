@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import {
   expect,
   test,
@@ -89,6 +90,7 @@ async function start(
   name: string,
 ) {
   await page.goto("/holdings/new");
+  await waitForView(page, ".manual-holding-workspace");
   await expect(
     page.getByRole("heading", { name: "Add holding", exact: true }),
   ).toBeVisible();
@@ -219,6 +221,7 @@ test(
       page.waitForRequest(holdingsRequest),
       page.reload(),
     ]);
+    await waitForView(page, ".spv-holding");
     await expect(
       page.getByRole("heading", { name, exact: true }),
     ).toBeVisible();
@@ -397,6 +400,7 @@ test(
       page.waitForRequest(holdingsRequest),
       page.reload(),
     ]);
+    await waitForView(page, ".spv-holding");
     await expect(
       page.getByRole("heading", { name, exact: true }),
     ).toBeVisible();
@@ -444,6 +448,7 @@ test(
       page.waitForRequest(holdingsRequest),
       page.reload(),
     ]);
+    await waitForView(page, ".spv-holding");
     await expect(
       page.getByText("$32,000.02", { exact: true }).first(),
     ).toBeVisible();
@@ -587,6 +592,7 @@ test(
       page.waitForRequest(holdingsRequest),
       page.reload(),
     ]);
+    await waitForView(page, ".spv-holding");
     await expect(
       page.getByRole("heading", { name, exact: true }),
     ).toBeVisible();

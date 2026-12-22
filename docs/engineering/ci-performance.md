@@ -42,32 +42,39 @@ a minute gives a planning estimate, not a billing statement. The gate also
 reports native runner-seconds from the validated execution windows. This counts
 overlapping work on one VM once and excludes setup and cleanup.
 
-Compare the desktop and mobile hosts with all three stateful workers active. The
-recovery host also checks the live Python API guard. Account for both Python
-timing records together, including all exclusions, when comparing with older
-single-host results.
+Compare the complete set of browser hosts. Desktop pairs two app workers with
+two independent Chrome restart workers. The mobile host runs three app workers.
+Desktop legal and manual holding checks share the Sources host on a separate
+database. The recovery host also checks the live Python API guard. Account for
+both Python timing records together, including all exclusions, when comparing
+with older single-host results.
 
 For material UI evidence, `make ui-evidence-checks` now uses the same parallel
 path as `make verify`. Its log includes elapsed time and CPU seconds consumed by
 child processes (user plus system). Separate daemons and VM work can fall
 outside that CPU measure. Keep local and hosted measures separate.
 
-The catalogue blocks API traffic and can use four workers across both projects
-on a dedicated host. Stateful browsers keep one writer per profile. Screenshot
-checks wait for fonts, scrolling and target geometry to settle. Synthetic Chrome
-restarts discard the old debugger endpoint and attach to the new browser's
-socket. Populated migration proofs use up to two independent D1 instances at
-once. Independent 12-capture cases can start alongside the historical
-comparison. The two history sizes can finish in either order. Growth checks
-require both sets of measurements before the complete receipt. Private populated
-copies share setup through 0091 and start from a separate base at 0092. The
-independent applied-schema baseline runs at 24 captures. The SQLite reference
-reads every table at every frontier and reuses a digest only for identical
-column and row bytes. D1 projects each row in column order as a JSON array and
-freshly sorts and hashes all rows for every preservation check. Reject
-unresolved references, recursive references and oversized reconstructed
-fixtures. Every case still measures its own D1 work. The empty Wrangler replay
-is independent.
+The three API-blocked pools each have four workers. Desktop and mobile catalogue
+cases run on separate hosts alongside other mock tests. Compare all three hosts
+and both platforms together. Stateful browsers keep one writer per profile.
+Distribution workers have separate origins and copies of the same sealed seed.
+The Sources projects still use one profile in order. Regular native runs check
+distribution geometry and retain failure screenshots. Direct Playwright and
+material UI evidence runs also save the optional full-page attachments.
+Canonical reference comparisons run unchanged. Screenshot checks wait for fonts,
+scrolling and target geometry to settle. Synthetic Chrome restarts discard the
+old debugger endpoint and attach to the new browser's socket. Populated
+migration proofs use up to two independent D1 instances at once. Independent
+12-capture cases can start alongside the historical comparison. The two history
+sizes can finish in either order. Growth checks require both sets of
+measurements before the complete receipt. Private populated copies share setup
+through 0091 and start from a separate base at 0092. The independent
+applied-schema baseline runs at 24 captures. The SQLite reference reads every
+table at every frontier and reuses a digest only for identical column and row
+bytes. D1 projects each row in column order as a JSON array and freshly sorts
+and hashes all rows for every preservation check. Reject unresolved references,
+recursive references and oversized reconstructed fixtures. Every case still
+measures its own D1 work. The empty Wrangler replay is independent.
 
 The preview asset test bundles the real catalogue in the single-worker
 preflight, away from the Wrangler replay and workspace compilers. Its

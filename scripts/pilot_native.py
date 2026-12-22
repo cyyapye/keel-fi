@@ -566,14 +566,35 @@ def browser_manifest():
 
 
 def dedicated_mock_execution(projects, execution):
-    # Only a single, whole API-blocked lane can occupy every slot on a VM.
-    # A split project, an additional lane or a D1 writer needs its own plan.
-    if len(projects) != 1:
-        raise ValueError("dedicated browser host must own exactly one lane")
-    lane, project = next(iter(projects.items()))
-    if project is not None or execution[lane]["server"] != "mocked":
-        raise ValueError("dedicated browser host requires a complete API-isolated lane")
-    return {**execution, lane: dict(execution[lane], workers=BROWSER_MAX_ACTIVE_WORKERS)}
+    # All selected files share one production server, never a browser context.
+    # File membership is validated by Playwright and again against the registry.
+    if len(projects) != 2 or any(execution[lane]["server"] != "mocked"
+                                 or project not in ("chromium", "mobile-chromium")
+                                 for lane, project in projects.items()):
+        raise ValueError("dedicated browser host requires two API-isolated projects")
+    server = next(iter(projects))
+    return {**execution, server: dict(execution[server], workers=BROWSER_MAX_ACTIVE_WORKERS)}
+
+
+def hosted_browser_execution(projects, execution, *, guard=False):
+    # Each restart chain owns its Chrome profile. Each distribution imports
+    # a unique position. Reserve an otherwise idle production server and a
+    # second sealed D1 copy for that lane's second Playwright worker.
+    extra = set(projects) & {"sessions", "stateful-carry"}
+    peer = None
+    if "sessions" in extra and (projects["sessions"] is not None
+                                or execution["sessions"]["server"] != "standalone"):
+        raise ValueError("session probes require isolated Chrome profiles")
+    if "stateful-carry" in extra:
+        peer = "stateful-a"
+        if (peer in projects or projects["stateful-carry"] not in ("chromium", "mobile-chromium")
+                or any((execution[lane]["server"], execution[lane]["frontend"]) != ("stateful", "production")
+                       for lane in (peer, "stateful-carry"))):
+            raise ValueError("distribution workers require a spare production profile")
+    execution = {**execution, **{lane: dict(execution[lane], workers=2) for lane in extra}}
+    if sum(execution[lane]["workers"] for lane in projects) + int(guard) > BROWSER_MAX_ACTIVE_WORKERS:
+        raise ValueError("not enough isolated browser worker slots")
+    return execution, peer
 
 
 def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, selection=None):
@@ -603,8 +624,16 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
     required = tuple(projects)
     if "catalogue" in required and (shard or selection) and lanes["catalogue"] != ["ui-catalogue.visual.spec.ts"]:
         raise ValueError("unexpected catalogue ownership")
+    pool = peer = None
     if mock_host:
         execution = dedicated_mock_execution(projects, execution)
+        pool = projects
+        server = next(iter(pool))
+        required = (server,)
+        lanes = {server: [file for lane in pool for file in lanes[lane]]}
+        projects = {server: None}
+    elif shard:
+        execution, peer = hosted_browser_execution(projects, execution, guard=shard == plan.PYTHON_GUARD_HOST)
     elif selection and "catalogue" in required:
         execution = {**execution, "catalogue": dict(execution["catalogue"], workers=2)}
     elif set(required) == {"mocked", "mocked-development"} and all(
@@ -647,7 +676,8 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             for lane in required:
                 (BROWSER_RUNTIME / lane).mkdir(mode=0o700)
         else:
-            prepare_browser_profiles({lane: execution[lane] for lane in required}, prepared=prepared)
+            profiles = (*required, peer) if peer else required
+            prepare_browser_profiles({lane: execution[lane] for lane in profiles}, prepared=prepared)
         started = set(external)
         completed = set(external)
 
@@ -657,6 +687,12 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             lane_output = ARTIFACTS / f"playwright-{lane}.json"
             env = {**os.environ, "KEEL_E2E_ISOLATED": "1", "KEEL_BROWSER_LANE": lane,
                    "PLAYWRIGHT_JSON_OUTPUT_FILE": str(lane_output)}
+            env.pop("KEEL_BROWSER_MOCK_PROJECTS", None)
+            env.pop("KEEL_DISTRIBUTION_PEER", None)
+            if pool:
+                env["KEEL_BROWSER_MOCK_PROJECTS"] = json.dumps(pool)
+            if peer and lane == "stateful-carry":
+                env["KEEL_DISTRIBUTION_PEER"] = peer
             if execution[lane]["server"] == "stateful":
                 env["KEEL_LOCAL_PERSIST_TO"] = str(BROWSER_RUNTIME / lane)
             command = ["node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
@@ -666,7 +702,9 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
                 command.append("--workers=" + str(execution[lane]["workers"]))
             if selection and lanes[lane] != manifest["lanes"][lane]:
                 command.extend("/e2e/" + re.escape(file) + "$" for file in lanes[lane])
-            if projects[lane]:
+            if pool:
+                command.extend("--project=" + project for project in sorted(set(pool.values())))
+            elif projects[lane]:
                 command.append("--project=" + projects[lane])
             signal_state["registering"] = True
             try:

@@ -28,7 +28,7 @@ def today():
     return datetime.now(timezone.utc).date().isoformat()
 
 
-def build_inputs(*paths, ignore=()):
+def build_inputs(*paths, ignore=None):
     # Keep scheduling and host package downloads outside the build identity.
     # Bind the actual tool archives, including their checksums, independently
     # of job labels, host assignments and the receipt environment version.
@@ -44,9 +44,9 @@ def build_inputs(*paths, ignore=()):
         "git", "--no-replace-objects", "ls-tree", "-rz", "HEAD", "--",
         "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".nvmrc", "scripts/check-toolchain.mjs", *paths,
     ])
-    if ignore:
+    if ignore is not None:
         tree = b"\0".join(entry for entry in tree.split(b"\0")
-                          if entry.partition(b"\t")[2] not in ignore)
+                          if not ignore(entry.partition(b"\t")[2]))
     return hashlib.sha256(b"\0".join([*pins, tree])).hexdigest()
 
 

@@ -279,24 +279,25 @@ from Wrangler, the real project compilers and Python checks.
 
 To catch missing tests before accepting a receipt, the tooling host discovers
 new unit files and checks the unfiltered Playwright project list against the
-full registry. Seven hosts own ten browser lanes. Four API-isolated workers
-share the catalogue across desktop and mobile. Each stateful lane keeps one
-writer per isolated database. Each platform runs legal entities, name resolution
-and provider legal documents on a third independent production server. The
-mobile-only position link test stays with the access tests. Cash holdings
-already stubs all API requests and runs on the mock host. Both platforms check
-every live journey reference from the compiled catalogue. Integration checks
-compare that list to the TypeScript source graph. Sources retain desktop and
-mobile on the same profile to preserve the synthetic account history. Each
-distribution test imports a unique position. Desktop runs on the sources host
-and mobile runs on the recovery host, both against production web assets and
-independent database copies. On the desktop host a fourth worker exercises real
-Chrome restarts in private temporary profiles alongside the three app workers.
-It needs no web server, API or D1 seed. Each app lane owns its ports and mutable
-state. Each of the two dedicated mock hosts runs four workers for its complete
-API-blocked suite and rejects database access. Every production browser host
-checks the entry budget. The isolated mock host builds the production web
-workspace from source. Up to six peers can reuse a
+full registry. Seven hosts own ten browser lanes. Three hosts run the
+API-blocked projects in four-worker pools. The catalogue projects run on
+separate hosts beside lighter mock projects. Each has its own project file
+filter and fresh browser contexts. Both platforms check every live journey
+reference from the compiled catalogue. Integration checks compare that list to
+the TypeScript source graph. The tooling host and per-host receipts check exact
+case ownership.
+
+The [browser assignments](../../scripts/ci-shards.py) preserve one writer per
+database. Sources retain desktop and mobile on the same profile to preserve
+synthetic account history. Each distribution test imports a unique position.
+Desktop runs on the sources host and mobile runs on the recovery host. Each
+platform reserves a second production server with a separate copy of the same
+sealed seed. Each worker uses its own origin for browser and API writes. The
+desktop host runs two app workers and two independent Chrome restart workers.
+Each restart chain keeps its own temporary Chrome profile and remains serial.
+The recovery host includes the live Python guard in its four-worker limit. Every
+production browser host checks the entry budget. The isolated mock host builds
+the production web workspace from source. Up to six peers can reuse a
 [verified static build](../../docs/engineering/github-storage-budget.md#static-web-builds)
 with matching inputs. Each host hashes all files before and after its tests. All
 digests must equal the current clean build. When a verified backend scope omits
@@ -556,7 +557,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v38` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v39` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

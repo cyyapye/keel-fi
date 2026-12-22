@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test, type Page, type Request } from "./api-mocked-test";
 import type * as CollectionSearch from "../apps/web/src/collection-search";
 import type { Holding } from "../packages/domain/src/index";
@@ -33,6 +34,11 @@ async function captureDesignReview(
       });
     else await page.screenshot({ ...options, fullPage: true });
   }
+}
+
+async function openLoadedHoldings(page: Page) {
+  await page.goto("/holdings");
+  await waitForView(page, ".holdings-search");
 }
 
 async function openHoldingSources(page: Page) {
@@ -521,7 +527,7 @@ test(
       acceptedCashAccounts: [],
       pendingImports: [],
     });
-    await page.goto("/holdings");
+    await openLoadedHoldings(page);
     await expect(page.locator(".exposure-group")).toHaveCount(1);
     const group = page.locator(".exposure-group");
     await expect(group).toContainText("Northstar Robotics");
@@ -692,7 +698,7 @@ test(
       });
     });
 
-    await page.goto("/holdings");
+    await openLoadedHoldings(page);
     const exposureView = page.locator(".investment-views");
     await expect(
       exposureView.getByRole("heading", {
@@ -745,7 +751,7 @@ test("keeps valued positions in the total before exposure assignment", async ({
     acceptedCashAccounts,
     pendingImports: [],
   });
-  await page.goto("/holdings");
+  await openLoadedHoldings(page);
   const total = page.locator(".investment-views__total");
   await expect(total.locator(".stat__label")).toHaveText("Known total");
   await expect(total.locator(".stat__detail")).toHaveText(
@@ -772,7 +778,7 @@ test("operates multiple institutions from one exposure-first holdings view", asy
   page,
 }, testInfo) => {
   const mobile = testInfo.project.name === "mobile-chromium";
-  await page.goto("/holdings");
+  await openLoadedHoldings(page);
   const exposureView = page.locator(".investment-views");
   const total = exposureView.locator(".investment-views__total");
   await expect(total.locator(".stat__label")).toHaveText("Known total");
@@ -1134,7 +1140,7 @@ test(
       },
     );
 
-    await page.goto("/holdings");
+    await openLoadedHoldings(page);
     await expect(page.locator(".exposure-group")).toHaveCount(4);
     await openHoldingSources(page);
 
@@ -1274,7 +1280,7 @@ test("uses the accepted legal name for a Holdings position and finds it by eithe
 
   if (captureDesignVariants)
     await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/holdings");
+  await openLoadedHoldings(page);
   await page.getByRole("button", { name: /^Beacon Robotics/u }).click();
   const positions = page.getByRole("list", {
     name: "Beacon Robotics positions",
@@ -1321,7 +1327,7 @@ test(
     const reviewsLoaded = page.waitForResponse(
       "**/api/private-exposure-reviews",
     );
-    await page.goto("/holdings");
+    await openLoadedHoldings(page);
     await reviewsLoaded;
     const search = page.getByRole("searchbox", { name: "Search holdings" });
     await expect(page.locator(".exposure-group")).toHaveCount(4);
@@ -1473,7 +1479,7 @@ for (const size of [1_000]) {
         pendingImports: [],
       };
     });
-    await page.goto("/holdings");
+    await openLoadedHoldings(page);
     await expect(page.locator(".exposure-group")).toHaveCount(12);
     await expect(
       page.locator(".exposure-group").getByText("NEB1", { exact: true }),
@@ -1580,7 +1586,7 @@ test(
       acceptedCashAccounts: [],
       pendingImports: [],
     });
-    await page.goto("/holdings");
+    await openLoadedHoldings(page);
     await page
       .getByRole("searchbox", { name: "Search holdings" })
       .fill("nebula");
@@ -1660,6 +1666,7 @@ test("valuation readback lands quietly on the exposure and aligns its quote with
     route.fulfill({ json: respond() }),
   );
   await page.goto(`/holdings?exposure=${exposureId}`);
+  await waitForView(page, ".exposure-group");
   const group = page.getByRole("listitem", {
     name: "Beacon Robotics",
     exact: true,
@@ -1754,6 +1761,7 @@ test("valuation readback lands quietly on the exposure and aligns its quote with
     },
   ];
   await page.goto(`/holdings?exposure=${exposureId}`);
+  await waitForView(page, ".exposure-group");
   await expect(group.getByText(/\$25.00\/share · Aug 19, 2026/u)).toBeVisible();
   await expect(group.getByText(/BCN close · Massive/u)).toContainText(
     "Close-based estimates use $50.00/share from Aug 18, 2026",
@@ -1803,6 +1811,7 @@ test("valuation readback lands quietly on the exposure and aligns its quote with
     },
   ];
   await page.goto(`/holdings?exposure=${exposureId}`);
+  await waitForView(page, ".exposure-group");
   await expect(group.getByText(/\$50.00\/share · Aug 18, 2026/u)).toBeVisible();
   await expect(group.getByText("BCN close · Alpha Vantage")).toBeVisible();
   await expect(change).toHaveCount(0);

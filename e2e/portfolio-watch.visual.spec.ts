@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import {
   devices,
   expect,
@@ -273,6 +274,7 @@ async function checkFailedMonitoringLayout(page: Page, testInfo: TestInfo) {
     route.fulfill({ json: failed }),
   );
   await page.goto("/watch");
+  await waitForView(page, ".watch-screen");
   // Wait for the lazy page to mount before asserting its loaded-state layout.
   await page
     .getByRole("heading", { name: "Portfolio Watch", exact: true })
@@ -443,6 +445,7 @@ test(
       });
     });
     await page.goto("/");
+    await waitForView(page, ".hero");
     const mobile = testInfo.project.name === "mobile-chromium";
     await navigateToScreen(page, mobile, /Watch/);
     const checkButton = page.getByRole("button", {
@@ -615,6 +618,7 @@ test(
       route.fulfill({ json: PortfolioWatchActivitySchema.parse(state) }),
     );
     await page.reload();
+    await waitForView(page, ".watch-screen");
     const summary = page.getByTestId("portfolio-watch-control");
     await expect(summary).toContainText("No new updates from those sources");
     // A successful check is not full portfolio coverage when companies lack sources.
@@ -671,6 +675,7 @@ test(
       ],
     };
     await page.reload();
+    await waitForView(page, ".watch-screen");
     await expect(summary).toContainText("This check did not finish");
     await expect(summary.locator(".watch-check-title")).toHaveText(
       "Last check timed out",
@@ -781,6 +786,7 @@ test(
       } else await response;
     });
     await page.goto("/watch");
+    await waitForView(page, ".watch-screen");
     await expect(
       page.getByText("Couldn’t load source activity. Try again."),
     ).toBeVisible();
@@ -927,6 +933,7 @@ test(
       await route.fulfill({ status: 204 });
     });
     await page.goto("/");
+    await waitForView(page, ".hero");
     const mobile = testInfo.project.name === "mobile-chromium";
     await navigateToScreen(page, mobile, /Evidence/);
 
@@ -1418,6 +1425,7 @@ test(
     });
 
     await page.goto("/evidence");
+    await waitForView(page, ".evidence-screen");
 
     const groups = page.locator(".signal-reconciliation-group");
     await expect(groups).toHaveCount(2);
@@ -1554,6 +1562,7 @@ test(
       },
     );
     await page.goto("/watch");
+    await waitForView(page, ".watch-screen");
     await page
       .getByRole("heading", { name: "Portfolio Watch", exact: true })
       .waitFor();
@@ -1585,6 +1594,7 @@ test(
     await row.getByRole("button", { name: "Mark read", exact: true }).click();
     await expect(row).toHaveCount(0);
     await page.reload();
+    await waitForView(page, ".watch-screen");
     await expect(
       page.getByRole("button", { name: "Unread (1)", exact: true }),
     ).toBeVisible();
@@ -1608,6 +1618,7 @@ test(
       async () => {
         evidenceInbox.push(ambiguousFinancingItem);
         await page.reload();
+        await waitForView(page, ".evidence-screen");
         await page.getByRole("heading", { name: "Evidence Inbox" }).waitFor();
         await expect(
           page.locator(`[id="evidence-${selected.id}"]`),

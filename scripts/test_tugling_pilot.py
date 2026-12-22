@@ -354,14 +354,27 @@ class NativeAccountingTests(unittest.TestCase):
             native.validate_browser_execution(lanes, execution, schedule),
             [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31039, 32039, 31036, 32036, 31037, 32037, 31038],
         )
-        for lane in ("mocked", "mocked-development", "catalogue"):
-            dedicated = native.dedicated_mock_execution({lane: None}, execution)
+        for lane in ("mocked", "mocked-development"):
+            projects = {lane: "chromium", "catalogue": "mobile-chromium"}
+            dedicated = native.dedicated_mock_execution(projects, execution)
             self.assertEqual(dedicated[lane]["workers"], native.BROWSER_MAX_ACTIVE_WORKERS)
             self.assertEqual(execution[lane]["workers"], 1)
         for unsafe in ({"mocked": None, "catalogue": None}, {"mocked": "chromium"},
-                       {"stateful-carry": None}, {"sessions": None}):
+                       {"mocked": "chromium", "stateful-carry": "mobile-chromium"},
+                       {"sessions": "chromium", "catalogue": "mobile-chromium"},
+                       {"mocked": "chromium", "catalogue": "unknown"}):
             with self.assertRaisesRegex(ValueError, "dedicated browser host"):
                 native.dedicated_mock_execution(unsafe, execution)
+        recovery = {"stateful-development": None, "stateful-carry": "mobile-chromium"}
+        hosted, peer = native.hosted_browser_execution(recovery, execution, guard=True)
+        self.assertNotIn(peer, recovery)
+        self.assertEqual(hosted["stateful-carry"]["workers"], 2)
+        self.assertEqual(execution["stateful-carry"]["workers"], 1)
+        for unsafe in (recovery | {"stateful-a": "chromium"},
+                       recovery | {"stateful-legal": "chromium"},
+                       {"stateful-carry": None}, {"sessions": "chromium"}):
+            with self.assertRaises(ValueError):
+                native.hosted_browser_execution(unsafe, execution, guard=True)
         for lane, field, value in (
             ("mocked", "workers", 2),
             ("mocked-development", "workers", 4),
@@ -1627,8 +1640,8 @@ runner["compare_cases"]("python", combined, inventory)
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v38", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v38", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v39", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v39", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

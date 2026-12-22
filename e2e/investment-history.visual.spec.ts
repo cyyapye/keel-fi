@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import type { Locator } from "@playwright/test";
 import { test, expect, type Page } from "./api-mocked-test";
 import {
@@ -94,6 +95,7 @@ async function openHolding(page: Page) {
     route.fulfill({ json: emptyPortfolioBaseline }),
   );
   await page.goto("/holdings");
+  await waitForView(page, ".exposure-group");
   const group = page.locator(".exposure-group").first();
   await group.locator(".exposure-group__summary").click();
   await group

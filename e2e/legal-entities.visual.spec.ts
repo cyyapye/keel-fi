@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { routeCollectionSearchModule } from "./collection-search-module";
 import type * as CollectionSearch from "../apps/web/src/collection-search";
@@ -276,6 +277,7 @@ test(
       route.fulfill({ json: { googleSheetsClientId: null } }),
     );
     await page.goto("/holdings/entities");
+    await waitForView(page, ".legal-entities");
     await page.getByRole("button", { name: "Needs your review · 2" }).click();
     const queue = page.locator(".legal-entities__candidate-list");
     await expect(queue.locator(".legal-entity-candidate")).toHaveCount(2);
@@ -323,6 +325,7 @@ test(
     ).toBeVisible();
     inventory = { ...inventory, candidates: companyOnly };
     await page.goto("/holdings/entities");
+    await waitForView(page, ".legal-entities");
     await expect(
       page.getByRole("tab", { name: "Current · 2", selected: true }),
     ).toBeVisible();
@@ -378,6 +381,7 @@ test(
       await route.fulfill({ json: saved });
     });
     await page.goto("/holdings/entities");
+    await waitForView(page, ".legal-entities");
     await page
       .getByRole("link", { name: "Open Demo Family Holdings LLC details" })
       .click();
@@ -464,6 +468,7 @@ test(
     await editor.getByRole("button", { name: "Save version" }).click();
     await expect(ownership).toHaveText("Demo Trustee · 62.3456%");
     await page.reload();
+    await waitForView(page, ".entity-review__identity");
     await expect(ownership).toHaveText("Demo Trustee · 62.3456%");
     await expect(notes).toHaveText(savedNotes);
     await expect(notes).toHaveCSS("white-space", "pre-wrap");
@@ -484,6 +489,7 @@ test(
     await editor.getByRole("button", { name: "Save version" }).click();
     await expect(notes).toHaveText("Second review.");
     await page.reload();
+    await waitForView(page, ".entity-review__identity");
     await expect(notes).toHaveText("Second review.");
     await expect(ownership).toHaveText("Demo Trustee · 62.3456%");
   },
@@ -569,6 +575,7 @@ test(
       route.fulfill({ json: { googleSheetsClientId: null } }),
     );
     await page.goto("/holdings/entities");
+    await waitForView(page, ".legal-entities");
     const batchAction = page.getByRole("button", {
       name: "Add or link 3 sources",
       exact: true,
@@ -857,6 +864,7 @@ test(
       return route.fulfill({ json: saved });
     });
     await page.goto("/holdings/entities");
+    await waitForView(page, ".legal-entities");
     const search = page.getByRole("searchbox", {
       name: "Search legal entities",
     });
@@ -1249,6 +1257,7 @@ test(
     });
 
     await page.goto("/holdings");
+    await waitForView(page, ".holdings-search");
     await page
       .getByRole("link", { name: "Legal entities", exact: true })
       .click();
@@ -1579,6 +1588,7 @@ for (const showExcluded of [false, true]) {
         });
       });
       await page.goto("/holdings/entities");
+      await waitForView(page, ".legal-entities");
       const rows = page.locator(".legal-entity-row");
       await expect(rows).toHaveCount(25);
       const initialReads = reads;
@@ -1694,6 +1704,7 @@ test(
       },
     );
     await page.goto("/holdings/entities");
+    await waitForView(page, ".legal-entities");
     await page.getByRole("button", { name: "Export", exact: true }).click();
     const create = page.getByRole("button", {
       name: "Create Google Sheet",

@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test, type Page } from "@playwright/test";
 import {
   PlanInputSaveResultSchema,
@@ -30,6 +31,7 @@ test("loads the database-backed dashboard and primary views", async ({
   page,
 }) => {
   await page.goto("/");
+  await waitForView(page, ".portfolio-outlook__metric");
 
   await expect(
     page.getByRole("heading", {

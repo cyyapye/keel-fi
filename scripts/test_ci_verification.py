@@ -421,6 +421,10 @@ class DisposableSetupTests(unittest.TestCase):
             self.assertEqual(update(workflow, source + b"\n# new scheduling\n"), initial)
             self.assertEqual(update("scripts/ci-shards.py", b"lane"), initial)
             self.assertEqual(update("scripts/ci-disposable-linux.py", b"host"), initial)
+            for path in ("e2e/position.spec.ts", "e2e/position.spec.ts-snapshots/image.png",
+                         "scripts/pilot_native.py", "scripts/browser-test-files.json",
+                         "scripts/preview-deployment-migrations.ts", "docs/engineering/ci-performance.md"):
+                self.assertEqual(update(path, b"verification only"), initial)
             previous = initial
             for file, pdf, assets in [
                     ("scripts/pdf-sandbox/Dockerfile", True, True),
@@ -429,6 +433,10 @@ class DisposableSetupTests(unittest.TestCase):
                     ("scripts/ci-pdf-images.py", True, True),
                     ("apps/web/src/App.tsx", False, True),
                     ("e2e/fixture.ts", False, True),
+                    ("e2e/ui-catalogue/demo.tsx", False, True),
+                    ("apps/web/src/fixture.test.tsx", False, True),
+                    ("docs/product/ui-library.md", False, True),
+                    ("scripts/browser-test-readiness.ts", False, True),
                     ("scripts/ui-catalogue-plugin.ts", False, True),
                     ("pnpm-lock.yaml", True, True)]:
                 current = update(file, b"changed")
@@ -1383,8 +1391,9 @@ class ImpactTests(unittest.TestCase):
             return {group for group, shard in browsers.items()
                     if any(case.startswith(f"e2e/{lane}.spec.ts :: ") for case in shard["playwright"])}
         self.assertEqual(len(project_owners("stateful-carry")), 2)
-        self.assertEqual(project_owners("stateful-legal"), {"browsers", "positions"})
+        self.assertEqual(project_owners("stateful-legal"), {"sources", "positions"})
         self.assertEqual(len(project_owners("stateful-source")), 1)
+        self.assertEqual(project_owners("catalogue"), {"gallery", "simulated"})
         with self.assertRaisesRegex(ValueError, "unowned"):
             plan["browser_shards"](dict(fixture, playwright=[*cases, cases[0].replace("chromium", "new")]), lanes)
         with self.assertRaisesRegex(ValueError, "repeated browser file"):

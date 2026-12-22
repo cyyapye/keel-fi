@@ -324,6 +324,47 @@ export function resolveBrowserTestLane(options: {
   };
 }
 
+// The full Sources and recovery hosts can each borrow the idle plan/cash
+// server slot. The native launcher supplies a separate sealed D1 copy.
+export function distributionPeer() {
+  const peer = process.env.KEEL_DISTRIBUTION_PEER;
+  if (peer === undefined) return;
+  if (
+    peer !== "stateful-a" ||
+    process.env.KEEL_BROWSER_LANE !== "stateful-carry"
+  )
+    throw new Error("Unexpected secondary distribution profile.");
+  return {
+    lane: peer,
+    origin: `http://127.0.0.1:${BROWSER_TEST_EXECUTION[peer].webPort}`,
+  };
+}
+
+const MockProjects = z.partialRecord(
+  z.enum(["catalogue", "mocked", "mocked-development"]),
+  z.enum(["chromium", "mobile-chromium"]),
+);
+
+// Hosted API-isolated projects can share the same preview server and worker
+// pool. Never accept test paths or a stateful server from the environment.
+export function mockProjectFiles(
+  lane: BrowserTestLaneConfig,
+  raw: string | undefined,
+  project: "chromium" | "mobile-chromium",
+): string[] {
+  if (raw === undefined) return [...lane.files];
+  const projects = MockProjects.parse(JSON.parse(raw));
+  if (lane.server !== "mocked" || !Object.hasOwn(projects, lane.lane))
+    throw new Error("Browser pool requires its own mocked server.");
+  return Object.entries(projects).flatMap(([name, platform]) =>
+    platform === project
+      ? BROWSER_TEST_LANES[name as keyof typeof projects].map(
+          (file) => `**/${file}`,
+        )
+      : [],
+  );
+}
+
 export function browserTestDirectory(repositoryRoot: string): string {
   return path.join(repositoryRoot, "e2e");
 }

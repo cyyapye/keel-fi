@@ -9,6 +9,7 @@ import {
   BROWSER_TEST_SCHEDULE,
   browserServerFailureExitCode,
   discoverBrowserSpecFiles,
+  mockProjectFiles,
   resolveBrowserTestLane,
   resolveScreenshotMode,
   validateBrowserTestLanes,
@@ -185,9 +186,30 @@ describe("browser test lanes", () => {
         ([, dependencies]) => dependencies.length === 0,
       ),
     ).toHaveLength(4);
-    expect(
-      resolveBrowserTestLane({ e2eDirectory: "e2e", lane: "mocked" }),
-    ).toMatchObject({
+    const mock = resolveBrowserTestLane({
+      e2eDirectory: "e2e",
+      lane: "mocked",
+    });
+    const pool = JSON.stringify({
+      mocked: "chromium",
+      catalogue: "mobile-chromium",
+    });
+    expect(mockProjectFiles(mock, pool, "chromium")).toEqual(
+      BROWSER_TEST_LANES.mocked.map((file) => `**/${file}`),
+    );
+    expect(mockProjectFiles(mock, pool, "mobile-chromium")).toEqual([
+      "**/ui-catalogue.visual.spec.ts",
+    ]);
+    for (const invalid of [
+      { mocked: "chromium", "stateful-a": "mobile-chromium" },
+      { catalogue: "mobile-chromium" },
+      { mocked: "unknown" },
+    ]) {
+      expect(() =>
+        mockProjectFiles(mock, JSON.stringify(invalid), "chromium"),
+      ).toThrow();
+    }
+    expect(mock).toMatchObject({
       frontend: "production",
       lane: "mocked",
       server: "mocked",

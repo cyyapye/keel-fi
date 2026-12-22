@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test, type Page } from "@playwright/test";
 
 import { routeHoldingsPage } from "./holdings-page-fixtures";
@@ -331,6 +332,7 @@ test(
     );
 
     await page.goto("/holdings/sources");
+    await waitForView(page, ".cash-accounts");
     const cashSection = page.locator(".cash-accounts");
     await expect(
       page.getByRole("heading", { name: "Bank cash", exact: true }),
@@ -506,6 +508,7 @@ test(
     ).toHaveCount(1);
     await expect.poll(() => baselineRefreshRequests).toBe(2);
     await page.reload();
+    await waitForView(page, ".cash-accounts");
     await expect(
       cashSection.locator(".cash-accounts__accepted-value"),
     ).toHaveText(["$24,680.55", "$75,000.00"]);
@@ -532,6 +535,7 @@ test(
       ),
     };
     await page.reload();
+    await waitForView(page, ".cash-accounts");
     await expect(
       cashSection.locator(".cash-accounts__accepted-value"),
     ).toHaveText(["$24,680.55", "$80,000.00"]);

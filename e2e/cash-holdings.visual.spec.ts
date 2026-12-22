@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "./api-mocked-test";
@@ -334,6 +335,7 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
     }
   };
   await page.goto("/holdings");
+  await waitForView(page, ".cash-holdings");
   await expect(cash.locator(".cash-holdings__total")).toContainText(
     "Total cash$84.6K",
   );
@@ -423,6 +425,7 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   await expect(cash.locator(".cash-holdings__total")).toContainText("$84.6K");
   mode = "crowded";
   await page.reload();
+  await waitForView(page, ".cash-holdings");
   await expect(cash.locator(".cash-holdings__account")).toHaveCount(4);
   const toggle = cash.getByRole("button", { name: "Show 10 small balances" });
   await expect(toggle).toBeVisible();
@@ -450,6 +453,7 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   await capture("expanded");
   mode = "unknown";
   await page.reload();
+  await waitForView(page, ".cash-holdings");
   await expect(cash.locator(".cash-holdings__total")).toContainText(
     "Known cash$84.6K",
   );
@@ -459,6 +463,7 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   await capture("unknown");
   mode = "zero";
   await page.reload();
+  await waitForView(page, ".cash-holdings");
   await expect(cash.locator(".cash-holdings__total")).toContainText(
     "Total cash$0",
   );
@@ -466,6 +471,7 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   await capture("zero");
   mode = "empty";
   await page.reload();
+  await waitForView(page, ".cash-holdings");
   await expect(cash).toContainText("No cash accounts connected.");
   await expect(cash.locator(".cash-holdings__total")).toContainText(
     "Not available",
@@ -473,6 +479,7 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   await capture("empty");
   mode = "reviewed";
   await page.reload();
+  await waitForView(page, ".cash-holdings");
   await expect(cash.locator(".cash-holdings__total")).toContainText(
     "Cash including reviewed values$84.6K",
   );
@@ -512,6 +519,7 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   mode = "normal";
   failRecent = true;
   await page.reload();
+  await waitForView(page, ".cash-holdings");
   await first.click();
   await expect(cash).toContainText("Balance history could not be loaded.");
   failRecent = false;
@@ -532,6 +540,7 @@ test("cash accounts keep totals, bounded history and small-balance visibility un
   await capture("minimum-full");
   emptyHistory = true;
   await page.reload();
+  await waitForView(page, ".cash-holdings");
   await expect(first).toContainText("$82.4K");
   await first.click();
   await expect(cash).toContainText("No recorded balance history.");
