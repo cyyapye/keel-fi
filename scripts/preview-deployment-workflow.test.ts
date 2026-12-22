@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   mkdir,
   mkdtemp,
@@ -13,6 +14,53 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
+
+async function checkScanGate(command: string) {
+  const route = await mkdtemp(join(tmpdir(), "keel-scan-gate-"));
+  try {
+    const output = join(route, "output");
+    const plan = "parallel=true\n";
+    await Promise.all([
+      writeFile(join(route, "ready"), "ok\n"),
+      writeFile(join(route, "log"), ""),
+      writeFile(join(route, "plan"), plan),
+      // A timeout can fail after emitting a valid-looking status.
+      writeFile(
+        join(route, "timeout"),
+        '#!/bin/bash\nshift\n"$@"\nexit "$WAIT_EXIT"\n',
+        { mode: 0o700 },
+      ),
+    ]);
+    for (const [scan, wait] of [
+      ["success", "0"],
+      ["success", "9"],
+      ["failure", "0"],
+      ["cancelled", "0"],
+      ["skipped", "0"],
+      ["", "0"],
+    ] as const) {
+      await writeFile(output, "");
+      const result = spawnSync("bash", ["-euc", command], {
+        env: {
+          PATH: `${route}:${process.env.PATH}`,
+          ROUTE: route,
+          SCAN: scan,
+          WAIT_EXIT: wait,
+          GITHUB_OUTPUT: output,
+        },
+        encoding: "utf8",
+        timeout: 5000,
+      });
+      const publish = scan === "success" && wait === "0";
+      expect(result.error).toBeUndefined();
+      expect(result.status).not.toBeNull();
+      expect(result.status === 0).toBe(publish);
+      expect(await readFile(output, "utf8")).toBe(publish ? plan : "");
+    }
+  } finally {
+    await rm(route, { recursive: true, force: true });
+  }
+}
 
 function deploymentSteps(workflow: string) {
   return z
@@ -488,20 +536,47 @@ describe("post-merge preview deployment workflow", () => {
         }
       }
       if (name === "ci.yml" || name === "post-merge.yml") {
-        expect(workflow.jobs["secret-scan"], name).toMatchObject({
-          steps: expect.arrayContaining([
-            expect.objectContaining({
-              run: "node scripts/check-public-data.mjs --ci",
-            }),
-            expect.objectContaining({
-              uses: "gitleaks/gitleaks-action@v2",
-              env: expect.objectContaining({
-                HOME: "${{ runner.temp }}",
-                GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false",
+        const scanner = ".github/scan-incoming.py";
+        const digest = createHash("sha256")
+          .update(await readFile(scanner))
+          .digest("hex");
+        const { steps } = z
+          .object({
+            steps: z.array(
+              z.looseObject({
+                id: z.string().optional(),
+                run: z.string().optional(),
+                env: z.record(z.string(), z.string()).optional(),
               }),
-            }),
-          ]),
+            ),
+          })
+          .parse(workflow.jobs["secret-scan"]);
+        const scan = steps.find((step) => step.id === "scan")!;
+        const gate = steps.find((step) => step.id === "partition")!;
+        expect(
+          steps.some(
+            (step) => step.run === "node scripts/check-public-data.mjs --ci",
+          ),
+        ).toBe(true);
+        expect(steps.find((step) => step.id === "scanner")?.run).toContain(
+          "https://github.com/gitleaks/gitleaks/releases/download/",
+        );
+        expect(scan).not.toHaveProperty("if");
+        expect(scan).not.toHaveProperty("continue-on-error");
+        expect(scan.env).toEqual({
+          SCANNER: "${{ steps.scanner.outputs.root }}",
+          HOME: "${{ runner.temp }}",
         });
+        expect(scan.run).toMatch(
+          /[0-9a-f]{64} +\$SCANNER\/archive.*sha256sum --check --strict/u,
+        );
+        expect(scan.run).toContain(
+          `${digest}  ${scanner}" | sha256sum --check --strict`,
+        );
+        expect(scan.run?.trim().endsWith(`python3 -I ${scanner}`)).toBe(true);
+        expect(steps.indexOf(scan)).toBeLessThan(steps.indexOf(gate));
+        expect(gate.env).toMatchObject({ SCAN: "${{ steps.scan.outcome }}" });
+        await checkScanGate(gate.run!);
       }
       const triggers =
         typeof workflow.on === "string"

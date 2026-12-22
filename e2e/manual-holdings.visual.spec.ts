@@ -721,6 +721,7 @@ test(
     expect(consoleErrors).toEqual([]);
     await emptyAction.click();
     await expect(page).toHaveURL(/\/holdings\/new$/u);
+    await waitForView(page, ".manual-holding-workspace input");
     await expect(
       page.getByLabel("Investment name", { exact: true }),
     ).toBeFocused();
@@ -739,6 +740,7 @@ test(
       .getByRole("button", { name: "Add holding", exact: true })
       .click();
     await expect(page).toHaveURL(/\/holdings\/new$/u);
+    await waitForView(page, ".manual-holding-workspace");
     await expect(
       page.getByRole("heading", { name: "Add holding", exact: true }),
     ).toBeVisible();

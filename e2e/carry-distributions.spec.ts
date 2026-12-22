@@ -102,6 +102,7 @@ async function readOverview(page: Page, fresh = false) {
     const result = await response;
     expect(result.status(), await result.text()).toBe(200);
   }
+  await waitForView(page, ".portfolio-snapshot");
   await expect(
     page.getByRole("region", { name: "Portfolio snapshot" }),
   ).toBeVisible();

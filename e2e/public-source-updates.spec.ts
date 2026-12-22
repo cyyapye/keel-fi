@@ -541,13 +541,21 @@ for (const failurePhase of ["planning", "sources"] as const) {
     ).rows.find((row) => row.ticker === ticker)!.sourceReview!.id;
     if (addition) {
       await captureSource(source, "grouping-failure");
-      await page
-        .getByRole("button", {
-          name: "Refresh holdings and planning",
-          exact: true,
-        })
-        .click();
-      await expect.poll(() => connectionReads).toBe(1);
+      const [readback] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/api/investment-connections",
+          { timeout: 5_000 },
+        ),
+        page
+          .getByRole("button", {
+            name: "Refresh holdings and planning",
+            exact: true,
+          })
+          .click(),
+      ]);
+      expect(readback.status()).toBe(503);
+      expect(connectionReads).toBe(1);
       await expect(
         source.getByRole("button", {
           name: "Refresh holdings and planning",

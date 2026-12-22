@@ -773,6 +773,11 @@ function syntheticGoogleIdentity(email = "known@example.invalid") {
   };
 }
 
+// A check advances at most one step of the synthetic sign-in journey.
+// Sample the first redirects promptly, retaining the normal assertion
+// deadline and backing off for a slow page. No live session runs here.
+const recoveryPoll = { intervals: [25, 50, 100, 250, 500, 1000] };
+
 for (const provider of ["tokenfolio", "sydecar"] as const) {
   test(`${provider} resumes the bound Google account and leaves MFA to the user`, async ({
     context,
@@ -913,7 +918,7 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
       });
       try {
         await expect
-          .poll(() => recovery.check(page))
+          .poll(() => recovery.check(page), recoveryPoll)
           .toBe(needsMfa ? "input_required" : "ready");
         if (needsMfa) {
           const auth =
@@ -936,7 +941,9 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
             auth === page ? undefined : auth.waitForEvent("close"),
             auth.getByRole("button", { name: "Verify", exact: true }).click(),
           ]);
-          await expect.poll(() => recovery.check(page)).toBe("ready");
+          await expect
+            .poll(() => recovery.check(page), recoveryPoll)
+            .toBe("ready");
         }
         expect(recovery.accountHash).toBe(expectedHash);
         const before = metadataReads;
@@ -1030,7 +1037,9 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
           isReady: (candidate) => providerPageReadyNow(candidate, provider),
         });
         try {
-          await expect.poll(() => recovery.check(page)).toBe("input_required");
+          await expect
+            .poll(() => recovery.check(page), recoveryPoll)
+            .toBe("input_required");
           expect(selected - before).toBe(scenario === "changed" ? 1 : 0);
         } finally {
           await recovery.dispose();
@@ -1140,7 +1149,9 @@ test(
     expect(await recovery.check(page)).toBe("waiting");
     expect(clicked).toBe(0);
     await page.goto("https://tokenfolio.eu.auth0.com/u/login");
-    await expect.poll(() => recovery.check(page)).toBe("unavailable");
+    await expect
+      .poll(() => recovery.check(page), recoveryPoll)
+      .toBe("unavailable");
     expect(recovery.requestChains).toBe(PROVIDER_AUTH_REQUEST_CHAIN_LIMIT);
     expect(delivered).toBeLessThanOrEqual(PROVIDER_AUTH_REQUEST_CHAIN_LIMIT);
     expect(clicked).toBe(1);

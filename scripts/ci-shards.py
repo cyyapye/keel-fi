@@ -62,6 +62,9 @@ ACTIVITY_FILES = {
 # Use spare capacity on the real-D1 hosts instead of serializing them behind
 # both strict preflight and Python. Keep each suite intact and isolated.
 DATABASE_SUITES = {
+    "activity": ("portfolio-watch", "multi-source-holdings-contract", "market-close",
+                 "provider-legal-documents", "company-identity", "renamed-investments",
+                 "position-links", "gp-reported-totals"),
     "scale": ("holding-imports", "manual-holdings", "position-valuation"),
     "costs": ("investment-review", "position-purchases", "position-read-model",
               "legal-entities", "automatic-investment-review", "investment-connections"),

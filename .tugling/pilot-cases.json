@@ -2206,6 +2206,8 @@
     "test_ci_verification.ReceiptTransportTests.test_missing_malformed_tampered_and_oversized_outputs_fail",
     "test_ci_verification.ReceiptTransportTests.test_received_receipt_still_runs_original_gate_and_failure_propagates",
     "test_ci_verification.ReceiptTransportTests.test_round_trip_preserves_every_field_and_has_no_output_delimiters",
+    "test_ci_verification.SecretScanTests.test_clean_scanner_result_cannot_hide_partial_git_output_or_a_different_range",
+    "test_ci_verification.SecretScanTests.test_long_pr_and_merged_push_walk_all_parents_and_the_merge_patch",
     "test_linux_test_run.RunnerTests.test_signal_cleans_checkout",
     "test_linux_test_run.RunnerTests.test_success_failure_and_debug_retention",
     "test_pdf_sandbox_owner.SandboxOwnerTests.test_admission_and_owner_deadlines_cancel_without_retry",
