@@ -1,3 +1,4 @@
+import { saveReviewImage } from "./stable-capture";
 import { waitForView } from "./stateful-view";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -660,7 +661,7 @@ test("new undated GP prices propagate to followed positions with immutable metad
       page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     )
     .toBe(true);
-  await page.locator(".spv-holding").screenshot({
+  await saveReviewImage(page.locator(".spv-holding"), {
     path: testInfo.outputPath("continued-price.png"),
     animations: "disabled",
     style: readFileSync(
@@ -679,7 +680,7 @@ test("new undated GP prices propagate to followed positions with immutable metad
   await addLink.click();
   await expect(picker).toBeFocused();
   await expect(picker).toHaveCSS("border-bottom-width", "1px");
-  await page.locator(".spv-holding").screenshot({
+  await saveReviewImage(page.locator(".spv-holding"), {
     path: testInfo.outputPath("add-linked-record.png"),
     animations: "disabled",
     scale: "css",
@@ -701,7 +702,7 @@ test("new undated GP prices propagate to followed positions with immutable metad
   await expect(editor).not.toContainText(
     /\$12,660\.00|unreported|unavailable|Security rights may differ/u,
   );
-  await page.locator(".spv-holding").screenshot({
+  await saveReviewImage(page.locator(".spv-holding"), {
     path: testInfo.outputPath("continued-price-editor.png"),
     animations: "disabled",
     scale: "css",

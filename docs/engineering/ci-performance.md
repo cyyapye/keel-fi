@@ -58,31 +58,36 @@ The three API-blocked pools each have four workers. Desktop and mobile catalogue
 cases run on separate hosts alongside other mock tests. Compare all three hosts
 and both platforms together. Stateful browsers keep one writer per profile.
 Distribution workers have separate origins and copies of the same sealed seed.
-Each Sources project runs in order on its own profile. Mobile creates and checks
-a previous synthetic brokerage independently of desktop. Regular native runs
-check distribution geometry and retain failure screenshots. Direct Playwright
-and material UI evidence runs also save the optional full-page attachments.
-Canonical reference comparisons run unchanged. Screenshot checks wait for fonts,
-scrolling and target geometry to settle. Synthetic Chrome restarts discard the
-old debugger endpoint and attach to the new browser's socket. Populated
-migration proofs use up to two independent D1 instances at once. Independent
-12-capture cases can start alongside the historical comparison. The two history
-sizes can finish in either order. Growth checks require both sets of
-measurements before the complete receipt. The migration suite starts each
-population from a verified private copy of the same empty 0088 schema. Within
-one history size, private populated copies share setup through 0091 and start
-from a separate base at 0092. The independent applied-schema baseline runs at 24
-captures. The SQLite reference reads every table at every frontier and reuses a
-digest only for identical column and row bytes. D1 projects each row in column
-order as a JSON array and freshly sorts and hashes all rows for every
-preservation check. The digest input is a JSON array of those ordered rows,
-including duplicates. The independent fixture generator keeps the original
-receipt hash over the serialized row strings. The migration Worker prepares and
-binds each foreign-key lookup on the same database as the migration. The
-inventory Worker meters the latest and missing-cash captures separately. The
-host independently checks the IDs, readbacks and budgets. Reject unresolved
-references, recursive references and oversized reconstructed fixtures. Every
-case still measures its own D1 work. The empty Wrangler replay is independent.
+Each Sources project shares a single writer with its platform's reconnect
+checks. The interstitial uses the real API. The authenticated viewer uses a
+synthetic gateway and real WebSocket connections. The mobile project creates and
+checks its previous brokerage independently of desktop.
+
+Regular native runs check distribution geometry, target visibility and scrolling
+and retain failure screenshots. Direct Playwright, material UI evidence and
+explicit design captures also save the review images for distributions, share
+basis, private updates and catalogue import states. Canonical reference
+comparisons run unchanged. Screenshot checks wait for fonts, scrolling and
+target geometry to settle. Synthetic Chrome restarts discard the old debugger
+endpoint and attach to the new browser's socket. Populated migration proofs use
+up to two independent D1 instances at once. Independent 12-capture cases can
+start alongside the historical comparison. The two history sizes can finish in
+either order. Growth checks require both sets of measurements before the
+complete receipt. The migration suite starts each population from a verified
+private copy of the same empty 0088 schema. Within one history size, private
+populated copies share setup through 0091 and start from a separate base
+at 0092. The independent applied-schema baseline runs at 24 captures. The SQLite
+reference reads every table at every frontier and reuses a digest only for
+identical column and row bytes. D1 projects each row in column order as a JSON
+array and freshly sorts and hashes all rows for every preservation check. The
+digest input is a JSON array of those ordered rows, including duplicates. The
+independent fixture generator keeps the original receipt hash over the
+serialized row strings. The migration Worker prepares and binds each foreign-key
+lookup on the same database as the migration. The inventory Worker meters the
+latest and missing-cash captures separately. The host independently checks the
+IDs, readbacks and budgets. Reject unresolved references, recursive references
+and oversized reconstructed fixtures. Every case still measures its own D1 work.
+The empty Wrangler replay is independent.
 
 The preview asset test bundles the real catalogue in the single-worker
 preflight, away from the Wrangler replay and workspace compilers. Its

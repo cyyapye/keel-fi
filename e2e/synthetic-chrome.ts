@@ -35,7 +35,12 @@ export async function syntheticChromeEndpoint(
         }
         return endpointSchema.safeParse(address).success;
       },
-      { timeout: 20_000 },
+      // This reads only a local file in a fresh synthetic profile. Check
+      // promptly during startup, then back off for a slow launch.
+      {
+        timeout: 20_000,
+        intervals: [50, 50, 50, 50, 100, 100, 100, 500, 1000],
+      },
     )
     .toBe(true);
   const [port, socket] = address.trim().split(/\r?\n/u);

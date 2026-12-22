@@ -1,3 +1,4 @@
+import { saveReviewImage } from "./stable-capture";
 import {
   adjustOverlappingCash,
   reviewUpdatedCash,
@@ -1370,7 +1371,7 @@ test("catalogue manual import defaults eligible only and resolves unknown attemp
   await page.keyboard.press("Enter");
   await expect(meridian).toBeChecked();
   await expect(apply).toBeFocused();
-  await card.screenshot({
+  await saveReviewImage(card, {
     path:
       ".keel-local/journeys/import-mixed-" +
       page.viewportSize()!.width +
@@ -1402,7 +1403,7 @@ test("catalogue manual import defaults eligible only and resolves unknown attemp
   await expect(
     card.getByRole("button", { name: /^(Apply|Retry) / }),
   ).toHaveCount(0);
-  await card.screenshot({
+  await saveReviewImage(card, {
     path:
       ".keel-local/journeys/import-unknown-" +
       page.viewportSize()!.width +

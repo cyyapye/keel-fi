@@ -295,13 +295,15 @@ the TypeScript source graph. The tooling host and per-host receipts check exact
 case ownership.
 
 The [browser assignments](../../scripts/ci-shards.py) preserve one writer per
-database. Sources run in order within each project. Mobile runs beside the other
-three mobile writers and seeds its own earlier brokerage. This keeps the later
-brokerage and its divider in view even when desktop runs on another host. Each
-distribution test imports a unique position. Desktop runs on the sources host
-and mobile runs on the recovery host. Each platform reserves a second production
-server with a separate copy of the same sealed seed. Each worker uses its own
-origin for browser and API writes. The desktop host runs two app workers and two
+database. Reconnect and Sources run in order on each platform. The reconnect
+checks use the same real API proxy and an isolated synthetic gateway. A scoped
+change to either file includes both. Mobile runs beside the other three mobile
+writers and seeds its own earlier brokerage. This keeps the later brokerage and
+its divider in view even when desktop runs on another host. Each distribution
+test imports a unique position. Desktop runs on the sources host and mobile runs
+on the recovery host. Each platform reserves a second production server with a
+separate copy of the same sealed seed. Each worker uses its own origin for
+browser and API writes. The desktop host runs two app workers and two
 independent Chrome restart workers. Each restart chain keeps its own temporary
 Chrome profile and remains serial. The recovery host includes the live Python
 guard in its four-worker limit. Every production browser host checks the entry
@@ -576,7 +578,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v41` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v42` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

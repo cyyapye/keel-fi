@@ -1,3 +1,4 @@
+import { savingReviewImages } from "./stable-capture";
 import { waitForView } from "./stateful-view";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { HoldingsPageSchema } from "../packages/domain/src/holdings-page";
@@ -59,13 +60,16 @@ async function chooseDate(page: Page, label: string, iso: string) {
     parts[1]! -
     1 -
     months.indexOf(match[1]!);
-  for (let index = 0; index < Math.abs(delta); index++)
-    await calendar
-      .getByRole("button", {
-        name: delta < 0 ? "Previous month" : "Next month",
-        exact: true,
-      })
-      .click();
+  const changeMonth = calendar.getByRole("button", {
+    name: delta < 0 ? "Previous month" : "Next month",
+    exact: true,
+  });
+  // Exercise the pointer once, then use real keyboard activation for the
+  // remaining setup months. The final accessible day must still match.
+  for (let index = 0; index < Math.abs(delta); index++) {
+    if (index === 0) await changeMonth.click();
+    else await changeMonth.press("Enter");
+  }
   const day = new Intl.DateTimeFormat("en-US", {
     weekday: "long",
     month: "long",
@@ -257,7 +261,7 @@ async function capture(page: Page, name: string) {
   // These PNG attachments have no reference image. Native verification
   // discards them, while UI evidence and direct Playwright runs use them.
   // Keep every geometry check above and Playwright's failure screenshots.
-  if (process.env.KEEL_BROWSER_LANE && !process.env.KEEL_UI_REPORTS) return;
+  if (!savingReviewImages()) return;
   const path = test.info().outputPath(`${name}.png`);
   await page.screenshot({
     path,
