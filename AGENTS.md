@@ -105,6 +105,11 @@ synthetic input.
 
 ## Codex and local verification
 
+- For an early local environment check, use `make agent-preflight TASK=docs`,
+  substituting `mechanical`, `migration`, `ui` (material) or `full` as
+  appropriate. Use `TASK=changed` for an existing diff only. See the
+  [scope and repair limits](docs/engineering/agent-preflight.md). Preflight
+  supplies no verification or handoff evidence.
 - Use only checked-in synthetic inputs. Never copy credentials, `.env` files or
   private data into worktrees. Setup is automatic via
   `.codex/environments/environment.toml`. Repair with `make bootstrap`. Use
