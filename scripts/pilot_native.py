@@ -82,7 +82,7 @@ def native_lease(runner):
 
 
 def native_lease_name(runner):
-    if runner in ("migration-seed", "browser-fixture", "playwright", "playwright-prepared"):
+    if runner in ("migration-seed", "browser-fixture", "playwright", "playwright-prepared", "local-verify"):
         return "playwright"
     if runner in ("preflight", "vitest-main"):
         return "vitest"
@@ -395,7 +395,7 @@ def browser_database_digest(base):
         db.close()
 
 
-def prepare_browser_seed(shard=None, *, reference=None):
+def prepare_browser_seed(shard=None, *, reference=None, local_cli=False):
     local = ROOT / ".keel-local"
     base = local / "e2e"
     validate_owned_browser_path(local, "browser profile parent", allow_missing=True)
@@ -408,7 +408,11 @@ def prepare_browser_seed(shard=None, *, reference=None):
     # has exited before copying; browser lanes receive independent mutable state.
     if reference is not None and shard is not None:
         raise ValueError("a scoped reference cannot replace a native shard")
-    if reference is not None or (shard is not None and shard in load_module("ci-shards").FAST_SEED):
+    if local_cli:
+        # Run the existing Wrangler migrations and seed only against the
+        # isolated E2E directory. Never reset the developer's scenario.
+        subprocess.run(["make", "db-reset-e2e"], cwd=ROOT, check=True)
+    elif reference is not None or (shard is not None and shard in load_module("ci-shards").FAST_SEED):
         subprocess.run(["node", "--import", "tsx", "scripts/ci-browser-seed.ts", str(base)], cwd=ROOT, check=True)
     else:
         subprocess.run(["node", "--import", "tsx", "scripts/local-seed-scenarios.ts", "verify-ci", "default"], cwd=ROOT, check=True)
@@ -1465,7 +1469,23 @@ def run_python(inventory, part, record_timings):
         log_timings("python", observations, inventory, shard=None if part == "all" else part)
 
 
+def run_local_verification():
+    # Hold the Playwright lease across setup, the join and every consumer.
+    # Neither the build nor the private database is usable on a partial pass.
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            checks = pool.submit(subprocess.run, ["make", "-j3", "local-source", "local-units", "local-pdf"],
+                                 cwd=ROOT, check=True)
+            prepare_browser_seed(local_cli=True)
+            checks.result()
+        run_suite("playwright-prepared")
+    finally:
+        remove_browser_seed()
+
+
 def run_suite(runner, *, record_timings=False, shard=None):
+    if runner == "local-verify":
+        return run_local_verification()
     if runner == "migration-seed":
         prepare_browser_seed(shard)
         return
@@ -1521,7 +1541,7 @@ def run_suite(runner, *, record_timings=False, shard=None):
     compare_cases("playwright", playwright_cases(report), expected)
     if returncode or report["errors"]:
         raise ValueError(f"playwright reported errors (exit {returncode})")
-    if runner == "playwright" and not shard:
+    if not shard:
         export_ui_report("playwright", report)
     if record_timings:
         log_timings("playwright", playwright_observations(report), inventory, shard=shard)
@@ -1539,7 +1559,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "runner",
-        choices=("migration-seed", "browser-fixture", "vitest", "vitest-main", "preflight", "playwright", "playwright-prepared", "python"),
+        choices=("local-verify", "migration-seed", "browser-fixture", "vitest", "vitest-main", "preflight", "playwright", "playwright-prepared", "python"),
     )
     parser.add_argument("--shard")
     args = parser.parse_args()

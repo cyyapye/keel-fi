@@ -328,8 +328,7 @@ local-pdf:
 	$(MAKE) pdf-sandbox-verify
 
 verify:
-	$(MAKE) -j3 local-source local-units local-pdf
-	python3 -I scripts/pilot_native.py playwright
+	python3 -I scripts/pilot_native.py local-verify
 
 feedback verify-plan verify-changed: export BASE ?= origin/main
 feedback:

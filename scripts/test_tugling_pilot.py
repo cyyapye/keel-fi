@@ -249,7 +249,7 @@ class NativeAccountingTests(unittest.TestCase):
                         pilot.run_partial_native(contract, Path("/candidate"), mode)
 
     def test_rejects_selection_and_reporter_environment_overrides(self):
-        for name in ("TEST_ARGS", "E2E_ARGS", "MAKE", "MAKE_COMMAND", "GNUMAKEFLAGS", "MAKEFLAGS", "PNPM", "NODE_OPTIONS", "VITEST_MAX_THREADS", "PW_TEST_GREP", "PLAYWRIGHT_JSON_OUTPUT_FILE", "KEEL_BROWSER_LANE", "KEEL_TEST_SCOPED_UPGRADES"):
+        for name in ("TEST_ARGS", "E2E_ARGS", "MAKE", "MAKE_COMMAND", "GNUMAKEFLAGS", "MAKEFLAGS", "PNPM", "NODE_OPTIONS", "VITEST_MAX_THREADS", "PW_TEST_GREP", "PLAYWRIGHT_JSON_OUTPUT_FILE", "KEEL_BROWSER_LANE", "KEEL_BROWSER_MOCK_PROJECTS", "KEEL_DISTRIBUTION_PEER", "KEEL_TEST_SCOPED_UPGRADES"):
             with self.subTest(name=name), patch.dict(os.environ, {name: "narrowed"}):
                 with self.assertRaisesRegex(ValueError, name):
                     pilot.require_unfiltered_environment()
@@ -258,6 +258,7 @@ class NativeAccountingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.object(native, "ARTIFACTS", Path(temporary)):
             self.assertEqual(native.native_lease_name("browser-fixture"), "playwright")
             self.assertEqual(native.native_lease_name("migration-seed"), "playwright")
+            self.assertEqual(native.native_lease_name("local-verify"), "playwright")
             self.assertEqual(native.native_lease_name("playwright-prepared"), "playwright")
             self.assertEqual(native.native_lease_name("preflight"), "vitest")
             self.assertEqual(native.native_lease_name("vitest-main"), "vitest")
@@ -1527,6 +1528,51 @@ runner["compare_cases"]("python", combined, inventory)
                 finally:
                     if process.poll() is None or native.browser_process_group_alive(process.pid):
                         native.cleanup_browser_processes([process])
+
+    def test_local_browsers_require_both_seed_and_checks_and_discard_failed_preparation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            prepared = root / ".keel-local" / "pilot-browser-seed"
+            seal = prepared.with_suffix(".json")
+            for failure in ("checks", "seed", "readback", None):
+                events = {"seed": threading.Event(), "checks": threading.Event()}
+
+                def stage(command, *, check, cwd):
+                    self.assertTrue(check)
+                    self.assertEqual(cwd, root)
+                    if command[1] == "-j3":
+                        phase = "checks"
+                        self.assertEqual(set(command[2:]), {"local-source", "local-units", "local-pdf"})
+                        events["checks"].set()
+                        self.assertTrue(events["seed"].wait(5))
+                    elif command[1] == "db-reset-e2e":
+                        phase = "seed"
+                        events["seed"].set()
+                        self.assertTrue(events["checks"].wait(5))
+                        path = root / ".keel-local" / "e2e" / "v3" / "d1"
+                        path.mkdir(parents=True)
+                        (path / "store").write_bytes(b"synthetic")
+                    else:
+                        self.assertEqual(command[1], "db-check-e2e")
+                        phase = "readback"
+                    if failure == phase:
+                        raise subprocess.CalledProcessError(1, command)
+
+                with (self.subTest(failure=failure), patch.object(native, "ROOT", root),
+                      patch.object(native, "BROWSER_SEED", prepared), patch.object(native, "BROWSER_SEED_SEAL", seal),
+                      patch.object(native, "browser_seed_input_digest", return_value="b" * 64),
+                      patch.object(native.subprocess, "run", side_effect=stage),
+                      patch.object(native, "run_suite") as run):
+                    if failure:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            native.run_local_verification()
+                        run.assert_not_called()
+                    else:
+                        run.side_effect = lambda _: native.validate_browser_seed_seal()
+                        native.run_local_verification()
+                        run.assert_called_once_with("playwright-prepared")
+                    self.assertFalse(prepared.exists())
+                    self.assertFalse(seal.exists())
 
     def test_live_guard_failure_blocks_browser_receipt(self):
         plan = native.load_module("ci-shards")
