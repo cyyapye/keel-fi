@@ -207,6 +207,12 @@ CHROMIUM_PACKAGES = (
     "libxdamage1", "libxext6", "libxfixes3", "libxkbcommon0", "libxrandr2",
 )
 ROOTLESS_PACKAGES = ("uidmap", "dbus-user-session", "slirp4netns", "apparmor")
+# The dedicated capture reads an ASCII agreement table in headless Chromium.
+# It never compares pixels. Keep every library, X tool and the Latin fonts.
+CAPTURE_UNUSED_FONTS = frozenset((
+    "fonts-noto-color-emoji", "fonts-unifont", "fonts-ipafont-gothic",
+    "fonts-wqy-zenhei", "fonts-tlwg-loma-otf", "xfonts-cyrillic",
+))
 
 
 def rootless_extras(version):
@@ -274,7 +280,7 @@ CI_DOCUMENT_FILTERS = (
 
 
 # Azure archive downloads can keep a connection open at a trickle until the
-# service deadline. Reorder only the runner image's exact three-mirror list.
+# service deadline. Reorder only the runner image's exact three-mirror lists.
 # Never pass runner-selected URLs, keys or apt options to a privileged writer.
 APT_MIRRORS = Path("/etc/apt/apt-mirrors.txt")
 ARCHIVE_FIRST = "/run/keel-apt-mirrors.txt"
@@ -282,19 +288,29 @@ ARCHIVE_FIRST = "/run/keel-apt-mirrors.txt"
 
 def package_mirrors():
     azure = "http://azure.archive.ubuntu.com/ubuntu/"
+    aws = "http://us-east-2.ec2.archive.ubuntu.com/ubuntu/"
     archive = "https://archive.ubuntu.com/ubuntu/"
     security = "https://security.ubuntu.com/ubuntu/"
 
     def ordered(*urls):
         return "".join(f"{url}\tpriority:{i}\n" for i, url in enumerate(urls, 1))
 
-    if (APT_MIRRORS.is_file() and not APT_MIRRORS.is_symlink()
-            and APT_MIRRORS.read_bytes() == ordered(azure, archive, security).encode()):
+    if not APT_MIRRORS.is_file() or APT_MIRRORS.is_symlink():
+        return None
+    original = APT_MIRRORS.read_bytes()
+    if original == ordered(azure, archive, security).encode():
         return ordered(archive, azure, security)
+    if original == ordered(aws, archive, security).encode():
+        # AWS already serves packages quickly. Prefer the Ubuntu archive
+        # for indexes only. Preserve all three choices for both downloads.
+        return (f"{archive}\tpriority:1 type:index\n"
+                f"{aws}\tpriority:2\n"
+                f"{archive}\tpriority:3 type:deb\n"
+                f"{security}\tpriority:4\n")
     return None
 
 
-def package_plan(rootless, *, browser, prepare):
+def package_plan(rootless, *, browser, prepare, early_index=False):
     version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True) if rootless else None
     if rootless and not re.fullmatch(r"[a-zA-Z0-9.+:~-]+", version):
         raise ValueError("Unexpected Docker engine version")
@@ -310,21 +326,27 @@ def package_plan(rootless, *, browser, prepare):
         if requested == "1":
             extras = (f"docker-ce-rootless-extras={version}",)
     sources = apt_sources(docker=bool(extras), prepare=prepare)
-    packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ()) + extras
+    chromium = CHROMIUM_PACKAGES if browser else ()
+    if early_index and rootless and browser and os.environ.get("GROUP") == "pdf":
+        chromium = tuple(name for name in chromium if name not in CAPTURE_UNUSED_FONTS)
+    packages = chromium + (ROOTLESS_PACKAGES if rootless else ()) + extras
     mirrors = package_mirrors()
     selection = hashlib.sha256(json.dumps([version, sources, packages, mirrors]).encode()).hexdigest()
     return version, bool(extras), sources, packages, mirrors, f"keel-index-{selection}.service"
 
 
 def start_package_index(*, rootless=False, browser=True):
-    _, extras, sources, packages, mirrors, unit = package_plan(rootless, browser=browser, prepare=True)
+    _, extras, sources, packages, mirrors, unit = package_plan(
+        rootless, browser=browser, prepare=True, early_index=True)
     bindings = ()
     if mirrors:
         # A private, read-only bind keeps the system mirror list and the
         # identity of the signed indexes unchanged for other commands.
         write_system_file(ARCHIVE_FIRST, mirrors)
         bindings = (f"--property=BindReadOnlyPaths={ARCHIVE_FIRST}:{APT_MIRRORS}",)
-    print(json.dumps({"ubuntuMirror": "archive-first" if mirrors else "runner-default"}), flush=True)
+    mode = ("runner-default" if not mirrors else
+            "archive-index" if "type:index" in mirrors else "archive-first")
+    print(json.dumps({"ubuntuMirror": mode}), flush=True)
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
     # The transient service has no terminal. Feed debconf its unattended
     # defaults and distinguish package retrieval from unpacking and hooks.
@@ -416,7 +438,8 @@ def stage_user_delegation(uid):
 
 def install_system_packages(*, rootless, browser, early_index):
     if rootless or browser:
-        version, _, sources, packages, _, unit = package_plan(rootless, browser=browser, prepare=not early_index)
+        version, _, sources, packages, _, unit = package_plan(
+            rootless, browser=browser, prepare=not early_index, early_index=early_index)
         if early_index:
             # Overlap the drop-in with the signed install and workspace.
             # Restart and engine admission still require both to succeed.
@@ -548,7 +571,27 @@ def prepare_rootless_engine(user, uid, *, parallel=False):
     return runtime, controllers, socket
 
 
-def prepare_browser(packages, env, shell_only=True):
+def check_chromium_dependencies(env, *, capture=False):
+    if capture and env.get("GROUP") != "pdf":
+        raise ValueError("Unexpected PDF capture host")
+    try:
+        run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run",
+            env=env, capture=capture)
+    except subprocess.CalledProcessError as error:
+        # The pinned Playwright CLI exits 1 for an apt simulation that would
+        # install any package. Accept only its complete, exact font inventory.
+        if not capture or error.returncode != 1 or not isinstance(error.stdout, str):
+            raise
+        lines = error.stdout.splitlines()
+        items = lines[1:]
+        if (not items or lines[0] != f"Missing system dependencies ({len(items)}):"
+                or len(items) != len(set(items))
+                or not set(items) <= {"  " + name for name in CAPTURE_UNUSED_FONTS}):
+            raise
+        print(f"Headless PDF capture needs no additional language fonts ({len(items)} omitted)", flush=True)
+
+
+def prepare_browser(packages, env, shell_only=True, *, capture=False):
     # The download only needs the frozen workspace. Playwright's dry-run also
     # needs the final Ubuntu package set. Keep Docker's environment separate.
     flags = ("--only-shell",) if shell_only else ()
@@ -557,7 +600,7 @@ def prepare_browser(packages, env, shell_only=True):
     downloaded = time.monotonic()
     packages.result()
     ready = time.monotonic()
-    run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run", env=env)
+    check_chromium_dependencies(env, capture=capture)
     print(json.dumps({"browserInstall": round(downloaded-start, 3),
                       "packageWait": round(ready-downloaded, 3),
                       "dependencyCheck": round(time.monotonic()-ready, 3)}), flush=True)
@@ -618,11 +661,28 @@ def prepare_capture_runtime(user, uid):
     with ThreadPoolExecutor(max_workers=2) as pool:
         packages = pool.submit(install_system_packages, rootless=True, browser=True, early_index=True)
         install_browser_workspace(shell_only=True)
-        browser = pool.submit(prepare_browser, packages, os.environ.copy())
+        browser = pool.submit(prepare_browser, packages, os.environ.copy(), capture=True)
         packages.result()
         engine = prepare_rootless_engine(user, uid, parallel=True)
         browser.result()
         return engine
+
+
+def attest_pdf_engine(endpoint):
+    # Use the same socket-bound, isolated Docker client as the live proofs.
+    # A default CLI context must never attest a different engine.
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory() as config:
+        run("node", "--import", "tsx", "--input-type=module", "-e", """
+            import { assertSandboxEngine, dockerCommand } from "./scripts/pdf-sandbox.ts";
+            const started = performance.now();
+            const command = dockerCommand(process.argv[1], process.argv[2]);
+            const info = await command(["info", "--format", "{{json .}}"]);
+            if (info.code !== 0) throw new Error("Cannot inspect PDF engine");
+            assertSandboxEngine(JSON.parse(info.output));
+            console.log(JSON.stringify({engineInfoMs: Math.round(performance.now() - started)}));
+        """, str(endpoint), config)
+    print(json.dumps({"engineCheck": round(time.monotonic() - started, 3)}), flush=True)
 
 
 def browser_build(group):
@@ -743,13 +803,9 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
         runtime, controllers, socket = prepare_rootless_engine(user, uid, parallel=parallel)
     if deadlines and not parallel:
         start_pdf_engine(runtime, uid, secondary=True)
+    attest_pdf_engine(socket)
     os.environ["KEEL_PDF_SANDBOX_SOCKET"] = str(socket)
     os.environ["DOCKER_HOST"] = f"unix://{socket}"
-    run("node", "--import", "tsx", "--input-type=module", "-e",
-        'import { execFileSync } from "node:child_process"; '
-        'import { assertSandboxEngine } from "./scripts/pdf-sandbox.ts"; '
-        'assertSandboxEngine(JSON.parse(execFileSync("docker", '
-        '["info", "--format", "{{json .}}"], {encoding:"utf8"})));')
     os.environ[NODE_CACHE_VARIABLE] = str(prepare_unit_compile_cache(
         Path(__file__).resolve().parent.parent / ".tugling/local/pilot"))
     with environment_file.open("a") as handle:

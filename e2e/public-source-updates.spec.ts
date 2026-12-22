@@ -539,11 +539,11 @@ for (const failurePhase of ["planning", "sources"] as const) {
         await page.request.get(`/api/holding-imports/${fixture.importId}`)
       ).json(),
     ).rows.find((row) => row.ticker === ticker)!.sourceReview!.id;
-    if (addition) {
-      await captureSource(source, "grouping-failure");
+    async function refreshHoldings(expectedStatus: 200 | 503) {
       const [readback] = await Promise.all([
         page.waitForResponse(
           (response) =>
+            response.request().method() === "GET" &&
             new URL(response.url()).pathname === "/api/investment-connections",
           { timeout: 5_000 },
         ),
@@ -554,7 +554,11 @@ for (const failurePhase of ["planning", "sources"] as const) {
           })
           .click(),
       ]);
-      expect(readback.status()).toBe(503);
+      expect(readback.status()).toBe(expectedStatus);
+    }
+    if (addition) {
+      await captureSource(source, "grouping-failure");
+      await refreshHoldings(503);
       expect(connectionReads).toBe(1);
       await expect(
         source.getByRole("button", {
@@ -573,12 +577,7 @@ for (const failurePhase of ["planning", "sources"] as const) {
       ).toBeVisible();
       await captureSource(source, "grouping-readback-failure");
     }
-    await page
-      .getByRole("button", {
-        name: "Refresh holdings and planning",
-        exact: true,
-      })
-      .click();
+    await refreshHoldings(200);
     await expect(
       page.getByText(
         "Your decision is saved. Holdings and planning are refreshed.",
@@ -590,20 +589,13 @@ for (const failurePhase of ["planning", "sources"] as const) {
     await expect(source.locator(".investment-institution__value")).toHaveText(
       addition ? "$10,250.00" : "$215,100.00",
     );
-    expect(
-      HoldingImportPreviewSchema.parse(
-        await (
-          await page.request.get(`/api/holding-imports/${fixture.importId}`)
-        ).json(),
-      ).rows.find((row) => row.ticker === ticker)!.sourceReview!.id,
-    ).toBe(savedBefore);
-    expect(
-      HoldingImportPreviewSchema.parse(
-        await (
-          await page.request.get(`/api/holding-imports/${fixture.importId}`)
-        ).json(),
-      ).rows.find((row) => row.ticker === ticker)?.sourceReview?.decision,
-    ).toBe(addition ? "separate" : "same");
+    const savedAfter = HoldingImportPreviewSchema.parse(
+      await (
+        await page.request.get(`/api/holding-imports/${fixture.importId}`)
+      ).json(),
+    ).rows.find((row) => row.ticker === ticker)?.sourceReview;
+    expect(savedAfter?.id).toBe(savedBefore);
+    expect(savedAfter?.decision).toBe(addition ? "separate" : "same");
     expect(writes).toBe(addition ? 1 : 2);
     expect(completionCalls).toBe(addition ? 3 : 2);
     if (addition) {

@@ -749,6 +749,37 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     setup.assert_rootful_docker_disabled()
             socket_check.assert_not_called()
 
+    def test_only_pdf_capture_can_omit_reviewed_font_packs(self):
+        with (patch.dict(os.environ, GROUP="pdf", KEEL_CI_INSTALL_EXTRAS="0"),
+              patch.object(setup, "run", return_value="5:28.0")):
+            capture = setup.package_plan(True, browser=True, prepare=False, early_index=True)
+            manual = setup.package_plan(True, browser=True, prepare=False)
+            os.environ["GROUP"] = "gallery"
+            visual = setup.package_plan(False, browser=True, prepare=False, early_index=True)
+            full = setup.package_plan(True, browser=True, prepare=False, early_index=True)
+        self.assertNotEqual(capture[-1], full[-1])
+        self.assertEqual(full, manual)
+        self.assertEqual(set(visual[3]), set(setup.CHROMIUM_PACKAGES))
+        self.assertEqual(set(full[3]) - set(capture[3]), setup.CAPTURE_UNUSED_FONTS)
+        self.assertTrue({"fonts-liberation", "libnss3", "libgbm1", "xvfb", "uidmap"} <= set(capture[3]))
+        self.assertTrue(all(name.startswith(("fonts-", "xfonts-")) for name in setup.CAPTURE_UNUSED_FONTS))
+
+        missing = "Missing system dependencies (1):\n  fonts-noto-color-emoji\n"
+        with patch.object(setup, "run") as command:
+            command.side_effect = subprocess.CalledProcessError(1, "install-deps", output=missing)
+            setup.check_chromium_dependencies({"GROUP": "pdf"}, capture=True)
+            with self.assertRaises(ValueError):
+                setup.check_chromium_dependencies({"GROUP": "gallery"}, capture=True)
+            with self.assertRaises(subprocess.CalledProcessError):
+                setup.check_chromium_dependencies({"GROUP": "gallery"})
+            for code, output in ((2, missing), (1, None), (1, ""), (1, missing.replace("(1)", "(2)")),
+                                 (1, missing.replace("fonts-noto-color-emoji", "libgbm1")),
+                                 (1, missing.replace("(1)", "(2)") + "  fonts-noto-color-emoji\n"),
+                                 (1, missing + "unexpected\n")):
+                command.side_effect = subprocess.CalledProcessError(code, "install-deps", output=output)
+                with self.subTest(code=code, output=output), self.assertRaises(subprocess.CalledProcessError):
+                    setup.check_chromium_dependencies({"GROUP": "pdf"}, capture=True)
+
     def test_requires_hosted_ubuntu_before_any_provisioning(self):
         environment = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
                        "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "ImageOS": "ubuntu24"}
@@ -896,10 +927,11 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     raise RuntimeError(step)
                 ready.add(step)
 
-            def install_tools(*args, env=None):
+            def install_tools(*args, env=None, capture=False):
                 if args[0] == "make":
                     complete("workspace")
                 elif "install-deps" in args:
+                    self.assertTrue(capture)
                     self.assertTrue({"download", "packages"} <= ready)
                     complete("dependencies")
                 else:
@@ -915,7 +947,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 complete("engine")
                 return "verified"
 
-            with (self.subTest(failure=failure), patch.dict(os.environ, {"KEEL_TOOLS": ""}),
+            with (self.subTest(failure=failure), patch.dict(os.environ, KEEL_TOOLS="", GROUP="pdf"),
                   patch.object(setup, "run", side_effect=install_tools),
                   patch.object(setup, "stage_browser", side_effect=lambda **kwargs: complete("stage")),
                   patch.object(setup, "install_system_packages", side_effect=lambda **kwargs: complete("packages")),
@@ -983,8 +1015,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.assertRaisesRegex(ValueError, "unsafe service"):
                 suite("preflight", shard="units")
 
-        # Prefer the official archive on the exact Azure image only. Keep
-        # the runner's file unchanged and the oneshot bound to its own plan.
+        # Keep the runner's file unchanged and the oneshot bound to its own plan.
         with (tempfile.TemporaryDirectory() as tmp, patch.object(setup, "run") as install,
               patch.object(setup, "APT_MIRRORS", Path(tmp) / "mirrors")):
             original = ("http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n"
@@ -1000,7 +1031,22 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                              "https://security.ubuntu.com/ubuntu/\tpriority:3\n")
             self.assertIn(f"--property=BindReadOnlyPaths={setup.ARCHIVE_FIRST}:{setup.APT_MIRRORS}", service.args)
             self.assertEqual(setup.APT_MIRRORS.read_text(), original)
-            for changed in (None, original + "https://other.invalid/\n", original.replace("azure", "alternate")):
+            aws = original.replace("azure", "us-east-2.ec2")
+            setup.APT_MIRRORS.write_text(aws)
+            install.reset_mock()
+            setup.start_package_index()
+            written, aws_service = install.call_args_list
+            self.assertEqual(written.args, ("sudo", "tee", setup.ARCHIVE_FIRST))
+            self.assertEqual(written.kwargs["contents"],
+                             "https://archive.ubuntu.com/ubuntu/\tpriority:1 type:index\n"
+                             "http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:2\n"
+                             "https://archive.ubuntu.com/ubuntu/\tpriority:3 type:deb\n"
+                             "https://security.ubuntu.com/ubuntu/\tpriority:4\n")
+            self.assertEqual(setup.APT_MIRRORS.read_text(), aws)
+            self.assertNotEqual(next(arg for arg in aws_service.args if arg.startswith("--unit=")),
+                                next(arg for arg in service.args if arg.startswith("--unit=")))
+            for changed in (None, original + "https://other.invalid/\n", original.replace("azure", "alternate"),
+                            aws.replace("east-2", "west-2"), aws + "https://other.invalid/\n"):
                 setup.APT_MIRRORS.unlink(missing_ok=True)
                 if changed is not None:
                     setup.APT_MIRRORS.write_text(changed)
