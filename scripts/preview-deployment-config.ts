@@ -155,7 +155,6 @@ export const PreviewDeploymentEnvironmentSchema = z
     KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN: OptionalEnvironmentValue(
       z.enum(["free", "paid"]),
     ),
-    KEEL_PREVIEW_BACKUP_PASSPHRASE: z.string().min(32).max(1024),
     KEEL_PREVIEW_D1_ID: z.uuid(),
     KEEL_PREVIEW_D1_NAME: CloudflareResourceNameSchema,
     KEEL_PREVIEW_DEPLOYMENT_SMOKE_TOKEN: z.string().min(32).max(1024),
@@ -251,7 +250,6 @@ export function macAgentApiOrigin(previewUrl: URL): URL {
 export type PreviewDeploymentPaths = {
   apiConfigPath: string;
   apiSecretsPath: string;
-  backupPassphrasePath: string;
   webConfigPath: string;
 };
 
@@ -435,10 +433,6 @@ export async function writePreviewDeploymentFiles(
       configuration.RUNNER_TEMP,
       "keel-preview-api-secrets.json",
     ),
-    backupPassphrasePath: resolve(
-      configuration.RUNNER_TEMP,
-      "keel-preview-backup-passphrase",
-    ),
     webConfigPath: resolve(repositoryRoot, "apps/web/wrangler.preview.jsonc"),
   } satisfies PreviewDeploymentPaths;
 
@@ -458,19 +452,32 @@ export async function writePreviewDeploymentFiles(
       `${JSON.stringify(webConfiguration(configuration), null, 2)}\n`,
       { mode: 0o600 },
     ),
-    writeFile(
-      paths.backupPassphrasePath,
-      configuration.KEEL_PREVIEW_BACKUP_PASSPHRASE,
-      { mode: 0o600 },
-    ),
   ]);
   await Promise.all(
-    [paths.apiConfigPath, paths.backupPassphrasePath, paths.webConfigPath].map(
-      (path) => chmod(path, 0o600),
+    [paths.apiConfigPath, paths.webConfigPath].map((path) =>
+      chmod(path, 0o600),
     ),
   );
 
   return paths;
+}
+
+export async function writePreviewBackupPassphrase(raw: NodeJS.ProcessEnv) {
+  const configuration = z
+    .object({
+      RUNNER_TEMP: z.string().min(1),
+      KEEL_PREVIEW_BACKUP_PASSPHRASE: z.string().min(32).max(1024),
+    })
+    .parse(raw);
+  const path = resolve(
+    configuration.RUNNER_TEMP,
+    "keel-preview-backup-passphrase",
+  );
+  await writeFile(path, configuration.KEEL_PREVIEW_BACKUP_PASSPHRASE, {
+    mode: 0o600,
+    flag: "wx",
+  });
+  return path;
 }
 
 export async function writePreviewApiSecrets(
@@ -536,9 +543,11 @@ if (
   import.meta.url === pathToFileURL(resolve(entrypoint)).href
 ) {
   const generate =
-    process.argv[2] === "api-secrets"
-      ? writePreviewApiSecrets(process.env)
-      : writePreviewDeploymentFiles(process.env);
+    process.argv[2] === "backup-passphrase"
+      ? writePreviewBackupPassphrase(process.env)
+      : process.argv[2] === "api-secrets"
+        ? writePreviewApiSecrets(process.env)
+        : writePreviewDeploymentFiles(process.env);
   await generate.catch(() => {
     console.error("Preview configuration failed. Private details withheld.");
     process.exitCode = 1;

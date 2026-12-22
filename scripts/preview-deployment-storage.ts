@@ -2,10 +2,13 @@ import { createHash } from "node:crypto";
 import { appendFile, lstat, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { readMigrationPlan } from "./preview-deployment-migrations";
 import { privateR2, PrivateR2ConfigSchema } from "./private-document-r2";
 import {
   BackupManifestSchema,
+  deploymentDatabaseEvidence,
   StorageReceiptSchema,
 } from "./preview-deployment-evidence";
 
@@ -268,10 +271,14 @@ export async function admitPreviewStorage(
   raw: NodeJS.ProcessEnv,
   proposedBytes: number,
   request: typeof fetch = fetch,
+  reserveRelease = false,
 ) {
   const config = configuration(raw);
   z.number().int().positive().parse(proposedBytes);
   if (proposedBytes > BACKUP_LIMIT) throw new StorageFailure("payload-limit");
+  // The protected deployment lane is the only writer. Keep room for the
+  // mandatory release record before committing a locked recovery point.
+  const requiredBytes = proposedBytes + (reserveRelease ? RELEASE_LIMIT : 0);
   const resultSchema = <T extends z.ZodType>(schema: T) =>
     z.object({ success: z.literal(true), result: schema });
   const [, , lifecycle, locks] = await Promise.all([
@@ -334,7 +341,7 @@ export async function admitPreviewStorage(
       seenKeys.add(object.key);
       bytes += object.size;
       if (!Number.isSafeInteger(bytes)) throw new StorageFailure("inventory");
-      if (bytes + proposedBytes > PREVIEW_STORAGE_LIMIT)
+      if (bytes + requiredBytes > PREVIEW_STORAGE_LIMIT)
         throw new StorageFailure("storage-capacity");
     }
     if (
@@ -520,6 +527,20 @@ async function fileBytes(path: string, maximum: number) {
   return bytes;
 }
 
+export async function authorizePreviewRelease(
+  raw: NodeJS.ProcessEnv,
+  request: typeof fetch = fetch,
+) {
+  const evidence = await deploymentDatabaseEvidence(raw);
+  if (raw.KEEL_PREVIEW_MIGRATION_ACTION !== evidence.action)
+    throw new StorageFailure("local-validation");
+  if (evidence.action === "current") {
+    // No backup PUT occurs on this path. Check retention, privacy and room
+    // for the release record before deploying either Worker.
+    await admitPreviewStorage(raw, RELEASE_LIMIT, request);
+  }
+}
+
 export async function storePreviewEvidence(
   kind: "backup" | "release",
   raw: NodeJS.ProcessEnv,
@@ -532,6 +553,8 @@ export async function storePreviewEvidence(
     privateR2(await temporaryPreviewCredentials(raw, keys));
   const identity = `${config.GITHUB_SHA}/${config.GITHUB_RUN_ID}-${config.GITHUB_RUN_ATTEMPT}`;
   if (kind === "backup") {
+    if ((await readMigrationPlan(raw)).action !== "apply")
+      throw new StorageFailure("local-validation");
     const [encrypted, manifestBytes] = await Promise.all([
       fileBytes(config.KEEL_PREVIEW_BACKUP_ENCRYPTED_PATH, BACKUP_LIMIT),
       fileBytes(config.KEEL_PREVIEW_BACKUP_MANIFEST_PATH, RELEASE_LIMIT),
@@ -550,6 +573,7 @@ export async function storePreviewEvidence(
       raw,
       encrypted.length + manifestBytes.length,
       dependencies?.management,
+      true,
     );
     const backupKey = `backups/${identity}/state.sql.gpg`;
     const manifestKey = `backups/${identity}/manifest.json`;
@@ -591,29 +615,21 @@ export async function storePreviewEvidence(
   );
   const evidence = z
     .object({
+      schemaVersion: z.literal(3),
+      environment: z.literal("preview"),
       gitSha: ShaSchema,
-      d1: z.object({ backupStorage: StorageReceiptSchema }),
+      runId: IdSchema,
+      runAttempt: IdSchema,
+      d1: z.record(z.string(), z.unknown()),
     })
     .parse(JSON.parse(bytes.toString("utf8")) as unknown);
-  const receipt = StorageReceiptSchema.parse(
-    JSON.parse(
-      (
-        await fileBytes(
-          config.KEEL_PREVIEW_BACKUP_STORAGE_RECEIPT_PATH,
-          RELEASE_LIMIT,
-        )
-      ).toString("utf8"),
-    ) as unknown,
-  );
   if (
     evidence.gitSha !== config.GITHUB_SHA ||
-    evidence.d1.backupStorage.gitSha !== config.GITHUB_SHA ||
-    evidence.d1.backupStorage.runId !== config.GITHUB_RUN_ID ||
-    evidence.d1.backupStorage.runAttempt !== config.GITHUB_RUN_ATTEMPT ||
-    evidence.d1.backupStorage.bucket !== config.KEEL_PREVIEW_BACKUP_BUCKET ||
-    JSON.stringify(evidence.d1.backupStorage) !== JSON.stringify(receipt)
+    evidence.runId !== config.GITHUB_RUN_ID ||
+    evidence.runAttempt !== config.GITHUB_RUN_ATTEMPT ||
+    !isDeepStrictEqual(evidence.d1, await deploymentDatabaseEvidence(raw))
   )
-    throw new Error("Release evidence does not match this backup attempt");
+    throw new Error("Release evidence does not match this deployment attempt");
   await admitPreviewStorage(raw, bytes.length, dependencies?.management);
   const key = `releases/${identity}/release.json`;
   const request = await objectRequest([key]);
@@ -631,11 +647,13 @@ if (
 ) {
   const kind = process.argv[2];
   const operation =
-    kind === "preflight"
-      ? preflightPreviewStorage(process.env)
-      : kind === "backup" || kind === "release"
-        ? storePreviewEvidence(kind, process.env)
-        : Promise.reject(new StorageFailure("configuration"));
+    kind === "authorize"
+      ? authorizePreviewRelease(process.env)
+      : kind === "preflight"
+        ? preflightPreviewStorage(process.env)
+        : kind === "backup" || kind === "release"
+          ? storePreviewEvidence(kind, process.env)
+          : Promise.reject(new StorageFailure("configuration"));
   operation.catch((error: unknown) => {
     console.error(JSON.stringify(publicStorageFailure(error)));
     process.exitCode = 1;

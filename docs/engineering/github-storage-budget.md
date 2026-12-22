@@ -130,13 +130,19 @@ locks protect the retention window. The script refuses missing privacy or
 retention configuration and never truncates or deletes backups for admission.
 See [backup and recovery](../deployment/backup-and-recovery.md).
 
-A planning envelope of two deployments/day, each with a 5 MiB backup and a 20
-KiB release record, retains about 144 MiB, leaving more than 150 MiB within the
-destination budget for manifests, lifecycle lag and retries. The maximum payload
-on every attempt can exceed that envelope; admission then fails closed. This is
-a destination budget, not an account-wide storage reservation. Preserve existing
-account spending controls and include other R2 workloads before increasing the
-cap or adding writers. GitHub quota and spending settings are unchanged.
+Only deployments with verified pending SQL take a fresh D1 backup. All Preview
+deployments reserve space for a 256 KiB release record. The existing R2
+lifecycle automatically expires backup pairs after 14 days and release records
+after 90 days. Do not create a second cleanup writer.
+
+A planning envelope of two migration deployments/day, each with a 5 MiB backup
+and a 20 KiB release record, retains about 144 MiB, leaving more than 150 MiB
+within the destination budget for manifests, lifecycle lag and retries. The
+maximum payload on every attempt can exceed that envelope; admission then fails
+closed. This is a destination budget, not an account-wide storage reservation.
+Preserve existing account spending controls and include other R2 workloads
+before increasing the cap or adding writers. GitHub quota and spending settings
+are unchanged.
 
 `make ci-storage-test` exercises the real packager on success, failure,
 cancellation, partial output, repeat packaging, foreign files, links and 120

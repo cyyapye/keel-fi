@@ -157,7 +157,11 @@ describe("post-merge preview deployment workflow", () => {
         "Validate preview environment and generate private configuration",
         "Run protected post-deploy smokes",
       ],
+      KEEL_PREVIEW_BACKUP_PASSPHRASE: [
+        "Export and encrypt D1 before migration",
+      ],
       KEEL_PREVIEW_BACKUP_BUCKET: [
+        "Require the matching recovery evidence and release capacity",
         "Retain encrypted pre-migration D1 backup",
         "Record exact deployment evidence",
         "Retain preview release evidence",
@@ -179,9 +183,13 @@ describe("post-merge preview deployment workflow", () => {
       const bin = join(directory, "node_modules/.bin");
       await mkdir(bin, { recursive: true });
       for (const program of ["node", "pnpm"]) {
-        await writeFile(join(bin, program), "#!/bin/sh\nexit 0\n", {
-          mode: 0o700,
-        });
+        await writeFile(
+          join(bin, program),
+          '#!/bin/sh\ncase "$*" in *"$FAIL_COMMAND"*) exit 1 ;; esac\nexit 0\n',
+          {
+            mode: 0o700,
+          },
+        );
       }
       await writeFile(
         join(bin, "wrangler"),
@@ -197,7 +205,7 @@ describe("post-merge preview deployment workflow", () => {
       for (const [name, commands] of [
         [
           "Apply forward-only D1 migrations",
-          ["migrations apply", "migrations list"],
+          ["migrations apply", "preview-deployment-migrations.ts verify"],
         ],
         ["Deploy private API Worker", ["deploy"]],
         ["Deploy web Worker", ["deploy"]],
@@ -684,7 +692,31 @@ describe("post-merge preview deployment workflow", () => {
       );
     }
 
+    const steps = deploymentSteps(workflow);
+    const guarded = [
+      "Export and encrypt D1 before migration",
+      "Retain encrypted pre-migration D1 backup",
+      "Apply forward-only D1 migrations",
+    ];
+    for (const name of guarded) {
+      expect(steps.find((step) => step.name === name)?.if).toBe(
+        "steps.schema.outputs.action == 'apply'",
+      );
+    }
+    const inspect = steps.find((step) => step.id === "schema");
+    expect(inspect?.run).toContain("preview-deployment-migrations.ts plan");
+    expect(inspect?.if).toBeUndefined();
+    const authorize = steps.find((step) =>
+      step.run?.includes("preview-deployment-storage.ts authorize"),
+    );
+    expect(authorize?.env?.KEEL_PREVIEW_MIGRATION_ACTION).toBe(
+      "${{ steps.schema.outputs.action }}",
+    );
+    expect(authorize?.if).toBeUndefined();
     const backup = deployment.indexOf("wrangler d1 export");
+    expect(
+      deployment.indexOf("preview-deployment-migrations.ts plan"),
+    ).toBeLessThan(backup);
     const exportCommand = deployment.slice(
       backup,
       deployment.indexOf('echo "D1 export completed."'),
@@ -716,7 +748,9 @@ describe("post-merge preview deployment workflow", () => {
     );
     expect(deployment).not.toContain("BACKUP_SECRET_ACCESS_KEY");
     expect(deployment).not.toContain("continue-on-error");
-    expect(migrations).toBeGreaterThan(backupUpload);
+    const gate = deployment.indexOf("preview-deployment-storage.ts authorize");
+    expect(gate).toBeGreaterThan(backupUpload);
+    expect(migrations).toBeGreaterThan(gate);
     expect(apiDeploy).toBeGreaterThan(migrations);
     expect(webDeploy).toBeGreaterThan(apiDeploy);
     expect(smokes).toBeGreaterThan(webDeploy);
@@ -726,6 +760,7 @@ describe("post-merge preview deployment workflow", () => {
 
     const cleanupStep = deployment.slice(cleanup);
     expect(cleanupStep).toContain('"$KEEL_API_WRANGLER_OUTPUT_PATH"');
+    expect(cleanupStep).toContain('"$KEEL_PREVIEW_MIGRATION_PLAN_PATH"');
     expect(cleanupStep).toContain('"$KEEL_PREVIEW_BACKUP_ENCRYPTED_PATH"');
     expect(cleanupStep).toContain('"$KEEL_PREVIEW_BACKUP_MANIFEST_PATH"');
     expect(cleanupStep).toContain(

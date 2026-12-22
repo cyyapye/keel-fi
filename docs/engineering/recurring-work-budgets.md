@@ -121,7 +121,18 @@ deployment.
 ## Preview release storage
 
 The automatic main-push release and explicit manual dispatch share one
-serialized writer. They add zero idle-day requests and no background polling.
+serialized writer. They add zero idle-day requests and no background polling. A
+deployment first runs one read-only D1 bookkeeping query. Only when migrations
+remain does it export, retain and verify a backup, apply SQL and repeat the
+query. Each inspection has a 30-second deadline, reads at most 1,025 migration
+entries and accepts up to 1,024 in a 256 KiB response. There is no application
+data scan. At two attempts per day that is at most four ledger inspections even
+on failure. A current schema requires only the first inspection. It checks the
+four policy endpoints and up to five inventory pages before deployment without
+creating backup objects or credentials. Together with the final release phase
+this path makes at most 23 R2 management, credential and object requests per
+attempt.
+
 Each backup or release-record phase reads four fixed R2 policy endpoints and at
 most five inventory pages. It verifies the active parent API token (at most two
 endpoints for user/account token types), then issues one 900-second temporary
@@ -145,13 +156,14 @@ capacity and require the same reviewed run-volume envelope as release attempts.
 
 Backup/manifest bytes are bounded at 16 MiB combined and release bytes at 256
 KiB, so complete upload plus read-back traffic is at most 32.5 MiB per attempt.
-All retained objects count against 300 MiB; serialized admission refuses new
-publication before exceeding it. Failure never retries, deletes a recovery point
-or mutates D1. At the documented two-attempt/day planning envelope, maximum
-storage-boundary work is 60 requests/day, including an outage day; existing
-export, migration, build and smoke work is unchanged. More attempts consume
-retained headroom and fail closed when it is exhausted. These limits do not
-reserve account-wide Cloudflare capacity.
+Both paths reserve 256 KiB for release evidence before deploying. All retained
+objects count against 300 MiB. Serialized admission refuses publication before
+exceeding it. Failure never retries, deletes a recovery point or mutates D1. At
+the documented two-attempt/day planning envelope, maximum storage-boundary work
+is 60 requests/day, including an outage day; existing export, migration, build
+and smoke work is unchanged. More attempts consume retained headroom and fail
+closed when it is exhausted. These limits do not reserve account-wide Cloudflare
+capacity.
 
 Native regression coverage exercises 120 retained objects, empty inventory,
 cursor and keyset continuation, fixed page bounds, privacy/retention failures,

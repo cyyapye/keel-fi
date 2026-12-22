@@ -1,7 +1,12 @@
-import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readMigrationSafetyRegistry } from "./d1-migration-safety";
+import {
+  previewMigrationPlan,
+  saveMigrationPlan,
+} from "./preview-deployment-migrations";
 import { privateR2 } from "./private-document-r2";
 import {
   writeBackupManifest,
@@ -9,6 +14,7 @@ import {
 } from "./preview-deployment-evidence";
 import {
   admitPreviewStorage,
+  authorizePreviewRelease,
   preflightPreviewStorage,
   PREVIEW_STORAGE_LIMIT,
   publicStorageFailure,
@@ -25,6 +31,7 @@ afterEach(async () => {
   );
 });
 const gitSha = "a".repeat(40);
+const terminalUpgrade = readMigrationSafetyRegistry().cases.at(-1)!;
 const policies = () => ({
   managed: { enabled: false },
   custom: { domains: [] as unknown[] },
@@ -110,7 +117,17 @@ function objectStore() {
   };
   return { request, stored, calls };
 }
-async function fixture() {
+async function migrationRows(pending = 0) {
+  const files = (await readdir("packages/database/migrations"))
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  return files.slice(0, files.length - pending).map((name, i, rows) => ({
+    name,
+    id: i + 1,
+    total: rows.length,
+  }));
+}
+async function fixture(action: "apply" | "current" = "apply") {
   const root = await mkdtemp(join(tmpdir(), "keel-synthetic-release-storage-"));
   roots.push(root);
   const env = {
@@ -121,6 +138,8 @@ async function fixture() {
     GITHUB_SHA: gitSha,
     GITHUB_RUN_ID: "123",
     GITHUB_RUN_ATTEMPT: "1",
+    KEEL_PREVIEW_MIGRATION_PLAN_PATH: join(root, "deployment-plan.json"),
+    KEEL_PREVIEW_MIGRATION_ACTION: action,
     KEEL_PREVIEW_BACKUP_NAME: "synthetic-backup",
     KEEL_PREVIEW_BACKUP_PLAINTEXT_PATH: join(root, "state.sql"),
     KEEL_PREVIEW_BACKUP_ENCRYPTED_PATH: join(root, "state.sql.gpg"),
@@ -135,6 +154,14 @@ async function fixture() {
     KEEL_PREVIEW_API_WORKER: "synthetic-api",
     KEEL_PREVIEW_WEB_WORKER: "synthetic-web",
   };
+  const results = await migrationRows(
+    action === "apply" ? terminalUpgrade.migrations.length : 0,
+  );
+  await saveMigrationPlan(
+    env,
+    previewMigrationPlan([{ success: true, results }]),
+  );
+  if (action === "current") return { root, env };
   await writeFile(
     env.KEEL_PREVIEW_BACKUP_PLAINTEXT_PATH,
     "synthetic-only plaintext SQL",
@@ -147,7 +174,155 @@ async function fixture() {
   return { root, env };
 }
 
+async function writeVersions(env: Awaited<ReturnType<typeof fixture>>["env"]) {
+  for (const [path, worker, version] of [
+    [env.KEEL_API_WRANGLER_OUTPUT_PATH, "synthetic-api", "api-1"],
+    [env.KEEL_WEB_WRANGLER_OUTPUT_PATH, "synthetic-web", "web-1"],
+  ]) {
+    await writeFile(
+      path!,
+      JSON.stringify({
+        type: "deploy",
+        worker_name: worker,
+        version_id: version,
+      }),
+    );
+  }
+}
+
 describe("private preview deployment storage", () => {
+  it("requires complete ordered remote history before deciding whether to export", async () => {
+    const rows = await migrationRows();
+    const inspect = (results: unknown) =>
+      previewMigrationPlan([{ success: true, results }]);
+    expect(inspect(rows).action).toBe("current");
+    const pending = terminalUpgrade.migrations.length;
+    expect(inspect(await migrationRows(pending)).action).toBe("apply");
+    const legacy = rows.findIndex(
+      (row) => row.name === "0089_manual_holdings.sql",
+    );
+    for (const applied of [legacy, rows.length - pending - 1]) {
+      const prefix = await migrationRows(rows.length - applied);
+      expect(() => inspect(prefix)).toThrow(/complete pending sequence/);
+    }
+    for (const results of [
+      [],
+      rows.slice(0, -1),
+      rows.toReversed(),
+      rows.map((r, i) => (i === 1 ? rows[0] : r)),
+      rows.map((r, i) =>
+        i === rows.length - 1 ? { ...r, name: "9999_foreign.sql" } : r,
+      ),
+      rows.map((r, i) => (i === 0 ? { ...r, total: "unknown" } : r)),
+    ]) {
+      expect(() => inspect(results)).toThrow();
+    }
+    expect(() =>
+      previewMigrationPlan([{ success: false, results: rows }]),
+    ).toThrow();
+    expect(() =>
+      previewMigrationPlan([
+        { success: true, results: rows },
+        { success: true, results: rows },
+      ]),
+    ).toThrow();
+  });
+
+  it("deploys a current schema with only a release record and rejects stale or missing proof", async () => {
+    const { env } = await fixture("current");
+    const store = objectStore();
+    const api = management();
+    const deps = { management: api.request, objects: store.request };
+    await expect(storePreviewEvidence("backup", env, deps)).rejects.toThrow();
+    await expect(
+      authorizePreviewRelease(
+        { ...env, KEEL_PREVIEW_MIGRATION_ACTION: "apply" },
+        api.request,
+      ),
+    ).rejects.toThrow();
+    await expect(
+      authorizePreviewRelease(
+        { ...env, GITHUB_SHA: "d".repeat(40) },
+        api.request,
+      ),
+    ).rejects.toThrow();
+    expect(store.calls).toEqual([]);
+    expect(api.urls).toEqual([]);
+    await authorizePreviewRelease(env, management().request);
+    await writeVersions(env);
+    await writeReleaseEvidence(env);
+    const record = JSON.parse(
+      await readFile(env.KEEL_PREVIEW_RELEASE_EVIDENCE_PATH, "utf8"),
+    );
+    expect(record.d1.action).toBe("current");
+    expect(record.d1).not.toHaveProperty("backupStorage");
+    expect(record.d1).not.toHaveProperty("backupEncryptedSha256");
+    expect(await readFile(env.GITHUB_STEP_SUMMARY, "utf8")).not.toContain(
+      "Encrypted D1 backup",
+    );
+    await expect(
+      storePreviewEvidence(
+        "release",
+        { ...env, GITHUB_RUN_ATTEMPT: "2" },
+        deps,
+      ),
+    ).rejects.toThrow();
+    await storePreviewEvidence("release", env, deps);
+    expect([...store.stored.keys()]).toEqual([
+      `releases/${gitSha}/123-1/release.json`,
+    ]);
+    await rm(env.KEEL_PREVIEW_MIGRATION_PLAN_PATH);
+    await expect(authorizePreviewRelease(env, api.request)).rejects.toThrow();
+    await expect(writeReleaseEvidence(env)).rejects.toThrow();
+  });
+
+  it("reserves release capacity and verifies retention before either deployment path", async () => {
+    const noRoom = () =>
+      management(policies(), [
+        page([{ key: "other", size: PREVIEW_STORAGE_LIMIT - 256 * 1024 }]),
+      ]);
+    const { env } = await fixture();
+    const store = objectStore();
+    await expect(
+      authorizePreviewRelease(env, management().request),
+    ).rejects.toThrow();
+    await expect(
+      storePreviewEvidence("backup", env, {
+        management: noRoom().request,
+        objects: store.request,
+      }),
+    ).rejects.toMatchObject({ phase: "storage-capacity" });
+    expect(store.calls).toEqual([]);
+    const path = env.KEEL_PREVIEW_MIGRATION_PLAN_PATH;
+    const plan = JSON.parse(await readFile(path, "utf8"));
+    await writeFile(
+      path,
+      JSON.stringify({ ...plan, appliedBefore: plan.appliedBefore - 1 }),
+    );
+    await expect(
+      storePreviewEvidence("backup", env, {
+        management: management().request,
+        objects: store.request,
+      }),
+    ).rejects.toThrow(/complete pending sequence/);
+    expect(store.calls).toEqual([]);
+    const { env: current } = await fixture("current");
+    await authorizePreviewRelease(current, noRoom().request);
+    await expect(
+      authorizePreviewRelease(
+        current,
+        management(policies(), [
+          page([{ key: "other", size: PREVIEW_STORAGE_LIMIT - 1 }]),
+        ]).request,
+      ),
+    ).rejects.toMatchObject({ phase: "storage-capacity" });
+    const disabled = policies();
+    disabled.lifecycle.rules[0]!.enabled = false;
+    await expect(
+      authorizePreviewRelease(current, management(disabled).request),
+    ).rejects.toThrow();
+  });
+
   it("reports only safe phases, statuses and allowlisted codes after provider failures", async () => {
     const { env } = await fixture();
     const secret = "synthetic-confidential-response-must-not-be-logged";
@@ -606,7 +781,7 @@ describe("private preview deployment storage", () => {
         { ...env, GITHUB_RUN_ATTEMPT: "2" },
         { management: api.request, objects: store.request },
       ),
-    ).rejects.toThrow("manifest mismatch");
+    ).rejects.toThrow("different deployment attempt");
   });
 
   it("never records backup success after failed or ambiguous writes, damaged reads, or manifest substitution", async () => {
@@ -687,37 +862,21 @@ describe("private preview deployment storage", () => {
   });
 
   it("publishes exact release evidence only with this verified backup and refuses cross-attempt receipts", async () => {
-    const { root, env } = await fixture(),
+    const { env } = await fixture(),
       api = management(),
       store = objectStore();
     await storePreviewEvidence("backup", env, {
       management: api.request,
       objects: store.request,
     });
-    await mkdir(join(root, "packages/database/migrations"), {
-      recursive: true,
-    });
-    await writeFile(
-      join(root, "packages/database/migrations/0001_synthetic.sql"),
-      "SELECT 1;",
-    );
-    for (const [path, worker, version] of [
-      [env.KEEL_API_WRANGLER_OUTPUT_PATH, "synthetic-api", "api-1"],
-      [env.KEEL_WEB_WRANGLER_OUTPUT_PATH, "synthetic-web", "web-1"],
-    ]) {
-      await writeFile(
-        path!,
-        JSON.stringify({
-          type: "deploy",
-          worker_name: worker,
-          version_id: version,
-        }),
-      );
-    }
     await expect(
-      writeReleaseEvidence({ ...env, GITHUB_RUN_ATTEMPT: "2" }, root),
+      authorizePreviewRelease(env, api.request),
+    ).resolves.toBeUndefined();
+    await writeVersions(env);
+    await expect(
+      writeReleaseEvidence({ ...env, GITHUB_RUN_ATTEMPT: "2" }),
     ).rejects.toThrow("different deployment attempt");
-    await writeReleaseEvidence(env, root);
+    await writeReleaseEvidence(env);
     const evidence = JSON.parse(
       await readFile(env.KEEL_PREVIEW_RELEASE_EVIDENCE_PATH, "utf8"),
     );

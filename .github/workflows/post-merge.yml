@@ -277,6 +277,7 @@ jobs:
         run: |
           {
             echo "KEEL_API_WRANGLER_OUTPUT_PATH=$RUNNER_TEMP/keel-api-deploy.jsonl"
+            echo "KEEL_PREVIEW_MIGRATION_PLAN_PATH=$RUNNER_TEMP/keel-preview-$GITHUB_SHA.schema.json"
             echo "KEEL_PREVIEW_BACKUP_ENCRYPTED_PATH=$RUNNER_TEMP/keel-preview-$GITHUB_SHA.sql.gpg"
             echo "KEEL_PREVIEW_BACKUP_MANIFEST_PATH=$RUNNER_TEMP/keel-preview-$GITHUB_SHA.backup.json"
             echo "KEEL_PREVIEW_BACKUP_STORAGE_RECEIPT_PATH=$RUNNER_TEMP/keel-preview-$GITHUB_SHA.storage.json"
@@ -308,8 +309,6 @@ jobs:
           KEEL_PREVIEW_API_WORKER: ${{ secrets.KEEL_PREVIEW_API_WORKER }}
           KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN:
             ${{ vars.KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN }}
-          KEEL_PREVIEW_BACKUP_PASSPHRASE:
-            ${{ secrets.KEEL_PREVIEW_BACKUP_PASSPHRASE }}
           KEEL_PREVIEW_D1_ID: ${{ secrets.KEEL_PREVIEW_D1_ID }}
           KEEL_PREVIEW_D1_NAME: ${{ secrets.KEEL_PREVIEW_D1_NAME }}
           KEEL_PREVIEW_DEPLOYMENT_SMOKE_TOKEN:
@@ -334,8 +333,17 @@ jobs:
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
           KEEL_PREVIEW_WEB_WORKER: ${{ secrets.KEEL_PREVIEW_WEB_WORKER }}
         run: node --import tsx scripts/preview-deployment-config.ts
-      - name: Export and encrypt D1 before migration
+      - name: Inspect applied Preview D1 migrations
+        id: schema
         env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node --import tsx scripts/preview-deployment-migrations.ts plan
+      - name: Export and encrypt D1 before migration
+        if: steps.schema.outputs.action == 'apply'
+        env:
+          KEEL_PREVIEW_BACKUP_PASSPHRASE:
+            ${{ secrets.KEEL_PREVIEW_BACKUP_PASSPHRASE }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_D1_NAME: ${{ secrets.KEEL_PREVIEW_D1_NAME }}
@@ -348,6 +356,8 @@ jobs:
               "$RUNNER_TEMP/keel-preview-backup-passphrase"
           }
           trap cleanup_plaintext EXIT
+          node --import tsx scripts/preview-deployment-config.ts backup-passphrase
+          unset KEEL_PREVIEW_BACKUP_PASSPHRASE
           if ! pnpm exec wrangler d1 export "$KEEL_PREVIEW_D1_NAME" \
             --remote \
             --config apps/api/wrangler.preview.jsonc \
@@ -375,13 +385,23 @@ jobs:
           cleanup_plaintext
           trap - EXIT
       - name: Retain encrypted pre-migration D1 backup
+        if: steps.schema.outputs.action == 'apply'
         env:
           KEEL_PREVIEW_BACKUP_BUCKET: ${{ secrets.KEEL_PREVIEW_BACKUP_BUCKET }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
         run: node --import tsx scripts/preview-deployment-storage.ts backup
+      - name: Require the matching recovery evidence and release capacity
+        env:
+          KEEL_PREVIEW_MIGRATION_ACTION: ${{ steps.schema.outputs.action }}
+          KEEL_PREVIEW_BACKUP_BUCKET: ${{ secrets.KEEL_PREVIEW_BACKUP_BUCKET }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
+        run: node --import tsx scripts/preview-deployment-storage.ts authorize
       - name: Apply forward-only D1 migrations
+        if: steps.schema.outputs.action == 'apply'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -393,12 +413,7 @@ jobs:
             echo "D1 migration failed; provider output withheld." >&2
             exit 1
           fi
-          if ! node_modules/.bin/wrangler d1 migrations list "$KEEL_PREVIEW_D1_NAME" \
-            --remote \
-            --config apps/api/wrangler.preview.jsonc >/dev/null 2>&1; then
-            echo "D1 migration listing failed; provider output withheld." >&2
-            exit 1
-          fi
+          node --import tsx scripts/preview-deployment-migrations.ts verify
       - name: Deploy private API Worker
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -489,6 +504,7 @@ jobs:
             apps/api/wrangler.preview.jsonc \
             apps/web/wrangler.preview.jsonc \
             "$KEEL_API_WRANGLER_OUTPUT_PATH" \
+            "$KEEL_PREVIEW_MIGRATION_PLAN_PATH" \
             "$KEEL_PREVIEW_BACKUP_ENCRYPTED_PATH" \
             "$KEEL_PREVIEW_BACKUP_MANIFEST_PATH" \
             "$KEEL_PREVIEW_BACKUP_STORAGE_RECEIPT_PATH" \
