@@ -267,11 +267,23 @@ describe("browser test lanes", () => {
     expect(BROWSER_TEST_SCHEDULE["mocked-development"]).toEqual([
       "stateful-development",
     ]);
-    expect(BROWSER_TEST_SCHEDULE["stateful-carry"]).toEqual([
-      "mocked",
-      "stateful-development",
-    ]);
-    expect(BROWSER_TEST_SCHEDULE["stateful-source"]).toEqual(["stateful-a"]);
+    // A scoped edit may omit any intermediate lane. Four live local
+    // writers would require four lanes with no direct wait between them.
+    const writers = Object.entries(BROWSER_TEST_EXECUTION)
+      .filter(([, { server }]) => server === "stateful")
+      .map(([lane]) => lane as keyof typeof BROWSER_TEST_SCHEDULE);
+    for (let subset = 0; subset < 2 ** writers.length; subset++) {
+      const selected = writers.filter(
+        (_, index) => (subset & (1 << index)) !== 0,
+      );
+      if (selected.length !== 4) continue;
+      expect(
+        selected.some((lane) =>
+          BROWSER_TEST_SCHEDULE[lane].some((dep) => selected.includes(dep)),
+        ),
+        `These local API servers could overlap — ${selected.join(", ")}`,
+      ).toBe(true);
+    }
     expect(
       Object.entries(BROWSER_TEST_SCHEDULE)
         .filter(([, dependencies]) => dependencies.length === 0)

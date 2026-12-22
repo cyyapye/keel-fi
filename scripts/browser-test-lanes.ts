@@ -156,15 +156,16 @@ export const BROWSER_TEST_SCHEDULE = {
   mocked: [],
   "mocked-development": ["stateful-development"],
   "stateful-development": [],
-  "stateful-a": ["stateful-b"],
+  "stateful-a": ["mocked", "stateful-development"],
   "stateful-legal": ["catalogue"],
   catalogue: [],
   "stateful-b": [],
   // Reuse completed worker slots; never overlap more than four browsers.
-  "stateful-source": ["stateful-a"],
+  "stateful-source": ["stateful-b"],
   sessions: ["mocked-development"],
-  // Start distributions once the mock slot and development API are free.
-  "stateful-carry": ["mocked", "stateful-development"],
+  // An omitted lane counts as completed. Keep both prerequisites explicit
+  // so a selection without Sources still waits for the previous D1 writer.
+  "stateful-carry": ["stateful-b", "stateful-source", "stateful-development"],
 } as const satisfies Record<
   keyof typeof BROWSER_TEST_LANES,
   readonly (keyof typeof BROWSER_TEST_LANES)[]

@@ -342,13 +342,13 @@ class NativeAccountingTests(unittest.TestCase):
         schedule = {
             "mocked": [],
             "mocked-development": ["stateful-development"],
-            "stateful-carry": ["mocked", "stateful-development"],
+            "stateful-carry": ["stateful-b", "stateful-source", "stateful-development"],
             "stateful-development": [],
-            "stateful-a": ["stateful-b"],
+            "stateful-a": ["mocked", "stateful-development"],
             "stateful-legal": ["catalogue"],
             "catalogue": [],
             "stateful-b": [],
-            "stateful-source": ["stateful-a"],
+            "stateful-source": ["stateful-b"],
             "sessions": ["mocked-development"],
         }
         self.assertEqual(
@@ -486,9 +486,17 @@ class NativeAccountingTests(unittest.TestCase):
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
         processes["mocked"].running = False
         completed.add("mocked")
-        self.assertEqual(native.ready_browser_lanes(started, completed, schedule), ["stateful-carry"])
-        processes["stateful-carry"] = Process()
+        self.assertEqual(native.ready_browser_lanes(started, completed, schedule), ["stateful-a"])
+        processes["stateful-a"] = Process()
+        started.add("stateful-a")
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
+        for previous, following in (("stateful-b", "stateful-source"), ("stateful-source", "stateful-carry")):
+            processes[previous].running = False
+            completed.add(previous)
+            self.assertEqual(native.ready_browser_lanes(started, completed, schedule), [following])
+            processes[following] = Process()
+            started.add(following)
+            self.assertEqual(native.active_browser_workers(processes, execution), 4)
 
     def test_browser_cleanup_targets_owned_process_groups(self):
         with tempfile.TemporaryDirectory(dir=pilot.ROOT / ".tugling/local") as temporary:

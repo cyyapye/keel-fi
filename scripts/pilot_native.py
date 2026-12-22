@@ -166,13 +166,13 @@ def validate_browser_execution(lanes, execution, schedule):
         "mocked": [],
         "mocked-development": ["stateful-development"],
         "stateful-development": [],
-        "stateful-a": ["stateful-b"],
+        "stateful-a": ["mocked", "stateful-development"],
         "stateful-legal": ["catalogue"],
         "catalogue": [],
         "stateful-b": [],
-        "stateful-source": ["stateful-a"],
+        "stateful-source": ["stateful-b"],
         "sessions": ["mocked-development"],
-        "stateful-carry": ["mocked", "stateful-development"],
+        "stateful-carry": ["stateful-b", "stateful-source", "stateful-development"],
     }
     if schedule != expected_schedule:
         raise ValueError("browser lane dependencies differ from the reviewed four-slot schedule")

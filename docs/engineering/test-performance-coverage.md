@@ -224,12 +224,15 @@ across multiple scenarios. The larger fixture dominates record families and the
 admitted envelope; this is not a claim that mutable current-state rows are
 literal subsets.
 
-The eight browser lanes share four local worker slots. The lane named
-`mocked-development` serves production assets with application API traffic
-blocked by default. It runs the synthetic provider portfolio contracts with
-holdings and pricing after the development slot is free. The carry tests wait
-for both catalogue and development teardown so at most three local API processes
-overlap. Development-only behavior stays on the development server.
+The browser lanes share four local worker slots. Agreement security and purchase
+details run in the isolated mock pool. Their fixtures reject unhandled API
+requests. Real document access, share-basis persistence and Sources history keep
+their own stateful verification. The lane named `mocked-development` serves
+production assets with application API traffic blocked by default. It runs the
+synthetic provider portfolio contracts with holdings and pricing after the
+development slot is free. The carry tests wait for the earlier writers to stop
+even if a scoped run omits Sources. At most three local API processes overlap.
+Development-only behavior stays on the development server.
 
 ## Why other expensive tests remain
 

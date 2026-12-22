@@ -38,13 +38,14 @@ The first command runs one unfiltered `make verify`. Source checks, unit tests
 and live PDF verification overlap, followed by isolated browser lanes. The
 runners export fresh validated reports before releasing their locks. The log
 records lint, shared UI usage, every reviewed Vitest and Playwright outcome,
-renderer mode, elapsed time and child CPU time. All eight browser lanes must
-report the same requested renderer and match unfiltered discovery. The helper
-binds that log to the source, revision and review. Missing stages, unexpected
-skips, duplicate cases, stale inputs and failed commands block completion.
-Preserve the PDF runtime requirements. Report native, independent review and
-canonical Linux pixel results separately. A functional run cannot establish a
-canonical pass. Recollect evidence when source or review fixes invalidate it.
+renderer mode, elapsed time and child CPU time. All registered browser lanes
+must report the same requested renderer and match unfiltered discovery. The
+helper binds that log to the source, revision and review. Missing stages,
+unexpected skips, duplicate cases, stale inputs and failed commands block
+completion. Preserve the PDF runtime requirements. Report native, independent
+review and canonical Linux pixel results separately. A functional run cannot
+establish a canonical pass. Recollect evidence when source or review fixes
+invalidate it.
 
 Legacy `ui-review-*` targets serve old packets and compatibility tests only.
 They lack the release and revision bindings for handoff.

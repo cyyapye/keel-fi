@@ -1455,7 +1455,13 @@ class ImpactTests(unittest.TestCase):
             selection = impact.browser_selection([isolated, image], registry)
             self.assertEqual(selection["mocked"], [isolated.removeprefix("e2e/")])
             self.assertEqual(set(selection), {"mocked", "stateful-source"})
-            self.assertIn("agreement-security.visual.spec.ts", selection["stateful-source"])
+            self.assertEqual(selection["stateful-source"], [source.removeprefix("e2e/")])
+            blocked = ["e2e/agreement-security.visual.spec.ts", "e2e/purchase-details.visual.spec.ts"]
+            for path in blocked:
+                self.assertEqual(impact.browser_selection([path], registry), {"mocked": [path.removeprefix("e2e/")]})
+            stateful = impact.browser_selection(["e2e/portfolio-dashboard.visual.spec.ts"], registry)
+            self.assertIn("provider-legal-documents.spec.ts", stateful["stateful-b"])
+            self.assertNotIn("purchase-details.visual.spec.ts", stateful["stateful-b"])
             provider = "e2e/provider-portfolio-mac-agent.spec.ts"
             renewal = "e2e/sydecar-session-renewal.spec.ts"
             providers = impact.browser_selection([provider, renewal], registry)
@@ -1471,6 +1477,7 @@ class ImpactTests(unittest.TestCase):
                 self.assertIn(renewal, paths)
                 self.assertNotIn(provider, paths)
                 self.assertNotIn(isolated, paths)
+                self.assertFalse(set(blocked).intersection(paths))
             with patch.dict(impact.DISTRIBUTED, {"api-only": {"positions"}}), self.assertRaises(ValueError):
                 impact.backend_browser_specs("api-only", registry)
             recovery = impact.browser_selection(["e2e/navigation.visual.spec.ts"], registry)

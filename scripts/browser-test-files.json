@@ -1,5 +1,6 @@
 {
   "mocked": [
+    "agreement-security.visual.spec.ts",
     "automatic-investment-review.visual.spec.ts",
     "cash-holdings.visual.spec.ts",
     "company-names.visual.spec.ts",
@@ -7,7 +8,8 @@
     "holdings-import.visual.spec.ts",
     "investment-history.visual.spec.ts",
     "investment-review.visual.spec.ts",
-    "manual-holdings.visual.spec.ts"
+    "manual-holdings.visual.spec.ts",
+    "purchase-details.visual.spec.ts"
   ],
   "mocked-development": [
     "investment-holdings.visual.spec.ts",
@@ -31,7 +33,6 @@
     "share-basis.spec.ts"
   ],
   "stateful-b": [
-    "purchase-details.visual.spec.ts",
     "provider-legal-documents.spec.ts",
     "obligations.visual.spec.ts",
     "overview-links.visual.spec.ts",
@@ -44,10 +45,7 @@
     "legal-name-resolution.visual.spec.ts",
     "manual-holdings.spec.ts"
   ],
-  "stateful-source": [
-    "agreement-security.visual.spec.ts",
-    "public-source-updates.spec.ts"
-  ],
+  "stateful-source": ["public-source-updates.spec.ts"],
   "stateful-carry": ["carry-distributions.spec.ts"],
   "catalogue": ["ui-catalogue.visual.spec.ts"],
   "sessions": ["provider-session.spec.ts", "sydecar-session-renewal.spec.ts"]
