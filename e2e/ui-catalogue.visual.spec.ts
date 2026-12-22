@@ -800,6 +800,14 @@ async function tabToControl(page: Page, control: Locator, limit: number) {
   await expect(control).toBeFocused();
 }
 
+// ExposureView places focus on the requested group in an animation frame.
+// Starting Tab traversal earlier lets that arrival steal focus from the link.
+async function expectCompanyArrival(page: Page, link: Locator) {
+  await expect(
+    page.locator(".exposure-group").filter({ has: link }),
+  ).toBeFocused();
+}
+
 test("Journeys company position uses an accessible chevron", async ({
   page,
 }) => {
@@ -815,6 +823,7 @@ test("Journeys company position uses an accessible chevron", async ({
   expect(target!.width).toBeGreaterThanOrEqual(44);
   expect(target!.height).toBeGreaterThanOrEqual(44);
   await expect(link).toBeVisible();
+  await expectCompanyArrival(page, link);
   await tabToControl(page, link, 50);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#journeys\/position/);
@@ -1832,6 +1841,7 @@ test("equivalent single-destination rows retain native links and context-only ex
     await page.goto(url);
     const link = page.locator(item.selector).getByRole("link");
     await expect(link).toBeVisible();
+    if (item.route === "company") await expectCompanyArrival(page, link);
     await tabToControl(page, link, 50);
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`#journeys/${item.target}$`));
