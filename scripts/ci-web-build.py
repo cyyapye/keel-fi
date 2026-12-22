@@ -23,16 +23,23 @@ JOB = "Isolated mock browsers"
 STEP = "Save verified web build"
 
 
+# Playwright consumes the build. Its specs and baselines are distinct from the
+# catalogue, which does import sibling TS fixtures. Keep every fixture, guide,
+# Vite plugin, TSX source (including tests) and unrecognized file in the key.
+NON_BUILD_INPUT = re.compile(
+    rb"e2e/[\w.-]+\.spec\.ts(?:-snapshots/[\w.-]+\.png)?"
+    rb"|docs/(?:deployment/backup-and-recovery|engineering/(?:ci-performance|github-storage-budget|recurring-work-budgets))\.md"
+    rb"|scripts/(?:ci-(?:shards|disposable-linux|parallel|impact|prune-pdf)|pilot_native|test_ci_verification|test_tugling_pilot)\.py"
+    rb"|scripts/(?:preview-deployment-(?:config|evidence|migrations|smoke|storage|workflow)|browser-test-lanes)(?:\.test)?\.ts"
+    rb"|scripts/browser-test-files\.json"
+)
+
+
 def prefix(day):
-    # Vite imports the catalogue, guide and TS helpers. Keep the full input
-    # trees except for Python orchestration. Require a fresh build in every
-    # attempt, even when verifying just the stateful hosts.
+    # The mandatory current-run clean build still verifies every restored byte.
     digest = CACHE["build_inputs"](
         "apps/web", "packages", "scripts", "docs", "e2e", "tsconfig.json", "tsconfig.base.json",
-        ignore={b"scripts/" + name for name in (
-            b"ci-shards.py", b"ci-disposable-linux.py", b"ci-parallel.py",
-            b"ci-impact.py", b"test_ci_verification.py", b"test_tugling_pilot.py",
-        )},
+        ignore=NON_BUILD_INPUT.fullmatch,
     )
     return f"{NAMESPACE}ubuntu24-x64-{day}-{digest}-"
 

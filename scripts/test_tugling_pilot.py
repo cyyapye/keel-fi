@@ -249,7 +249,7 @@ class NativeAccountingTests(unittest.TestCase):
                         pilot.run_partial_native(contract, Path("/candidate"), mode)
 
     def test_rejects_selection_and_reporter_environment_overrides(self):
-        for name in ("TEST_ARGS", "E2E_ARGS", "MAKE", "MAKE_COMMAND", "GNUMAKEFLAGS", "MAKEFLAGS", "PNPM", "NODE_OPTIONS", "VITEST_MAX_THREADS", "PW_TEST_GREP", "PLAYWRIGHT_JSON_OUTPUT_FILE", "KEEL_BROWSER_LANE", "KEEL_TEST_SCOPED_UPGRADES"):
+        for name in ("TEST_ARGS", "E2E_ARGS", "MAKE", "MAKE_COMMAND", "GNUMAKEFLAGS", "MAKEFLAGS", "PNPM", "NODE_OPTIONS", "VITEST_MAX_THREADS", "PW_TEST_GREP", "PLAYWRIGHT_JSON_OUTPUT_FILE", "KEEL_BROWSER_LANE", "KEEL_BROWSER_MOCK_PROJECTS", "KEEL_DISTRIBUTION_PEER", "KEEL_TEST_SCOPED_UPGRADES"):
             with self.subTest(name=name), patch.dict(os.environ, {name: "narrowed"}):
                 with self.assertRaisesRegex(ValueError, name):
                     pilot.require_unfiltered_environment()
@@ -258,6 +258,7 @@ class NativeAccountingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.object(native, "ARTIFACTS", Path(temporary)):
             self.assertEqual(native.native_lease_name("browser-fixture"), "playwright")
             self.assertEqual(native.native_lease_name("migration-seed"), "playwright")
+            self.assertEqual(native.native_lease_name("local-verify"), "playwright")
             self.assertEqual(native.native_lease_name("playwright-prepared"), "playwright")
             self.assertEqual(native.native_lease_name("preflight"), "vitest")
             self.assertEqual(native.native_lease_name("vitest-main"), "vitest")
@@ -341,27 +342,58 @@ class NativeAccountingTests(unittest.TestCase):
         schedule = {
             "mocked": [],
             "mocked-development": ["stateful-development"],
-            "stateful-carry": ["catalogue", "stateful-development"],
+            "stateful-carry": ["stateful-b", "stateful-source", "stateful-development"],
             "stateful-development": [],
-            "stateful-a": ["stateful-b"],
-            "stateful-legal": ["stateful-a"],
+            "stateful-a": ["mocked", "stateful-development"],
+            "stateful-legal": ["catalogue"],
             "catalogue": [],
             "stateful-b": [],
-            "stateful-source": ["mocked"],
+            "stateful-source": ["stateful-b"],
             "sessions": ["mocked-development"],
         }
         self.assertEqual(
             native.validate_browser_execution(lanes, execution, schedule),
             [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31039, 32039, 31036, 32036, 31037, 32037, 31038],
         )
-        for lane in ("mocked", "mocked-development", "catalogue"):
-            dedicated = native.dedicated_mock_execution({lane: None}, execution)
+        # A shorter selection can spend spare workers only on blocked APIs.
+        for selected, reserved in (
+            (("catalogue",), 4), (("catalogue", "mocked-development"), 4),
+            (("mocked",), 3), (("mocked", "mocked-development"), 4),
+            (("catalogue", "mocked", "mocked-development"), 4),
+            (("stateful-source", "catalogue"), 3), (("sessions", "mocked"), 2),
+        ):
+            scoped = native.scoped_browser_execution(selected, execution)
+            self.assertEqual(sum(scoped[lane]["workers"] for lane in selected), reserved)
+            if "catalogue" in selected:
+                self.assertTrue(all(scoped[lane]["workers"] == 1 for lane in selected if lane != "catalogue"))
+            for lane in selected:
+                if execution[lane]["server"] != "mocked":
+                    self.assertEqual(scoped[lane], execution[lane])
+                self.assertEqual(execution[lane]["workers"], 1)
+        with self.assertRaisesRegex(ValueError, "API isolation"):
+            native.scoped_browser_execution(("catalogue",), {**execution, "catalogue": execution["stateful-a"]})
+        for lane in ("mocked", "mocked-development"):
+            projects = {lane: "chromium", "catalogue": "mobile-chromium"}
+            dedicated = native.dedicated_mock_execution(projects, execution)
             self.assertEqual(dedicated[lane]["workers"], native.BROWSER_MAX_ACTIVE_WORKERS)
             self.assertEqual(execution[lane]["workers"], 1)
         for unsafe in ({"mocked": None, "catalogue": None}, {"mocked": "chromium"},
-                       {"stateful-carry": None}, {"sessions": None}):
+                       {"mocked": "chromium", "stateful-carry": "mobile-chromium"},
+                       {"sessions": "chromium", "catalogue": "mobile-chromium"},
+                       {"mocked": "chromium", "catalogue": "unknown"}):
             with self.assertRaisesRegex(ValueError, "dedicated browser host"):
                 native.dedicated_mock_execution(unsafe, execution)
+        recovery = {"stateful-development": None, "stateful-carry": "mobile-chromium"}
+        hosted = native.hosted_browser_execution(recovery, execution, guard=True)
+        peer = hosted["stateful-carry"]["peer"]
+        self.assertNotIn(peer, recovery)
+        self.assertEqual(hosted["stateful-carry"]["workers"], 2)
+        self.assertEqual(execution["stateful-carry"]["workers"], 1)
+        for unsafe in (recovery | {"stateful-a": "chromium"},
+                       recovery | {"stateful-legal": "chromium"},
+                       {"stateful-carry": None}, {"sessions": "chromium"}):
+            with self.assertRaises(ValueError):
+                native.hosted_browser_execution(unsafe, execution, guard=True)
         for lane, field, value in (
             ("mocked", "workers", 2),
             ("mocked-development", "workers", 4),
@@ -371,6 +403,7 @@ class NativeAccountingTests(unittest.TestCase):
             ("stateful-a", "webPort", 40000),
             ("stateful-b", "apiPort", 32032),
             ("stateful-legal", "workers", 2),
+            ("stateful-carry", "peer", "stateful-b"),
             ("stateful-source", "frontend", "development"),
         ):
             invalid = {name: dict(config) for name, config in execution.items()}
@@ -387,20 +420,6 @@ class NativeAccountingTests(unittest.TestCase):
         for invalid in invalid_schedules:
             with self.subTest(schedule=invalid), self.assertRaises(ValueError):
                 native.validate_browser_execution(lanes, execution, invalid)
-
-        schedule = {
-            "mocked": [],
-            "mocked-development": ["stateful-development"],
-            "stateful-carry": ["catalogue", "stateful-development"],
-            "stateful-development": [],
-            "stateful-a": ["stateful-b"],
-            "stateful-legal": ["stateful-a"],
-            "catalogue": [],
-            "stateful-b": [],
-            "stateful-source": ["mocked"],
-            "sessions": ["mocked-development"],
-        }
-        execution = {lane: {"workers": 1} for lane in native.BROWSER_LANES}
 
         class Process:
             def __init__(self, running=True):
@@ -422,7 +441,7 @@ class NativeAccountingTests(unittest.TestCase):
         started.update(initial)
         self.assertEqual(native.ready_browser_lanes(started, completed, schedule), [])
 
-        processes["mocked"].running = False
+        processes["catalogue"].running = False
         self.assertEqual(native.active_browser_workers(processes, execution), 3)
         self.assertEqual(native.ready_browser_lanes(started, completed, schedule), [])
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -430,7 +449,7 @@ class NativeAccountingTests(unittest.TestCase):
         listener.listen(1)
         previous_port = listener.getsockname()[1]
         teardown_execution = {
-            "mocked": {"webPort": previous_port, "apiPort": None}
+            "catalogue": {"webPort": previous_port, "apiPort": None}
         }
         try:
             with (
@@ -438,12 +457,24 @@ class NativeAccountingTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "did not release"),
             ):
                 native.release_browser_lane(
-                    "mocked",
+                    "catalogue",
                     processes,
                     teardown_execution,
                     timeout_seconds=0.05,
                 )
-            self.assertIn("mocked", processes)
+            self.assertIn("catalogue", processes)
+            # A detached secondary web server or API must block the same
+            # receipt even if the primary server and process have exited.
+            for port in ("webPort", "apiPort"):
+                pending = {"stateful-carry": Process(running=False)}
+                owned = {lane: dict(hosted[lane], webPort=None, apiPort=None)
+                         for lane in ("stateful-carry", peer)}
+                owned[peer][port] = previous_port
+                with (self.subTest(port=port),
+                      patch.object(native, "browser_process_group_alive", return_value=False),
+                      self.assertRaisesRegex(ValueError, "did not release")):
+                    native.release_browser_lane("stateful-carry", pending, owned, timeout_seconds=0.05)
+                self.assertIn("stateful-carry", pending)
             self.assertEqual(
                 native.ready_browser_lanes(started, completed, schedule), []
             )
@@ -451,17 +482,17 @@ class NativeAccountingTests(unittest.TestCase):
             listener.close()
         with patch.object(native, "browser_process_group_alive", return_value=False):
             native.release_browser_lane(
-                "mocked",
+                "catalogue",
                 processes,
                 teardown_execution,
                 timeout_seconds=0.05,
             )
-        self.assertNotIn("mocked", processes)
-        completed.add("mocked")
+        self.assertNotIn("catalogue", processes)
+        completed.add("catalogue")
         handoff = native.ready_browser_lanes(started, completed, schedule)
-        self.assertEqual(handoff, ["stateful-source"])
-        processes["stateful-source"] = Process()
-        started.add("stateful-source")
+        self.assertEqual(handoff, ["stateful-legal"])
+        processes["stateful-legal"] = Process()
+        started.add("stateful-legal")
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
         processes["stateful-development"].running = False
         self.assertEqual(native.active_browser_workers(processes, execution), 3)
@@ -470,11 +501,19 @@ class NativeAccountingTests(unittest.TestCase):
         processes["mocked-development"] = Process()
         started.add("mocked-development")
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
-        processes["catalogue"].running = False
-        completed.add("catalogue")
-        self.assertEqual(native.ready_browser_lanes(started, completed, schedule), ["stateful-carry"])
-        processes["stateful-carry"] = Process()
+        processes["mocked"].running = False
+        completed.add("mocked")
+        self.assertEqual(native.ready_browser_lanes(started, completed, schedule), ["stateful-a"])
+        processes["stateful-a"] = Process()
+        started.add("stateful-a")
         self.assertEqual(native.active_browser_workers(processes, execution), 4)
+        for previous, following in (("stateful-b", "stateful-source"), ("stateful-source", "stateful-carry")):
+            processes[previous].running = False
+            completed.add(previous)
+            self.assertEqual(native.ready_browser_lanes(started, completed, schedule), [following])
+            processes[following] = Process()
+            started.add(following)
+            self.assertEqual(native.active_browser_workers(processes, execution), 4)
 
     def test_browser_cleanup_targets_owned_process_groups(self):
         with tempfile.TemporaryDirectory(dir=pilot.ROOT / ".tugling/local") as temporary:
@@ -1515,6 +1554,108 @@ runner["compare_cases"]("python", combined, inventory)
                     if process.poll() is None or native.browser_process_group_alive(process.pid):
                         native.cleanup_browser_processes([process])
 
+    def test_local_browsers_require_both_seed_and_checks_and_discard_failed_preparation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            prepared = root / ".keel-local" / "pilot-browser-seed"
+            seal = prepared.with_suffix(".json")
+            for failure in ("checks", "seed", "readback", None):
+                launched = []
+
+                def stage(command, *, start_new_session, cwd):
+                    self.assertTrue(start_new_session)
+                    self.assertEqual(cwd, root)
+                    if command[1] == "-j3":
+                        phase = "checks"
+                        self.assertEqual(set(command[2:]), {"local-source", "local-pdf", "local-vitest", "local-guards"})
+                        self.assertFalse(launched)
+                    elif command[1] == "db-reset-e2e":
+                        phase = "seed"
+                        self.assertEqual(launched, ["checks"])
+                        path = root / ".keel-local" / "e2e" / "v3" / "d1"
+                        path.mkdir(parents=True)
+                        (path / "store").write_bytes(b"synthetic")
+                    else:
+                        self.assertEqual(command[1], "db-check-e2e")
+                        phase = "readback"
+                    launched.append(phase)
+
+                    def wait():
+                        if phase == "checks":
+                            native.validate_browser_seed_seal()
+                        return int(failure == phase)
+
+                    return Mock(args=command, wait=wait)
+
+                with (self.subTest(failure=failure), patch.object(native, "ROOT", root),
+                      patch.object(native, "BROWSER_SEED", prepared), patch.object(native, "BROWSER_SEED_SEAL", seal),
+                      patch.object(native, "browser_seed_input_digest", return_value="b" * 64),
+                      patch.object(native.subprocess, "Popen", side_effect=stage),
+                      patch.object(native, "cleanup_browser_processes"),
+                      patch.object(native, "run_suite") as run):
+                    if failure:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            native.run_local_verification()
+                        run.assert_not_called()
+                    else:
+                        run.side_effect = lambda _: native.validate_browser_seed_seal()
+                        native.run_local_verification()
+                        run.assert_called_once_with("playwright-prepared")
+                    self.assertFalse(prepared.exists())
+                    self.assertFalse(seal.exists())
+                    self.assertFalse((root / ".keel-local/e2e").exists())
+
+    def test_local_cancellation_stops_owned_groups_before_discarding_the_seed(self):
+        # Use real process groups, a temporary makefile and a real sealed
+        # fixture. Interrupt once during setup and once during the checks join.
+        for stage, signum in (("setup", signal.SIGINT), ("join", signal.SIGTERM)):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                database = ".keel-local/e2e/v3/d1"
+                seal = root / ".keel-local/pilot-browser-seed.json"
+                seed = seal.with_suffix("")
+                reset = ("echo $$$$ > reset; exec sleep 20" if stage == "setup"
+                         else f"mkdir -p {database}; echo synthetic > {database}/store")
+                (root / "Makefile").write_text(
+                    "local-source:\n\t@echo $$$$ > worker; exec sleep 20\n"
+                    "local-pdf local-vitest local-guards db-check-e2e:\n\t@true\n"
+                    f"db-reset-e2e:\n\t@{reset}\n")
+                code = f"""import sys
+from pathlib import Path
+sys.path.insert(0, {str(pilot.ROOT / 'scripts')!r})
+import pilot_native as native
+native.ROOT = native.ARTIFACTS = Path.cwd()
+native.BROWSER_SEED = Path({str(seed)!r})
+native.BROWSER_SEED_SEAL = Path({str(seal)!r})
+native.browser_seed_input_digest = lambda: 'b' * 64
+with native.native_lease('playwright'):
+    native.run_local_verification()
+"""
+                with subprocess.Popen([sys.executable, "-I", "-c", code], cwd=root,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as process:
+                    try:
+                        paths = [root / "worker", root / "reset" if stage == "setup" else seal]
+                        deadline = time.monotonic() + 8
+                        while not all(p.is_file() and p.stat().st_size for p in paths):
+                            if process.poll() is not None or time.monotonic() >= deadline:
+                                self.fail("local verification did not reach cancellation point")
+                            time.sleep(0.02)
+                        if stage == "join":
+                            self.assertTrue(seed.is_dir())
+                        workers = [int(p.read_text()) for p in paths if p != seal]
+                        process.send_signal(signum)
+                        _, stderr = process.communicate(timeout=8)
+                        self.assertEqual(process.returncode, 128 + signum, stderr.decode())
+                        for worker in workers:
+                            with self.assertRaises(ProcessLookupError):
+                                os.kill(worker, 0)
+                        self.assertFalse(seed.exists())
+                        self.assertFalse(seal.exists())
+                        self.assertFalse((root / ".keel-local/e2e").exists())
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+
     def test_live_guard_failure_blocks_browser_receipt(self):
         plan = native.load_module("ci-shards")
         inventory = json.loads(native.INVENTORY.read_text())
@@ -1627,8 +1768,8 @@ runner["compare_cases"]("python", combined, inventory)
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v38", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v38", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v39", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v39", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

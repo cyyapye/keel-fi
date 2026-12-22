@@ -273,6 +273,27 @@ CI_DOCUMENT_FILTERS = (
 )
 
 
+# Azure archive downloads can keep a connection open at a trickle until the
+# service deadline. Reorder only the runner image's exact three-mirror list.
+# Never pass runner-selected URLs, keys or apt options to a privileged writer.
+APT_MIRRORS = Path("/etc/apt/apt-mirrors.txt")
+ARCHIVE_FIRST = "/run/keel-apt-mirrors.txt"
+
+
+def package_mirrors():
+    azure = "http://azure.archive.ubuntu.com/ubuntu/"
+    archive = "https://archive.ubuntu.com/ubuntu/"
+    security = "https://security.ubuntu.com/ubuntu/"
+
+    def ordered(*urls):
+        return "".join(f"{url}\tpriority:{i}\n" for i, url in enumerate(urls, 1))
+
+    if (APT_MIRRORS.is_file() and not APT_MIRRORS.is_symlink()
+            and APT_MIRRORS.read_bytes() == ordered(azure, archive, security).encode()):
+        return ordered(archive, azure, security)
+    return None
+
+
 def package_plan(rootless, *, browser, prepare):
     version = run("dpkg-query", "-W", "-f=${Version}", "docker-ce", capture=True) if rootless else None
     if rootless and not re.fullmatch(r"[a-zA-Z0-9.+:~-]+", version):
@@ -290,19 +311,31 @@ def package_plan(rootless, *, browser, prepare):
             extras = (f"docker-ce-rootless-extras={version}",)
     sources = apt_sources(docker=bool(extras), prepare=prepare)
     packages = (CHROMIUM_PACKAGES if browser else ()) + (ROOTLESS_PACKAGES if rootless else ()) + extras
-    selection = hashlib.sha256(json.dumps([version, sources, packages]).encode()).hexdigest()
-    return version, bool(extras), sources, packages, f"keel-index-{selection}.service"
+    mirrors = package_mirrors()
+    selection = hashlib.sha256(json.dumps([version, sources, packages, mirrors]).encode()).hexdigest()
+    return version, bool(extras), sources, packages, mirrors, f"keel-index-{selection}.service"
 
 
 def start_package_index(*, rootless=False, browser=True):
-    _, extras, sources, packages, unit = package_plan(rootless, browser=browser, prepare=True)
+    _, extras, sources, packages, mirrors, unit = package_plan(rootless, browser=browser, prepare=True)
+    bindings = ()
+    if mirrors:
+        # A private, read-only bind keeps the system mirror list and the
+        # identity of the signed indexes unchanged for other commands.
+        write_system_file(ARCHIVE_FIRST, mirrors)
+        bindings = (f"--property=BindReadOnlyPaths={ARCHIVE_FIRST}:{APT_MIRRORS}",)
+    print(json.dumps({"ubuntuMirror": "archive-first" if mirrors else "runner-default"}), flush=True)
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
-    install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS, *packages)
+    # The transient service has no terminal. Feed debconf its unattended
+    # defaults and distinguish package retrieval from unpacking and hooks.
+    install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS,
+               "-o", "DPkg::Pre-Invoke::=echo keel-apt-dpkg >&2", *packages)
     command = ("/bin/sh", "-ec", "echo keel-apt-update >&2 && " + shlex.join(command)
-               + " && echo keel-apt-install >&2 && " + shlex.join(install) + " && echo keel-apt-done >&2")
+               + " && echo keel-apt-install >&2 && DEBIAN_FRONTEND=noninteractive "
+               + shlex.join(install) + " && echo keel-apt-done >&2")
     run("sudo", "systemd-run", "--quiet", "--no-block", f"--unit={unit}",
         "--property=Type=oneshot", "--property=RemainAfterExit=yes", "--property=TimeoutStartSec=120",
-        *command)
+        *bindings, *command)
     return extras
 
 
@@ -311,9 +344,9 @@ def last_package_phase(unit):
     try:
         result = subprocess.run(
             ["sudo", "-n", "journalctl", "--quiet", "--no-pager", "--boot", "--unit", unit,
-             "--output=cat", "--grep=^keel-apt-(update|install)$", "--lines=1"],
+             "--output=cat", "--grep=^keel-apt-(update|install|dpkg)$", "--lines=1"],
             capture_output=True, check=True, timeout=5)
-        return {b"keel-apt-update": "update", b"keel-apt-install": "install"}.get(
+        return {b"keel-apt-update": "update", b"keel-apt-install": "install", b"keel-apt-dpkg": "dpkg"}.get(
             result.stdout.strip(), "unknown")
     except (OSError, subprocess.SubprocessError):
         return "unknown"
@@ -325,14 +358,24 @@ def package_seconds(unit):
     try:
         result = subprocess.run([
             "sudo", "-n", "journalctl", "--quiet", "--no-pager", "--boot", "--unit", unit,
-            "--output=json", "--output-fields=MESSAGE", "--grep=^keel-apt-(update|install|done)$", "--reverse", "--lines=3",
+            "--output=json", "--output-fields=MESSAGE", "--grep=^keel-apt-(update|install|dpkg|done)$",
+            "--reverse", "--lines=4",
         ], capture_output=True, check=True, timeout=2)
         markers = [json.loads(line) for line in reversed(result.stdout.splitlines())]
-        if [m["MESSAGE"] for m in markers] == ["keel-apt-update", "keel-apt-install", "keel-apt-done"]:
-            begin, install, end = (int(m["__MONOTONIC_TIMESTAMP"]) for m in markers)
-            if 0 <= begin <= install <= end <= begin + 120_000_000:
-                return {"update": round((install - begin) / 1e6, 3),
-                        "install": round((end - install) / 1e6, 3)}
+        steps = [m["MESSAGE"] for m in markers]
+        # A runner with every dependency already installed can skip dpkg.
+        if steps not in (["keel-apt-update", "keel-apt-install", "keel-apt-done"],
+                         ["keel-apt-update", "keel-apt-install", "keel-apt-dpkg", "keel-apt-done"]):
+            return None
+        begin, install, *dpkg, end = (int(m["__MONOTONIC_TIMESTAMP"]) for m in markers)
+        if 0 <= begin <= install <= end <= begin + 120_000_000:
+            times = {"update": round((install - begin) / 1e6, 3), "install": round((end - install) / 1e6, 3)}
+            if dpkg:
+                if not install <= dpkg[0] <= end:
+                    return None
+                times["beforeDpkg"] = round((dpkg[0] - install) / 1e6, 3)
+                times["dpkgAndHooks"] = round((end - dpkg[0]) / 1e6, 3)
+            return times
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
         pass
     return None
@@ -362,7 +405,7 @@ def stage_user_delegation(uid):
 
 def install_system_packages(*, rootless, browser, early_index):
     if rootless or browser:
-        version, _, sources, packages, unit = package_plan(rootless, browser=browser, prepare=not early_index)
+        version, _, sources, packages, _, unit = package_plan(rootless, browser=browser, prepare=not early_index)
         if early_index:
             # Overlap the drop-in with the signed install and workspace.
             # Restart and engine admission still require both to succeed.

@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import {
@@ -52,6 +53,7 @@ test("returns from the last access page while preserving the key draft", async (
     });
   });
   await page.goto("/settings");
+  await waitForView(page, ".app-access");
   await page.getByRole("tab", { name: "API keys", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Synthetic newest key", exact: true }),
@@ -101,6 +103,7 @@ test("creates, persists, rotates and revokes a scoped key with a retained draft"
       unwanted.push(request.url());
   });
   await page.goto("/settings");
+  await waitForView(page, ".app-access");
   await expect(
     page.getByRole("heading", { name: "App access", exact: true }),
   ).toBeVisible();
@@ -236,6 +239,7 @@ test("creates, persists, rotates and revokes a scoped key with a retained draft"
   ).toBe(403);
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await page.reload();
+  await waitForView(page, ".app-access");
   await page.getByRole("tab", { name: "API keys", exact: true }).click();
   const row = page
     .locator("article")
@@ -305,6 +309,7 @@ test("recovers a failed access list without loading unrelated portfolio data", a
     });
   });
   await page.goto("/settings");
+  await waitForView(page, ".app-access");
   await expect(
     page.getByText("Loading access…", { exact: true }),
   ).toBeVisible();
@@ -353,6 +358,7 @@ test("shows consent only for a real app request and disconnects its OAuth grant"
     }),
   );
   await page.goto("/oauth/authorize?" + query.toString());
+  await waitForView(page, ".app-access");
   await expect(
     page.getByRole("heading", {
       name: "Allow " + host + " to access Keel?",
@@ -397,6 +403,7 @@ test("shows consent only for a real app request and disconnects its OAuth grant"
   expect(rpc.status()).toBe(200);
   expect(await rpc.json()).toMatchObject({ result: { isError: false } });
   await page.goto(base + "/settings");
+  await waitForView(page, ".app-access");
   const row = page.locator("article").filter({
     has: page.getByRole("heading", {
       name: host,

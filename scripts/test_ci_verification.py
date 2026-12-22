@@ -421,6 +421,10 @@ class DisposableSetupTests(unittest.TestCase):
             self.assertEqual(update(workflow, source + b"\n# new scheduling\n"), initial)
             self.assertEqual(update("scripts/ci-shards.py", b"lane"), initial)
             self.assertEqual(update("scripts/ci-disposable-linux.py", b"host"), initial)
+            for path in ("e2e/position.spec.ts", "e2e/position.spec.ts-snapshots/image.png",
+                         "scripts/pilot_native.py", "scripts/browser-test-files.json",
+                         "scripts/preview-deployment-migrations.ts", "docs/engineering/ci-performance.md"):
+                self.assertEqual(update(path, b"verification only"), initial)
             previous = initial
             for file, pdf, assets in [
                     ("scripts/pdf-sandbox/Dockerfile", True, True),
@@ -429,6 +433,10 @@ class DisposableSetupTests(unittest.TestCase):
                     ("scripts/ci-pdf-images.py", True, True),
                     ("apps/web/src/App.tsx", False, True),
                     ("e2e/fixture.ts", False, True),
+                    ("e2e/ui-catalogue/demo.tsx", False, True),
+                    ("apps/web/src/fixture.test.tsx", False, True),
+                    ("docs/product/ui-library.md", False, True),
+                    ("scripts/browser-test-readiness.ts", False, True),
                     ("scripts/ui-catalogue-plugin.ts", False, True),
                     ("pnpm-lock.yaml", True, True)]:
                 current = update(file, b"changed")
@@ -802,7 +810,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
         # Installation must neither consume them nor start a second refresh.
         with (patch.object(setup, "run") as install,
               patch.object(setup.subprocess, "run", side_effect=subprocess.TimeoutExpired("journalctl", 5))):
-            def reject_index(*args):
+            def reject_index(*args, **kwargs):
                 if args[:2] == ("sudo", "systemd-run") and "--wait" in args:
                     raise subprocess.CalledProcessError(1, args)
             install.side_effect = reject_index
@@ -844,6 +852,34 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             with self.assertRaisesRegex(ValueError, "unsafe service"):
                 suite("preflight", shard="units")
 
+        # Prefer the official archive on the exact Azure image only. Keep
+        # the runner's file unchanged and the oneshot bound to its own plan.
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(setup, "run") as install,
+              patch.object(setup, "APT_MIRRORS", Path(tmp) / "mirrors")):
+            original = ("http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n"
+                        "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+                        "https://security.ubuntu.com/ubuntu/\tpriority:3\n")
+            setup.APT_MIRRORS.write_text(original)
+            setup.start_package_index()
+            written, service = install.call_args_list
+            self.assertEqual(written.args, ("sudo", "tee", setup.ARCHIVE_FIRST))
+            self.assertEqual(written.kwargs["contents"],
+                             "https://archive.ubuntu.com/ubuntu/\tpriority:1\n"
+                             "http://azure.archive.ubuntu.com/ubuntu/\tpriority:2\n"
+                             "https://security.ubuntu.com/ubuntu/\tpriority:3\n")
+            self.assertIn(f"--property=BindReadOnlyPaths={setup.ARCHIVE_FIRST}:{setup.APT_MIRRORS}", service.args)
+            self.assertEqual(setup.APT_MIRRORS.read_text(), original)
+            for changed in (None, original + "https://other.invalid/\n", original.replace("azure", "alternate")):
+                setup.APT_MIRRORS.unlink(missing_ok=True)
+                if changed is not None:
+                    setup.APT_MIRRORS.write_text(changed)
+                install.reset_mock()
+                setup.start_package_index()
+                install.assert_called_once()
+                self.assertNotIn("BindReadOnlyPaths", " ".join(install.call_args.args))
+                self.assertNotEqual(next(arg for arg in install.call_args.args if arg.startswith("--unit=")),
+                                    next(arg for arg in service.args if arg.startswith("--unit=")))
+
         # Execute the actual chained command against an unprivileged stand-in.
         # A stale index must never lead to install, and install errors must
         # reach the service manager even if Node setup succeeded.
@@ -861,13 +897,20 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 '    case " $* " in *" -o $bound "*) ;; *) exit 20 ;; esac\n'
                 '  done\n'
                 'fi\n'
-                'if [ "$1" = install ]; then printf "%s\\n" "$@" > install.args; fi\n'
+                'if [ "$1" = install ]; then\n'
+                '  test "$DEBIAN_FRONTEND" = noninteractive || exit 21\n'
+                '  printf "%s\\n" "$@" > install.args\n'
+                '  if [ "$FAIL" != install ]; then\n'
+                '    for arg do case "$arg" in DPkg::Pre-Invoke::=*) /bin/sh -ec "${arg#*=}" ;; esac; done\n'
+                '    if [ "$FAIL" = dpkg ]; then exit 17; fi\n'
+                '  fi\n'
+                'fi\n'
                 'if [ "$1" = "$FAIL" ]; then exit 17; fi\n')
             apt.chmod(0o700)
             setup.start_package_index()
             command = install.call_args.args[-1].replace("/usr/bin/apt-get", "./apt-get")
             for fail, expected in (("update", ["update"]), ("install", ["update", "install"]),
-                                   ("", ["update", "install"])):
+                                   ("dpkg", ["update", "install"]), ("", ["update", "install"])):
                 probe = subprocess.run(["/bin/sh", "-ec", command], cwd=cwd, env={"FAIL": fail},
                                        text=True, capture_output=True, timeout=5)
                 self.assertEqual((probe.returncode, probe.stdout.splitlines()), (17 if fail else 0, expected))
@@ -876,17 +919,19 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 if not fail:
                     rows = [dict(MESSAGE=name, __MONOTONIC_TIMESTAMP=str(i * 1_500_000))
                             for i, name in enumerate(markers)]
-                    for sample, timings in ((rows, {"update": 1.5, "install": 1.5}), (rows[1:], None),
-                                            (rows[::-1], None), ([{}], None)):
+                    self.assertEqual(markers, ["keel-apt-update", "keel-apt-install", "keel-apt-dpkg", "keel-apt-done"])
+                    complete = {"update": 1.5, "install": 3, "beforeDpkg": 1.5, "dpkgAndHooks": 1.5}
+                    for sample, timings in ((rows, complete), (rows[:2] + rows[3:], {"update": 1.5, "install": 3}),
+                                            (rows[1:], None), (rows[::-1], None), ([{}], None)):
                         def journal(args, **kwargs):
                             entries = reversed(sample) if "--reverse" in args else sample
                             output = "\n".join(map(json.dumps, entries)).encode()
                             return subprocess.CompletedProcess(args, 0, output)
                         with patch.object(setup.subprocess, "run", side_effect=journal):
                             self.assertEqual(setup.package_seconds("synthetic.service"), timings)
-                marker = markers[len(expected) - 1].encode()
+                marker = markers[-1 if fail else -2].encode()
                 with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, marker)):
-                    self.assertEqual(setup.last_package_phase("synthetic.service"), expected[-1])
+                    self.assertEqual(setup.last_package_phase("synthetic.service"), fail or "dpkg")
             # Exercise the shell-expanded filters. Never lose browser fonts,
             # security files or licence notices to a documentation wildcard.
             args = (Path(cwd) / "install.args").read_text().splitlines()
@@ -1383,8 +1428,9 @@ class ImpactTests(unittest.TestCase):
             return {group for group, shard in browsers.items()
                     if any(case.startswith(f"e2e/{lane}.spec.ts :: ") for case in shard["playwright"])}
         self.assertEqual(len(project_owners("stateful-carry")), 2)
-        self.assertEqual(project_owners("stateful-legal"), {"browsers", "positions"})
+        self.assertEqual(project_owners("stateful-legal"), {"sources", "positions"})
         self.assertEqual(len(project_owners("stateful-source")), 1)
+        self.assertEqual(project_owners("catalogue"), {"gallery", "simulated"})
         with self.assertRaisesRegex(ValueError, "unowned"):
             plan["browser_shards"](dict(fixture, playwright=[*cases, cases[0].replace("chromium", "new")]), lanes)
         with self.assertRaisesRegex(ValueError, "repeated browser file"):
@@ -1434,6 +1480,24 @@ class ImpactTests(unittest.TestCase):
                 with self.subTest(path=path), self.assertRaises(ValueError):
                     impact.classify({test: "M", path: "M"}, base, "other")
 
+    # Model a clean invocation, even when this test runs under recursive make.
+    @patch.dict(os.environ, {}, clear=True)
+    def test_browser_edits_require_the_build_and_every_source_check_before_launch(self):
+        registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
+        for catalogue, failed in ((True, "build"), (True, "lint-typecheck"), (False, "build"),
+                                  (False, "node_modules/.bin/eslint"), (False, "node_modules/.bin/tsc")):
+            def command(*args, **kwargs):
+                if failed in args:
+                    raise subprocess.CalledProcessError(1, args)
+
+            with (self.subTest(catalogue=catalogue, failed=failed),
+                  patch.object(impact, "command", side_effect=command),
+                  patch.object(impact, "run_selected_browsers") as launch):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    impact.verify_browser_edits(impact.CATALOGUE_SPECS, registry,
+                                                canonical=True, catalogue=catalogue)
+                launch.assert_not_called()
+
     def test_browser_edits_bind_real_history_and_isolated_mocks_to_exact_cases(self):
         registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
         isolated = "e2e/company-names.visual.spec.ts"
@@ -1446,7 +1510,13 @@ class ImpactTests(unittest.TestCase):
             selection = impact.browser_selection([isolated, image], registry)
             self.assertEqual(selection["mocked"], [isolated.removeprefix("e2e/")])
             self.assertEqual(set(selection), {"mocked", "stateful-source"})
-            self.assertIn("agreement-security.visual.spec.ts", selection["stateful-source"])
+            self.assertEqual(selection["stateful-source"], [source.removeprefix("e2e/")])
+            blocked = ["e2e/agreement-security.visual.spec.ts", "e2e/purchase-details.visual.spec.ts"]
+            for path in blocked:
+                self.assertEqual(impact.browser_selection([path], registry), {"mocked": [path.removeprefix("e2e/")]})
+            stateful = impact.browser_selection(["e2e/portfolio-dashboard.visual.spec.ts"], registry)
+            self.assertIn("provider-legal-documents.spec.ts", stateful["stateful-b"])
+            self.assertNotIn("purchase-details.visual.spec.ts", stateful["stateful-b"])
             provider = "e2e/provider-portfolio-mac-agent.spec.ts"
             renewal = "e2e/sydecar-session-renewal.spec.ts"
             providers = impact.browser_selection([provider, renewal], registry)
@@ -1462,6 +1532,7 @@ class ImpactTests(unittest.TestCase):
                 self.assertIn(renewal, paths)
                 self.assertNotIn(provider, paths)
                 self.assertNotIn(isolated, paths)
+                self.assertFalse(set(blocked).intersection(paths))
             with patch.dict(impact.DISTRIBUTED, {"api-only": {"positions"}}), self.assertRaises(ValueError):
                 impact.backend_browser_specs("api-only", registry)
             recovery = impact.browser_selection(["e2e/navigation.visual.spec.ts"], registry)

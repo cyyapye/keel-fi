@@ -42,32 +42,39 @@ a minute gives a planning estimate, not a billing statement. The gate also
 reports native runner-seconds from the validated execution windows. This counts
 overlapping work on one VM once and excludes setup and cleanup.
 
-Compare the desktop and mobile hosts with all three stateful workers active. The
-recovery host also checks the live Python API guard. Account for both Python
-timing records together, including all exclusions, when comparing with older
-single-host results.
+Compare the complete set of browser hosts. Desktop pairs two app workers with
+two independent Chrome restart workers. The mobile host runs three app workers.
+Desktop legal and manual holding checks share the Sources host on a separate
+database. The recovery host also checks the live Python API guard. Account for
+both Python timing records together, including all exclusions, when comparing
+with older single-host results.
 
 For material UI evidence, `make ui-evidence-checks` now uses the same parallel
 path as `make verify`. Its log includes elapsed time and CPU seconds consumed by
 child processes (user plus system). Separate daemons and VM work can fall
 outside that CPU measure. Keep local and hosted measures separate.
 
-The catalogue blocks API traffic and can use four workers across both projects
-on a dedicated host. Stateful browsers keep one writer per profile. Screenshot
-checks wait for fonts, scrolling and target geometry to settle. Synthetic Chrome
-restarts discard the old debugger endpoint and attach to the new browser's
-socket. Populated migration proofs use up to two independent D1 instances at
-once. Independent 12-capture cases can start alongside the historical
-comparison. The two history sizes can finish in either order. Growth checks
-require both sets of measurements before the complete receipt. Private populated
-copies share setup through 0091 and start from a separate base at 0092. The
-independent applied-schema baseline runs at 24 captures. The SQLite reference
-reads every table at every frontier and reuses a digest only for identical
-column and row bytes. D1 projects each row in column order as a JSON array and
-freshly sorts and hashes all rows for every preservation check. Reject
-unresolved references, recursive references and oversized reconstructed
-fixtures. Every case still measures its own D1 work. The empty Wrangler replay
-is independent.
+The three API-blocked pools each have four workers. Desktop and mobile catalogue
+cases run on separate hosts alongside other mock tests. Compare all three hosts
+and both platforms together. Stateful browsers keep one writer per profile.
+Distribution workers have separate origins and copies of the same sealed seed.
+The Sources projects still use one profile in order. Regular native runs check
+distribution geometry and retain failure screenshots. Direct Playwright and
+material UI evidence runs also save the optional full-page attachments.
+Canonical reference comparisons run unchanged. Screenshot checks wait for fonts,
+scrolling and target geometry to settle. Synthetic Chrome restarts discard the
+old debugger endpoint and attach to the new browser's socket. Populated
+migration proofs use up to two independent D1 instances at once. Independent
+12-capture cases can start alongside the historical comparison. The two history
+sizes can finish in either order. Growth checks require both sets of
+measurements before the complete receipt. Private populated copies share setup
+through 0091 and start from a separate base at 0092. The independent
+applied-schema baseline runs at 24 captures. The SQLite reference reads every
+table at every frontier and reuses a digest only for identical column and row
+bytes. D1 projects each row in column order as a JSON array and freshly sorts
+and hashes all rows for every preservation check. Reject unresolved references,
+recursive references and oversized reconstructed fixtures. Every case still
+measures its own D1 work. The empty Wrangler replay is independent.
 
 The preview asset test bundles the real catalogue in the single-worker
 preflight, away from the Wrangler replay and workspace compilers. Its
@@ -88,7 +95,7 @@ another baseline. Only full verification can supply local publication evidence.
 | `make verify-plan`    | Print the local profile, live PDF decision, populated upgrade decision and selected browser coverage. Runs no tests.                                                                                                                                                                                                                                             |
 | `make feedback`       | For mixed edits, scan public data, check formatting of supported changes, run typed lint on changed TypeScript and run edited Vitest files plus same-name sibling tests. Lists changes without a direct test. Omits project typechecks, indirect tests, builds, Python, browser and live PDF checks.                                                             |
 | `make verify-changed` | For [listed documents, modules and registered workspace tests](../../scripts/ci-draft-plan.py), run the selected checks, including affected TypeScript projects and the whole owning unit suite for module edits. Reviewed API, database, domain, web, isolated component and browser edits follow the expensive-check rules below. Otherwise run `make verify`. |
-| `make verify`         | Overlap source checks and builds, unit/D1 tests and live PDF verification. Then run the complete browser inventory in isolated lanes.                                                                                                                                                                                                                            |
+| `make verify`         | Start source checks and builds, live PDF verification and unit/D1 tests together while preparing the isolated Wrangler seed. Run Python probes in the next free slot. Require every check before starting browsers.                                                                                                                                              |
 
 Same-repository drafts to `main` use the
 [base revision's policy](../../.github/workflows/README.md). The topic and
@@ -155,7 +162,11 @@ verification and redeployment path.
 Playwright, local selection and the independent receipt checkers. An edit to an
 existing spec runs both projects for that spec on isolated mocks. Stateful tests
 run the entire affected lane to preserve ordering, account history and readback.
-The separate catalogue lane is independently selectable because its
+When only the catalogue spec changes, it can use all four workers. A change to a
+catalogue view also runs the pricing spec, reserving one of those workers for
+pricing. Other isolated mock selections use up to three workers for one lane or
+two per lane for two lanes. Mixed selections keep one writer per D1 profile. The
+separate catalogue lane is independently selectable because its
 [mock fixture](../../e2e/api-mocked-test.ts) blocks unhandled API traffic. The
 existing browser budget, worker cap, platform exclusions, exact case accounting
 and canonical pixel comparisons apply to selected hosted checks. Local
@@ -169,6 +180,12 @@ and coverage checks. The separate catalogue asset is deployed on main. Shared
 TypeScript data also feeds cash, watch and burn tests and retains web coverage.
 Review all importers outside the isolated views before changing
 `CATALOGUE_PARTITION`. An importer change disables the narrower catalogue path.
+
+For selections using only API-blocked browsers, the web build runs alongside the
+source checks. Where full lint and typechecks are required, hosts with at least
+four available CPUs and 12 GiB of memory check both compiler assignments in
+parallel. Smaller hosts use the serial compiler. Browsers wait for the build and
+all source checks to pass. Stateful selections keep the original scheduling.
 
 The search matcher now checks every former area and alias in Vitest. Both
 browser projects exercise keyboard and pointer navigation, history and focus.
@@ -205,16 +222,16 @@ repeated loopback compression. The deployed build is unchanged.
 ### Parallel hosted execution
 
 The [full gate](../../.github/workflows/README.md#full-native-execution)
-projects eleven native commands onto seventeen disposable Ubuntu runners. Every
+projects eleven native commands onto eighteen disposable Ubuntu runners. Every
 unit and browser case has one owner. Browser hosts prepare only their required
 builds and synthetic databases locally to avoid sharing mutable state or reusing
 prior runs. In return for lower contention, this increases aggregate runner
 time. The complete browser deadline covers the earliest shard start through the
-last shard's cleanup including any skew. The document host owns a single
-rootless daemon. The deadline host runs the 30-second caller timeout and
-32-second independent watchdog on distinct rootless engines, with one admitted
-container per engine. Local and fallback verification keep all probes on one
-daemon.
+last shard's cleanup including any skew. The document host overlaps real capture
+with scanner preparation on a second isolated rootless engine. The deadline host
+runs the 30-second caller timeout and 32-second independent watchdog on distinct
+rootless engines, with one admitted container per engine. Local and fallback
+verification keep all probes on one daemon.
 
 The
 [parallel compiler trial](https://github.com/cyyapye/keel-fi/actions/runs/50523201840)
@@ -888,15 +905,15 @@ repository methods, accepted decisions and link records. The test still meters
 every positive, history, empty and unrelated-household read against real D1,
 with the same 120-position scale, row budgets and query-plan assertions.
 
-Browser verification produces six reports with at most four active workers. Two
-stateful partitions, the mocked catalogue and the first mocked partition start
-together. The first mocked partition releases its slot to the isolated
-production source-update partition. The development stateful partition releases
-its slot to the remaining mocked holdings and pricing checks. This separates the
-real source fixture from the longer general production partition while retaining
-every case and the complete 300-second deadline. At most three stateful API
-processes can overlap. No mocked partition starts an API. The other partitions
-can finish independently.
+The full local browser gate runs ten lanes on four worker slots. Development
+hands off to provider mocks, followed by isolated Chrome restarts. Production
+profile A waits for development and the first mock lane. Profile B can run
+alongside A and hands off to Sources. Distributions wait for profile B, Sources
+and development. Legal checks follow the catalogue. At most three APIs run
+together, each with its own synthetic database. Mocked browsers cannot use a
+live API. Both platforms check the populated dashboard link against a position
+saved within the same manual holding case. The separate dashboard suite can
+exercise empty holdings without relying on a write in another file.
 
 A November 8 Linux x64 canonical replay accounted for all 178 cases: 163 passed,
 15 existing exclusions, zero unexpected or flaky results. Its merged browser
@@ -1024,16 +1041,15 @@ The required migration flow owns the default database reset and readback. The
 developer `make bootstrap` still seeds a ready-to-use local database. Removing
 the duplicate CI reset does not remove the migration or seed verification.
 
-New or unclassified specs fail partition validation. All six reports must
-individually match their partition and jointly match the complete reviewed
-inventory; one green lane cannot substitute for the suite. Merged elapsed time
-is the span of the concurrent lanes, not their summed work. Per-suite leases
-reject duplicate writers, and cancellation cleans owned process groups before
-removing the isolated database profiles. The reviewed dependency map is exact:
-each delayed lane waits for its designated predecessor to validate its report
-and release its process group and port. The source lane follows the first mocked
-lane; the second mocked lane follows the development stateful lane. All six
-lanes run within the timed phase, with at most four active browser workers.
+New or unclassified specs fail partition validation. Each report must match its
+assigned cases and the merged results must match the complete reviewed
+inventory. The 300-second deadline covers the full browser span including
+teardown. Suite leases reject duplicate writers. Cancellation cleans up process
+groups before removing the isolated database profiles. On a shared host each
+delayed lane waits for its predecessors to pass verification and release their
+process groups and ports. Hosted jobs enforce the same four-worker cap per
+machine and verify the exact project partition before accepting the combined
+results.
 
 The initial OVH capacity inspection found six CPUs, 11.4 GiB RAM, approximately
 9.3 GiB available memory and low CPU/I/O pressure. This is a starting snapshot,

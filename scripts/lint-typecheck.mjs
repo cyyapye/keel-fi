@@ -2,6 +2,7 @@ import { ESLint } from "eslint";
 import ts from "typescript";
 import tseslint from "typescript-eslint";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { availableParallelism, totalmem } from "node:os";
 import { dirname, relative, resolve, sep } from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -143,6 +144,10 @@ function groupFor(directory) {
   return "root";
 }
 
+function hostFor(owner) {
+  return ["react", "contracts"].includes(owner) ? "frontend" : "quality";
+}
+
 function runWorker(cwd, expected, group) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
@@ -262,7 +267,7 @@ async function lintProjects(cwd, expected, group) {
   const results = [];
   const seenFiles = new Set();
   for (const partition of partitions) {
-    if (group && groupFor(partition.directory) !== group) continue;
+    if (group && !group.includes(groupFor(partition.directory))) continue;
     const start = performance.now();
     const eslint = new ESLint({
       cwd,
@@ -300,9 +305,8 @@ async function lintProjects(cwd, expected, group) {
         ...batch.map((result) => Object.fromEntries(Object.entries(result))),
       );
     } finally {
-      // On the dedicated quality host the worker owns one immutable
-      // checkout for its entire lifetime. Keep the project service warm
-      // across its partitions. Local callers still release each program.
+      // A worker owns one checkout for its lifetime. Reuse its project
+      // service across partitions. Serial checks release each program.
       if (!group) parser.clearCaches();
       else if (
         process.env.GITHUB_ACTIONS === "true" &&
@@ -310,7 +314,7 @@ async function lintProjects(cwd, expected, group) {
       )
         console.error(
           JSON.stringify({
-            compilerGroup: group,
+            compilerGroup: group.join("+"),
             project: partition.directory,
             elapsedMs: Math.round(performance.now() - start),
           }),
@@ -326,7 +330,7 @@ async function performChecks(cwd, parallel, part) {
   // ownership. Only the pinned hosted command may narrow compiler work.
   if (
     part !== undefined &&
-    (!parallel ||
+    (parallel !== true ||
       part !== process.env.GROUP ||
       !["quality", "frontend"].includes(part))
   ) {
@@ -338,20 +342,23 @@ async function performChecks(cwd, parallel, part) {
     const owner = groupFor(
       relative(cwd, dirname(path)).split(sep).join("/") || ".",
     );
-    const host = ["react", "contracts"].includes(owner)
-      ? "frontend"
-      : "quality";
-    if (!part || host === part) {
+    if (!part || hostFor(owner) === part) {
       required.add(path);
       owners.add(owner);
     }
   }
   if (!required.size) throw new Error("Empty hosted compiler partition");
+  // For isolated browser edits, run both host assignments on one machine.
+  // Keep the root partition on the calling thread in either arrangement.
+  const batches =
+    parallel === "paired"
+      ? [...Map.groupBy(owners, hostFor).values()]
+      : [...owners].map((owner) => [owner]);
   const groups = parallel
-    ? [...owners].map((owner) =>
-        owner === "root"
-          ? lintProjects(cwd, expected, owner)
-          : runWorker(cwd, expected, owner),
+    ? batches.map((batch) =>
+        batch.includes("root")
+          ? lintProjects(cwd, expected, batch)
+          : runWorker(cwd, expected, batch),
       )
     : [lintProjects(cwd, expected)];
   // Finish the local parser work before releasing the shared cache guard,
@@ -447,10 +454,23 @@ export async function check(
 async function main() {
   if (process.argv.length !== 2)
     throw new Error("Usage: node scripts/lint-typecheck.mjs");
+  let parallel =
+    process.env.GITHUB_ACTIONS === "true" &&
+    ["quality", "frontend"].includes(process.env.GROUP);
+  if (process.env.KEEL_BROWSER_TYPECHECK === "1") {
+    // Two parsers peak near 6 GiB before Vite and other system work.
+    const memory = Math.min(
+      totalmem(),
+      process.constrainedMemory() || Infinity,
+    );
+    parallel =
+      availableParallelism() >= 4 && memory >= 12 * 1024 ** 3
+        ? "paired"
+        : false;
+  }
   const result = await check(
     process.cwd(),
-    process.env.GITHUB_ACTIONS === "true" &&
-      ["quality", "frontend"].includes(process.env.GROUP),
+    parallel,
     process.env.KEEL_CI_QUALITY_PART,
   );
   if (result.stdout) process.stdout.write(result.stdout);

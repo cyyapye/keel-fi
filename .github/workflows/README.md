@@ -279,24 +279,25 @@ from Wrangler, the real project compilers and Python checks.
 
 To catch missing tests before accepting a receipt, the tooling host discovers
 new unit files and checks the unfiltered Playwright project list against the
-full registry. Seven hosts own ten browser lanes. Four API-isolated workers
-share the catalogue across desktop and mobile. Each stateful lane keeps one
-writer per isolated database. Each platform runs legal entities, name resolution
-and provider legal documents on a third independent production server. The
-mobile-only position link test stays with the access tests. Cash holdings
-already stubs all API requests and runs on the mock host. Both platforms check
-every live journey reference from the compiled catalogue. Integration checks
-compare that list to the TypeScript source graph. Sources retain desktop and
-mobile on the same profile to preserve the synthetic account history. Each
-distribution test imports a unique position. Desktop runs on the sources host
-and mobile runs on the recovery host, both against production web assets and
-independent database copies. On the desktop host a fourth worker exercises real
-Chrome restarts in private temporary profiles alongside the three app workers.
-It needs no web server, API or D1 seed. Each app lane owns its ports and mutable
-state. Each of the two dedicated mock hosts runs four workers for its complete
-API-blocked suite and rejects database access. Every production browser host
-checks the entry budget. The isolated mock host builds the production web
-workspace from source. Up to six peers can reuse a
+full registry. Seven hosts own ten browser lanes. Three hosts run the
+API-blocked projects in four-worker pools. The catalogue projects run on
+separate hosts beside lighter mock projects. Each has its own project file
+filter and fresh browser contexts. Both platforms check every live journey
+reference from the compiled catalogue. Integration checks compare that list to
+the TypeScript source graph. The tooling host and per-host receipts check exact
+case ownership.
+
+The [browser assignments](../../scripts/ci-shards.py) preserve one writer per
+database. Sources retain desktop and mobile on the same profile to preserve
+synthetic account history. Each distribution test imports a unique position.
+Desktop runs on the sources host and mobile runs on the recovery host. Each
+platform reserves a second production server with a separate copy of the same
+sealed seed. Each worker uses its own origin for browser and API writes. The
+desktop host runs two app workers and two independent Chrome restart workers.
+Each restart chain keeps its own temporary Chrome profile and remains serial.
+The recovery host includes the live Python guard in its four-worker limit. Every
+production browser host checks the entry budget. The isolated mock host builds
+the production web workspace from source. Up to six peers can reuse a
 [verified static build](../../docs/engineering/github-storage-budget.md#static-web-builds)
 with matching inputs. Each host hashes all files before and after its tests. All
 digests must equal the current clean build. When a verified backend scope omits
@@ -511,32 +512,39 @@ single-host browser scopes. The refresh prefers gzip and retains the other
 supported compression formats and signature checks. The same service immediately
 installs the reviewed packages after a successful refresh. Both operations limit
 idle HTTP and HTTPS connections to ten seconds with up to two transport retries
-per download. The service retains its single 120-second deadline. Setup failures
-report only the last phase marker when available. After successful setup,
-`signedPackageSeconds` reports separate update and installation times from the
-service journal, or null if unavailable. Service success is always required. The
-service identity binds the exact sources, package selection and original Docker
-version on PDF hosts. The timeout host installs only rootless prerequisites. The
-capture host includes Chromium libraries and fonts. On the seven parallel
-browser hosts and the PDF capture host, the exact Playwright installer downloads
-alongside frozen workspace installation. Its tarball must match the reviewed
-SHA-512 in the lockfile before extraction. The workspace CLI rechecks the
-browser installation and system dependencies. A failed download, package
-service, dependency check, Docker isolation check or build blocks browser
-startup. The integrity host requires a frozen workspace and Docker isolation
-without a package index refresh or Chromium installation. Both PDF hosts verify
-the engine and extras versions after installation. Playwright checks the
-resulting system dependencies with `install-deps chromium --dry-run`. A missing
-package fails verification. Only PDF hosts provision rootless Docker with a user
-systemd session and delegated cgroup-v2 controllers. On the dedicated capture
-VM, Docker startup requires the frozen workspace and verified system packages.
-It can overlap the headless Chromium download and dependency check. Both
-branches must succeed before the job exposes the socket to verification. The
-parallel jobs start transient user services with a 30-second startup limit and
-wait for daemon readiness. The deadline host starts its two daemons together,
-each with private state, a separate data root and an owned socket. If either
-fails, neither proof can start. Missing prerequisites fail the job. The helper
-never changes a developer or provider runtime registry.
+per download. The service retains its single 120-second deadline and uses
+noninteractive debconf defaults. Setup failures report only the last phase
+marker when available. After successful setup, `signedPackageSeconds` reports
+update and installation times, splitting installation at the first dpkg hook
+when available. Missing journal data returns null. Service success is always
+required. The service identity binds the exact sources, package selection and
+original Docker version on PDF hosts. The timeout host installs only rootless
+prerequisites. The capture host includes Chromium libraries and fonts. On the
+seven parallel browser hosts and the PDF capture host, the exact Playwright
+installer downloads alongside frozen workspace installation. Its tarball must
+match the reviewed SHA-512 in the lockfile before extraction. The workspace CLI
+rechecks the browser installation and system dependencies. A failed download,
+package service, dependency check, Docker isolation check or build blocks
+browser startup. The integrity host requires a frozen workspace and Docker
+isolation without a package index refresh or Chromium installation. Both PDF
+hosts verify the engine and extras versions after installation. Playwright
+checks the resulting system dependencies with `install-deps chromium --dry-run`.
+A missing package fails verification. Only PDF hosts provision rootless Docker
+with a user systemd session and delegated cgroup-v2 controllers. On the
+dedicated capture VM, Docker startup requires the frozen workspace and verified
+system packages. It can overlap the headless Chromium download and dependency
+check. Both branches must succeed before the job exposes the socket to
+verification. The parallel jobs start transient user services with a 30-second
+startup limit and wait for daemon readiness. The deadline host starts its two
+daemons together, each with private state, a separate data root and an owned
+socket. If either fails, neither proof can start. Missing prerequisites fail the
+job. The helper never changes a developer or provider runtime registry.
+
+On runners with
+[GitHub's Azure-first Ubuntu mirror list](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh),
+the signed package service prefers Ubuntu's HTTPS archive. Azure and the
+security mirror remain available as fallbacks. A read-only mount limits the
+change to that service. All other mirror lists keep their original order.
 
 VM provisioning can use the hosted VM's `sudo`. PDF containers retain their
 existing non-root, rootless, no-network boundary. The existing native flow owns
@@ -556,7 +564,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v38` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v39` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

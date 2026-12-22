@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test } from "@playwright/test";
 
 const navigationLabels = [
@@ -63,6 +64,7 @@ test("keeps primary navigation legible and keyboard accessible", async ({
   page,
 }, testInfo) => {
   await page.goto("/");
+  await waitForView(page, ".hero");
 
   const mobile = testInfo.project.name === "mobile-chromium";
   const desktopNavigation = page.getByRole("navigation", {

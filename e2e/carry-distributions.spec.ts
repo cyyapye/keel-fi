@@ -7,9 +7,16 @@ import {
   PurchaseReceiptSchema,
   type PurchaseReceipt,
 } from "../packages/domain/src/position-purchases";
-import { prepareCarryPosition } from "./carry-fixtures";
+import { carryOrigin, prepareCarryPosition } from "./carry-fixtures";
 
-test.use({ timezoneId: "UTC" });
+test.use({
+  timezoneId: "UTC",
+  // Playwright requires fixture dependency destructuring.
+  // eslint-disable-next-line no-empty-pattern
+  baseURL: async ({}, use) => {
+    await use(carryOrigin());
+  },
+});
 test.setTimeout(90_000);
 
 const workspace = (page: Page) => page.locator(".spv-holding");
@@ -247,6 +254,10 @@ async function capture(page: Page, name: string) {
       .toBe(true);
   }
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  // These PNG attachments have no reference image. Native verification
+  // discards them, while UI evidence and direct Playwright runs use them.
+  // Keep every geometry check above and Playwright's failure screenshots.
+  if (process.env.KEEL_BROWSER_LANE && !process.env.KEEL_UI_REPORTS) return;
   const path = test.info().outputPath(`${name}.png`);
   await page.screenshot({
     path,
@@ -996,7 +1007,7 @@ test("pending writes lock controls and real receipt conflicts retain drafts with
   const concurrentResponse = await page.request.post(
     endpoint(prepared.positionId),
     {
-      headers: { Origin: new URL(test.info().project.use.baseURL!).origin },
+      headers: { Origin: carryOrigin() },
       data: concurrentInput,
     },
   );
@@ -1541,7 +1552,7 @@ test("a reviewed remaining total is independent of carry classification and expi
   await select(page, coverageLabel, remainingOnly);
   const review = unconfirmed.details.distributionReview!;
   const correction = await page.request.post(endpoint(prepared.positionId), {
-    headers: { Origin: new URL(test.info().project.use.baseURL!).origin },
+    headers: { Origin: carryOrigin() },
     data: AcceptDistributionsSchema.parse({
       expectedSnapshotId: prepared.snapshotId,
       expectedReceiptId: unconfirmed.id,

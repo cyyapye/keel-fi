@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import {
   documentedOwnershipReview,
   reviewAgreementSource,
@@ -116,6 +117,7 @@ async function setup(
   });
   if (entry === "inventory") {
     await page.goto("/holdings/entities");
+    await waitForView(page, ".legal-entities");
     await page.getByRole("button", { name: /^Needs your review/u }).click();
     expect(fixture.reads()).toBe(0);
     const row = page.locator(".legal-entity-candidate").filter({
@@ -203,6 +205,7 @@ test(
     await next.click();
     await expect(title).toHaveText("Demo A 1 LLC");
     await page.reload();
+    await waitForView(page, ".entity-review");
     await expect(title).toHaveText("Demo A 1 LLC");
     await next.click();
     await expect(title).toHaveText("Demo A 2 LLC");
@@ -274,6 +277,7 @@ test(
     };
     source.automaticReview = context.automaticReview;
     await page.reload();
+    await waitForView(page, ".entity-review");
     await page.addStyleTag({
       content: ".topbar, .mobile-nav { visibility: hidden !important; }",
     });
@@ -357,6 +361,7 @@ test(
       citation: choice,
     });
     await page.reload();
+    await waitForView(page, ".entity-review");
     await expect(
       row.getByText("Currently mapped to Demo Robotics", { exact: true }),
     ).toBeVisible();
@@ -388,6 +393,7 @@ test(
     ).toBeVisible();
     expect(writes).toHaveLength(3);
     await page.reload();
+    await waitForView(page, ".entity-review");
     await expect(row.getByText(/Confirmed by you/)).toBeVisible();
     expect(
       await page.evaluate(
@@ -489,6 +495,7 @@ test(
       context.documents[0]!,
     );
     await page.reload();
+    await waitForView(page, ".entity-review");
     await selectReviewSection(page, "Ownership");
     await expect(
       review
@@ -669,6 +676,7 @@ test(
     await expect(save).toHaveCount(0);
     expect(context.review?.documentAssignments).toHaveLength(1);
     await page.reload();
+    await waitForView(page, ".entity-review");
     await selectReviewSection(page, "Documents");
     first = page.getByRole("article", {
       name: "demo-growth-subscription.pdf",
@@ -715,6 +723,7 @@ test(
     // The Documents tab must still expose its saved assignment after reload.
     source.legalEntityNameEvidence.documents = [context.documents[0]!];
     await page.reload();
+    await waitForView(page, ".entity-review");
     await selectReviewSection(page, "Documents");
     await expect(second).toBeVisible();
     await expect(second).toContainText("General or parent agreement");
@@ -782,6 +791,7 @@ test(
       }),
     ).toContainText("6,400.00");
     await page.reload();
+    await waitForView(page, ".entity-review");
     await selectReviewSection(page, "Record actions");
     await expect(
       panel.locator(".investment-review__section").filter({

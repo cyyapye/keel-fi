@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v38
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v39
 
 defaults:
   run:
@@ -439,7 +439,7 @@ jobs:
     steps: *native-steps
 
   gallery:
-    name: Isolated desktop and mobile catalogue
+    name: Desktop catalogue and mobile provider mocks
     if: >-
       inputs.parallel && inputs.application != 'api-only' && inputs.application
       != 'backend-only'
@@ -525,7 +525,7 @@ jobs:
     steps: *native-steps
 
   sources:
-    name: Sources and distributions
+    name: Sources, distributions and legal profiles
     if: inputs.parallel
     runs-on: ubuntu-24.04
     timeout-minutes: 32
@@ -549,7 +549,7 @@ jobs:
     steps: *native-steps
 
   simulated:
-    name: Isolated provider mocks
+    name: Mobile catalogue and holdings mocks
     if: >-
       inputs.parallel && inputs.application != 'api-only' && inputs.application
       != 'backend-only'

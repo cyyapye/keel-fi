@@ -171,6 +171,7 @@ function cli(
       GITHUB_ACTIONS: "true",
       GROUP: group,
       KEEL_CI_QUALITY_PART: part,
+      KEEL_BROWSER_TYPECHECK: group === "catalogue" ? "1" : undefined,
     },
     encoding: "utf8",
     timeout: 20_000,
@@ -215,6 +216,10 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
       const failure = cli(cwd);
       expect(failure.status, failure.output).toBe(1);
       expect(failure.output).toMatch(/index\.ts\(\d+,\d+\): error TS2322/u);
+      const paired = cli(cwd, [], "catalogue");
+      expect(paired.status, paired.output).toBe(1);
+      expect(paired.output).toMatch(/index\.ts\(\d+,\d+\): error TS2322/u);
+      expect(paired.output).toContain('"contexts":2');
       const invalid = cli(cwd, ["--skip"]);
       expect(invalid.status, invalid.output).toBe(1);
       expect(invalid.output).toContain("Usage:");

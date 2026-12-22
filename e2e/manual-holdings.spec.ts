@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import {
   expect,
   test,
@@ -89,6 +90,7 @@ async function start(
   name: string,
 ) {
   await page.goto("/holdings/new");
+  await waitForView(page, ".manual-holding-workspace");
   await expect(
     page.getByRole("heading", { name: "Add holding", exact: true }),
   ).toBeVisible();
@@ -129,6 +131,31 @@ async function readResponse(response: Response | null, positionId: string) {
   const holding = result.holdings.find((item) => item.id === positionId);
   expect(holding).toBeDefined();
   return holding!;
+}
+
+// Exercise the actual dashboard link with a known D1 position on each
+// platform. Other suites must not supply the data for this assertion.
+async function checkPopulatedDashboardLink(page: Page, positionId: string) {
+  await page.goto("/");
+  await waitForView(page, ".portfolio-outlook__metric");
+  const [request] = await Promise.all([
+    page.waitForRequest(holdingsRequest),
+    page
+      .locator(".portfolio-outlook__metric")
+      .filter({ hasText: "FI-eligible liquid" })
+      .getByRole("button", { name: "View holdings" })
+      .click(),
+  ]);
+  await readResponse(await request.response(), positionId);
+  await expect(
+    page.getByRole("heading", { name: "Exposures", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", {
+      name: "Your holdings, in one place",
+      exact: true,
+    }),
+  ).toHaveCount(0);
 }
 
 test(
@@ -219,6 +246,7 @@ test(
       page.waitForRequest(holdingsRequest),
       page.reload(),
     ]);
+    await waitForView(page, ".spv-holding");
     await expect(
       page.getByRole("heading", { name, exact: true }),
     ).toBeVisible();
@@ -371,6 +399,7 @@ test(
     await expect(
       page.getByRole("button", { name: "Add valuation", exact: true }),
     ).toBeVisible();
+    await checkPopulatedDashboardLink(page, positionId);
   },
 );
 
@@ -397,6 +426,7 @@ test(
       page.waitForRequest(holdingsRequest),
       page.reload(),
     ]);
+    await waitForView(page, ".spv-holding");
     await expect(
       page.getByRole("heading", { name, exact: true }),
     ).toBeVisible();
@@ -444,6 +474,7 @@ test(
       page.waitForRequest(holdingsRequest),
       page.reload(),
     ]);
+    await waitForView(page, ".spv-holding");
     await expect(
       page.getByText("$32,000.02", { exact: true }).first(),
     ).toBeVisible();
@@ -587,6 +618,7 @@ test(
       page.waitForRequest(holdingsRequest),
       page.reload(),
     ]);
+    await waitForView(page, ".spv-holding");
     await expect(
       page.getByRole("heading", { name, exact: true }),
     ).toBeVisible();
@@ -824,5 +856,6 @@ test(
     ).toBeVisible();
     await expect(detail.locator("[aria-label^='Return ']")).toHaveCount(0);
     expect(purchaseSaves).toHaveLength(2);
+    await checkPopulatedDashboardLink(page, positionId);
   },
 );

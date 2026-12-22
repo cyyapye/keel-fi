@@ -9,6 +9,7 @@ import {
   BROWSER_TEST_SCHEDULE,
   browserServerFailureExitCode,
   discoverBrowserSpecFiles,
+  mockProjectFiles,
   resolveBrowserTestLane,
   resolveScreenshotMode,
   validateBrowserTestLanes,
@@ -185,9 +186,30 @@ describe("browser test lanes", () => {
         ([, dependencies]) => dependencies.length === 0,
       ),
     ).toHaveLength(4);
-    expect(
-      resolveBrowserTestLane({ e2eDirectory: "e2e", lane: "mocked" }),
-    ).toMatchObject({
+    const mock = resolveBrowserTestLane({
+      e2eDirectory: "e2e",
+      lane: "mocked",
+    });
+    const pool = JSON.stringify({
+      mocked: "chromium",
+      catalogue: "mobile-chromium",
+    });
+    expect(mockProjectFiles(mock, pool, "chromium")).toEqual(
+      BROWSER_TEST_LANES.mocked.map((file) => `**/${file}`),
+    );
+    expect(mockProjectFiles(mock, pool, "mobile-chromium")).toEqual([
+      "**/ui-catalogue.visual.spec.ts",
+    ]);
+    for (const invalid of [
+      { mocked: "chromium", "stateful-a": "mobile-chromium" },
+      { catalogue: "mobile-chromium" },
+      { mocked: "unknown" },
+    ]) {
+      expect(() =>
+        mockProjectFiles(mock, JSON.stringify(invalid), "chromium"),
+      ).toThrow();
+    }
+    expect(mock).toMatchObject({
       frontend: "production",
       lane: "mocked",
       server: "mocked",
@@ -245,11 +267,23 @@ describe("browser test lanes", () => {
     expect(BROWSER_TEST_SCHEDULE["mocked-development"]).toEqual([
       "stateful-development",
     ]);
-    expect(BROWSER_TEST_SCHEDULE["stateful-carry"]).toEqual([
-      "catalogue",
-      "stateful-development",
-    ]);
-    expect(BROWSER_TEST_SCHEDULE["stateful-source"]).toEqual(["mocked"]);
+    // A scoped edit may omit any intermediate lane. Four live local
+    // writers would require four lanes with no direct wait between them.
+    const writers = Object.entries(BROWSER_TEST_EXECUTION)
+      .filter(([, { server }]) => server === "stateful")
+      .map(([lane]) => lane as keyof typeof BROWSER_TEST_SCHEDULE);
+    for (let subset = 0; subset < 2 ** writers.length; subset++) {
+      const selected = writers.filter(
+        (_, index) => (subset & (1 << index)) !== 0,
+      );
+      if (selected.length !== 4) continue;
+      expect(
+        selected.some((lane) =>
+          BROWSER_TEST_SCHEDULE[lane].some((dep) => selected.includes(dep)),
+        ),
+        `These local API servers could overlap — ${selected.join(", ")}`,
+      ).toBe(true);
+    }
     expect(
       Object.entries(BROWSER_TEST_SCHEDULE)
         .filter(([, dependencies]) => dependencies.length === 0)

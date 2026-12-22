@@ -4,6 +4,8 @@ import { BROWSER_TEST_VITE_READINESS_PATH } from "./scripts/browser-test-readine
 import {
   BROWSER_TEST_EXECUTION,
   browserTestDirectory,
+  distributionPeer,
+  mockProjectFiles,
   resolveBrowserTestLane,
   resolveScreenshotMode,
 } from "./scripts/browser-test-lanes";
@@ -51,9 +53,18 @@ const readinessURL =
         ? `${baseURL}/api/holdings-page`
         : baseURL;
 
+const peer = distributionPeer();
+const serverOptions = {
+  command:
+    browserLane.lane === "all"
+      ? "pnpm dev"
+      : "node --import tsx scripts/browser-test-server.ts",
+  reuseExistingServer: false,
+  timeout: 120_000,
+};
+
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: browserLane.files,
   fullyParallel: true,
   workers: browserLane.workers,
   forbidOnly: Boolean(process.env.CI),
@@ -72,29 +83,48 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testMatch: mockProjectFiles(
+        browserLane,
+        process.env.KEEL_BROWSER_MOCK_PROJECTS,
+        "chromium",
+      ),
       grepInvert: /@mobile-only\b/u,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "mobile-chromium",
+      testMatch: mockProjectFiles(
+        browserLane,
+        process.env.KEEL_BROWSER_MOCK_PROJECTS,
+        "mobile-chromium",
+      ),
       grepInvert: /@desktop-only\b/u,
       use: { ...devices["Pixel 7"] },
     },
   ],
   ...(readinessURL && {
-    webServer: {
-      // Developer profiles can read a live provider key from the OS keychain.
-      env: testServerEnvironment,
-      command:
-        browserLane.lane === "all"
-          ? "pnpm dev"
-          : "node --import tsx scripts/browser-test-server.ts",
-      reuseExistingServer: false,
-      timeout: 120_000,
-      // Development lanes finish Vite's module graph before Playwright starts a
-      // browser. Every stateful lane also waits for its synthetic API projection
-      // through the same web proxy the browser consumes.
-      url: readinessURL,
-    },
+    // Wait for each synthetic API through the same proxy the browser uses.
+    // Developer profiles can read a live key from the OS keychain.
+    webServer: [
+      { ...serverOptions, env: testServerEnvironment, url: readinessURL },
+      ...(peer
+        ? [
+            {
+              ...serverOptions,
+              env: {
+                ...testServerEnvironment,
+                KEEL_BROWSER_LANE: peer.lane,
+                KEEL_LOCAL_PERSIST_TO: fileURLToPath(
+                  new URL(
+                    `./.keel-local/e2e-lanes/${peer.lane}`,
+                    import.meta.url,
+                  ),
+                ),
+              },
+              url: peer.origin + "/api/holdings-page",
+            },
+          ]
+        : []),
+    ],
   }),
 });

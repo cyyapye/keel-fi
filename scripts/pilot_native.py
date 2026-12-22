@@ -82,7 +82,7 @@ def native_lease(runner):
 
 
 def native_lease_name(runner):
-    if runner in ("migration-seed", "browser-fixture", "playwright", "playwright-prepared"):
+    if runner in ("migration-seed", "browser-fixture", "playwright", "playwright-prepared", "local-verify"):
         return "playwright"
     if runner in ("preflight", "vitest-main"):
         return "vitest"
@@ -166,13 +166,13 @@ def validate_browser_execution(lanes, execution, schedule):
         "mocked": [],
         "mocked-development": ["stateful-development"],
         "stateful-development": [],
-        "stateful-a": ["stateful-b"],
-        "stateful-legal": ["stateful-a"],
+        "stateful-a": ["mocked", "stateful-development"],
+        "stateful-legal": ["catalogue"],
         "catalogue": [],
         "stateful-b": [],
-        "stateful-source": ["mocked"],
+        "stateful-source": ["stateful-b"],
         "sessions": ["mocked-development"],
-        "stateful-carry": ["catalogue", "stateful-development"],
+        "stateful-carry": ["stateful-b", "stateful-source", "stateful-development"],
     }
     if schedule != expected_schedule:
         raise ValueError("browser lane dependencies differ from the reviewed four-slot schedule")
@@ -191,6 +191,8 @@ def validate_browser_execution(lanes, execution, schedule):
     }
     for lane in BROWSER_LANES:
         config = execution[lane]
+        if "peer" in config:
+            raise ValueError("only the hosted scheduler can assign a browser peer")
         expected_server, expected_frontend = expected[lane]
         if (config["server"], config["frontend"], config["workers"]) != (
                 expected_server, expected_frontend, 1):
@@ -395,7 +397,7 @@ def browser_database_digest(base):
         db.close()
 
 
-def prepare_browser_seed(shard=None, *, reference=None):
+def prepare_browser_seed(shard=None, *, reference=None, local_run=None):
     local = ROOT / ".keel-local"
     base = local / "e2e"
     validate_owned_browser_path(local, "browser profile parent", allow_missing=True)
@@ -408,7 +410,11 @@ def prepare_browser_seed(shard=None, *, reference=None):
     # has exited before copying; browser lanes receive independent mutable state.
     if reference is not None and shard is not None:
         raise ValueError("a scoped reference cannot replace a native shard")
-    if reference is not None or (shard is not None and shard in load_module("ci-shards").FAST_SEED):
+    if local_run is not None:
+        # Run the existing Wrangler migrations and seed only against the
+        # isolated E2E directory. Never reset the developer's scenario.
+        local_run(["make", "db-reset-e2e"])
+    elif reference is not None or (shard is not None and shard in load_module("ci-shards").FAST_SEED):
         subprocess.run(["node", "--import", "tsx", "scripts/ci-browser-seed.ts", str(base)], cwd=ROOT, check=True)
     else:
         subprocess.run(["node", "--import", "tsx", "scripts/local-seed-scenarios.ts", "verify-ci", "default"], cwd=ROOT, check=True)
@@ -416,7 +422,11 @@ def prepare_browser_seed(shard=None, *, reference=None):
     validate_owned_browser_path(base / "v3" / "d1", "verified base D1 state", recursive=True)
     # Keep the independent browser binding/readback check, without replaying the
     # same migrations a second time. Explicit persistence cannot inherit an override.
-    subprocess.run(["make", "db-check-e2e", "E2E_PERSIST_TO=.keel-local/e2e"], cwd=ROOT, check=True)
+    readback = ["make", "db-check-e2e", "E2E_PERSIST_TO=.keel-local/e2e"]
+    if local_run is not None:
+        local_run(readback)
+    else:
+        subprocess.run(readback, cwd=ROOT, check=True)
     validate_owned_browser_path(base, "verified browser seed", recursive=True)
     if reference is not None and browser_database_digest(base) != reference:
         raise ValueError("fresh browser fixture differs from the verified CLI reference")
@@ -519,9 +529,17 @@ def cleanup_browser_processes(processes):
         raise ValueError(message)
 
 
+def owned_browser_profiles(lane, execution):
+    # The second server belongs to the same Playwright process. Reserve its
+    # profile and check both of its ports before accepting that process's exit.
+    peer = execution[lane].get("peer")
+    return (lane, peer) if peer else (lane,)
+
+
 def wait_for_browser_lane_teardown(lane, process, execution, timeout_seconds=5):
     process.wait(timeout=1)
-    ports = [execution[lane][key] for key in ("webPort", "apiPort") if execution[lane][key] is not None]
+    ports = [execution[profile][key] for profile in owned_browser_profiles(lane, execution)
+             for key in ("webPort", "apiPort") if execution[profile][key] is not None]
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         if not browser_process_group_alive(process.pid):
@@ -566,14 +584,55 @@ def browser_manifest():
 
 
 def dedicated_mock_execution(projects, execution):
-    # Only a single, whole API-blocked lane can occupy every slot on a VM.
-    # A split project, an additional lane or a D1 writer needs its own plan.
-    if len(projects) != 1:
-        raise ValueError("dedicated browser host must own exactly one lane")
-    lane, project = next(iter(projects.items()))
-    if project is not None or execution[lane]["server"] != "mocked":
-        raise ValueError("dedicated browser host requires a complete API-isolated lane")
-    return {**execution, lane: dict(execution[lane], workers=BROWSER_MAX_ACTIVE_WORKERS)}
+    # All selected files share one production server, never a browser context.
+    # File membership is validated by Playwright and again against the registry.
+    if len(projects) != 2 or any(execution[lane]["server"] != "mocked"
+                                 or project not in ("chromium", "mobile-chromium")
+                                 for lane, project in projects.items()):
+        raise ValueError("dedicated browser host requires two API-isolated projects")
+    server = next(iter(projects))
+    return {**execution, server: dict(execution[server], workers=BROWSER_MAX_ACTIVE_WORKERS)}
+
+
+def scoped_browser_execution(required, execution):
+    # The catalogue is much larger than its pricing companion. Let it fill
+    # unused slots only for API-blocked selections. Mixed selections retain
+    # the original catalogue pair and one writer per local database.
+    mocks = {"catalogue", "mocked", "mocked-development"}.intersection(required)
+    if any(execution[lane]["server"] != "mocked" for lane in mocks):
+        raise ValueError("parallel mocks require API isolation")
+    isolated = mocks == set(required)
+    if "catalogue" in mocks:
+        workers = BROWSER_MAX_ACTIVE_WORKERS - (len(mocks) - 1) if isolated else 2
+        return {**execution, "catalogue": dict(execution["catalogue"], workers=workers)}
+    if mocks and isolated:
+        # A fourth worker in small pools mostly adds browser startup cost.
+        workers = min(3, BROWSER_MAX_ACTIVE_WORKERS // len(mocks))
+        return {**execution, **{lane: dict(execution[lane], workers=workers) for lane in mocks}}
+    return execution
+
+
+def hosted_browser_execution(projects, execution, *, guard=False):
+    # Each restart chain owns its Chrome profile. Each distribution imports
+    # a unique position. Reserve an otherwise idle production server and a
+    # second sealed D1 copy for that lane's second Playwright worker.
+    extra = set(projects) & {"sessions", "stateful-carry"}
+    peer = None
+    if "sessions" in extra and (projects["sessions"] is not None
+                                or execution["sessions"]["server"] != "standalone"):
+        raise ValueError("session probes require isolated Chrome profiles")
+    if "stateful-carry" in extra:
+        peer = "stateful-a"
+        if (peer in projects or projects["stateful-carry"] not in ("chromium", "mobile-chromium")
+                or any((execution[lane]["server"], execution[lane]["frontend"]) != ("stateful", "production")
+                       for lane in (peer, "stateful-carry"))):
+            raise ValueError("distribution workers require a spare production profile")
+    execution = {**execution, **{lane: dict(execution[lane], workers=2) for lane in extra}}
+    if sum(execution[lane]["workers"] for lane in projects) + int(guard) > BROWSER_MAX_ACTIVE_WORKERS:
+        raise ValueError("not enough isolated browser worker slots")
+    if peer:
+        execution["stateful-carry"]["peer"] = peer
+    return execution
 
 
 def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, selection=None):
@@ -603,15 +662,18 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
     required = tuple(projects)
     if "catalogue" in required and (shard or selection) and lanes["catalogue"] != ["ui-catalogue.visual.spec.ts"]:
         raise ValueError("unexpected catalogue ownership")
+    pool = None
     if mock_host:
         execution = dedicated_mock_execution(projects, execution)
-    elif selection and "catalogue" in required:
-        execution = {**execution, "catalogue": dict(execution["catalogue"], workers=2)}
-    elif set(required) == {"mocked", "mocked-development"} and all(
-            lanes[lane] == manifest["lanes"][lane] for lane in required):
-        if any(execution[lane]["server"] != "mocked" for lane in required):
-            raise ValueError("parallel mocks require API isolation")
-        execution = {**execution, **{lane: dict(execution[lane], workers=2) for lane in required}}
+        pool = projects
+        server = next(iter(pool))
+        required = (server,)
+        lanes = {server: [file for lane in pool for file in lanes[lane]]}
+        projects = {server: None}
+    elif shard:
+        execution = hosted_browser_execution(projects, execution, guard=shard == plan.PYTHON_GUARD_HOST)
+    elif selection:
+        execution = scoped_browser_execution(required, execution)
     if shard:
         # The local worker dependency only reserves slots on the same host.
         schedule = {lane: [] for lane in schedule}
@@ -647,7 +709,8 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             for lane in required:
                 (BROWSER_RUNTIME / lane).mkdir(mode=0o700)
         else:
-            prepare_browser_profiles({lane: execution[lane] for lane in required}, prepared=prepared)
+            profiles = [profile for lane in required for profile in owned_browser_profiles(lane, execution)]
+            prepare_browser_profiles({lane: execution[lane] for lane in profiles}, prepared=prepared)
         started = set(external)
         completed = set(external)
 
@@ -657,6 +720,12 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             lane_output = ARTIFACTS / f"playwright-{lane}.json"
             env = {**os.environ, "KEEL_E2E_ISOLATED": "1", "KEEL_BROWSER_LANE": lane,
                    "PLAYWRIGHT_JSON_OUTPUT_FILE": str(lane_output)}
+            env.pop("KEEL_BROWSER_MOCK_PROJECTS", None)
+            env.pop("KEEL_DISTRIBUTION_PEER", None)
+            if pool:
+                env["KEEL_BROWSER_MOCK_PROJECTS"] = json.dumps(pool)
+            if "peer" in execution[lane]:
+                env["KEEL_DISTRIBUTION_PEER"] = execution[lane]["peer"]
             if execution[lane]["server"] == "stateful":
                 env["KEEL_LOCAL_PERSIST_TO"] = str(BROWSER_RUNTIME / lane)
             command = ["node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
@@ -666,7 +735,9 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
                 command.append("--workers=" + str(execution[lane]["workers"]))
             if selection and lanes[lane] != manifest["lanes"][lane]:
                 command.extend("/e2e/" + re.escape(file) + "$" for file in lanes[lane])
-            if projects[lane]:
+            if pool:
+                command.extend("--project=" + project for project in sorted(set(pool.values())))
+            elif projects[lane]:
                 command.append("--project=" + projects[lane])
             signal_state["registering"] = True
             try:
@@ -1427,7 +1498,75 @@ def run_python(inventory, part, record_timings):
         log_timings("python", observations, inventory, shard=None if part == "all" else part)
 
 
+def run_local_verification():
+    # Keep the Playwright lease through child teardown and seed removal.
+    # Register each process group before acting on a pending cancellation.
+    active = set()
+    pending = None
+    defer = True
+
+    def interrupt(signum, _frame):
+        nonlocal pending
+        pending = signum
+        if not defer:
+            raise SystemExit(128 + signum)
+
+    def start(command):
+        nonlocal defer
+        defer = True
+        process = subprocess.Popen(command, cwd=ROOT, start_new_session=True)
+        active.add(process)
+        defer = False
+        if pending:
+            raise SystemExit(128 + pending)
+        return process
+
+    def join(process):
+        status = process.wait()
+        if status:
+            raise subprocess.CalledProcessError(status, process.args)
+        active.remove(process)
+
+    preparing = False
+
+    def run_seed_stage(command):
+        nonlocal preparing
+        # prepare_browser_seed already validated and created our private
+        # directory. Wrangler may have replaced it before being interrupted.
+        preparing = True
+        join(start(command))
+
+    def stop_children():
+        cleanup_browser_processes(active)
+        if preparing:
+            scratch = ROOT / ".keel-local" / "e2e"
+            validate_owned_browser_path(scratch, "incomplete browser seed", recursive=True, allow_missing=True)
+            if scratch.exists():
+                shutil.rmtree(scratch)
+
+    with ExitStack() as cleanup:
+        for name in (signal.SIGINT, signal.SIGTERM):
+            previous = signal.signal(name, interrupt)
+            cleanup.callback(signal.signal, name, previous)
+        cleanup.callback(remove_browser_seed)
+        cleanup.callback(stop_children)
+        try:
+            # Join the private Wrangler fixture and all build and test targets
+            # before starting any browser on their outputs.
+            checks = start(["make", "-j3", "local-source", "local-pdf", "local-vitest", "local-guards"])
+            prepare_browser_seed(local_run=run_seed_stage)
+            preparing = False
+            join(checks)
+            run_suite("playwright-prepared")
+        finally:
+            defer = True
+    if pending:
+        raise SystemExit(128 + pending)
+
+
 def run_suite(runner, *, record_timings=False, shard=None):
+    if runner == "local-verify":
+        return run_local_verification()
     if runner == "migration-seed":
         prepare_browser_seed(shard)
         return
@@ -1483,7 +1622,7 @@ def run_suite(runner, *, record_timings=False, shard=None):
     compare_cases("playwright", playwright_cases(report), expected)
     if returncode or report["errors"]:
         raise ValueError(f"playwright reported errors (exit {returncode})")
-    if runner == "playwright" and not shard:
+    if not shard:
         export_ui_report("playwright", report)
     if record_timings:
         log_timings("playwright", playwright_observations(report), inventory, shard=shard)
@@ -1501,7 +1640,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "runner",
-        choices=("migration-seed", "browser-fixture", "vitest", "vitest-main", "preflight", "playwright", "playwright-prepared", "python"),
+        choices=("local-verify", "migration-seed", "browser-fixture", "vitest", "vitest-main", "preflight", "playwright", "playwright-prepared", "python"),
     )
     parser.add_argument("--shard")
     args = parser.parse_args()

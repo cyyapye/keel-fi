@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test, type Page } from "./api-mocked-test";
 import { ManualHoldingInputSchema } from "../packages/domain/src/manual-holdings";
 import { emptyInvestmentHoldingsView } from "./investment-holdings-fixtures";
@@ -579,6 +580,7 @@ test(
     expect(submissions).toHaveLength(1);
     await capture(page, "manual-holding-unconfirmed.png");
     await page.reload();
+    await waitForView(page, ".manual-holding-workspace");
     await expect(
       page.getByLabel("Investment name", { exact: true }),
     ).toHaveValue("Synthetic Orchard Direct");
@@ -672,6 +674,7 @@ test(
       route.fulfill({ json: { ...options, householdScope } }),
     );
     await page.reload();
+    await waitForView(page, ".manual-holding-workspace");
     await expect(
       page.getByLabel("Investment name", { exact: true }),
     ).toHaveValue("");
@@ -683,6 +686,7 @@ test(
     ).toBeDisabled();
     householdScope = options.householdScope;
     await page.reload();
+    await waitForView(page, ".manual-holding-workspace");
     await expect(
       page.getByLabel("Investment name", { exact: true }),
     ).toHaveValue("Synthetic Orchard Direct");

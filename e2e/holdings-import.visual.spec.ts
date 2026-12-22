@@ -1,3 +1,4 @@
+import { waitForView } from "./stateful-view";
 import { expect, test, type Page } from "./api-mocked-test";
 import { resolve } from "node:path";
 
@@ -484,6 +485,7 @@ test("imports provider templates without asking to approve clear positions", asy
     });
   });
   await page.goto("/holdings/sources");
+  await waitForView(page, ".investment-institutions");
   await page.getByRole("button", { name: "Import holdings" }).click();
   await page.getByLabel("Source").click();
   const label = isMobile ? "Wefunder" : "Tokenfolio";
@@ -557,6 +559,7 @@ test(
     });
 
     await page.goto("/holdings/sources");
+    await waitForView(page, ".investment-institutions");
     const keelOrigin = new URL(page.url()).origin;
 
     await expect(
@@ -757,6 +760,7 @@ test("adds a new security without preselecting an unrelated prior holding", asyn
     route.fulfill({ json: baselineState }),
   );
   await page.goto("/holdings/sources");
+  await waitForView(page, ".investment-institutions");
   await page.getByRole("button", { name: "Resolve 1 decision" }).click();
   const form = page.locator(".public-source-decision");
   const capture = async (state: string) => {
@@ -1100,6 +1104,7 @@ test(
         }),
     );
     await page.goto("/holdings/sources");
+    await waitForView(page, ".investment-institutions");
     await expect(
       page.getByRole("heading", { name: "Brokerages" }),
     ).toBeVisible();
@@ -1234,6 +1239,7 @@ test(
     );
 
     await page.goto("/holdings/sources");
+    await waitForView(page, ".investment-institutions");
     const privateInvestments = page.getByRole("region", {
       name: "Private investments",
     });
@@ -1437,6 +1443,7 @@ test(
     );
 
     await page.goto("/holdings/sources");
+    await waitForView(page, ".investment-institutions");
     await page.getByRole("button", { name: "Reconnect AngelList" }).click();
     await expect(
       page.getByRole("button", { name: "Preparing browser…" }),
@@ -1646,6 +1653,7 @@ test("recovers a failed Sydecar browser start with one explicit retry", async ({
     return route.fulfill({ json: session() });
   });
   await page.goto("/holdings/sources");
+  await waitForView(page, ".investment-institutions");
   const sources = page.getByRole("region", { name: "Private investments" });
   const sydecar = sources.getByRole("article", {
     name: "Sydecar",
@@ -1748,6 +1756,7 @@ test("recovers a failed Sydecar browser start with one explicit retry", async ({
     `/api/automation/provider-browser/sessions/${sessionId}/open`,
   );
   await page.reload();
+  await waitForView(page, ".investment-institutions");
   await expect(
     sydecar.getByRole("link", { name: "Open Sydecar" }),
   ).toBeVisible();

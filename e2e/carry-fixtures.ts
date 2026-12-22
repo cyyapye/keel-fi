@@ -1,3 +1,4 @@
+import { distributionPeer } from "../scripts/browser-test-lanes";
 import { carryLot, carryMark } from "./carry-example";
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext } from "@playwright/test";
@@ -25,6 +26,18 @@ export type PreparedCarryPosition = {
   snapshotId: string;
   receipt: PurchaseReceipt;
 };
+
+// The browser and its synthetic API writer must agree on the same origin.
+// Parallel indices, unlike worker process IDs, survive worker replacement.
+export function carryOrigin() {
+  const info = test.info();
+  const peer = distributionPeer();
+  if (peer && info.parallelIndex > 1)
+    throw new Error("Unreserved distribution worker.");
+  return peer && info.parallelIndex === 1
+    ? peer.origin
+    : new URL(info.project.use.baseURL!).origin;
+}
 
 export async function prepareCarryPosition(
   request: APIRequestContext,
@@ -56,7 +69,7 @@ export async function prepareCarryPosition(
     ].join(",") +
     "\n";
   const imported = await request.post("/api/holding-imports/wefunder", {
-    headers: { Origin: new URL(test.info().project.use.baseURL!).origin },
+    headers: { Origin: carryOrigin() },
     multipart: {
       file: {
         name: `synthetic-carry-${suffix}.csv`,
@@ -146,7 +159,7 @@ export async function prepareCarryPosition(
   const accepted = await request.post(
     `/api/investment-positions/${encodeURIComponent(positionId)}/purchases`,
     {
-      headers: { Origin: new URL(test.info().project.use.baseURL!).origin },
+      headers: { Origin: carryOrigin() },
       data: purchases,
     },
   );
@@ -171,7 +184,7 @@ export async function prepareCarryPosition(
     const valued = await request.post(
       `/api/investment-positions/${encodeURIComponent(positionId)}/valuation`,
       {
-        headers: { Origin: new URL(test.info().project.use.baseURL!).origin },
+        headers: { Origin: carryOrigin() },
         data: valuation,
       },
     );

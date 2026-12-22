@@ -58,7 +58,7 @@ def require_unfiltered_environment():
         "MAKE", "MAKE_COMMAND", "GNUMAKEFLAGS", "MAKEOVERRIDES", "MFLAGS", "MAKEFILES", "MAKEFLAGS",
         "npm_config_argv", "npm_config_node_options", "KEEL_LOCAL_SCENARIO",
         "KEEL_E2E_ISOLATED", "KEEL_LOCAL_PERSIST_TO", "E2E_PERSIST_TO",
-        "KEEL_BROWSER_LANE", "KEEL_TEST_SCOPED_UPGRADES",
+        "KEEL_BROWSER_LANE", "KEEL_BROWSER_MOCK_PROJECTS", "KEEL_DISTRIBUTION_PEER", "KEEL_TEST_SCOPED_UPGRADES",
     }
     for key, value in os.environ.items():
         runner_override = key.startswith(("VITEST_", "VITE_", "PW_TEST_", "PLAYWRIGHT_"))

@@ -19,7 +19,7 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v38"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v39"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {
@@ -45,20 +45,20 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "a000a247b0fca8a74bce07cd573a696d0e7cfe2f59931d01ae9a000d934c2771"
-PDF_PARTITION = "65f50e435f6cbf97348ef9a09ec5acb7f7edaa8b42ff6fa859d5d79557e18d17"
+UPGRADE_PARTITION = "064db03d6fb00ea5db8676c15c90fc5fbbefdf08223373398d53083aee59b70a"
+PDF_PARTITION = "78904760203cd91594a8a5bc873d3852ab3eba36789bf173be5fd03d4ca78ded"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "6ecd1e3b18dddbd88dbb6263f4ba76fff9f22199568192ae12cf873ef8ef8af9"
-SERVER_PARTITION = "043ea07d41ca4251c16b03ed4c42ec7b9c5e73df9d30e4a6526c8b92ff040a30"
-MOCK_PARTITION = "26725fce79a9d6d3f0f1709a830cb586ca28d72b7f33f28a1906c044fa4eea4f"
+APP_PARTITION = "744b359fc4602ecf70ea35a5531ead2c3d83054f83b4381a3eaffe0ac188e614"
+SERVER_PARTITION = "5b151ce12ecaa2264173c65b9b568b2d47ec0e732fd7a12f913f8145889ee1d6"
+MOCK_PARTITION = "2770889756514343315df9da081f4fdb9dcc5c38e8de71694f8f148634b29d33"
 FEATURE_PARTITIONS = [
-    "653992cd0e3a512decb02d468f1264b6b05cc7c14b5f1d98f1a7576b104cb766",
-    "6e8e13d57e041197012024d790ecc69a44b775f7a36ba33983e95166dd12d9ac",
-    "1c2ccf42975401b8af3462e324b64a60256fcfac94eb6349e2ebd1530ff37ad4",
-    "a19d66b57674b672a1c8d7e078c0a8d7bf927d7944c472bd9bca23c88f80dfec",
+    "fc9ab9cb0ba1ea4f380e4014cac23dea393dce04712c98c1f9a5ec6eab1ee74c",
+    "4924f4b29fa3793a3b31eba6b72c968a458d60ae518ac82ac5d9044b84ebae37",
+    "a9806a3e353e4e306cab8f0aef05dbc0717c8752fd42d36c53d4c8770025149b",
+    "10ee3fa8def8bfa6b8522796049d14a09653786afa4ea99e95b9622167352b5c",
 ]
 MAX_SCOPED_BASES = 4
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
@@ -95,7 +95,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "77f5e2787e4673691202af91528cb0d17be6766d0894965a809b3a051c3bcdb2"
+PARTITION = "4a18238aaa84fbb4ddd497bff948e5480192ef79358b3315bed150aa986017a6"
 
 
 def require(condition, reason):
@@ -110,7 +110,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "f908e00255ee630808703afacad12be5153852cd4e78b9ad4450fe753b109851"
+SEED_INPUT = "69b1eafe924246df554ce6b5ca464202cecf9480b9078c84dd8b1c5f970e9c37"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -173,7 +173,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "32943251acc25d376d7a516afe6bff4026b29fa6f1da7011e18a6f3e55fad5ff"
+CATALOGUE_PARTITION = "726dbe4231c5a8299977a45022ff2dd00d7fc4c61952e2c901cb261f29a59ad1"
 
 
 def catalogue_partition(revision):
@@ -653,20 +653,30 @@ def verify_browser_edits(paths, registry, *, canonical, catalogue=False):
     native = runpy.run_path(str(SCRIPTS / "pilot_native.py"))
     native["load_module"]("tugling-pilot").require_unfiltered_environment()
     sources = [p for p in paths if p.endswith(".ts")]
+
+    def build_web():
+        # Match Makefile's local pin, including machines without global pnpm.
+        pnpm = ["pnpm"] if os.environ.get("GITHUB_ACTIONS") == "true" else ["npx", "--yes", "pnpm@11.9.0"]
+        command(*pnpm, "--filter", "@keel/web", "build")
+
     with ThreadPoolExecutor(max_workers=2) as pool:
         seed = None
         if any(lane.startswith("stateful-") for lane in selection):
             seed = pool.submit(command, sys.executable, "-I", "scripts/ci-impact.py", "scoped-seed")
+        # Vite writes only ignored output. Keep compiler and build overlap
+        # away from D1 setup and join both before launching any browser.
+        isolated = set(selection) <= MOCK_LANES
+        build = pool.submit(build_web) if isolated else None
         if catalogue:
-            command("make", "lint-typecheck", timeout=600)
+            command("make", "lint-typecheck", f"KEEL_BROWSER_TYPECHECK={int(isolated)}", timeout=600)
         elif sources:
             lint = pool.submit(command, "node_modules/.bin/eslint", "--max-warnings=0", *sources)
             command("node_modules/.bin/tsc", "--noEmit", "-p", "tsconfig.json")
             lint.result()
-        if set(selection) - {"stateful-development", "sessions"}:
-            # Match Makefile's local pin, including machines without global pnpm.
-            pnpm = ["pnpm"] if os.environ.get("GITHUB_ACTIONS") == "true" else ["npx", "--yes", "pnpm@11.9.0"]
-            command(*pnpm, "--filter", "@keel/web", "build")
+        if build:
+            build.result()
+        elif set(selection) - {"stateful-development", "sessions"}:
+            build_web()
         if seed:
             seed.result()
             command(sys.executable, "-I", "scripts/pilot_native.py", "browser-fixture")
