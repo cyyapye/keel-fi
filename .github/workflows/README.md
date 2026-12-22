@@ -91,9 +91,13 @@ main push lookup uses two read-only requests. The selector also checks recent
 main audits. All calls have eight-second timeouts within the existing 24-second
 overall budget.
 
-[Full verification](full-verification.yml) is read-only. Its scheduled check
-runs daily on public main at 01:37 UTC. A manual main dispatch requests a fresh
-full run. Both require the successful main push and its secret scan. The
+[Full verification](full-verification.yml) runs daily on public main at 01:37
+UTC. Admission and verification stay read-only. Only a separate job on the first
+scheduled attempt has Actions write access. It checks out the exact main cleanup
+script and
+[prunes expired PDF caches by ID](../../docs/engineering/github-storage-budget.md#daily-pdf-images)
+even on days when verification can be skipped. A manual main dispatch requests a
+fresh full run. Both require the successful main push and its secret scan. The
 schedule skips a tip with an exact complete push or audit and successful
 canonical CLI replay. The lookup considers at most 30 records. A skipped
 workflow or matching tree under another SHA cannot supply an anchor. A

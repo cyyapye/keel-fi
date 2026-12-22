@@ -55,7 +55,7 @@ full check by the next daily cycle after a scoped delivery. A private repository
 does not start scheduled jobs. Manual main audits share its concurrency group.
 One admission job has two minutes and at most five read-only run and job
 requests, each limited to eight seconds, without retries. An unchanged verified
-tip needs only that job. Failure of admission cannot authorize reuse or
+tip skips the full test suite. Failure of admission cannot authorize reuse or
 deployment. A useful day or a failing day after admission adds at most one
 complete run under the limits below, including one final receipt job capped at
 65 minutes. No additional attempts, application calls, D1 operations against
@@ -64,6 +64,17 @@ This adds zero to deployed Worker and D1 allowances. Cache and artifact
 admission stay within the [shared storage budget](github-storage-budget.md).
 Check the first changed-main schedule and the following unchanged tip in the
 Actions job records after merge.
+
+On that same schedule only, GitHub Actions owns one independent two-minute PDF
+cleanup job. Target removal by the first daily cycle after UTC expiry. A private
+repository, manual run or rerun adds no cleanup work. On public main the first
+attempt checks out only the exact cleanup script, lists at most 100 cache
+entries once (eight seconds) and makes zero writes when idle. A useful or
+failing day adds at most 20 cache ID deletions (four seconds each) with no
+retries. Stop on the first failure. The 21 cache requests and five audit lookups
+leave ample headroom within the repository token's hourly allowance. No deployed
+application, D1, R2, provider or artifact calls are added. Check the deletion
+count and remaining inventory after the first scheduled run.
 
 Each hosted selection also checks the latest 30 main audit records once and can
 inspect at most two exact attempts per matching deployed base, within the
