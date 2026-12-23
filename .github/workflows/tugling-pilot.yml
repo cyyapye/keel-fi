@@ -41,7 +41,7 @@ jobs:
       max-parallel: 9
       matrix:
         probe:
-          ${{ fromJSON(inputs.setup_sample && '["gz","xz","defer"]' ||
+          ${{ fromJSON(inputs.setup_sample && '["gz","packed","compact"]' ||
           '["off"]') }}
         sample: ${{ fromJSON(inputs.setup_sample && '[1,2,3]' || '[0]') }}
     name:
