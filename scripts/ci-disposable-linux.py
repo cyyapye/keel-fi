@@ -837,36 +837,33 @@ def browser_build(group):
     return bool(key)
 
 
-def require_host_browser(group):
-    hosts = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
-    if group not in hosts or group != os.environ.get("GROUP"):
-        raise ValueError("Unexpected browser verification host")
+SCOPED_BROWSERS = ("catalogue", "browser-tests", "feature")
+
+
+def require_host_browser(group, *, selection=None):
+    if selection is not None:
+        if group not in SCOPED_BROWSERS or group != os.environ.get("PROFILE") or not selection:
+            raise ValueError("browser setup scope differs from event")
+        # Use the exact lane plan resolved by the foreground selector. Do
+        # not fork Git with a pre-exec hook from a provisioning thread.
+        shell_only = "sessions" not in selection
+    else:
+        hosts = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
+        if group not in hosts or group != os.environ.get("GROUP"):
+            raise ValueError("Unexpected browser verification host")
+        shell_only = browser_shell_only(group, hosts)
     require_hosted_vm(os.environ, platform.system(), platform.machine(),
                       platform.freedesktop_os_release(), os.getuid())
     with ThreadPoolExecutor(max_workers=1) as pool:
         packages = pool.submit(install_system_packages, rootless=False, browser=True, early_index=True)
-        prepare_browser(packages, os.environ.copy(), browser_shell_only(group, hosts))
+        prepare_browser(packages, os.environ.copy(), shell_only)
     assert_rootful_docker_disabled()
-
-
-SCOPED_BROWSERS = ("web", "catalogue", "browser-tests", "feature")
 
 
 def browser_shell_only(group, hosts):
     # Provider restarts use chromium.executablePath(). Keep the full browser
     # on their host through both staging and the locked workspace recheck.
-    if group in hosts:
-        return "sessions" not in hosts[group]
-    if group in ("browser-tests", "feature"):
-        # Reconstruct the same event plan used by the executor. A change to
-        # either restart spec selects the entire sessions lane.
-        impact = runpy.run_path(str(Path(__file__).with_name("ci-impact.py")))
-        plan = impact["context"](os.environ)
-        if plan["profile"] != group:
-            raise ValueError("browser setup scope differs from event")
-        lanes = impact["browser_selection"](impact["scope_specs"](plan), impact["registered"](plan["revision"]))
-        return "sessions" not in lanes
-    return group in ("pdf", "catalogue")
+    return "sessions" not in hosts[group] if group in hosts else group == "pdf"
 
 
 def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None, prefetch=False,
@@ -909,12 +906,12 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
         group = os.environ.get("GROUP")
         rootless = group in ("pdf", "deadlines")
         if not rootless and group not in ("browsers", "positions", "sources", "development", "mocked", "simulated", "gallery",
-                                           *SCOPED_BROWSERS):
+                                           "web", *SCOPED_BROWSERS):
             raise ValueError("Unexpected host for package refresh")
         if not rootless:
             disable_rootful_docker()
         extras = start_package_index(rootless=rootless, browser=group != "deadlines")
-        if group in SCOPED_BROWSERS:
+        if group in ("web", *SCOPED_BROWSERS):
             advise_setup_files(False)
         if rootless:
             with environment_file.open("a") as handle:
@@ -923,7 +920,13 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
     if tests_only:
         plan = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))
         group = os.environ.get("GROUP")
-        browser_hosts = (*plan["BROWSER_GROUPS"], *SCOPED_BROWSERS)
+        if parallel and group in SCOPED_BROWSERS:
+            # Signed packages are already installing. The scoped executor
+            # joins that transaction and checks Chromium before launch.
+            assert_rootful_docker_disabled()
+            run("make", "bootstrap-workspace-ci")
+            return
+        browser_hosts = (*plan["BROWSER_GROUPS"], "web")
         if group not in (*plan["UNIT_GROUPS"], *browser_hosts, *plan["SOURCE_GROUPS"], plan["CLI_SEED"]):
             raise ValueError("unexpected test host")
         if parallel and group in plan["BROWSER_GROUPS"]:
