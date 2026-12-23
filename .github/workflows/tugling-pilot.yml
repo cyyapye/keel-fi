@@ -3,6 +3,11 @@ name: Tugling candidate pilot
 on:
   workflow_dispatch:
     inputs:
+      setup_sample:
+        description:
+          Measure package setup on disposable VMs without producing a receipt
+        type: boolean
+        default: false
       isolated_browser:
         description:
           Time the complete browser suite on its own for a CI comparison
@@ -31,15 +36,24 @@ concurrency:
 
 jobs:
   required:
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix:
+        probe:
+          ${{ fromJSON(inputs.setup_sample && '["browser","pdf","deadlines"]' ||
+          '["off"]') }}
+        sample: ${{ fromJSON(inputs.setup_sample && '[1,2,3,4,5,6]' || '[0]') }}
     name:
-      ${{ inputs.isolated_browser && 'Isolated browser timing diagnostic' ||
-      inputs.regression_probe && 'Polling regression rejection probe' ||
-      inputs.isolated_unit && 'Isolated unit diagnostic (partial)' || 'Complete
-      native pilot gate' }}
+      ${{ inputs.setup_sample && format('Package setup timing {0} {1} (no
+      receipt)', matrix.probe, matrix.sample) || inputs.isolated_browser &&
+      'Isolated browser timing diagnostic' || inputs.regression_probe &&
+      'Polling regression rejection probe' || inputs.isolated_unit && 'Isolated
+      unit diagnostic (partial)' || 'Complete native pilot gate' }}
     runs-on: ubuntu-24.04
     timeout-minutes:
-      ${{ (inputs.regression_probe || inputs.isolated_browser ||
-      inputs.isolated_unit) && 30 || 120 }}
+      ${{ inputs.setup_sample && 4 || (inputs.regression_probe ||
+      inputs.isolated_browser || inputs.isolated_unit) && 30 || 120 }}
     defaults:
       run:
         working-directory: keel
@@ -49,6 +63,14 @@ jobs:
       EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
     steps:
+      - name: Restrict package measurements to the manual experiment
+        if: >-
+          inputs.setup_sample && (inputs.isolated_browser ||
+          inputs.isolated_unit || inputs.regression_probe || github.ref !=
+          'refs/heads/codex/measure-apt-dependency-inputs' || github.repository !=
+          'cyyapye/keel-fi')
+        working-directory: ${{ github.workspace }}
+        run: exit 1
       - name: Reject conflicting diagnostic modes
         if:
           ${{ (inputs.isolated_browser && inputs.regression_probe) ||
@@ -64,7 +86,15 @@ jobs:
           persist-credentials: false
       - name: Assert intended project revision
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - name: Measure a single signed package installation
+        if: inputs.setup_sample
+        env:
+          SAMPLE: ${{ matrix.sample }}
+          PROBE: ${{ matrix.probe }}
+        timeout-minutes: 3
+        run: python3 -I scripts/measure-signed-setup.py "$PROBE"
       - name: Check out reviewed candidate as a sibling
+        if: ${{ !inputs.setup_sample }}
         uses: actions/checkout@v5
         with:
           repository: cyyapye/tugling
@@ -72,29 +102,32 @@ jobs:
           path: tugling-candidate
           persist-credentials: false
       - uses: pnpm/action-setup@v4
+        if: ${{ !inputs.setup_sample }}
         with:
           run_install: false
           version: 11.9.0
           package_json_file: keel/package.json
       - uses: actions/setup-node@v5
+        if: ${{ !inputs.setup_sample }}
         with:
           node-version: 22.13.0
           cache: pnpm
           cache-dependency-path: keel/pnpm-lock.yaml
       - name: Prepare locked dependencies, Chromium and disposable runtime
+        if: ${{ !inputs.setup_sample }}
         timeout-minutes: 15
         run: python3 -I scripts/ci-disposable-linux.py
       - name: Execute complete required gate on this revision
         if:
-          ${{ !inputs.regression_probe && !inputs.isolated_browser &&
-          !inputs.isolated_unit }}
+          ${{ !inputs.setup_sample && !inputs.regression_probe &&
+          !inputs.isolated_browser && !inputs.isolated_unit }}
         run: |
           mkdir -p .tugling/local
           make pilot-verify > .tugling/local/pilot-required.json
       - name: Inspect current required receipt
         if:
-          ${{ !inputs.regression_probe && !inputs.isolated_browser &&
-          !inputs.isolated_unit }}
+          ${{ !inputs.setup_sample && !inputs.regression_probe &&
+          !inputs.isolated_browser && !inputs.isolated_unit }}
         run: |
           receipt=$(python3 -I -c 'import json; print(json.load(open(".tugling/local/pilot-required.json"))["flow_verification"]["path"])')
           python3 -I scripts/tugling-pilot.py evidence "$receipt"
@@ -126,7 +159,7 @@ jobs:
           PY
       - name: Package bounded pilot diagnostics
         id: diagnostics
-        if: ${{ always() && !inputs.isolated_browser }}
+        if: ${{ always() && !inputs.isolated_browser && !inputs.setup_sample }}
         env:
           DIAGNOSTIC_STATUS: ${{ job.status }}
         run: python3 -I scripts/ci-diagnostics.py --status "$DIAGNOSTIC_STATUS"

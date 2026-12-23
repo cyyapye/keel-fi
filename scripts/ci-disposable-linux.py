@@ -429,6 +429,23 @@ def advise_setup_files(rootless, *, parallel=False):
                                     "seconds": round(time.monotonic() - started, 3)}}), flush=True)
 
 
+def package_helper_config(sources, extras):
+    # APT's helpers read their own configuration. Give them the same
+    # signed source selection so preconfiguration can use the index
+    # the parent has already validated. Keep the built-in apt hooks.
+    if not sources or os.environ.get("SAMPLE") not in ("2", "4", "6"):
+        return ()
+    parts = "/etc/apt/keel-ci.list.d" if extras else "-"
+    config = ('Dir::Etc::SourceList "/etc/apt/sources.list.d/ubuntu.sources";\n'
+              f'Dir::Etc::SourceParts "{parts}";\n'
+              'Acquire::Languages "none";\n'
+              'Acquire::IndexTargets::deb::DEP-11::DefaultEnabled "false";\n'
+              'Acquire::IndexTargets::deb::CNF::DefaultEnabled "false";\n')
+    path = "/run/keel-install.conf"
+    write_system_file(path, config)
+    return (f"APT_CONFIG={path}",)
+
+
 def start_package_index(*, rootless=False, browser=True):
     _, extras, sources, packages, mirrors, notice, unit = package_plan(
         rootless, browser=browser, prepare=True, early_index=True)
@@ -452,7 +469,7 @@ def start_package_index(*, rootless=False, browser=True):
                "-o", "Acquire::GzipIndexes=true")
     # The transient service has no terminal. Feed debconf its unattended
     # defaults and distinguish package retrieval from unpacking and hooks.
-    install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS,
+    install = (*package_helper_config(sources, extras), "/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS,
                "-o", "DPkg::Pre-Invoke::=echo keel-apt-dpkg >&2", *packages)
     command = ("/bin/sh", "-ec", "echo keel-apt-update >&2 && " + shlex.join(command)
                + " && echo keel-apt-install >&2 && DEBIAN_FRONTEND=noninteractive "
