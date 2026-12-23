@@ -1857,7 +1857,7 @@ class ImpactTests(unittest.TestCase):
     def test_browser_edits_require_the_build_and_every_source_check_before_launch(self):
         registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
         for catalogue, failed in ((True, "build"), (True, "lint-typecheck"), (False, "build"),
-                                  (False, "node_modules/.bin/eslint"), (False, "node_modules/.bin/tsc")):
+                                  (False, "node_modules/eslint/bin/eslint.js"), (False, "node_modules/typescript/bin/tsc")):
             def command(*args, **kwargs):
                 if failed in args:
                     raise subprocess.CalledProcessError(1, args)
@@ -1869,6 +1869,21 @@ class ImpactTests(unittest.TestCase):
                     impact.verify_browser_edits(impact.CATALOGUE_SPECS, registry,
                                                 canonical=True, catalogue=catalogue)
                 launch.assert_not_called()
+
+        # A failed D1 replay blocks the production build as well as the
+        # browser. A failed build or seal must never release a real writer.
+        for failed in ("scoped-seed", "build", "browser-fixture"):
+            def prepare(*args, **kwargs):
+                if failed in args:
+                    raise subprocess.CalledProcessError(1, args)
+
+            with (self.subTest(failed=failed), patch.object(impact, "command", side_effect=prepare) as run,
+                  patch.object(impact, "run_selected_browsers") as launch):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    impact.verify_browser_edits(["e2e/public-source-updates.spec.ts"], registry, canonical=True)
+                launch.assert_not_called()
+                if failed == "scoped-seed":
+                    self.assertFalse(any("build" in call.args for call in run.call_args_list))
 
     def test_browser_edits_bind_real_history_and_isolated_mocks_to_exact_cases(self):
         registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())

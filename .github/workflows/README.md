@@ -221,6 +221,11 @@ fingerprint still matches. The catalogue reads TSX test files, so these never
 use the test-only route. A changed worker entry point, changed exclusions,
 removed cases or new unregistered tests prevent a scoped pass.
 
+For browser spec, catalogue and feature scopes, the source checks run alongside
+fixture preparation and the required production web build. A stateful scope
+finishes its D1 replay before starting that build. All checks must pass and the
+fixture seal must still match before the browser can start.
+
 The full and scoped receipts have distinct formats. Each named PR check
 reconstructs the selected scope from the checkout and event, checks the
 independent base attempt and compares revision, tree, current run, attempt, case
@@ -367,8 +372,11 @@ on full runs. The development lane still uses Vite. The two typed quality hosts
 split compiler and lint work by complete project. The root and data host also
 owns formatting, data and migration policy checks. The scale host gives each
 cost test a private copy of a closed synthetic fixture. All four stateful
-browser hosts replay the migrations in order on a single fresh local Wrangler
-binding per host. Each verifies the closed fixture using Wrangler. The gate and
+browser hosts use Wrangler's local configuration to create a fresh D1 binding
+per host. One local Worker applies each migration and its ledger entry in a
+separate batch, seeds the database and checks foreign keys. Only the embedded
+fixture supplies SQL. The Worker has no remote bindings. Each host closes the
+Worker and reads back the persisted fixture using the Wrangler CLI. The gate and
 each receipt consumer require identical schema and row digests, ignoring only
 the migration clock and whitespace in Wrangler's bookkeeping DDL. Two hosts run
 PDF verification. The deadline host copies one daily probe by image ID to a
@@ -658,7 +666,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v55` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v56` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.
