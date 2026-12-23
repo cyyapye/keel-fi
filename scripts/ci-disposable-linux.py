@@ -370,14 +370,16 @@ def advise_setup_files(rootless, *, parallel=False):
         except OSError:
             pass  # An unavailable hint changes no required check.
 
-    def directory(path, pattern, limit):
+    def directory(path, pattern, limit, *, per_file=None):
+        if advised >= limit or time.monotonic() >= deadline:
+            return
         try:
             with os.scandir(path) as entries:
                 for index, entry in enumerate(entries):
                     if index >= 16384 or advised >= limit or time.monotonic() >= deadline:
                         break
                     if pattern.fullmatch(entry.name):
-                        advise(entry.path, limit)
+                        advise(entry.path, min(limit, advised + per_file) if per_file else limit)
         except OSError:
             pass
 
@@ -390,12 +392,17 @@ def advise_setup_files(rootless, *, parallel=False):
     indexes = advised
     if rootless:
         for path in ("/usr/bin/docker", "/usr/bin/dockerd", "/usr/bin/containerd",
+                     "/usr/bin/runc", "/usr/bin/docker-init", "/usr/bin/containerd-shim-runc-v2",
                      "/usr/libexec/docker/cli-plugins/docker-buildx", "/usr/libexec/docker/cli-plugins/docker-compose"):
             advise(path, indexes + 384 * mib)
     engines = advised - indexes
     limit = advised + 32 * mib
     advise("/var/lib/dpkg/status", limit)
     directory("/var/lib/dpkg/info", re.compile(r".+\.list"), limit)
+    if parallel:
+        # The libc-bin trigger inspects shared library headers. Use only
+        # what remains of the dpkg budget, even for large versioned files.
+        directory("/usr/lib/x86_64-linux-gnu", re.compile(r"lib.+\.so(?:\.\d+)*"), limit, per_file=4096)
     print(json.dumps({"readAhead": {"indexBytes": indexes, "dockerBytes": engines,
                                     "packageBytes": advised - engines - indexes,
                                     "seconds": round(time.monotonic() - started, 3)}}), flush=True)
