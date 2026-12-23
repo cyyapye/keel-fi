@@ -3,12 +3,9 @@ import { expect, test as base } from "@playwright/test";
 export { expect };
 export type { Page, Request } from "@playwright/test";
 
-export const test = base.extend({
+const blocked = base.extend({
   serviceWorkers: "block",
   context: async ({ context }, use) => {
-    // These reads are global shell/background concerns for the isolated visual
-    // files. Individual tests register later routes when the response is part
-    // of the behavior under review; Playwright gives those routes precedence.
     await context.route("**/api/**", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
@@ -17,6 +14,31 @@ export const test = base.extend({
         `Mocked browser test made an unhandled application API request: ${request.method()} ${url.pathname}${url.search}`,
       );
     });
+    await use(context);
+  },
+});
+
+// The standalone catalogue has no application shell. Reject even reads
+// that the app tests answer below. Observe the whole context, including
+// popups and requests a page route might answer before the context guard.
+export const catalogueTest = blocked.extend({
+  context: async ({ context }, use) => {
+    const unexpected: string[] = [];
+    context.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (request.method() !== "GET" || pathname.startsWith("/api/"))
+        unexpected.push(request.method() + " " + pathname);
+    });
+    await use(context);
+    expect(unexpected).toEqual([]);
+  },
+});
+
+export const test = blocked.extend({
+  context: async ({ context }, use) => {
+    // These reads are global shell/background concerns for the isolated visual
+    // files. Individual tests register later routes when the response is part
+    // of the behavior under review; Playwright gives those routes precedence.
     await context.route("**/api/wealth-history?range=All", (route) =>
       route.request().method() === "GET"
         ? route.fulfill({
@@ -30,7 +52,9 @@ export const test = base.extend({
         : route.fallback(),
     );
     await context.route("**/api/exposure-closes?observations=1", (route) =>
-      route.fulfill({ json: { reviews: [], observations: [] } }),
+      route.request().method() === "GET"
+        ? route.fulfill({ json: { reviews: [], observations: [] } })
+        : route.fallback(),
     );
     await context.route("**/api/exposure-closes", (route) =>
       route.request().method() === "GET"
@@ -61,6 +85,7 @@ export const test = base.extend({
           }),
     );
     await context.route("**/api/v1/investment-reconciliation?*", (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
       const positionId = new URL(route.request().url()).searchParams.get(
         "positionId",
       );

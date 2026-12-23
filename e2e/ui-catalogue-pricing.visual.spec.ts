@@ -1,4 +1,4 @@
-import { expect, test } from "./api-mocked-test";
+import { expect, catalogueTest as test } from "./api-mocked-test";
 import { expectWatchUnreadEmpty } from "./ui-catalogue-controls";
 
 // The catalogue simulates a save locally. Run its real callback in the
