@@ -36,8 +36,14 @@ NON_BUILD_INPUT = re.compile(
     rb"|e2e/(?:api-mocked-test|stable-capture|stateful-view|synthetic-chrome|ui-catalogue-controls)\.ts"
     rb"|docs/(?:deployment/backup-and-recovery|engineering/(?:ci-performance|github-storage-budget|recurring-work-budgets))\.md"
     rb"|scripts/(?:ci-(?:shards|disposable-linux|parallel|impact|prune-pdf)|pilot_native|test_ci_verification|test_tugling_pilot)\.py"
+    rb"|scripts/ci-(?:draft-checks|draft-plan|run-timing)\.py"
+    rb"|scripts/(?:check-public-data|install-privacy-hooks)\.mjs"
+    rb"|scripts/(?:check-public-data|ci-artifact-budget|lint-typecheck)\.test\.ts"
+    rb"|scripts/__snapshots__/runtime-work-inventory\.test\.ts\.snap"
     rb"|scripts/(?:preview-deployment-(?:config|evidence|migrations|smoke|storage|workflow)|browser-test-lanes)(?:\.test)?\.ts"
     rb"|scripts/browser-test-files\.json"
+    # Browser provisioning runs outside Vite. Keep the readiness plugin in the key.
+    rb"|scripts/(?:ci-browser-seed|browser-test-provision)\.ts"
     # Reviewed D1-only proofs and helpers. Do not exempt the entire support
     # directory or a suffix that could match a future catalogue input.
     rb"|scripts/(?:populated-migration|public-source-reviews)-d1-cost\.test\.ts"

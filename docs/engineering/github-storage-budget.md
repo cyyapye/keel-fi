@@ -172,20 +172,22 @@ lockfile, producer attempt and SHA-256 of the stored ZIP. The
 [reviewed exclusions](../../scripts/ci-web-build.py) cover top-level Playwright
 specs and their reference images, five browser helpers for mocked requests,
 stable capture, stateful views, synthetic Chrome and catalogue controls, browser
-scheduling, CI orchestration, four named D1-only test files, selected Preview
-release scripts and operational documentation. The D1 exemptions affect static
-asset reuse only. The D1 runner still runs the tests and meters every required
-capture. Keep catalogue and sibling fixture inputs, TSX tests used by the
-component index, guide contracts, Vite plugins and unknown files in those trees
-in the key. Review these boundaries when changing build imports. A difference
-from the new clean build blocks the receipt even on an exact cache hit. The
-Sources host also runs in scopes that omit the mock hosts. Reuse requires the
-same successful producer and independent job-step checks as the PDF cache, with
-the web job and its own key digest. Only verified main pushes and scheduled runs
-may save new web builds. Main accepts only main. A same-repository PR can
-restore a verified main build or a still-valid archive from its own earlier
-runs. The PR's clean host skips the lookup and upload. Forks, merge groups and
-dispatches build locally on the runner.
+scheduling and provisioning, CI orchestration, four named D1-only test files,
+selected Preview release scripts and operational documentation. Draft selection,
+timing reports, the runtime inventory snapshot, privacy hooks and named
+verification tests also run outside the web build. These exclusions apply only
+to static asset reuse. Privacy checks, browser setup, D1 tests and cost
+measurements still run when required. Keep catalogue and sibling fixture inputs,
+TSX tests used by the component index, guide contracts, Vite plugins and unknown
+files in those trees in the key. Review these boundaries when changing build
+imports. A difference from the new clean build blocks the receipt even on an
+exact cache hit. The Sources host also runs in scopes that omit the mock hosts.
+Reuse requires the same successful producer and independent job-step checks as
+the PDF cache, with the web job and its own key digest. Only verified main
+pushes and scheduled runs may save new web builds. Main accepts only main. A
+same-repository PR can restore a verified main build or a still-valid archive
+from its own earlier runs. The PR's clean host skips the lookup and upload.
+Forks, merge groups and dispatches build locally on the runner.
 
 For static assets only, consider today and the preceding six UTC dates. Keep the
 platform and current input digest fixed. The cache key date, creation date and
