@@ -144,12 +144,13 @@ def projection(config, mapping, group):
             data["sources"].extend(["scripts/test-support/ci-pdf-images.ts", "scripts/ci-pdf-images.py"])
         if name == "pdf-sandbox-build":
             require(flow["argv"] == ["make", "pdf-sandbox-build"], "review the PDF build command")
-            data["argv"] = ["node", "--import", "tsx", "scripts/test-support/ci-pdf-images.ts", "--ci-candidate"]
+            data["argv"] = ["python3", "-I", "scripts/ci-pdf-capture.py", "--stage"]
+            data["sources"].append("scripts/ci-pdf-capture.py")
             data["description"] = "Stage the daily reader, probe and scanner for the required live clean preflight."
             data["runtime"] = dict(flow["runtime"],
                 launch="Build fresh images or load the exact same-day archive on the attested rootless engine.",
                 health="Stage private candidate digests exclusively for the following Chromium capture.",
-                cleanup="Remove temporary files and leave candidate configs only on this disposable runner.")
+                cleanup="Remove temporary files, wait for staging helpers to exit and leave candidate configs only on this disposable runner.")
         if name == "provider-document-runtime":
             require(flow["argv"] == ["make", "provider-document-runtime-verify"] and
                     local == ["pdf-sandbox-build"], "capture requires the staged sandbox")

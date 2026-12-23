@@ -48,15 +48,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "28e2f73177517cae8760f5e54c18f765cf626afe14443544d48ed5dee6cc56cf"
-PDF_PARTITION = "6629265f9e1d4f513cf97e352ed6cedb5035927e3e4df82f79a89ec66b75e929"
+UPGRADE_PARTITION = "3ceef0ded649a09675a653400ccb7faaa7342071efca701eb755386db12c2954"
+PDF_PARTITION = "0f5cc99fd8f4ec87f52d7a796965526bd1647c0841858d1e0738f14f03b363cf"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "e877c600d4c3e12fa1d2c1f44b34b83c022ff087c2faab953d10e6490843babc"
-SERVER_PARTITION = "f3d881476be0cf7a0b6614286a6f450d6c10c0e9cdcaa730ada62bfc0f6a61f0"
-MOCK_PARTITION = "35dc24f8875ab3f3e3e80ee15c04f3db6dd64d4afdcecdfcfbcbe28c0145f5b6"
+APP_PARTITION = "281f97358ee6c4e67bba730e6551272e89c7298bb36bb8785b8cffc12f644152"
+SERVER_PARTITION = "630a871f1e834b5287710afa53a9ffff6bce1cd0507a073a6d32ad79031226d9"
+MOCK_PARTITION = "79886dd54b830203d34e92ad40b4194947b5fdf0d1330cba1d280191d55de5e6"
 FEATURE_PARTITIONS = [
     "56a7843011049d5907710a4b32bb5c0d262e5a6a6febed28f45f935421f34038",
     "e2e5d386aa99516b161da22b9015c25c19058647c6b77006e83dd70361a16c60",
@@ -101,7 +101,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "6576f42c6c385e437df563a16c0bfcaf4abd8a39de87a7762e99bf13480b83af"
+PARTITION = "dc4e4a1641ed39340bef671715e5a95c0883ca636eba8ec6754b2dc4c8fe69e9"
 
 
 def require(condition, reason):
@@ -116,7 +116,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "67336f207106ecabd9e747aa8ad0173b6b2484d65d315f6f6b0d28e3bfe6073a"
+SEED_INPUT = "6e22ad50f4fb6e71a66625e82316e99097a3271a1bca796d088ce948fd157595"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
