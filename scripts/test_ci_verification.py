@@ -177,21 +177,26 @@ class DisposableSetupTests(unittest.TestCase):
         for workflow, name, group in (("ci", route, ""), ("post-merge", route, ""),
                                       ("native-verification", lookup, "deadlines"),
                                       ("native-verification", lookup, "gallery")):
-            with self.subTest(workflow=workflow, group=group), tempfile.TemporaryDirectory() as temp:
-                root = Path(temp)
-                source = (ci.ROOT / f".github/workflows/{workflow}.yml").read_text()
-                step = source.split("      - name: " + name, 1)[1].split("run: |\n", 1)[1]
-                launch = textwrap.dedent(step.split("\n      - ", 1)[0])
-                event = {"synthetic": "quoted '\" $(exit 7)\n" + ("x" * 150_000 if group else "")}
-                (root / "event.json").write_text(json.dumps(event))
-                env = dict(os.environ, KEEL_TOOLS=temp, RUNNER_TEMP=temp, GITHUB_OUTPUT=str(root / "out"),
-                           GITHUB_EVENT_PATH=str(root / "event.json"), BASE_SHA="e" * 40, GROUP=group)
-                signal = '"$KEEL_TOOLS/selection"' if group else '"$dir/ready"'
-                result = subprocess.run(["bash", "-euc", shims + launch + f"\ncat {signal}\nwait\n"],
-                                        cwd=ci.ROOT, env=env, timeout=5, capture_output=True, text=True, check=True)
-                self.assertEqual((root / "event.json").read_bytes(), b"")
-                self.assertEqual(json.loads((root / "observed").read_bytes()), event)
-                self.assertNotIn("quoted", result.stdout + result.stderr)
+            for corrupt in (False, True):
+                with self.subTest(workflow=workflow, group=group, corrupt=corrupt), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp)
+                    source = (ci.ROOT / f".github/workflows/{workflow}.yml").read_text()
+                    step = source.split("      - name: " + name, 1)[1].split("run: |\n", 1)[1]
+                    launch = textwrap.dedent(step.split("\n      - ", 1)[0])
+                    payload = {"synthetic": "quoted '\" $(exit 7)\n" + ("x" * 150_000 if group else "")}
+                    event = json.dumps(payload).encode() + b"\n"
+                    if corrupt:
+                        event = event.replace(b"quoted", b"quo\0ted")
+                    (root / "event.json").write_bytes(event)
+                    env = dict(os.environ, KEEL_TOOLS=temp, RUNNER_TEMP=temp, GITHUB_OUTPUT=str(root / "out"),
+                               GITHUB_EVENT_PATH=str(root / "event.json"), BASE_SHA="e" * 40, GROUP=group)
+                    signal = '"$KEEL_TOOLS/selection"' if group else '"$dir/ready"'
+                    result = subprocess.run(["bash", "-euc", shims + launch + f"\ncat {signal}\nwait\n"],
+                                            cwd=ci.ROOT, env=env, timeout=5, capture_output=True, text=True, check=True)
+                    self.assertEqual((root / "event.json").read_bytes(), b"")
+                    self.assertFalse(list(root.glob("keel-event.*")))
+                    self.assertTrue((root / "observed").read_bytes() == event, "selector received altered event bytes")
+                    self.assertNotIn("quoted", result.stdout + result.stderr)
 
     def test_capture_waits_for_its_own_descendants_without_masking_errors(self):
         script = Path(__file__).with_name("ci-pdf-capture.py")

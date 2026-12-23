@@ -231,10 +231,12 @@ jobs:
           case "$GROUP" in pdf|deadlines) selector=scripts/ci-pdf-images.py ;; esac
           mkfifo "$KEEL_TOOLS/selection"
           # Read before the next step can truncate the runner's event file.
-          event=$(<"$GITHUB_EVENT_PATH") || event=''
+          input=$(mktemp "$RUNNER_TEMP/keel-event.XXXXXXXX")
+          if ! cat "$GITHUB_EVENT_PATH" > "$input"; then : > "$input"; fi
           (
+            trap 'unlink "$input"' EXIT
             export GITHUB_OUTPUT="$KEEL_TOOLS/selected"
-            if GITHUB_EVENT_PATH=/dev/fd/3 timeout 45 python3 -I "$selector" select 3<<<"$event"; then
+            if GITHUB_EVENT_PATH="$input" timeout 45 python3 -I "$selector" select; then
               echo ok > "$KEEL_TOOLS/selection"
             else
               echo failed > "$KEEL_TOOLS/selection"

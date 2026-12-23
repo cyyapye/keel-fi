@@ -272,9 +272,10 @@ the reader received the token.
 The
 [Actions runner](https://github.com/actions/runner/blob/main/src/Runner.Worker/ExecutionContext.cs)
 rewrites the event file between steps. Read it in the launching step and give
-each background route or cache selector its input on a private descriptor. Keep
-the event out of logs, job outputs and archives. Missing or malformed input
-cannot authorize a reduced route or a PR cache hit.
+each background route or cache selector a private copy in the runner temporary
+directory. Remove the copy on exit. Keep the event out of logs, job outputs and
+archives. Missing or malformed input cannot authorize a reduced route or a PR
+cache hit.
 
 The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
 the 64 MiB bound. The empty schema through 0088 is built once for the migration

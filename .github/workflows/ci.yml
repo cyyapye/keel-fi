@@ -316,9 +316,11 @@ jobs:
           echo "root=$dir" >> "$GITHUB_OUTPUT"
           mkfifo "$dir/ready"
           # The runner rewrites event.json at each step. Take the input
-          # before launching the selector and pass it on a private descriptor.
-          event=$(<"$GITHUB_EVENT_PATH") || event=''
+          # before launching the selector and use only this private copy.
+          input=$(mktemp "$RUNNER_TEMP/keel-event.XXXXXXXX")
+          if ! cat "$GITHUB_EVENT_PATH" > "$input"; then : > "$input"; fi
           (
+            trap 'unlink "$input"' EXIT
             files=(scripts/{ci-impact.py,ci-draft-plan.py,ci-verification.py,ci-owners.json,browser-test-files.json,pilot_native.py})
             unchanged() {
               [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] || return 1
@@ -331,8 +333,8 @@ jobs:
               done
             }
             if unchanged; then
-              GITHUB_OUTPUT="$dir/plan" GITHUB_EVENT_PATH=/dev/fd/3 \
-                timeout 50 python3 -I scripts/ci-impact.py partition 3<<<"$event" || {
+              GITHUB_OUTPUT="$dir/plan" GITHUB_EVENT_PATH="$input" \
+                timeout 50 python3 -I scripts/ci-impact.py partition || {
                 echo failed > "$dir/ready"
                 exit 1
               }
