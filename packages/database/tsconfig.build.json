@@ -2,6 +2,8 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "declaration": true,
-    "outDir": "dist"
-  }
+    "outDir": "dist",
+    "rootDir": "../.."
+  },
+  "exclude": ["src/**/*.test.ts"]
 }

@@ -742,72 +742,74 @@ test("Walkthrough controls precede their capture and keep product actions in pla
   }
 });
 
-test("Journeys component references resolve to real examples and recover safely", async ({
-  page,
-}) => {
-  const { componentPage } = await import("./ui-catalogue/journey-spec");
-  await page.goto("/ui/#forms");
-  const encoded = await page
-    .locator('meta[name="journey-components"]')
-    .getAttribute("content");
-  if (!encoded) throw new Error("Missing compiled journey components.");
-  const components = decodeURIComponent(encoded).split(" ");
-  const targets = new Map<string, string[]>();
-  for (const name of components) {
-    const destination = componentPage(name);
-    if (!destination) throw new Error("No live example page for " + name);
-    const names = targets.get(destination) ?? [];
-    names.push(name);
-    targets.set(destination, names);
-  }
-  for (const [destination, names] of targets) {
-    await page.goto(`/ui/#${destination}`);
-    await page.locator(".catalogue-example").first().waitFor();
-    const live = await page
-      .locator(".catalogue-example[data-components]")
-      .evaluateAll((cards) =>
-        cards.flatMap((card) =>
-          (card.getAttribute("data-components") ?? "").split(" "),
-        ),
-      );
-    expect(
-      names.filter((name) => !live.includes(name)),
-      `Every journey component on ${destination} has a live target`,
-    ).toEqual([]);
-  }
-  await page.goto("/ui/#journeys/gp-choice-review");
-  const source = page.getByRole("combobox", { name: "Source", exact: true });
-  await expect(source).toBeVisible();
-  const references = page.getByRole("region", { name: "Components used" });
-  await expect(
-    references.getByRole("link", { name: "TextLink", exact: true }),
-  ).toHaveCount(1);
-  await expect(references.getByRole("link", { name: /^Select/ })).toHaveCount(
-    1,
-  );
-  await references.getByRole("link", { name: "Select", exact: true }).click();
-  await expect(page).toHaveURL(/#interactions\?component=Select$/);
-  const card = page
-    .locator('.catalogue-example[data-components~="Select"]')
-    .first();
-  await expect(card).toBeFocused();
-  const reverse = card.locator('a[href="#journeys/gp-choice-review"]');
-  await expect(reverse.locator("..")).toContainText("Choose a source");
-  await reverse.click();
-  await expect(source).toBeVisible();
-  await page.goto("/ui/#journeys/unknown");
-  await expect(
-    page.getByRole("heading", { name: "Step not found" }),
-  ).toBeVisible();
-  await page.getByRole("link", { name: "Return to Journeys" }).click();
-  await expect(
-    page.getByRole("searchbox", { name: "Search journeys" }),
-  ).toBeVisible();
-  await page.goto("/ui/#inventory");
-  await expect(
-    page.getByRole("heading", { name: "Component index", exact: true }),
-  ).toBeVisible();
-});
+test(
+  "Journeys component references resolve to real examples and recover safely",
+  { tag: "@mobile-only" },
+  async ({ page }) => {
+    const { componentPage } = await import("./ui-catalogue/journey-spec");
+    await page.goto("/ui/#forms");
+    const encoded = await page
+      .locator('meta[name="journey-components"]')
+      .getAttribute("content");
+    if (!encoded) throw new Error("Missing compiled journey components.");
+    const components = decodeURIComponent(encoded).split(" ");
+    const targets = new Map<string, string[]>();
+    for (const name of components) {
+      const destination = componentPage(name);
+      if (!destination) throw new Error("No live example page for " + name);
+      const names = targets.get(destination) ?? [];
+      names.push(name);
+      targets.set(destination, names);
+    }
+    for (const [destination, names] of targets) {
+      await page.goto(`/ui/#${destination}`);
+      await page.locator(".catalogue-example").first().waitFor();
+      const live = await page
+        .locator(".catalogue-example[data-components]")
+        .evaluateAll((cards) =>
+          cards.flatMap((card) =>
+            (card.getAttribute("data-components") ?? "").split(" "),
+          ),
+        );
+      expect(
+        names.filter((name) => !live.includes(name)),
+        `Every journey component on ${destination} has a live target`,
+      ).toEqual([]);
+    }
+    await page.goto("/ui/#journeys/gp-choice-review");
+    const source = page.getByRole("combobox", { name: "Source", exact: true });
+    await expect(source).toBeVisible();
+    const references = page.getByRole("region", { name: "Components used" });
+    await expect(
+      references.getByRole("link", { name: "TextLink", exact: true }),
+    ).toHaveCount(1);
+    await expect(references.getByRole("link", { name: /^Select/ })).toHaveCount(
+      1,
+    );
+    await references.getByRole("link", { name: "Select", exact: true }).click();
+    await expect(page).toHaveURL(/#interactions\?component=Select$/);
+    const card = page
+      .locator('.catalogue-example[data-components~="Select"]')
+      .first();
+    await expect(card).toBeFocused();
+    const reverse = card.locator('a[href="#journeys/gp-choice-review"]');
+    await expect(reverse.locator("..")).toContainText("Choose a source");
+    await reverse.click();
+    await expect(source).toBeVisible();
+    await page.goto("/ui/#journeys/unknown");
+    await expect(
+      page.getByRole("heading", { name: "Step not found" }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Return to Journeys" }).click();
+    await expect(
+      page.getByRole("searchbox", { name: "Search journeys" }),
+    ).toBeVisible();
+    await page.goto("/ui/#inventory");
+    await expect(
+      page.getByRole("heading", { name: "Component index", exact: true }),
+    ).toBeVisible();
+  },
+);
 
 // Use Chromium's live focus selector without retrieving the element and
 // evaluating a script on every Tab. Preserve the traversal bound, real key
@@ -890,30 +892,34 @@ test("Journeys Overview chart opens the matching Holdings group from the keyboar
   ).toHaveAttribute("aria-expanded", "false");
 });
 
-test("Journeys drill-in composition is an accessible navigation example", async ({
-  page,
-}) => {
-  await page.goto("/ui/#compositions");
-  const card = page.getByRole("region", {
-    name: "Drill into details",
-    exact: true,
-  });
-  const link = card.getByRole("link", {
-    name: "Open Northstar Robotics position details",
-    exact: true,
-  });
-  await expect(link).toBeVisible();
-  await expect(link).toHaveText("");
-  await tabToControl(page, link, 50);
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/#journeys\/position/);
-  await expect(
-    page.getByText("NSTR · Northstar Robotics · Brokerage A", { exact: true }),
-  ).toBeVisible();
-  expect(await page.getByRole("link").allTextContents()).not.toEqual(
-    expect.arrayContaining([expect.stringMatching(/→\s*$/)]),
-  );
-});
+test(
+  "Journeys drill-in composition is an accessible navigation example",
+  { tag: "@desktop-only" },
+  async ({ page }) => {
+    await page.goto("/ui/#compositions");
+    const card = page.getByRole("region", {
+      name: "Drill into details",
+      exact: true,
+    });
+    const link = card.getByRole("link", {
+      name: "Open Northstar Robotics position details",
+      exact: true,
+    });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveText("");
+    await tabToControl(page, link, 50);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#journeys\/position/);
+    await expect(
+      page.getByText("NSTR · Northstar Robotics · Brokerage A", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(await page.getByRole("link").allTextContents()).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/→\s*$/)]),
+    );
+  },
+);
 
 test("Journeys company amounts share a value column without a fake action", async ({
   page,
@@ -1084,47 +1090,51 @@ test("catalogue import keeps native choice, validation and failed-save selection
   ).toBe(true);
 });
 
-test("catalogue record detail chevrons retain button behavior and return meaning", async ({
-  page,
-}) => {
-  await page.goto("/ui/#compositions");
-  const card = page.getByRole("region", {
-    name: "Alternating record rows",
-    exact: true,
-  });
-  const button = card.getByRole("button", {
-    name: "Details for Fidelity brokerage",
-    exact: true,
-  });
-  await expect(button).toHaveText("");
-  await expect(button.locator("svg")).toBeVisible();
-  await expect(
-    card.getByText("Percentages show total return.", { exact: false }),
-  ).toBeVisible();
-  const row = card
-    .getByRole("listitem")
-    .filter({ hasText: "Fidelity brokerage" });
-  await expect(row.locator(".candidate-basis-return")).toContainText(
-    "Basis $3.6K",
-  );
-  await expect(
-    row.locator(".candidate-basis-return .visually-hidden"),
-  ).toHaveText("+33% total return");
-  await expect(
-    row.locator('.candidate-basis-return [aria-hidden="true"]'),
-  ).toHaveText("· +33%");
-  await tabToControl(page, button, 100);
-  await page.keyboard.press("Enter");
-  await expect(card.getByRole("status")).toHaveText(
-    "Fidelity brokerage selected",
-  );
-  await expect(button).toBeFocused();
-  await card.getByRole("button", { name: "Unavailable", exact: true }).click();
-  await expect(card.locator(".candidate-basis-return")).toHaveCount(2);
-  expect(
-    await card.locator(".candidate-basis-return").allTextContents(),
-  ).toEqual(["Basis $20K", "Basis $15K"]);
-});
+test(
+  "catalogue record detail chevrons retain button behavior and return meaning",
+  { tag: "@mobile-only" },
+  async ({ page }) => {
+    await page.goto("/ui/#compositions");
+    const card = page.getByRole("region", {
+      name: "Alternating record rows",
+      exact: true,
+    });
+    const button = card.getByRole("button", {
+      name: "Details for Fidelity brokerage",
+      exact: true,
+    });
+    await expect(button).toHaveText("");
+    await expect(button.locator("svg")).toBeVisible();
+    await expect(
+      card.getByText("Percentages show total return.", { exact: false }),
+    ).toBeVisible();
+    const row = card
+      .getByRole("listitem")
+      .filter({ hasText: "Fidelity brokerage" });
+    await expect(row.locator(".candidate-basis-return")).toContainText(
+      "Basis $3.6K",
+    );
+    await expect(
+      row.locator(".candidate-basis-return .visually-hidden"),
+    ).toHaveText("+33% total return");
+    await expect(
+      row.locator('.candidate-basis-return [aria-hidden="true"]'),
+    ).toHaveText("· +33%");
+    await tabToControl(page, button, 100);
+    await page.keyboard.press("Enter");
+    await expect(card.getByRole("status")).toHaveText(
+      "Fidelity brokerage selected",
+    );
+    await expect(button).toBeFocused();
+    await card
+      .getByRole("button", { name: "Unavailable", exact: true })
+      .click();
+    await expect(card.locator(".candidate-basis-return")).toHaveCount(2);
+    expect(
+      await card.locator(".candidate-basis-return").allTextContents(),
+    ).toEqual(["Basis $20K", "Basis $15K"]);
+  },
+);
 
 test("catalogue history exposes source inline with its outer change", async ({
   page,
@@ -1744,37 +1754,42 @@ test("Dropdown navigation commits a destination and Back restores the catalogue 
   await expect(picker).toHaveText("Interactions");
 });
 
-test("Collapsible reference keeps source inline and disabled state intact", async ({
-  page,
-}) => {
-  await page.goto("/ui/#interactions");
-  const card = page.locator("section.catalogue-example").filter({
-    has: page.getByRole("heading", { name: "Collapsible", exact: true }),
-  });
-  const outer = card.getByRole("button", {
-    name: "Sources & history",
-    exact: true,
-  });
-  await outer.focus();
-  await page.keyboard.press("Enter");
-  await expect(
-    card.getByRole("heading", { name: "Source", exact: true }),
-  ).toBeVisible();
-  await expect(
-    card.getByText("Demo formation certificate · May 14, 2024", {
+test(
+  "Collapsible reference keeps source inline and disabled state intact",
+  { tag: "@desktop-only" },
+  async ({ page }) => {
+    await page.goto("/ui/#interactions");
+    const card = page.locator("section.catalogue-example").filter({
+      has: page.getByRole("heading", { name: "Collapsible", exact: true }),
+    });
+    const outer = card.getByRole("button", {
+      name: "Sources & history",
       exact: true,
-    }),
-  ).toBeVisible();
-  await expect(
-    card.getByRole("button", { name: "Source details", exact: true }),
-  ).toHaveCount(0);
-  await page.keyboard.press("Space");
-  await expect(outer).toHaveAttribute("aria-expanded", "false");
-  await expect(outer).toBeFocused();
-  await expect(
-    card.getByRole("button", { name: "Unavailable while saving", exact: true }),
-  ).toBeDisabled();
-});
+    });
+    await outer.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      card.getByRole("heading", { name: "Source", exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByText("Demo formation certificate · May 14, 2024", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: "Source details", exact: true }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Space");
+    await expect(outer).toHaveAttribute("aria-expanded", "false");
+    await expect(outer).toBeFocused();
+    await expect(
+      card.getByRole("button", {
+        name: "Unavailable while saving",
+        exact: true,
+      }),
+    ).toBeDisabled();
+  },
+);
 
 test("actionable position row has one native full-row detail target", async ({
   page,
@@ -2068,54 +2083,56 @@ test("journey search finds former area entries and keeps consistent return links
   ).toBe(true);
 });
 
-test("journey thumbnails label proposals using the full journey before search", async ({
-  page,
-}) => {
-  await page.goto("/ui/#journeys");
-  const search = page.getByRole("searchbox", { name: "Search journeys" });
-  const proposal = (region: Locator) =>
-    region.getByText("Proposal", { exact: true });
-  const thumbnail = (step: string) =>
-    page.locator(`.discovery-step[href="#journeys/${step}"]`);
+test(
+  "journey thumbnails label proposals using the full journey before search",
+  { tag: "@mobile-only" },
+  async ({ page }) => {
+    await page.goto("/ui/#journeys");
+    const search = page.getByRole("searchbox", { name: "Search journeys" });
+    const proposal = (region: Locator) =>
+      region.getByText("Proposal", { exact: true });
+    const thumbnail = (step: string) =>
+      page.locator(`.discovery-step[href="#journeys/${step}"]`);
 
-  await search.fill("Review treatment");
-  const obligations = page.getByRole("region", {
-    name: "How should this obligation affect my runway?",
-  });
-  await expect(proposal(obligations)).toHaveCount(1);
-  await expect(
-    obligations.getByRole("link", { name: "Review treatment", exact: true }),
-  ).toBeVisible();
+    await search.fill("Review treatment");
+    const obligations = page.getByRole("region", {
+      name: "How should this obligation affect my runway?",
+    });
+    await expect(proposal(obligations)).toHaveCount(1);
+    await expect(
+      obligations.getByRole("link", { name: "Review treatment", exact: true }),
+    ).toBeVisible();
 
-  await search.fill("Holding sources");
-  const sources = page.getByRole("region", {
-    name: "What needs attention after a source update?",
-  });
-  const source = thumbnail("source-updates-sources");
-  // The hidden Legal entities branch is shipped, so this result stays mixed.
-  await expect(proposal(sources)).toHaveCount(1);
-  await expect(proposal(source)).toBeVisible();
-  await expect(source).toHaveAccessibleName("Holding sources Proposal");
+    await search.fill("Holding sources");
+    const sources = page.getByRole("region", {
+      name: "What needs attention after a source update?",
+    });
+    const source = thumbnail("source-updates-sources");
+    // The hidden Legal entities branch is shipped, so this result stays mixed.
+    await expect(proposal(sources)).toHaveCount(1);
+    await expect(proposal(source)).toBeVisible();
+    await expect(source).toHaveAccessibleName("Holding sources Proposal");
 
-  await search.fill("Legal entities");
-  const legal = thumbnail("source-updates-entities");
-  await expect(legal).toHaveAccessibleName("Legal entity context");
-  await expect(proposal(page.locator(".journey-discovery"))).toHaveCount(0);
+    await search.fill("Legal entities");
+    const legal = thumbnail("source-updates-entities");
+    await expect(legal).toHaveAccessibleName("Legal entity context");
+    await expect(proposal(page.locator(".journey-discovery"))).toHaveCount(0);
 
-  await search.fill("Approved for implementation");
-  const report = thumbnail("evidence-review/proposals/apply-ignore");
-  await expect(report).toHaveAccessibleName(/Approved for implementation$/);
-  await expect(proposal(page.locator(".journey-discovery"))).toHaveCount(0);
-  await report.press("Enter");
-  await expect(page).toHaveURL(/\/proposals\/apply-ignore$/);
-  await expect(
-    page
-      .locator(".catalogue-journey-heading")
-      .getByText("Approved for implementation", { exact: true }),
-  ).toBeVisible();
-  await page.goBack();
-  await expect(search).toHaveValue("Approved for implementation");
-});
+    await search.fill("Approved for implementation");
+    const report = thumbnail("evidence-review/proposals/apply-ignore");
+    await expect(report).toHaveAccessibleName(/Approved for implementation$/);
+    await expect(proposal(page.locator(".journey-discovery"))).toHaveCount(0);
+    await report.press("Enter");
+    await expect(page).toHaveURL(/\/proposals\/apply-ignore$/);
+    await expect(
+      page
+        .locator(".catalogue-journey-heading")
+        .getByText("Approved for implementation", { exact: true }),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(search).toHaveValue("Approved for implementation");
+  },
+);
 
 test("Planning target meter preserves measured runway, saved readback and scenario spacing", async ({
   page,
