@@ -16,6 +16,8 @@ CACHE = runpy.run_path(str(Path(__file__).with_name("ci-pdf-images.py")))
 DIST = Path("apps/web/dist")
 ARCHIVE = Path(".keel-local/web-build.zip")
 NAMESPACE = "keel-web-v1-"
+PLATFORM = NAMESPACE + "ubuntu24-x64-"
+CACHE_DAYS = 7
 MIB = 1024 * 1024
 LIMIT = 24 * MIB
 RESERVE = LIMIT + 2 * MIB
@@ -45,21 +47,44 @@ def prefix(day):
         "apps/web", "packages", "scripts", "docs", "e2e", "tsconfig.json", "tsconfig.base.json",
         ignore=NON_BUILD_INPUT.fullmatch,
     )
-    return f"{NAMESPACE}ubuntu24-x64-{day}-{digest}-"
+    return f"{PLATFORM}{day}-{digest}-"
 
 
 def match(key, base):
     return re.fullmatch(re.escape(base) + r"([1-9][0-9]{0,19})-([1-9][0-9]{0,5})-([0-9a-f]{64})", key)
 
 
+def recent_prefixes(day, base):
+    # Vary only the producer day. Keep the platform and current Git input
+    # digest fixed, even when a consumer starts on a different UTC day.
+    today = date.fromisoformat(day)
+    current = f"{PLATFORM}{day}-"
+    digest = base.removeprefix(current)
+    if not base.startswith(current) or not re.fullmatch(r"[0-9a-f]{64}-", digest):
+        raise ValueError("Invalid static build prefix")
+    for age in range(CACHE_DAYS):
+        stamp = (today - timedelta(days=age)).isoformat()
+        yield stamp, f"{PLATFORM}{stamp}-{digest}"
+
+
+def restore_prefix(key, day, base):
+    return next((candidate for _, candidate in recent_prefixes(day, base) if match(key, candidate)), None)
+
+
 def choose(entries, ref, day, base):
-    return CACHE["choose"](entries, ref, day, base, match_key=match, reserve=RESERVE,
-                           job_name=JOB, step_name=STEP)
+    # One bounded provenance lookup across the entire window. If the newest
+    # matching day lacks a verified producer, a fresh build is mandatory.
+    for stamp, candidate in recent_prefixes(day, base):
+        if any(row["ref"] in (CACHE["MAIN"], ref) and row["created_at"][:10] == stamp
+               and 0 < row["size_in_bytes"] <= RESERVE and match(row["key"], candidate) for row in entries):
+            return CACHE["choose"](entries, ref, stamp, candidate, match_key=match, reserve=RESERVE,
+                                   job_name=JOB, step_name=STEP)
+    return ""
 
 
 def admitted(entries, day, ref):
     web = [row for row in entries if row["key"].startswith(NAMESPACE)]
-    oldest = (date.fromisoformat(day) - timedelta(days=7)).isoformat()
+    oldest = (date.fromisoformat(day) - timedelta(days=CACHE_DAYS)).isoformat()
     size = lambda rows: sum(row["size_in_bytes"] for row in rows) + RESERVE
     # Reserve room for a concurrent PDF export even if both read the same listing.
     return (size(entries) + CACHE["RESERVE"] <= 7 * 1024 * MIB and size(web) <= 256 * MIB

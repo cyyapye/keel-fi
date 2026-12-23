@@ -183,10 +183,19 @@ mandatory clean build in scopes that omit the mock host. Reuse requires the same
 successful producer and independent job-step checks as the PDF cache, with the
 web job and its own key digest. Main accepts only main. A same-repository PR can
 also use its own successful runs. Forks, merge groups and dispatches build
-locally on the runner. A miss or unavailable inventory requires a fresh build. A
-corrupt exact hit fails verification. Only allowlisted static paths may be
-recreated in an empty directory. Each file is written as a new regular file
-after checksum verification.
+locally on the runner.
+
+For static assets only, consider today and the preceding six UTC dates. Keep the
+platform and current input digest fixed. The cache key date, creation date and
+successful producer attempt start date must agree. Check only the newest
+matching date under the existing four-request limit for producer metadata.
+Recheck the age and input digest before restoring. A qualifying build avoids a
+duplicate save across midnight. This window does not apply to PDF images.
+
+A miss or unavailable inventory requires a fresh build. A corrupt exact hit
+fails verification. Only allowlisted static paths may be recreated in an empty
+directory. Each file is written as a new regular file after checksum
+verification.
 
 Reserve 24 MiB for up to 512 uncompressed files including the ZIP directory and
 2 MiB for transport overhead. Before each save, require the complete repository

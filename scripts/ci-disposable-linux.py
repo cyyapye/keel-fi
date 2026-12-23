@@ -760,13 +760,14 @@ def browser_build(group):
         if group == "mocked":
             raise ValueError("Clean build owner must not restore assets")
         web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
-        base = web["prefix"](web["CACHE"]["today"]())
-        if web["match"](key, base):
+        day = web["CACHE"]["today"]()
+        base = web["restore_prefix"](key, day, web["prefix"](day))
+        if base:
             web["restore"](web["ARCHIVE"], web["DIST"], key, base)
             run("node", "scripts/check-web-entry-budget.mjs")
             print("Verified cached production assets and entry budget", flush=True)
         else:
-            key = None  # The UTC day may change while the job is starting.
+            key = None  # The archive may age out while the job starts.
     if not key:
         run("pnpm", "--filter", "@keel/web", "build")
     assert_rootful_docker_disabled()
