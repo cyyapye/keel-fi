@@ -580,48 +580,57 @@ APT to keep refreshed lists compressed on disk. The same service immediately
 installs the reviewed packages after a successful refresh. Both operations limit
 idle HTTP and HTTPS connections to ten seconds with up to two transport retries
 per download. The service retains its single 120-second deadline and uses
-noninteractive debconf defaults. Setup failures report only the last phase
-marker when available. After successful setup, `signedPackageSeconds` reports
-update and installation times, splitting installation at the first dpkg hook
-when available. Selected package triggers report their start offsets from that
-hook. Missing journal data returns null. Service success is always required. The
-service identity binds the exact sources, package selection and original Docker
-version on PDF hosts. The timeout host installs only rootless prerequisites. The
-capture host includes all Chromium libraries, X tools and Latin fonts. Its
-headless browser reads a synthetic ASCII table and never compares pixels. Only
-this dedicated host omits the six extra font packages listed in
-`CAPTURE_UNUSED_FONTS`. On the seven parallel browser hosts and the PDF capture
-host, the exact Playwright installer downloads alongside frozen workspace
-installation. Its tarball must match the reviewed SHA-512 in the lockfile before
-extraction. The workspace CLI rechecks the browser installation and system
-dependencies. A failed download, package service, dependency check, Docker
-isolation check or build blocks browser startup. On the seven distributed hosts,
-the isolated servers can start once their build, applicable seed and initial
-Docker isolation checks succeed. Playwright's global setup waits on an inherited
-read-only pipe before starting test workers. The parent grants one byte per
-launcher only after the signed service, workspace browser check, dependency dry
-run and final Docker isolation check succeed. A failed check closes the pipe
-without a grant. Every lane report must confirm its grant. The live Python probe
-waits on the same checks before launching its own browser. The integrity host
-requires a frozen workspace and Docker isolation without a package index refresh
-or Chromium installation. Both PDF hosts verify the engine and extras versions
-after installation. Playwright checks the resulting system dependencies with
-`install-deps chromium --dry-run`. All visual hosts require the full
-installation. The dedicated PDF host also accepts a complete Playwright list of
-missing packages when each name is in that font set. An unexpected status,
-missing library or malformed list blocks verification. Only PDF hosts provision
-rootless Docker with a user systemd session and delegated cgroup-v2 controllers.
-On the dedicated capture VM, Docker startup requires the frozen workspace and
-verified system packages. It can overlap the headless Chromium download and
-dependency check. Both branches must succeed before the job exposes the socket
-to verification. The parallel jobs start transient user services with a
-30-second startup limit and wait for daemon readiness. The setup check uses the
-live proofs' isolated client and explicit socket. Compare `engineInfoMs` with
-`engineCheck` in seconds to separate the Docker call from Node startup. The
-deadline host starts its two daemons together, each with private state, a
-separate data root and an owned socket. If either fails, neither proof can
-start. Missing prerequisites fail the job. The helper never changes a developer
-or provider runtime registry.
+noninteractive debconf defaults.
+
+On Ubuntu images with `ubuntu.sources`, debconf preconfiguration and
+Playwright's install simulation use the same signed source list and package
+indexes as the installer. APT validates its own local cache and reads the
+installed package status. No index leaves the VM. The setting applies only to
+the install command and the browser dependency check. The latter requires an
+unchanged, root-owned configuration and a successful package transaction. Legacy
+images keep their default sources.
+
+Setup failures report only the last phase marker when available. After
+successful setup, `signedPackageSeconds` reports update and installation times,
+splitting installation at the first dpkg hook when available. Selected package
+triggers report their start offsets from that hook. Missing journal data returns
+null. Service success is always required. The service identity binds the exact
+sources, package selection and original Docker version on PDF hosts. The timeout
+host installs only rootless prerequisites. The capture host includes all
+Chromium libraries, X tools and Latin fonts. Its headless browser reads a
+synthetic ASCII table and never compares pixels. Only this dedicated host omits
+the six extra font packages listed in `CAPTURE_UNUSED_FONTS`. On the seven
+parallel browser hosts and the PDF capture host, the exact Playwright installer
+downloads alongside frozen workspace installation. Its tarball must match the
+reviewed SHA-512 in the lockfile before extraction. The workspace CLI rechecks
+the browser installation and system dependencies. A failed download, package
+service, dependency check, Docker isolation check or build blocks browser
+startup. On the seven distributed hosts, the isolated servers can start once
+their build, applicable seed and initial Docker isolation checks succeed.
+Playwright's global setup waits on an inherited read-only pipe before starting
+test workers. The parent grants one byte per launcher only after the signed
+service, workspace browser check, dependency dry run and final Docker isolation
+check succeed. A failed check closes the pipe without a grant. Every lane report
+must confirm its grant. The live Python probe waits on the same checks before
+launching its own browser. The integrity host requires a frozen workspace and
+Docker isolation without a package index refresh or Chromium installation. Both
+PDF hosts verify the engine and extras versions after installation. Playwright
+checks the resulting system dependencies with `install-deps chromium --dry-run`.
+All visual hosts require the full installation. The dedicated PDF host also
+accepts a complete Playwright list of missing packages when each name is in that
+font set. An unexpected status, missing library or malformed list blocks
+verification. Only PDF hosts provision rootless Docker with a user systemd
+session and delegated cgroup-v2 controllers. On the dedicated capture VM, Docker
+startup requires the frozen workspace and verified system packages. It can
+overlap the headless Chromium download and dependency check. Both branches must
+succeed before the job exposes the socket to verification. The parallel jobs
+start transient user services with a 30-second startup limit and wait for daemon
+readiness. The setup check uses the live proofs' isolated client and explicit
+socket. Compare `engineInfoMs` with `engineCheck` in seconds to separate the
+Docker call from Node startup. The deadline host starts its two daemons
+together, each with private state, a separate data root and an owned socket. If
+either fails, neither proof can start. Missing prerequisites fail the job. The
+helper never changes a developer or provider runtime registry.
 
 Ubuntu's
 [login message hook](https://ubuntu.com/pro-client/docs/en/latest/explanations/motd_messages/)
@@ -671,11 +680,20 @@ projects serially. A selection containing only API-blocked browsers can pair the
 compiler checks on a host with at least four available cores and 12 GiB of
 memory. Stateful browser hosts copy the verified seed only for assigned lanes.
 The catalogue uses Playwright's clock for synthetic delays after exercising
-pending states. Real browser interactions and screenshot comparisons remain
-required.
+pending states. The two synthetic Sydecar capture cases advance the routed
+page's clock at the agent's sampling boundaries. Both still read rendered rows
+in Chromium. They cover a delayed second position and the full confirmation
+window for an unreported date. Real browser interactions, recovery checks and
+screenshot comparisons remain required.
+
+On macOS the Python and Vitest publication fixtures take a separate per-user
+advisory lock before exercising the real PDF publication lock. The fixture lease
+also coordinates concurrent worktrees. An interrupted test releases its lease on
+the final descriptor close. Live publication still refuses contention
+immediately.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v57` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v58` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

@@ -1691,12 +1691,17 @@ async function readSydecarList(page: Page): Promise<SydecarListRow[]> {
   return result;
 }
 
-async function stableSydecarList(page: Page): Promise<SydecarListRow[]> {
+const sydecarClock = { now: () => Date.now(), sleep };
+
+async function stableSydecarList(
+  page: Page,
+  clock: typeof sydecarClock,
+): Promise<SydecarListRow[]> {
   let previousCount = -1;
   let stablePasses = 0;
   for (let attempt = 0; attempt < 12; attempt += 1) {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await sleep(500);
+    await clock.sleep(500);
     const rows = await readSydecarList(page);
     if (rows.length === previousCount) {
       stablePasses += 1;
@@ -1711,10 +1716,10 @@ async function stableSydecarList(page: Page): Promise<SydecarListRow[]> {
   throw new AgentFailure("incomplete_snapshot");
 }
 
-async function readSydecarDetail(page: Page) {
-  const deadline = Date.now() + PAGE_TIMEOUT_MS;
+async function readSydecarDetail(page: Page, clock: typeof sydecarClock) {
+  const deadline = clock.now() + PAGE_TIMEOUT_MS;
   let undatedStablePasses = 0;
-  while (Date.now() < deadline) {
+  while (clock.now() < deadline) {
     const visibleText = async (testId: string) => {
       const field = page.locator(`[data-testid="${testId}"]:visible`);
       if ((await field.count()) !== 1) {
@@ -1774,7 +1779,7 @@ async function readSydecarDetail(page: Page) {
     } else {
       undatedStablePasses = 0;
     }
-    await sleep(250);
+    await clock.sleep(250);
   }
   throw new AgentFailure("page_not_supported");
 }
@@ -1784,11 +1789,12 @@ async function captureSydecar(
   asOfDate: string,
   onStage: SydecarCaptureStageObserver = () => undefined,
   agreements?: AgreementCollector,
+  clock = sydecarClock,
 ) {
   onStage("table");
   await requireProviderPageReady(page, "sydecar");
   onStage("initial_list");
-  const initial = await stableSydecarList(page);
+  const initial = await stableSydecarList(page, clock);
   const captured: CaptureRow[] = [];
   const centralDocumentPositions: Array<
     CaptureRow & {
@@ -1852,7 +1858,7 @@ async function captureSydecar(
     }
     providerIds.add(providerId);
     onStage("detail");
-    const detail = await readSydecarDetail(page);
+    const detail = await readSydecarDetail(page, clock);
     onStage("detail_read");
     const detailCommitment = parseUsdMinor(detail.commitment);
     onStage("detail_commitment");
@@ -1924,7 +1930,7 @@ async function captureSydecar(
   }
 
   onStage("final_list");
-  const finalRows = await stableSydecarList(page);
+  const finalRows = await stableSydecarList(page, clock);
   if (
     finalRows.length !== initial.length ||
     finalRows.some(

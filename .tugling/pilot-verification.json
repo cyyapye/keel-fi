@@ -116,6 +116,8 @@
         "scripts/ci-pdf-images.py",
         "scripts/pdf-sandbox-refresh.test.py",
         "scripts/pdf-sandbox-refresh.py",
+        "scripts/test-support/pdf-publication-fixture.py",
+        "scripts/test-support/pdf-publication-fixture.ts",
         "scripts/pdf-sandbox-publication-lock.test.py",
         "scripts/pdf-sandbox-publication-lock.py"
       ],
@@ -410,6 +412,8 @@
         "e2e/portfolio-baseline.visual.spec.ts",
         "e2e/app-recovery.visual.spec.ts",
         "e2e/provider-browser-lifecycle.spec.ts",
+        "e2e/provider-portfolio-mac-agent.spec.ts",
+        "scripts/provider-portfolio-mac-agent.ts",
         "e2e/provider-legal-documents.spec.ts",
         "e2e/provider-session.spec.ts",
         "e2e/provider-reconnect-access.spec.ts",

@@ -953,6 +953,46 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             setup.advise_setup_files(True)
             opened.assert_not_called()
 
+    def test_apt_helpers_match_the_signed_install_and_refuse_changed_inputs(self):
+        from types import SimpleNamespace
+
+        for docker in (False, True):
+            with (self.subTest(docker=docker), patch.object(setup, "package_mirrors", return_value=None),
+                  patch.object(setup, "login_notice", return_value=None), patch.object(Path, "is_file", return_value=True),
+                  patch.object(setup, "run", return_value="5:28.0") as run,
+                  patch.object(setup, "rootless_extras", return_value=("docker-ce-rootless-extras=5:28.0",)),
+                  patch.dict(os.environ, KEEL_CI_INSTALL_EXTRAS=str(int(docker))),
+                  patch.object(setup, "require_package_index"), patch.object(setup, "stage_user_delegation")):
+                setup.start_package_index(rootless=docker)
+                config, service = run.call_args_list[-2:]
+                self.assertEqual(config.args, ("sudo", "tee", str(setup.INSTALL_CONFIG)))
+                contents = config.kwargs["contents"]
+                update, install = service.args[-1].split("echo keel-apt-install")
+                self.assertNotIn("APT_CONFIG", update)
+                self.assertIn(f"APT_CONFIG={setup.INSTALL_CONFIG} /usr/bin/apt-get install", install)
+                parts = "/etc/apt/keel-ci.list.d" if docker else "-"
+                self.assertIn(f'Dir::Etc::SourceParts "{parts}";', contents)
+                self.assertIn('Dir::Etc::SourceList "/etc/apt/sources.list.d/ubuntu.sources";', contents)
+                for line in contents.splitlines():
+                    key, value = line.removesuffix('";').split(' "')
+                    self.assertTrue(key.startswith(("Dir::Etc::Source", "Acquire::")))
+                    for command in (update, install):
+                        self.assertIn(f" -o {key}={value} ", command)
+
+                def join():
+                    return setup.install_system_packages(rootless=docker, browser=True, early_index=True)
+
+                info = SimpleNamespace(st_mode=0o100644, st_uid=0, st_size=len(contents))
+                with (patch.object(Path, "lstat", return_value=info),
+                      patch.object(Path, "read_bytes", return_value=contents.encode()) as read):
+                    self.assertEqual(join(), {"APT_CONFIG": str(setup.INSTALL_CONFIG)})
+                    for mode, owner, data in ((0o120777, 0, contents), (0o100664, 0, contents),
+                                              (0o100600, 1001, contents), (0o100644, 0, contents.swapcase())):
+                        info.st_mode, info.st_uid = mode, owner
+                        read.return_value = data.encode()
+                        with self.assertRaisesRegex(ValueError, "helper configuration"):
+                            join()
+
     def test_package_service_keeps_non_banner_hooks_and_rejects_plan_drift(self):
         with (tempfile.TemporaryDirectory() as tmp, patch.object(setup, "run") as install,
               patch.object(setup, "APT_MIRRORS", Path(tmp) / "mirrors"),
@@ -990,6 +1030,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 self.assertNotIn("BindReadOnlyPaths", " ".join(fallback.args))
                 self.assertEqual(fallback.args[-1], service.args[-1])
 
+    @patch.object(setup, "UBUNTU_SOURCE", Path("/nonexistent/keel/ubuntu.sources"))
     def test_requires_hosted_ubuntu_before_any_provisioning(self):
         environment = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
                        "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "ImageOS": "ubuntu24"}
@@ -1025,7 +1066,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
         # A successful package-index refresh cannot hide a failed browser
         # download, and a successful workspace install cannot hide stale apt.
         for failing in ("make", "sudo", "node"):
-            def fail_one(command, *args):
+            def fail_one(command, *args, **kwargs):
                 if command == failing:
                     raise subprocess.CalledProcessError(1, command)
 
@@ -1074,6 +1115,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     if name == "docker-after":
                         self.assertTrue({"docker-before", "install-deps"} <= completed)
                     completed.add(name)
+                    return {"APT_CONFIG": "/run/synthetic-install.conf"} if name == "packages" else None
 
                 def command(*args, **kwargs):
                     if args[0] == "pnpm":
@@ -1082,6 +1124,9 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     else:
                         if args[2] == "install":
                             self.assertEqual("--only-shell" in args, group != "browsers")
+                            self.assertNotEqual(kwargs["env"].get("APT_CONFIG"), "/run/synthetic-install.conf")
+                        elif args[2] == "install-deps":
+                            self.assertEqual(kwargs["env"]["APT_CONFIG"], "/run/synthetic-install.conf")
                         event(args[2])
 
                 def verify():
@@ -1149,6 +1194,7 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 if failure == step:
                     raise RuntimeError(step)
                 ready.add(step)
+                return {}
 
             def install_tools(*args, env=None, capture=False):
                 if args[0] == "make":

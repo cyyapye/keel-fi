@@ -125,6 +125,14 @@ is 28 reads per launch, including the immediate check. This check has no idle
 work and no deployed reads, writes, requests or retries, even on a failing day.
 The restart tests still require the new browser's exact socket.
 
+The two routed Sydecar capture fixtures advance a private clock only while
+testing synthetic pages. The live agent retains the same 500 ms list sampling
+interval, 12-attempt bound per list and two stable comparisons. Detail reads
+retain their 250 ms sampling interval, 45-second deadline and 12 consecutive
+observations for the undated layout. Both paths use the same capture logic. The
+clock adds no scheduled work or provider, D1 or storage requests on idle,
+failure or active days.
+
 ## Preview release storage
 
 The automatic main-push release and explicit manual dispatch share one
