@@ -400,6 +400,12 @@ This uses the existing bounded DOM check, without additional network requests,
 actions, waits or retries; the day and request-chain budgets below are
 unchanged.
 
+Sydecar can close its Google popup after account selection while the agent
+checks for a challenge. A closed popup with a live opener leaves recovery
+pending until the next scheduled check of that opener. Closure never verifies
+the account. This uses the same lease, admission guard, deadline and identity
+read, adding zero requests, waits or actions to the daily limits below.
+
 Background recovery retains the existing 45-second readiness deadline and uses
 at most 180 local 250-ms waits; it adds no retry, browser, discovery loop or
 Keel request. Interactive recovery uses the existing five-second status owner

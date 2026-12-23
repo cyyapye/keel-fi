@@ -167,21 +167,40 @@ export function createProviderGoogleRecovery(options: {
         await guard();
         // These remain human interactions. No password, MFA, consent or CAPTCHA
         // submission is automated, including when an old portfolio is mounted.
-        if (
-          (await auth
-            .locator(
-              'input[type="password"]:visible, input[type="email"]:visible, input[autocomplete="one-time-code"]:visible, iframe[src*="recaptcha"]:visible',
-            )
-            .count()) > 0 ||
-          (await auth
-            .getByRole("heading", {
-              name: /verify (?:your identity|it.s you)|two.factor|multi.factor|2.step|passkey|wants access|allow .+ access/iu,
-            })
-            .filter({ visible: true })
-            .count()) > 0 ||
-          /\/(?:challenge|consent)(?:\/|$)/u.test(url.pathname)
-        )
+        if (/\/(?:challenge|consent)(?:\/|$)/u.test(url.pathname))
           return "input_required";
+        const challenge = auth
+          .locator(
+            'input[type="password"]:visible, input[type="email"]:visible, input[autocomplete="one-time-code"]:visible, iframe[src*="recaptcha"]:visible',
+          )
+          .or(
+            auth
+              .getByRole("heading", {
+                name: /verify (?:your identity|it.s you)|two.factor|multi.factor|2.step|passkey|wants access|allow .+ access/iu,
+              })
+              .filter({ visible: true }),
+          );
+        try {
+          if ((await challenge.count()) > 0) return "input_required";
+        } catch (error) {
+          // Sydecar can close its popup while this read is in flight. Only
+          // the next regular check of the opener can verify the identity.
+          if (
+            options.provider !== "sydecar" ||
+            !selected ||
+            auth === primary ||
+            !auth.isClosed() ||
+            primary.isClosed() ||
+            !(error instanceof Error) ||
+            !error.message.endsWith(
+              "Target page, context or browser has been closed",
+            )
+          )
+            throw error;
+          return disposed || exhausted || Date.now() >= options.deadline
+            ? "unavailable"
+            : "waiting";
+        }
         const chooser =
           /^\/(?:AccountChooser|(?:v[0-9]+\/)?signin\/accountchooser|gsi\/select)\/?$/iu.test(
             url.pathname,
