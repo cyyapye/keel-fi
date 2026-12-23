@@ -76,6 +76,10 @@ jobs:
           verifier=$!
           fetch_project keel keel-fi "$GITHUB_SHA" 2
           wait "$verifier"
+          git -C keel -c credential.helper= -c protocol.version=2 fetch -q --no-tags \
+            --unshallow --filter=blob:none https://github.com/cyyapye/keel-fi.git "$GITHUB_SHA"
+          test "$(git -C keel rev-parse --is-shallow-repository)" = false
+          test "$(git -C keel rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Check the diagnostic commit
         working-directory: keel
         run: node scripts/check-public-data.mjs --ci
