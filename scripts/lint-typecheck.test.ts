@@ -331,6 +331,12 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
 }, 90_000);
 
 it("requires every canonical workspace context and rejects command drift", async () => {
+  // Workspace ownership and command drift need a real compiler, but
+  // these synthetic sources only use core types. DOM isolation runs above.
+  const workspaceConfig = JSON.stringify({
+    compilerOptions: { noEmit: true, types: [], lib: ["ES5"] },
+    files: ["source.ts"],
+  });
   await withFixture(
     {
       files: {
@@ -338,10 +344,7 @@ it("requires every canonical workspace context and rejects command drift", async
           name: "synthetic",
           scripts: { typecheck: "tsc --noEmit" },
         }),
-        "apps/synthetic[team]/tsconfig.json": JSON.stringify({
-          compilerOptions: { noEmit: true, types: [] },
-          files: ["source.ts"],
-        }),
+        "apps/synthetic[team]/tsconfig.json": workspaceConfig,
         "apps/synthetic[team]/source.ts": "export const value: number = 1;\n",
       },
     },
@@ -390,10 +393,7 @@ it("requires every canonical workspace context and rejects command drift", async
     [
       {
         files: {
-          "unregistered/tsconfig.json": JSON.stringify({
-            compilerOptions: { noEmit: true, types: [] },
-            files: ["source.ts"],
-          }),
+          "unregistered/tsconfig.json": workspaceConfig,
           "unregistered/source.ts": "export const value = 1;\n",
         },
       },
@@ -407,10 +407,7 @@ it("requires every canonical workspace context and rejects command drift", async
             name: "synthetic",
             scripts: { typecheck: "tsc --noEmit" },
           }),
-          "apps/synthetic/tsconfig.json": JSON.stringify({
-            compilerOptions: { noEmit: true, types: [] },
-            files: ["source.ts"],
-          }),
+          "apps/synthetic/tsconfig.json": workspaceConfig,
           "apps/synthetic/source.ts": "export const value: number = 1;\n",
         },
         ignores: ["apps/**"],
