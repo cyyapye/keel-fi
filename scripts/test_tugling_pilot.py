@@ -725,6 +725,7 @@ class NativeAccountingTests(unittest.TestCase):
                     prefix
                     + json.dumps(
                         {
+                            "captureGitInfo": {"commit": False, "diff": False},
                             "testDir": str(root),
                             "testMatch": fixture.name,
                             "timeout": 60_000,
@@ -1058,8 +1059,15 @@ class NativeAccountingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=pilot.ROOT / ".tugling/local") as temporary:
             root = Path(temporary)
             fixture = root / "fixture.ts"
-            config = root / "config.cjs"
-            config.write_text("module.exports={testDir:'.',testMatch:'fixture.ts',workers:1,use:{serviceWorkers:'allow'}};\n")
+            config = root / "config.ts"
+            source = json.dumps(str(pilot.ROOT / "playwright.config.ts"))
+            config.write_text(f"import keel from {source};\n"
+                              "export default {captureGitInfo:keel.captureGitInfo,testDir:'.',"
+                              "testMatch:'fixture.ts',workers:1,use:{serviceWorkers:'allow'}};\n")
+            # The report plugin must never fetch a PR base with --depth=1.
+            # Audit the existing launch without permitting any Git transport.
+            event, trace = root / "event.json", root / "git-trace"
+            event.write_text(json.dumps({"pull_request": {"base": {"sha": "a" * 40}, "number": 1}}))
             imported = json.dumps(str(pilot.ROOT / "e2e/api-mocked-test.ts"))
             routes = (("legal-entities", "GET"), ("unknown", "GET"), ("legal-entities", "POST"))
             fixture.write_text(
@@ -1078,9 +1086,14 @@ class NativeAccountingTests(unittest.TestCase):
                 "node", str(pilot.ROOT / "node_modules/@playwright/test/cli.js"), "test",
                 "--config", str(config), "--reporter=json", f"--output={root / 'results'}",
             ], cwd=pilot.ROOT, text=True, capture_output=True,
-                env={**os.environ, "PLAYWRIGHT_JSON_OUTPUT_FILE": str(report)})
+                env={**os.environ, "PLAYWRIGHT_JSON_OUTPUT_FILE": str(report),
+                     "GITHUB_ACTIONS": "true", "GITHUB_EVENT_PATH": str(event),
+                     "GIT_TRACE": str(trace), "GIT_ALLOW_PROTOCOL": ""})
             self.assertEqual(result.returncode, 1, result.stderr)
-            cases = {spec["title"]: spec["tests"][0]["results"] for spec in json.loads(report.read_text())["suites"][0]["specs"]}
+            data = json.loads(report.read_text())
+            self.assertEqual(data["config"]["metadata"]["ci"]["prBaseHash"], "a" * 40)
+            self.assertFalse("git fetch" in trace.read_text(), "Playwright fetched the PR base")
+            cases = {spec["title"]: spec["tests"][0]["results"] for spec in data["suites"][0]["specs"]}
             self.assertEqual(set(cases), {f"{method} {path}" for path, method in routes})
             self.assertEqual([r["status"] for r in cases["GET legal-entities"]], ["passed"])
             for path, method in routes[1:]:
@@ -1530,7 +1543,8 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
             fixture = root / "fixture.ts"
             config = root / "config.cjs"
             report = root / "report.json"
-            config.write_text("module.exports={testDir:'.',testMatch:'fixture.ts',workers:1,projects:[{name:'synthetic'}]};\n")
+            config.write_text("module.exports={captureGitInfo:{commit:false,diff:false},testDir:'.',"
+                              "testMatch:'fixture.ts',workers:1,projects:[{name:'synthetic'}]};\n")
             prefix = "e2e/fixture.ts :: synthetic :: "
             inventory = {"playwright": [prefix + title for title in ("kept", "removed", "skipped", "filtered")], "exclusions": []}
             args = ["node", str(pilot.ROOT / "node_modules/@playwright/test/cli.js"), "test", "--config", str(config),

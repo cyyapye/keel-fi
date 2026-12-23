@@ -37,6 +37,11 @@ refs and unused historical blobs stay out. Scoped jobs download the same
 checksum-pinned Node and pnpm archives alongside checkout or the read-only store
 restore. Both versions must match before the frozen install.
 
+Playwright reports keep commit and PR metadata. Keel owns the verified diff. The
+reporter's optional diff would fetch the base at depth one and make a complete
+checkout shallow. The selector still checks ancestry and working files again
+before issuing a receipt.
+
 PRs first fetch 8 levels for up to 6 commits, 16 for up to 14 and 32 otherwise,
 including all file contents. Only after proving the candidate parents, commit
 count, range and boundary objects may checkout omit older file contents while
@@ -258,12 +263,13 @@ test files, so these never use the test-only route. A changed worker entry
 point, changed exclusions, removed cases or new unregistered tests prevent a
 scoped pass.
 
-For browser spec, catalogue and feature scopes, the source checks run alongside
-fixture preparation and the required production web build. Either session
-restart spec requires the full Chromium executable. Other selected lanes use the
-headless shell. A stateful scope finishes its D1 replay before starting that
-build. All checks must pass and the fixture seal must still match before the
-browser can start.
+For browser spec, catalogue and feature scopes, the signed package installation
+starts during store restore. After the locked workspace install, source checks
+and fixture preparation run alongside Chromium installation and dependency
+verification. Either session restart spec requires the full Chromium executable.
+Other selected lanes use the headless shell. A stateful scope finishes its D1
+replay before the production web build. All checks and the build must pass and
+the fixture seal must still match before the browser can start.
 
 The full and scoped receipts have distinct formats. Each named PR check
 reconstructs the selected scope from the checkout and event, checks the

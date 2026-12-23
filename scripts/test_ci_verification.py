@@ -2066,12 +2066,31 @@ class ImpactTests(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, args)
 
             with (self.subTest(catalogue=catalogue, failed=failed),
+                  patch.object(impact, "check_browser_setup"),
                   patch.object(impact, "command", side_effect=command),
                   patch.object(impact, "run_selected_browsers") as launch):
                 with self.assertRaises(subprocess.CalledProcessError):
                     impact.verify_browser_edits(impact.CATALOGUE_SPECS, registry,
-                                                canonical=True, catalogue=catalogue)
+                                                canonical=True, profile="catalogue" if catalogue else "browser-tests")
                 launch.assert_not_called()
+
+        # A late provisioning failure still blocks Chromium after a clean
+        # build. Local verification needs no hosted setup.
+        built = threading.Event()
+
+        def fail_setup(profile, selection):
+            self.assertTrue(built.wait(5))
+            raise ValueError("package verification failed")
+
+        with (patch.object(impact, "command", side_effect=lambda *a, **kw: built.set() if "build" in a else None),
+              patch.object(impact, "check_browser_setup", side_effect=fail_setup) as setup_browser,
+              patch.object(impact, "run_selected_browsers") as launch):
+            with self.assertRaisesRegex(ValueError, "package verification failed"):
+                impact.verify_browser_edits(impact.CATALOGUE_SPECS, registry, canonical=True, profile="catalogue")
+            launch.assert_not_called()
+            impact.verify_browser_edits(impact.CATALOGUE_SPECS, registry, canonical=False, profile="catalogue")
+            setup_browser.assert_called_once()
+            launch.assert_called_once()
 
         # A failed D1 replay blocks the production build as well as the
         # browser. A failed build or seal must never release a real writer.
@@ -2081,6 +2100,7 @@ class ImpactTests(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, args)
 
             with (self.subTest(failed=failed), patch.object(impact, "command", side_effect=prepare) as run,
+                  patch.object(impact, "check_browser_setup"),
                   patch.object(impact, "run_selected_browsers") as launch):
                 with self.assertRaises(subprocess.CalledProcessError):
                     impact.verify_browser_edits(["e2e/public-source-updates.spec.ts"], registry, canonical=True)
@@ -2128,11 +2148,17 @@ class ImpactTests(unittest.TestCase):
             renewal = "e2e/sydecar-session-renewal.spec.ts"
             for files, shell in (([provider], True), ([source], True), ([provider, renewal], False),
                                  (["e2e/provider-session.spec.ts"], False)):
-                plan = dict(profile="browser-tests", changes=files, revision="head")
-                with patch.object(setup.runpy, "run_path", return_value=vars(impact) | {"context": lambda env: plan}):
-                    self.assertEqual(setup.browser_shell_only("browser-tests", {}), shell)
+                selection = impact.browser_selection(files, registry)
+                with (patch.dict(os.environ, PROFILE="browser-tests"),
+                      patch.object(setup, "require_hosted_vm"),
+                      patch.object(setup.platform, "freedesktop_os_release", return_value={}),
+                      patch.object(setup, "install_system_packages"), patch.object(setup, "prepare_browser") as install,
+                      patch.object(setup, "assert_rootful_docker_disabled"),
+                      patch.object(setup.runpy, "run_path", side_effect=AssertionError("repeated selection"))):
+                    setup.require_host_browser("browser-tests", selection=selection)
+                    self.assertEqual(install.call_args.args[2], shell)
                     with self.assertRaisesRegex(ValueError, "differs from event"):
-                        setup.browser_shell_only("feature", {})
+                        setup.require_host_browser("feature", selection=selection)
             providers = impact.browser_selection([provider, renewal], registry)
             self.assertEqual(providers["mocked-development"], [provider.removeprefix("e2e/")])
             self.assertEqual(set(providers), {"mocked-development", "sessions"})

@@ -65,6 +65,9 @@ const serverOptions = {
 
 export default defineConfig({
   testDir: "./e2e",
+  // Keel verifies the entire diff before and after the run. Playwright's
+  // optional PR diff fetch uses depth one and makes that checkout shallow.
+  captureGitInfo: { diff: false },
   ...(process.env.KEEL_BROWSER_PROVISION_FD !== undefined && {
     globalSetup: fileURLToPath(
       new URL("./scripts/browser-test-provision.ts", import.meta.url),
