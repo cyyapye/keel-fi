@@ -176,7 +176,8 @@ class DisposableSetupTests(unittest.TestCase):
         """
         for workflow, name, group in (("ci", route, ""), ("post-merge", route, ""),
                                       ("native-verification", lookup, "deadlines"),
-                                      ("native-verification", lookup, "gallery")):
+                                      ("native-verification", lookup, "gallery"),
+                                      ("native-verification", lookup, "mocked")):
             for corrupt in (False, True):
                 with self.subTest(workflow=workflow, group=group, corrupt=corrupt), tempfile.TemporaryDirectory() as temp:
                     root = Path(temp)
@@ -337,7 +338,8 @@ class DisposableSetupTests(unittest.TestCase):
 
         start = step("Start locked setup while restoring static assets")
         join = step("Require successful locked setup before using the environment")
-        for group, restoring in (("positions", True), ("mocked", False), ("pdf", True), ("deadlines", True)):
+        for group, restoring in (("positions", True), ("mocked", True), ("browsers", False),
+                                 ("pdf", True), ("deadlines", True)):
             for fail in (False, True):
                 with self.subTest(group=group, fail=fail), tempfile.TemporaryDirectory() as temp:
                     root = Path(temp)
@@ -713,6 +715,12 @@ class DisposableSetupTests(unittest.TestCase):
             key = base + "41-1-" + web["pack"](src, archive, fresh["web"])
             web["restore"](archive, dest, key, base)
             hit = dict(web=web["fingerprint"](dest), restored=True)
+            # A successful lookup on the producer may only suppress a save.
+            # A leaked restore key must fail before the archive can be read.
+            with patch.dict(os.environ, KEEL_WEB_BUILD_KEY=key), patch.object(setup, "run") as build:
+                with self.assertRaisesRegex(ValueError, "Clean build owner"):
+                    setup.browser_build("mocked")
+                build.assert_not_called()
             verify(dict(mocked=fresh, gallery=hit))
             verify(dict(browsers=fresh, positions=fresh))
             verify(dict(browsers=fresh, positions=hit, development=hit, sources=hit))
@@ -944,6 +952,43 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             clock.side_effect = iter([0, *([0.25] * 12)])
             setup.advise_setup_files(True)
             opened.assert_not_called()
+
+    def test_package_service_keeps_non_banner_hooks_and_rejects_plan_drift(self):
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(setup, "run") as install,
+              patch.object(setup, "APT_MIRRORS", Path(tmp) / "mirrors"),
+              patch.object(setup, "UPDATE_NOTIFIER", Path(tmp) / "notifier"),
+              patch.object(setup, "apt_sources", return_value=())):
+            stamp = "if [ -d /var/lib/update-notifier ]; then touch /var/lib/update-notifier/dpkg-run-stamp; fi"
+            notice = "/usr/lib/update-notifier/update-motd-updates-available 2>/dev/null || true"
+            standard = (f'DPkg::Post-Invoke {{"{stamp}; {notice}";}};\n'
+                        f'APT::Update::Post-Invoke-Success {{"{notice}";}};\n')
+            hook = setup.UPDATE_NOTIFIER
+            hook.write_text(standard)
+            setup.start_package_index()
+            written, service = install.call_args_list
+            self.assertEqual(written.args, ("sudo", "tee", setup.STAMP_ONLY))
+            self.assertEqual(written.kwargs["contents"], f'DPkg::Post-Invoke {{"{stamp}";}};\n')
+            self.assertIn(f"--property=BindReadOnlyPaths={setup.STAMP_ONLY}:{hook}", service.args)
+            self.assertEqual(hook.read_text(), standard)
+            unit = next(arg for arg in service.args if arg.startswith("--unit="))
+            self.assertEqual(unit, "--unit=" + setup.package_plan(False, browser=True, prepare=False,
+                                                                   early_index=True)[-1])
+            # A new operation, even one the same length, must survive.
+            target = Path(tmp) / "target"
+            target.write_text(standard)
+            for altered in (None, standard + 'DPkg::Post-Invoke {"true";};\n',
+                            standard.replace("touch", "other"), "symlink"):
+                hook.unlink(missing_ok=True)
+                if altered == "symlink":
+                    hook.symlink_to(target)
+                elif altered is not None:
+                    hook.write_text(altered)
+                install.reset_mock()
+                setup.start_package_index()
+                fallback, = install.call_args_list
+                self.assertNotIn(unit, fallback.args)
+                self.assertNotIn("BindReadOnlyPaths", " ".join(fallback.args))
+                self.assertEqual(fallback.args[-1], service.args[-1])
 
     def test_requires_hosted_ubuntu_before_any_provisioning(self):
         environment = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
@@ -1195,7 +1240,8 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
 
         # Keep the runner's file unchanged and the oneshot bound to its own plan.
         with (tempfile.TemporaryDirectory() as tmp, patch.object(setup, "run") as install,
-              patch.object(setup, "APT_MIRRORS", Path(tmp) / "mirrors")):
+              patch.object(setup, "APT_MIRRORS", Path(tmp) / "mirrors"),
+              patch.object(setup, "UPDATE_NOTIFIER", Path(tmp) / "notifier")):
             original = ("http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n"
                         "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
                         "https://security.ubuntu.com/ubuntu/\tpriority:3\n")

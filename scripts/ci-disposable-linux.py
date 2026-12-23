@@ -284,6 +284,26 @@ CI_DOCUMENT_FILTERS = (
 # Never pass runner-selected URLs, keys or apt options to a privileged writer.
 APT_MIRRORS = Path("/etc/apt/apt-mirrors.txt")
 ARCHIVE_FIRST = "/run/keel-apt-mirrors.txt"
+UPDATE_NOTIFIER = Path("/etc/apt/apt.conf.d/99update-notifier")
+STAMP_ONLY = "/run/keel-update-notifier.conf"
+DPKG_STAMP = "if [ -d /var/lib/update-notifier ]; then touch /var/lib/update-notifier/dpkg-run-stamp; fi"
+
+
+def login_notice():
+    # Noble's two optional login banner refreshes scan the whole package
+    # database on a VM with no login. Retain the dpkg change stamp. An
+    # unfamiliar hook must run unmodified, including any additional commands.
+    banner = "/usr/lib/update-notifier/update-motd-updates-available 2>/dev/null || true"
+    expected = (f'DPkg::Post-Invoke {{"{DPKG_STAMP}; {banner}";}};\n'
+                f'APT::Update::Post-Invoke-Success {{"{banner}";}};\n').encode()
+    try:
+        info = UPDATE_NOTIFIER.lstat()
+        if (stat.S_ISREG(info.st_mode) and info.st_size == len(expected)
+                and UPDATE_NOTIFIER.read_bytes() == expected):
+            return f'DPkg::Post-Invoke {{"{DPKG_STAMP}";}};\n'
+    except OSError:
+        pass
+    return None
 
 
 def package_mirrors():
@@ -335,8 +355,9 @@ def package_plan(rootless, *, browser, prepare, early_index=False):
         chromium = tuple(name for name in chromium if name not in CAPTURE_UNUSED_FONTS)
     packages = chromium + (ROOTLESS_PACKAGES if rootless else ()) + extras
     mirrors = package_mirrors()
-    selection = hashlib.sha256(json.dumps([version, sources, packages, mirrors]).encode()).hexdigest()
-    return version, bool(extras), sources, packages, mirrors, f"keel-index-{selection}.service"
+    notice = login_notice()
+    selection = hashlib.sha256(json.dumps([version, sources, packages, mirrors, notice]).encode()).hexdigest()
+    return version, bool(extras), sources, packages, mirrors, notice, f"keel-index-{selection}.service"
 
 
 def advise_setup_files(rootless, *, parallel=False):
@@ -409,17 +430,22 @@ def advise_setup_files(rootless, *, parallel=False):
 
 
 def start_package_index(*, rootless=False, browser=True):
-    _, extras, sources, packages, mirrors, unit = package_plan(
+    _, extras, sources, packages, mirrors, notice, unit = package_plan(
         rootless, browser=browser, prepare=True, early_index=True)
-    bindings = ()
+    paths = []
     if mirrors:
         # A private, read-only bind keeps the system mirror list and the
         # identity of the signed indexes unchanged for other commands.
         write_system_file(ARCHIVE_FIRST, mirrors)
-        bindings = (f"--property=BindReadOnlyPaths={ARCHIVE_FIRST}:{APT_MIRRORS}",)
+        paths.append(f"{ARCHIVE_FIRST}:{APT_MIRRORS}")
+    if notice:
+        write_system_file(STAMP_ONLY, notice)
+        paths.append(f"{STAMP_ONLY}:{UPDATE_NOTIFIER}")
+    bindings = ("--property=BindReadOnlyPaths=" + " ".join(paths),) if paths else ()
     mode = ("runner-default" if not mirrors else
             "split-index" if "type:index" in mirrors else "split-suites")
     print(json.dumps({"ubuntuMirror": mode}), flush=True)
+    print(json.dumps({"loginBanner": "stamp-only" if notice else "runner-default"}), flush=True)
     # Keep refreshed indexes compressed on disposable hosts. APT still
     # authenticates them before installation and selects the same archives.
     command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS,
@@ -514,7 +540,7 @@ def stage_user_delegation(uid):
 
 def install_system_packages(*, rootless, browser, early_index):
     if rootless or browser:
-        version, _, sources, packages, _, unit = package_plan(
+        version, _, sources, packages, _, _, unit = package_plan(
             rootless, browser=browser, prepare=not early_index, early_index=early_index)
         if early_index:
             # Overlap the drop-in with the signed install and workspace.

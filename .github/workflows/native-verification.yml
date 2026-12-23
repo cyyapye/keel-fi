@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v56
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v57
 
 defaults:
   run:
@@ -219,7 +219,7 @@ jobs:
         run: python3 -I scripts/ci-disposable-linux.py --start-index
       - name: Look up verified builds during the pnpm store restore
         if: >-
-          contains(fromJSON('["pdf","deadlines","positions","development","sources","simulated","gallery"]'),
+          contains(fromJSON('["pdf","deadlines","positions","development","sources","simulated","gallery","mocked"]'),
           env.GROUP) || (env.GROUP == 'browsers' && inputs.application !=
           'api-only' && inputs.application != 'backend-only')
         shell: bash
@@ -262,7 +262,8 @@ jobs:
           grep -E '^. Lockfile passes supply-chain policies \([0-9]+ entries in [0-9.]+(s|ms)\)$' "$KEEL_TOOLS/check.log" || true
           grep -E '^\{"readAhead": \{"indexBytes": [0-9]+, "dockerBytes": [0-9]+, "packageBytes": [0-9]+, "seconds": [0-9.]+\}\}$' "$KEEL_TOOLS/check.log" || true
           echo "$KEEL_TOOLS/node/bin" >> "$GITHUB_PATH"
-      # Only static asset consumers can overlap restore with installation.
+      # Static asset consumers overlap restore with installation. The clean
+      # builder uses the lookup only to avoid a duplicate save after testing.
       # Keep rootless setup attached to the worker for its ancestry check.
       - name: Start locked setup while restoring static assets
         shell: bash
@@ -304,7 +305,9 @@ jobs:
           path: keel/.keel-local/ci-pdf-images.tar
       - name: Restore exact static assets
         id: web
-        if: startsWith(steps.images.outputs.key, 'keel-web-v1-')
+        if:
+          env.GROUP != 'mocked' && startsWith(steps.images.outputs.key,
+          'keel-web-v1-')
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           key: ${{ steps.images.outputs.key }}
@@ -379,7 +382,9 @@ jobs:
         run: systemctl --user stop keel-proof.service
       - name: Prepare the clean production build within the cache budget
         id: assets
-        if: env.GROUP == 'mocked' && steps.proof.outcome == 'success'
+        if: >-
+          env.GROUP == 'mocked' && steps.proof.outcome == 'success' &&
+          steps.images.outputs.key == ''
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFIED_WEB: ${{ steps.proof.outputs.web }}

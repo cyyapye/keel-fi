@@ -55,6 +55,13 @@ ACTIVITY_FILES = {
     "scripts/app-access.test.ts",
     "scripts/purchase-details-d1-cost.test.ts",
     "scripts/manual-holdings-d1-cost.test.ts",
+    # Run the independent API suites beside the corresponding history
+    # fixtures. They do not need to wait behind the integrity preflight.
+    "apps/api/src/portfolio-watch.test.ts",
+    "apps/api/src/portfolio-watch-plaid-queue.test.ts",
+    "apps/api/src/portfolio-watch-plaid-recovery.integration.test.ts",
+    "apps/api/src/portfolio-watch-schedule.test.ts",
+    "apps/api/src/provider-legal-documents.test.ts",
 }
 
 
@@ -76,6 +83,8 @@ DATABASE_OWNERS = {f"packages/database/src/{name}.test.ts": group
 def unit_owner(path, strict):
     if path in strict:
         return "units"
+    if path in ACTIVITY_FILES:
+        return "activity"
     if not path.startswith("scripts/"):
         return DATABASE_OWNERS.get(path, "units")
     # These isolated fixture compilers do not consume the preflight proof or
@@ -86,8 +95,6 @@ def unit_owner(path, strict):
     # Share both sealed history bundles between their only two consumers.
     if path in ("scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts"):
         return "upgrades"
-    if path in ACTIVITY_FILES:
-        return "activity"
     if path in SCALE_FILES:
         return "scale"
     return "costs" if path.endswith("-cost.test.ts") else "checks"
