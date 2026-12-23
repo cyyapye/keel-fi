@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
   clearSyntheticEndpoint,
   syntheticChromeEndpoint,
@@ -388,6 +389,24 @@ function tokenfolioPage({
     </body></html>`;
 }
 
+// These two routes serve only synthetic markup. Advance the page timers
+// along with the capture's sleep requests so delayed fields still have to
+// appear and repeated observations still read the real rendered table.
+async function openSydecarFixture(page: Page) {
+  await page.clock.install({ time: new Date("2026-08-21T12:00:00Z") });
+  const paused = new Date("2026-08-21T12:01:00Z");
+  await page.clock.pauseAt(paused);
+  await page.goto("https://app.sydecar.io/investments");
+  let now = paused.getTime();
+  return {
+    now: () => now,
+    async sleep(milliseconds: number) {
+      await page.clock.runFor(milliseconds);
+      now += milliseconds;
+    },
+  };
+}
+
 function sydecarListPage(duplicateFundedAmounts = false): string {
   return `<!doctype html>
     <html><body>
@@ -649,7 +668,7 @@ test("captures the visible funded Sydecar position and leaves value unreported",
       });
     },
   );
-  await page.goto("https://app.sydecar.io/investments");
+  const clock = await openSydecarFixture(page);
 
   let inlineCollections = 0;
   const centralBatches: Array<{
@@ -681,6 +700,7 @@ test("captures the visible funded Sydecar position and leaves value unreported",
       stages.push(stage);
     },
     agreements,
+    clock,
   );
   expect(stages.at(-1)).toBe("csv");
   expect(stages).toContain("detail");
@@ -745,9 +765,34 @@ test("keeps equal-amount Sydecar rows distinct by row and destination", async ({
       });
     },
   );
-  await page.goto("https://app.sydecar.io/investments");
+  const clock = await openSydecarFixture(page);
 
-  const bytes = await captureSydecar(page, "2026-08-21");
+  // The second funded position arrives after two identical list reads.
+  // Accepting that first pair as complete would lose the second holding.
+  await page
+    .getByTestId("investment-row")
+    .nth(1)
+    .evaluate((row) => {
+      const list = row.parentElement!;
+      row.remove();
+      setTimeout(() => list.append(row), 1_100);
+    });
+
+  // A temporarily absent investment date cannot be accepted on first
+  // sight. Keep the full confirmation window before classifying it.
+  let detailStarted = 0;
+  let lastDetailWait = 0;
+  const bytes = await captureSydecar(
+    page,
+    "2026-08-21",
+    (stage) => {
+      if (stage === "detail") detailStarted = clock.now();
+      if (stage === "detail_read") lastDetailWait = clock.now() - detailStarted;
+    },
+    undefined,
+    clock,
+  );
+  expect(lastDetailWait).toBeGreaterThanOrEqual(2_750);
   const parsed = await parseProviderHoldingsTemplateCsv("sydecar", bytes);
   expect(parsed.rows.map((row) => row.companyOrFund)).toEqual([
     "Synthetic Climate Labs",

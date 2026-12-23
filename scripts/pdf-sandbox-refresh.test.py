@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,11 @@ spec.loader.exec_module(module)
 
 
 class RefreshTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        helper = Path(__file__).parent / "test-support/pdf-publication-fixture.py"
+        runpy.run_path(str(helper))["coordinate"](cls)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

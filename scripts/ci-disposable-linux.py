@@ -234,20 +234,24 @@ def rootless_extras(version):
     return ()
 
 
+UBUNTU_SOURCE = Path("/etc/apt/sources.list.d/ubuntu.sources")
+DOCKER_PARTS = "/etc/apt/keel-ci.list.d"
+INSTALL_CONFIG = Path("/run/keel-install.conf")
+
+
 def apt_sources(*, docker, prepare=True):
     # GitHub images include unrelated tool repositories. Preserve the entire
     # signed Ubuntu source (including security updates) and, when necessary,
     # the signed Docker source. Leave other indexes untouched for the runner.
-    ubuntu = Path("/etc/apt/sources.list.d/ubuntu.sources")
-    if not ubuntu.is_file():
+    if not UBUNTU_SOURCE.is_file():
         return ()  # Older images use the default sources.list.
     parts = "-"
     if docker:
-        parts = "/etc/apt/keel-ci.list.d"
+        parts = DOCKER_PARTS
         if prepare:
             run("sudo", "install", "-d", "-m", "0755", parts)
             run("sudo", "install", "-m", "0644", "/etc/apt/sources.list.d/keel-docker.sources", parts)
-    return ("-o", f"Dir::Etc::SourceList={ubuntu}", "-o", f"Dir::Etc::SourceParts={parts}",
+    return ("-o", f"Dir::Etc::SourceList={UBUNTU_SOURCE}", "-o", f"Dir::Etc::SourceParts={parts}",
             "-o", "APT::Get::List-Cleanup=false")
 
 
@@ -259,11 +263,12 @@ TRANSPORT_OPTIONS = (
 )
 # Headless runners need the signed package and security indexes. Desktop
 # AppStream metadata and command-not-found suggestions serve no apt install.
-INDEX_OPTIONS = (
-    *TRANSPORT_OPTIONS, "-o", "Acquire::Languages=none",
-    "-o", "Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false",
-    "-o", "Acquire::IndexTargets::deb::CNF::DefaultEnabled=false",
+INDEX_TARGETS = (
+    ("Acquire::Languages", "none"),
+    ("Acquire::IndexTargets::deb::DEP-11::DefaultEnabled", "false"),
+    ("Acquire::IndexTargets::deb::CNF::DefaultEnabled", "false"),
 )
+INDEX_OPTIONS = TRANSPORT_OPTIONS + tuple(arg for key, value in INDEX_TARGETS for arg in ("-o", f"{key}={value}"))
 # Prefer cheaper decompression for signed package indexes on busy VMs. APT
 # retains its other supported formats and verifies the selected index against
 # the same Release metadata. This does not change package archive selection.
@@ -429,6 +434,15 @@ def advise_setup_files(rootless, *, parallel=False):
                                     "seconds": round(time.monotonic() - started, 3)}}), flush=True)
 
 
+def package_helper_config(docker):
+    # apt-extracttemplates and Playwright's apt simulation start their own
+    # APT clients. Match the install's signed sources so those clients can
+    # reuse its indexes. APT still checks validity and reads dpkg status.
+    options = (("Dir::Etc::SourceList", UBUNTU_SOURCE),
+               ("Dir::Etc::SourceParts", DOCKER_PARTS if docker else "-"), *INDEX_TARGETS)
+    return "".join(f'{key} "{value}";\n' for key, value in options)
+
+
 def start_package_index(*, rootless=False, browser=True):
     _, extras, sources, packages, mirrors, notice, unit = package_plan(
         rootless, browser=browser, prepare=True, early_index=True)
@@ -452,7 +466,11 @@ def start_package_index(*, rootless=False, browser=True):
                "-o", "Acquire::GzipIndexes=true")
     # The transient service has no terminal. Feed debconf its unattended
     # defaults and distinguish package retrieval from unpacking and hooks.
-    install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS,
+    config = ()
+    if sources:
+        write_system_file(str(INSTALL_CONFIG), package_helper_config(extras))
+        config = (f"APT_CONFIG={INSTALL_CONFIG}",)
+    install = (*config, "/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS,
                "-o", "DPkg::Pre-Invoke::=echo keel-apt-dpkg >&2", *packages)
     command = ("/bin/sh", "-ec", "echo keel-apt-update >&2 && " + shlex.join(command)
                + " && echo keel-apt-install >&2 && DEBIAN_FRONTEND=noninteractive "
@@ -540,7 +558,7 @@ def stage_user_delegation(uid):
 
 def install_system_packages(*, rootless, browser, early_index):
     if rootless or browser:
-        version, _, sources, packages, _, _, unit = package_plan(
+        version, extras, sources, packages, _, _, unit = package_plan(
             rootless, browser=browser, prepare=not early_index, early_index=early_index)
         if early_index:
             # Overlap the drop-in with the signed install and workspace.
@@ -557,6 +575,14 @@ def install_system_packages(*, rootless, browser, early_index):
             for package in ("docker-ce", "docker-ce-rootless-extras"):
                 if run("dpkg-query", "-W", "-f=${Version}", package, capture=True) != version:
                     raise ValueError("Docker and rootless extras must match the original engine version")
+        if early_index and sources and browser:
+            expected = package_helper_config(extras).encode()
+            info = INSTALL_CONFIG.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+                    or info.st_size != len(expected) or INSTALL_CONFIG.read_bytes() != expected):
+                raise ValueError("Unexpected APT helper configuration")
+            return {"APT_CONFIG": str(INSTALL_CONFIG)}
+    return {}
 
 
 def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, early_index=False):
@@ -567,10 +593,11 @@ def bootstrap_dependencies(*, shell_only=False, rootless=False, browser=True, ea
     target = ("bootstrap-shell-ci" if shell_only else "bootstrap-ci") if browser else "bootstrap-workspace-ci"
     with ThreadPoolExecutor(max_workers=1) as worker:
         tools = worker.submit(run, "make", target)
-        install_system_packages(rootless=rootless, browser=browser, early_index=early_index)
+        config = install_system_packages(rootless=rootless, browser=browser, early_index=early_index)
         tools.result()
     if browser:
-        run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run")
+        run("node", "node_modules/@playwright/test/cli.js", "install-deps", "chromium", "--dry-run",
+            env={**os.environ, **config})
 
 
 ROOTFUL_SERVICES = ("docker.service", "docker.socket", "containerd.service")
@@ -700,9 +727,9 @@ def prepare_browser(packages, env, shell_only=True, *, capture=False):
     start = time.monotonic()
     run("node", "node_modules/@playwright/test/cli.js", "install", *flags, "chromium", env=env)
     downloaded = time.monotonic()
-    packages.result()
+    config = packages.result()
     ready = time.monotonic()
-    check_chromium_dependencies(env, capture=capture)
+    check_chromium_dependencies({**env, **config}, capture=capture)
     print(json.dumps({"browserInstall": round(downloaded-start, 3),
                       "packageWait": round(ready-downloaded, 3),
                       "dependencyCheck": round(time.monotonic()-ready, 3)}), flush=True)

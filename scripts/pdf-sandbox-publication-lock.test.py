@@ -1,6 +1,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,11 @@ spec = importlib.util.spec_from_file_location('lease', HELPER)
 lease = importlib.util.module_from_spec(spec); spec.loader.exec_module(lease)
 
 class PublicationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        helper = Path(__file__).parent / "test-support/pdf-publication-fixture.py"
+        runpy.run_path(str(helper))["coordinate"](cls)
+
     def test_inherited_description_retains_lock_after_validator_exit(self):
         with tempfile.TemporaryDirectory() as d:
             socket = str(Path(d) / 'synthetic.sock')
