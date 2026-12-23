@@ -3,6 +3,8 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { ownerOperationScopes } from "@keel/domain/app-access";
 import type { AppEnvironment } from "../app";
+import { marksPage, outlook } from "../agent-api/contract";
+import { resourceId } from "../agent-api/goals";
 import { openApi } from "../agent-api/spec";
 import { appAccessOrigins, appPrincipal } from "./routes";
 import { AppAccessError, type Principal } from "./store";
@@ -95,6 +97,113 @@ function permitted(p: Principal, entry: (typeof entries)[number]) {
   );
   return needed !== null && needed.every((s) => p.scopes.includes(s));
 }
+
+// Presentation options belong to MCP only. They never enter an API query,
+// preview body, authorization decision or mutation.
+const outlookOptions = z.object({
+  view: z
+    .enum(["goals", "wealth", "liquidity", "review"])
+    .optional()
+    .describe(
+      "Use goals for saved gaps and pace, wealth for net-worth targets, liquidity for runway, review for wealth and cash together. Omit for full detail.",
+    ),
+});
+const markOptions = z.object({
+  positionId: resourceId
+    .optional()
+    .describe(
+      "For one known position, filter this page by ID. If empty, keep the ID and follow nextAfter until found or exhausted.",
+    ),
+});
+function presentation(name: string) {
+  switch (name) {
+    case "getOutlook":
+    case "previewOutlook":
+      return outlookOptions;
+    case "listBaselineMarks":
+      return markOptions;
+    default:
+      return null;
+  }
+}
+
+// Keep source identifiers, coverage and pagination beside the selected facts.
+// Each projection uses the same field validators as the full API response.
+const {
+  version,
+  currency,
+  evaluatedOn,
+  emailCoverage,
+  nextAfterGoal,
+  baseline,
+  wealth,
+  cashPlan,
+  goals,
+  liquidity,
+  liquidityTargets,
+  netWorthTargets,
+} = outlook.shape;
+const context = {
+  version,
+  currency,
+  evaluatedOn,
+  emailCoverage,
+  nextAfterGoal,
+};
+const views = {
+  goals: z.object({ ...context, baseline, wealth, cashPlan, goals }),
+  wealth: z.object({ ...context, baseline, wealth, netWorthTargets }),
+  liquidity: z.object({
+    ...context,
+    cashPlan,
+    liquidity,
+    liquidityTargets,
+    wealth: z.object({
+      debtEvidence: wealth.shape.debtEvidence,
+      reviewedDebtMinor: wealth.shape.reviewedDebtMinor,
+      assumedNoDebt: wealth.shape.assumedNoDebt,
+    }),
+  }),
+  review: z.object({ ...context, baseline, wealth, cashPlan, liquidity }),
+};
+
+function description(op: Operation) {
+  switch (op.operationId) {
+    case "getOutlook":
+      return (
+        op.summary +
+        ". Use goal units (minor_units = cents, ppm = parts per million). Pace needs a deadline and matching forecast. Check plan effectiveAt, constant burn and obligationCoverage separately from evaluatedOn."
+      );
+    case "previewOutlook":
+      return (
+        op.summary +
+        " Supply through and any annual change after spending. Give gaps and required increases, even zero or unknown. Explain why break-even differs from a return forecast. Immediate outflow stresses cash only. Give first breach and conditional monthly cut."
+      );
+    case "listGoalVersions":
+      return (
+        op.summary +
+        ". Target edits cannot explain asset performance. Follow every page."
+      );
+    case "listBaselineMarks":
+      return (
+        op.summary +
+        ". Compare snapshot IDs even on the same date. Distinguish observation dates from valuation effective dates. Cite latestSourceDocumentId via getEvidence and the public observationId if relevant. A company signal cannot value an SPV. Share prices use millionths of USD."
+      );
+    case "getEvidence":
+      return (
+        op.summary +
+        ". Cite the source reference and effective date. No inbox or document contents."
+      );
+    case "getPosition":
+      return (
+        op.summary +
+        ". Start here for SPV terms and access limits. Cite instrument, observedAt and evidenceId. No GP email, agreement reconciliation, terms booking or mark approval."
+      );
+    default:
+      return op.summary;
+  }
+}
+
 function tool(entry: (typeof entries)[number]) {
   const op = entry.operation,
     properties: Record<string, unknown> = {},
@@ -110,11 +219,17 @@ function tool(entry: (typeof entries)[number]) {
     properties.body = op.requestBody.content["application/json"].schema;
     required.push("body");
   }
+  const option = presentation(op.operationId);
+  if (option)
+    Object.assign(
+      properties,
+      z.toJSONSchema(option, { target: "draft-2020-12" }).properties,
+    );
   const readOnly =
     entry.method === "GET" || entry.path === "/api/v1/outlook/preview";
   return {
     name: op.operationId,
-    description: op.summary,
+    description: description(op),
     inputSchema: schemaRefs({
       type: "object",
       properties,
@@ -223,7 +338,8 @@ export function registerMcp(app: Hono<AppEnvironment>) {
             capabilities: { tools: {} },
             serverInfo: { name: "Keel", version: "1.0.0" },
             instructions:
-              "Use only granted areas. Report coverage and freshness limits. Position quantityMicros is in millionths of a security unit (1000000 = one equity share); costBasisMinor is total source-reported cost in the position currency's minor units. Null is unknown. Follow every position page and exclude closed positions from current ownership totals. Investment history is separate from assets: never add purchases again to holdings. Use getInvestmentReconciliation for inclusion, with its evidence limits. Reuse readContextId across history tools and pages; restart on 409. Empty lots can mean unavailable. Lot prices and basisPerUnitMicros use millionths of USD, while monetary totals use USD cents. Posting and order-initiation dates are not exact execution times. Transaction presence distinguishes currently reported events, events missing from a complete report, and unchecked older evidence. Absence does not confirm cancellation. Estimated lots and order management are unavailable. Goal writes require an explicit user instruction, a stable idempotencyKey and the latest ifMatch revision. Outlook previews are unsaved.",
+              "Use only granted areas. Disclose unavailable access, coverage and freshness. Null is unknown. Lead with the result. Keep assumptions and dated citations brief. Reuse evidence for the same question. Outlook uses integer USD cents. Cite baseline.id and debtEvidence for tracked wealth. Distinguish baseline.recordedAt, sourceObservedAt and debt effectiveDate. Compare both baseline IDs. A paper gain proves neither a distribution nor a return. Previews are unsaved. " +
+              "Position quantityMicros uses millionths of a unit (1000000 = one equity share). costBasisMinor is total source-reported cost in position currency minor units. Follow all position pages and exclude closed positions from current totals. Never add purchases to holdings. Check getInvestmentReconciliation and its limits. Reuse readContextId across history tools and pages. Restart on 409. Empty lots can mean unavailable. Lot prices and basisPerUnitMicros use millionths of USD, totals USD cents. Posting and order-initiation dates cannot establish exact execution times. Distinguish reported, missing from a complete report and unchecked events. Absence cannot confirm cancellation. No estimated lots or order management. Goal writes require explicit user instruction and a stable idempotencyKey. Revisions and archives require the latest ifMatch.",
           },
         });
       if (v.method === "ping")
@@ -262,6 +378,11 @@ export function registerMcp(app: Hono<AppEnvironment>) {
         return failure(-32602, "Tool is unavailable for this connection.");
       const values = args.data.arguments,
         allowed = new Set((entry.operation.parameters ?? []).map(argumentName));
+      const option = presentation(entry.operation.operationId);
+      const selection = option?.safeParse(values);
+      if (selection && !selection.success)
+        return failure(-32602, "Invalid presentation option.");
+      if (option) for (const key of Object.keys(option.shape)) allowed.add(key);
       if (entry.operation.requestBody) allowed.add("body");
       if (Object.keys(values).some((k) => !allowed.has(k)))
         return failure(-32602, "Unsupported tool argument.");
@@ -305,9 +426,26 @@ export function registerMcp(app: Hono<AppEnvironment>) {
         },
         c.env,
       );
-      const data: unknown = await response
+      let data: unknown = await response
         .json()
         .catch(() => ({ error: "Keel returned an unreadable response." }));
+      if (response.ok && selection) {
+        const selected = selection.data;
+        if ("view" in selected && selected.view) {
+          const result = views[selected.view].safeParse(data);
+          if (!result.success) return failure(-32603, "Invalid outlook.");
+          data = result.data;
+        } else if ("positionId" in selected && selected.positionId) {
+          const page = marksPage.safeParse(data);
+          if (!page.success) return failure(-32603, "Invalid marks page.");
+          data = {
+            ...page.data,
+            positions: page.data.positions.filter(
+              (p) => p.positionId === selected.positionId,
+            ),
+          };
+        }
+      }
       const etag = response.headers.get("ETag");
       return c.json({
         jsonrpc: "2.0",

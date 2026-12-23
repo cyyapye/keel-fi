@@ -6,6 +6,7 @@ import {
 import { mkdir, writeFile } from "node:fs/promises";
 import { expect, it, vi } from "vitest";
 import { createApp } from "../apps/api/src/app";
+import { AppAccessStore } from "../apps/api/src/app-access/store";
 import type { Env } from "../apps/api/src/types";
 import { marksPage, outlook } from "../apps/api/src/agent-api/contract";
 import { goalVersions } from "../apps/api/src/agent-api/goals";
@@ -16,6 +17,7 @@ import {
 } from "../apps/api/src/agent-api/resources";
 import cases from "../examples/api/evals/cases.json";
 import { createCostFixtureDatabase } from "./test-support/cost-database";
+import { COST_SUBJECT } from "./test-support/cost-fixtures";
 import { measureD1 } from "./test-support/d1-cost";
 import { z } from "zod";
 
@@ -76,6 +78,57 @@ it("answers the owner question bank from synthetic household HTTP responses", as
   try {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-09T12:00:00Z"));
+    // Use the same household and evidence for the scoped MCP and HTTP reads.
+    const store = new AppAccessStore(db);
+    const reader = await store.createKey(
+      await store.owner(COST_SUBJECT),
+      "Synthetic outlook reader",
+      ["goals:read", "holdings:read", "cash:read", "evidence:read"],
+      30,
+      false,
+    );
+    async function tool(name: string, args: object = {}) {
+      const origin = "https://api.keel.invalid";
+      const priorTrips = meter.cost.roundTrips;
+      const response = await app.request(
+        origin + "/mcp",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + reader.key,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name, arguments: args },
+          }),
+        },
+        {
+          ...env,
+          APP_ACCESS_API_ORIGIN: origin,
+          APP_ACCESS_WEB_ORIGIN: "https://keel.invalid",
+        },
+      );
+      expect(response.status).toBe(200);
+      // Two bearer checks and one projection batch, independent of page size.
+      expect(meter.cost.roundTrips - priorTrips).toBeLessThanOrEqual(3);
+      const result = z
+        .object({
+          result: z.object({
+            isError: z.literal(false),
+            content: z.tuple([z.object({ text: z.string() })]),
+          }),
+        })
+        .parse(await response.json()).result;
+      return z
+        .object({
+          status: z.literal(200),
+          data: z.record(z.string(), z.unknown()),
+        })
+        .parse(JSON.parse(result.content[0].text)).data;
+    }
     const spec = await read(
       "operations",
       "openapi.json",
@@ -92,6 +145,10 @@ it("answers the owner question bank from synthetic household HTTP responses", as
         ),
     );
     const demo = await read("demoOutlook", "outlook", outlook);
+    expect(await tool("getOutlook")).toEqual(demo);
+    const gaps = await tool("getOutlook", { view: "goals" });
+    expect(gaps.goals).toEqual(demo.goals);
+    expect(gaps).not.toHaveProperty("liquidity");
     const through = demo.liquidity.through;
     const long = new Date(demo.evaluatedOn);
     long.setUTCFullYear(long.getUTCFullYear() + 10);
@@ -110,6 +167,27 @@ it("answers the owner question bank from synthetic household HTTP responses", as
       through,
       immediateCashOutflowMinor: 130000000,
     });
+    const runway = await tool("previewOutlook", {
+      view: "liquidity",
+      body: { through, immediateCashOutflowMinor: 130000000 },
+    });
+    expect(runway).toMatchObject({
+      evaluatedOn: stress.evaluatedOn,
+      cashPlan: stress.cashPlan,
+      liquidity: stress.liquidity,
+      wealth: { reviewedDebtMinor: null, assumedNoDebt: false },
+    });
+    expect(runway).not.toHaveProperty("goals");
+    const incomplete = await tool("previewOutlook", {
+      view: "wealth",
+      body: scenario,
+    });
+    expect(incomplete).toMatchObject({
+      baseline: null,
+      wealth: missing.wealth,
+      netWorthTargets: missing.netWorthTargets,
+    });
+    expect(incomplete).not.toHaveProperty("goals");
     const home = demo.goals.find((g) => g.goalId === "goal_purchase")!;
     const fi = demo.goals.find((g) => g.isPrimary)!;
     const versions = await read(
@@ -207,6 +285,32 @@ it("answers the owner question bank from synthetic household HTTP responses", as
       }),
     );
     const mark = marks.positions[0]!;
+    const selected = { baselineId: pinned, positionId: mark.positionId };
+    expect(await tool("listBaselineMarks", selected)).toEqual({
+      ...marks,
+      positions: [mark],
+    });
+    // A filtered miss on one page must not hide a match on a later page.
+    const later = marksPage.parse(
+      await tool("listBaselineMarks", {
+        baselineId: pinned,
+        after: marks.nextAfter,
+      }),
+    );
+    const lookup = {
+      baselineId: pinned,
+      positionId: later.positions[0]!.positionId,
+    };
+    expect(await tool("listBaselineMarks", lookup)).toMatchObject({
+      positions: [],
+      nextAfter: marks.nextAfter,
+    });
+    expect(
+      await tool("listBaselineMarks", { ...lookup, after: marks.nextAfter }),
+    ).toEqual({
+      ...later,
+      positions: [later.positions[0]],
+    });
     const position = await read(
       "spvPosition",
       "positions/" + mark.positionId,
@@ -250,6 +354,9 @@ it("answers the owner question bank from synthetic household HTTP responses", as
       summary,
     );
     expect(before.baseline!.id).toBe(pinned);
+    const review = await tool("getOutlook", { view: "review" });
+    expect(review).toMatchObject(summary(before));
+    expect(review).not.toHaveProperty("goals");
     vi.setSystemTime(new Date("2026-11-09T13:00:00Z"));
     await acceptEvalBaseline(db);
     const after = await read(

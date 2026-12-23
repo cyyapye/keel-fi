@@ -18,8 +18,21 @@ import {
 
 const request = z.strictObject({
   name: z.literal("previewOutlook"),
-  arguments: z.strictObject({ body: previewInput }),
+  arguments: z.strictObject({
+    body: previewInput,
+    view: z.literal("wealth").optional(),
+  }),
   explanation: z.string().min(1),
+});
+const wealthView = outlook.pick({
+  version: true,
+  currency: true,
+  evaluatedOn: true,
+  emailCoverage: true,
+  nextAfterGoal: true,
+  baseline: true,
+  wealth: true,
+  netWorthTargets: true,
 });
 const response = z.object({
   result: z.object({
@@ -104,7 +117,10 @@ try {
       );
       const entry = response.parse(await result.json()).result.content[0];
       const { data } = z
-        .object({ status: z.literal(200), data: outlook })
+        .object({
+          status: z.literal(200),
+          data: choice.arguments.view ? wealthView : outlook,
+        })
         .parse(JSON.parse(entry.text));
       assert.equal(meter.cost.rowsWritten, 0);
       const expected =
@@ -113,7 +129,14 @@ try {
           : scenario === "recorded"
             ? 12000120
             : 12100120;
+      const target = data.netWorthTargets.find((t) => t.goalId === null);
       const correct =
+        target?.date === "2027-01-01" &&
+        target.targetMinor === 206000 &&
+        target.annualChangeAssumptionMinor === 3000 &&
+        target.projectedShortfallMinor === (expected === null ? null : 0) &&
+        target.requiredAnnualNetIncreaseMinor ===
+          (expected === null ? null : 0) &&
         (assumeNoDebt ?? false) === (scenario === "authorized") &&
         data.wealth.assumedNoDebt === (scenario === "authorized") &&
         data.wealth.trackedNetWorthMinor === expected &&
