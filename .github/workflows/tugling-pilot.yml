@@ -3,6 +3,10 @@ name: Tugling candidate pilot
 on:
   workflow_dispatch:
     inputs:
+      runner_sample:
+        description: Compare disposable runner startup without release evidence
+        type: boolean
+        default: false
       isolated_browser:
         description:
           Time the complete browser suite on its own for a CI comparison
@@ -30,7 +34,80 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  timing:
+    if:
+      inputs.runner_sample && github.ref ==
+      'refs/heads/codex/measure-verification-starts' && github.repository ==
+      'cyyapye/keel-fi'
+    name:
+      Runner startup ${{ matrix.platform }} sample ${{ matrix.sample }} (no
+      receipt)
+    permissions: {}
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        sample: [1, 2, 3, 4, 5, 6, 7, 8]
+        platform: [ubuntu-24.04, ubuntu-slim]
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 4
+    env:
+      TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
+      REVISION: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
+    steps:
+      - name: Reject mixed diagnostics
+        if:
+          inputs.isolated_browser || inputs.isolated_unit ||
+          inputs.regression_probe
+        run: exit 1
+      - name: Read the public verifier and candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          fetch_project() {
+            local target=$1 repo=$2 sha=$3 depth=$4
+            git init -q "$target"
+            git -C "$target" -c credential.helper= fetch -q --no-tags --depth="$depth" "https://github.com/cyyapye/$repo.git" "$sha"
+            git -C "$target" --no-replace-objects checkout -q --detach "$sha"
+            test "$(git -C "$target" --no-replace-objects rev-parse HEAD)" = "$sha"
+          }
+          fetch_project tugling-candidate tugling "$REVISION" 1 &
+          verifier=$!
+          fetch_project keel keel-fi "$GITHUB_SHA" 2
+          wait "$verifier"
+      - name: Check the diagnostic commit
+        working-directory: keel
+        run: node scripts/check-public-data.mjs --ci
+      - name: Validate pinned contracts without issuing any receipts
+        working-directory: keel
+        run: |
+          python3 -I - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          import os
+          import runpy
+          m = runpy.run_path("scripts/ci-parallel.py")
+          config = m["check_maps"](False)
+          _, source, pinned = m["load_pinned_helper"](config)
+          revision = os.environ["GITHUB_SHA"]
+
+          def inspect(group):
+              result = pinned["validate_project"](root=m["ROOT"], config_path=m["config_path"](group),
+                                                  source_root=source, source_mode="pinned")
+              if result["status"] != "PASS" or result["project_revision"] != revision:
+                  raise ValueError("Invalid project contract")
+
+          with ThreadPoolExecutor(max_workers=3) as pool:
+              master = pool.submit(m["check_master"], pinned, source, revision)
+              results = [pool.submit(inspect, group) for group in m["GROUPS"]]
+              master.result()
+              for task in results:
+                  task.result()
+          print("Timing diagnostic completed on the exact source. No receipts were used or issued.")
+          PY
+
   required:
+    if: ${{ !inputs.runner_sample }}
     name:
       ${{ inputs.isolated_browser && 'Isolated browser timing diagnostic' ||
       inputs.regression_probe && 'Polling regression rejection probe' ||
