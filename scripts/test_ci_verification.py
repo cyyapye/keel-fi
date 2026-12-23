@@ -645,6 +645,11 @@ class DisposableSetupTests(unittest.TestCase):
             # changes the digest. Probe material inputs one at a time below.
             self.assertEqual(update(
                 b"verification only", "scripts/ci-shards.py", "scripts/ci-disposable-linux.py",
+                "scripts/ci-draft-checks.py", "scripts/ci-draft-plan.py", "scripts/ci-run-timing.py",
+                "scripts/ci-browser-seed.ts", "scripts/browser-test-provision.ts",
+                "scripts/check-public-data.mjs", "scripts/install-privacy-hooks.mjs",
+                "scripts/check-public-data.test.ts", "scripts/ci-artifact-budget.test.ts",
+                "scripts/lint-typecheck.test.ts", "scripts/__snapshots__/runtime-work-inventory.test.ts.snap",
                 "e2e/position.spec.ts", "e2e/position.spec.ts-snapshots/image.png", "e2e/stateful-view.ts",
                 "e2e/api-mocked-test.ts", "e2e/stable-capture.ts", "e2e/synthetic-chrome.ts",
                 "e2e/ui-catalogue-controls.ts", "scripts/pilot_native.py", "scripts/browser-test-files.json",
