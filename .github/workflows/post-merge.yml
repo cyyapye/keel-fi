@@ -131,12 +131,15 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v53
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v54
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")
           echo "root=$dir" >> "$GITHUB_OUTPUT"
           mkfifo "$dir/ready"
+          # The runner rewrites event.json at each step. Take the input
+          # before launching the selector and pass it on a private descriptor.
+          event=$(<"$GITHUB_EVENT_PATH") || event=''
           (
             files=(scripts/{ci-impact.py,ci-draft-plan.py,ci-verification.py,ci-owners.json,browser-test-files.json,pilot_native.py})
             unchanged() {
@@ -150,7 +153,8 @@ jobs:
               done
             }
             if unchanged; then
-              GITHUB_OUTPUT="$dir/plan" timeout 50 python3 -I scripts/ci-impact.py partition || {
+              GITHUB_OUTPUT="$dir/plan" GITHUB_EVENT_PATH=/dev/fd/3 \
+                timeout 50 python3 -I scripts/ci-impact.py partition 3<<<"$event" || {
                 echo failed > "$dir/ready"
                 exit 1
               }

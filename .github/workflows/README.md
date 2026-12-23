@@ -269,6 +269,13 @@ Required setup and verifier pipes must return the success token and exit
 successfully. A timed-out optional cache selection starts a fresh build, even if
 the reader received the token.
 
+The
+[Actions runner](https://github.com/actions/runner/blob/main/src/Runner.Worker/ExecutionContext.cs)
+rewrites the event file between steps. Read it in the launching step and give
+each background route or cache selector its input on a private descriptor. Keep
+the event out of logs, job outputs and archives. Missing or malformed input
+cannot authorize a reduced route or a PR cache hit.
+
 The upgrade host checkpoints closed synthetic D1 seeds before sealing them under
 the 64 MiB bound. The empty schema through 0088 is built once for the migration
 suite. Clone verified bytes into a new directory for each population. Each
@@ -649,7 +656,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v53` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v54` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.
