@@ -1971,13 +1971,6 @@
     "e2e/provider-legal-documents.spec.ts :: chromium :: inaccessible or untrusted document locations become explicit gaps",
     "e2e/provider-legal-documents.spec.ts :: chromium :: sydecar: follows the provider popup, captures original bytes and never persists signed URLs",
     "e2e/provider-legal-documents.spec.ts :: chromium :: tokenfolio: follows the provider popup, captures original bytes and never persists signed URLs",
-    "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: Sydecar associates same-label investments by source IDs and reads their linked memos",
-    "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: Sydecar central Documents association fails closed for duplicate position labels",
-    "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: Sydecar indexes one central Documents page across 120 rows and opens only the exact position agreements",
-    "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: does not read a document drawer belonging to a different source investment ID",
-    "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: inaccessible or untrusted document locations become explicit gaps",
-    "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: sydecar: follows the provider popup, captures original bytes and never persists signed URLs",
-    "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: tokenfolio: follows the provider popup, captures original bytes and never persists signed URLs",
     "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: Google account browser callbacks work through the production tsx runtime",
     "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: Google recovery cannot act on foreign pages or exceed its authentication request allowance",
     "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: Sydecar background recovery admits only one Google launch from its login page",
@@ -1996,12 +1989,6 @@
     "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: tokenfolio distinguishes sign-in from missing, responsive, or delayed portfolio controls",
     "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: tokenfolio rejects unknown, duplicate and changed Google identities",
     "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: tokenfolio resumes the bound Google account and leaves MFA to the user",
-    "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: Tokenfolio waits for each drawer URL to open and clear before associating agreements",
-    "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: captures and reconciles the supported Tokenfolio page contract",
-    "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: captures the visible funded Sydecar position and leaves value unreported",
-    "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: fails closed for an unknown Tokenfolio active-row status",
-    "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: fails closed when the Tokenfolio visible count does not reconcile",
-    "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: keeps equal-amount Sydecar rows distinct by row and destination",
     "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: sydecar distinguishes sign-in from missing, responsive, or delayed portfolio controls",
     "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: sydecar resumes the bound Google account and leaves MFA to the user",
     "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: tokenfolio distinguishes sign-in from missing, responsive, or delayed portfolio controls",
@@ -2042,16 +2029,11 @@
     "e2e/sydecar-session-renewal.spec.ts :: chromium :: Sydecar renewal verifies expiry through the production tsx runner",
     "e2e/sydecar-session-renewal.spec.ts :: chromium :: Sydecar survives the next daily capture with bounded renewal",
     "e2e/sydecar-session-renewal.spec.ts :: chromium :: a working Sydecar access token does not prove a refresh token survived another login",
-    "e2e/sydecar-session-renewal.spec.ts :: mobile-chromium :: Sydecar renewal fails closed at its provider-request admission bound",
-    "e2e/sydecar-session-renewal.spec.ts :: mobile-chromium :: a working Sydecar access token does not prove a refresh token survived another login",
     "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: GP marks respect the source selected for each position",
     "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: a bookmarked GP estimate review enters the same IPO decision and retries without losing its selection",
     "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: an IPO filing is news and one Watch decision resolves both Holdings estimates",
     "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: choosing a GP proxy through Holdings prices only the unvalued SPV",
-    "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: named IPO reviews start at the first close independently of Watch progress",
     "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: one exposure decision applies each close to both SPVs",
-    "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: GP marks respect the source selected for each position",
-    "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: a bookmarked GP estimate review enters the same IPO decision and retries without losing its selection",
     "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: an IPO filing is news and one Watch decision resolves both Holdings estimates",
     "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: choosing a GP proxy through Holdings prices only the unvalued SPV",
     "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: named IPO reviews start at the first close independently of Watch progress",
@@ -2065,7 +2047,6 @@
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: Journeys company amounts share a value column without a fake action",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: Journeys company position uses an accessible chevron",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: Journeys compares portfolio returns and inspects net worth without live reads",
-    "e2e/ui-catalogue.visual.spec.ts :: chromium :: Journeys component references resolve to real examples and recover safely",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: Journeys drill-in composition is an accessible navigation example",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: Journeys navigation and reverse links remain legible at narrow widths",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: Journeys preserves company scope, lot uncertainty and component round trips",
@@ -2083,13 +2064,11 @@
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: catalogue inline details, source hierarchy and table alignment preserve behavior",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: catalogue manual import defaults eligible only and resolves unknown attempts before reset",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: catalogue missing-value summary stays compact and explicit when collapsed",
-    "e2e/ui-catalogue.visual.spec.ts :: chromium :: catalogue record detail chevrons retain button behavior and return meaning",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: chart points expose values by pointer and keyboard",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: equivalent single-destination rows retain native links and context-only exclusions",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: financial summaries keep their primary amount and supporting facts distinct",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: foundations distinguish selection from keyboard focus",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: journey search finds former area entries and keeps consistent return links",
-    "e2e/ui-catalogue.visual.spec.ts :: chromium :: journey thumbnails label proposals using the full journey before search",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: manual collections retain rows on failure and expose a terminal state",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: planning simulation requires a note, preserves retry and receipt, and never auto-navigates or writes",
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: reconciles fund attribution and a missing position value independently",
@@ -2097,7 +2076,6 @@
     "e2e/ui-catalogue.visual.spec.ts :: chromium :: step strips indicate current location without redundant status copy",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: App Access keeps scope, lifetime and failures distinct without authorizing",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Cash history keeps the account and visible page through a failed read",
-    "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Collapsible reference keeps source inline and disabled state intact",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Dropdown navigation commits a destination and Back restores the catalogue example",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Journey step hover stays unadorned and a brokerage trade opens its source",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Journeys Overview chart opens the matching Holdings group from the keyboard",
@@ -2105,7 +2083,6 @@
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Journeys company position uses an accessible chevron",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Journeys compares portfolio returns and inspects net worth without live reads",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Journeys component references resolve to real examples and recover safely",
-    "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Journeys drill-in composition is an accessible navigation example",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Journeys navigation and reverse links remain legible at narrow widths",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Journeys preserves company scope, lot uncertainty and component round trips",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Observed burn capture keeps draft, save and later reviewed drift distinct",
@@ -2270,96 +2247,6 @@
       "id": "scripts/browser-agent-runtime.test.ts :: portfolio agent platform runtime > emits a unit accepted by the installed systemd parser",
       "platforms": ["darwin"],
       "reason": "Existing Linux-only systemd parser integration; required on Linux."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: Sydecar associates same-label investments by source IDs and reads their linked memos",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: does not read a document drawer belonging to a different source investment ID",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: sydecar: follows the provider popup, captures original bytes and never persists signed URLs",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: tokenfolio: follows the provider popup, captures original bytes and never persists signed URLs",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: Sydecar indexes one central Documents page across 120 rows and opens only the exact position agreements",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: Sydecar central Documents association fails closed for duplicate position labels",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: inaccessible or untrusted document locations become explicit gaps",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: captures and reconciles the supported Tokenfolio page contract",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: Tokenfolio waits for each drawer URL to open and clear before associating agreements",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: fails closed when the Tokenfolio visible count does not reconcile",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: fails closed for an unknown Tokenfolio active-row status",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: captures the visible funded Sydecar position and leaves value unreported",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: keeps equal-amount Sydecar rows distinct by row and destination",
-      "platforms": ["darwin", "linux"],
-      "reason": "Existing desktop-only provider capture/session contract; chromium counterpart is required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/sydecar-session-renewal.spec.ts :: mobile-chromium :: Sydecar renewal fails closed at its provider-request admission bound",
-      "platforms": ["darwin", "linux"],
-      "reason": "The existing Sydecar provider worker tests use desktop Chrome; matching chromium cases remain required."
-    },
-    {
-      "runner": "playwright",
-      "id": "e2e/sydecar-session-renewal.spec.ts :: mobile-chromium :: a working Sydecar access token does not prove a refresh token survived another login",
-      "platforms": ["darwin", "linux"],
-      "reason": "The Sydecar provider worker uses desktop Chrome; the matching Linux chromium case remains required."
     },
     {
       "runner": "vitest",

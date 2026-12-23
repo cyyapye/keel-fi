@@ -3,7 +3,7 @@
   "baselineRevision": "1ee7afcccd464510c26b88f64ef6acb22fd1d211",
   "baselineBrowserInventorySha256": "dcc91fae51ceae887cc8d27246dee895af82a62b4cbac6da8b56f910370fa7e4",
   "baselineBrowserCases": 396,
-  "retiredBrowserCaseCount": 352,
+  "retiredBrowserCaseCount": 375,
   "addedBrowserCases": [
     "e2e/app-access.spec.ts :: chromium :: creates, persists, rotates and revokes a scoped key with a retained draft",
     "e2e/app-access.spec.ts :: chromium :: recovers a failed access list without loading unrelated portfolio data",
@@ -2991,6 +2991,79 @@
         "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: journey search finds former area entries and keeps consistent return links"
       ],
       "assertions": "Check every area, alias and alternative with the catalogue search function. Keep the keyboard, click, URL, breadcrumb, browser history, empty results and focus checks on desktop and mobile."
+    },
+    {
+      "id": "catalogue-mobile-ownership",
+      "retiredBrowserCases": [
+        "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: named IPO reviews start at the first close independently of Watch progress",
+        "e2e/ui-catalogue.visual.spec.ts :: chromium :: Journeys component references resolve to real examples and recover safely",
+        "e2e/ui-catalogue.visual.spec.ts :: chromium :: catalogue record detail chevrons retain button behavior and return meaning",
+        "e2e/ui-catalogue.visual.spec.ts :: chromium :: journey thumbnails label proposals using the full journey before search"
+      ],
+      "unitCases": [],
+      "browserCases": [
+        "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: named IPO reviews start at the first close independently of Watch progress",
+        "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Journeys component references resolve to real examples and recover safely",
+        "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: catalogue record detail chevrons retain button behavior and return meaning",
+        "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: journey thumbnails label proposals using the full journey before search"
+      ],
+      "assertions": "Keep the compiled component targets and return links, accessible row returns, proposal search labels and independent IPO close walkthrough in the narrower Chromium project. Desktop retains navigation geometry, comparison focus, keyboard access and Watch pricing. No snapshot or breakpoint assertion moved."
+    },
+    {
+      "id": "catalogue-desktop-ownership",
+      "retiredBrowserCases": [
+        "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: GP marks respect the source selected for each position",
+        "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: a bookmarked GP estimate review enters the same IPO decision and retries without losing its selection",
+        "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Collapsible reference keeps source inline and disabled state intact",
+        "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Journeys drill-in composition is an accessible navigation example"
+      ],
+      "unitCases": [],
+      "browserCases": [
+        "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: GP marks respect the source selected for each position",
+        "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: a bookmarked GP estimate review enters the same IPO decision and retries without losing its selection",
+        "e2e/ui-catalogue.visual.spec.ts :: chromium :: Collapsible reference keeps source inline and disabled state intact",
+        "e2e/ui-catalogue.visual.spec.ts :: chromium :: Journeys drill-in composition is an accessible navigation example"
+      ],
+      "assertions": "Keep the real keyboard traversal, disabled disclosure, per-position GP mark updates and failed-save recovery in desktop Chromium. Mobile keeps responsive navigation, target geometry, pricing, Watch review and source selection. No snapshot or breakpoint assertion moved."
+    },
+    {
+      "id": "provider-desktop-ownership",
+      "retiredBrowserCases": [
+        "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: Sydecar associates same-label investments by source IDs and reads their linked memos",
+        "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: Sydecar central Documents association fails closed for duplicate position labels",
+        "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: Sydecar indexes one central Documents page across 120 rows and opens only the exact position agreements",
+        "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: does not read a document drawer belonging to a different source investment ID",
+        "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: inaccessible or untrusted document locations become explicit gaps",
+        "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: sydecar: follows the provider popup, captures original bytes and never persists signed URLs",
+        "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: tokenfolio: follows the provider popup, captures original bytes and never persists signed URLs",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: Tokenfolio waits for each drawer URL to open and clear before associating agreements",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: captures and reconciles the supported Tokenfolio page contract",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: captures the visible funded Sydecar position and leaves value unreported",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: fails closed for an unknown Tokenfolio active-row status",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: fails closed when the Tokenfolio visible count does not reconcile",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: mobile-chromium :: keeps equal-amount Sydecar rows distinct by row and destination",
+        "e2e/sydecar-session-renewal.spec.ts :: mobile-chromium :: Sydecar renewal fails closed at its provider-request admission bound",
+        "e2e/sydecar-session-renewal.spec.ts :: mobile-chromium :: a working Sydecar access token does not prove a refresh token survived another login"
+      ],
+      "unitCases": [],
+      "browserCases": [
+        "e2e/provider-legal-documents.spec.ts :: chromium :: Sydecar associates same-label investments by source IDs and reads their linked memos",
+        "e2e/provider-legal-documents.spec.ts :: chromium :: Sydecar central Documents association fails closed for duplicate position labels",
+        "e2e/provider-legal-documents.spec.ts :: chromium :: Sydecar indexes one central Documents page across 120 rows and opens only the exact position agreements",
+        "e2e/provider-legal-documents.spec.ts :: chromium :: does not read a document drawer belonging to a different source investment ID",
+        "e2e/provider-legal-documents.spec.ts :: chromium :: inaccessible or untrusted document locations become explicit gaps",
+        "e2e/provider-legal-documents.spec.ts :: chromium :: sydecar: follows the provider popup, captures original bytes and never persists signed URLs",
+        "e2e/provider-legal-documents.spec.ts :: chromium :: tokenfolio: follows the provider popup, captures original bytes and never persists signed URLs",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: Tokenfolio waits for each drawer URL to open and clear before associating agreements",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: captures and reconciles the supported Tokenfolio page contract",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: captures the visible funded Sydecar position and leaves value unreported",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: fails closed for an unknown Tokenfolio active-row status",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: fails closed when the Tokenfolio visible count does not reconcile",
+        "e2e/provider-portfolio-mac-agent.spec.ts :: chromium :: keeps equal-amount Sydecar rows distinct by row and destination",
+        "e2e/sydecar-session-renewal.spec.ts :: chromium :: Sydecar renewal fails closed at its provider-request admission bound",
+        "e2e/sydecar-session-renewal.spec.ts :: chromium :: a working Sydecar access token does not prove a refresh token survived another login"
+      ],
+      "assertions": "These provider capture, document and session tests skipped before their first mobile assertion. Select the required desktop owners during discovery. Responsive readiness, Google account selection and MFA still execute on both devices."
     }
   ],
   "requiredProviderDocumentFlow": "provider-document-runtime"

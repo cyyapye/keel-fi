@@ -324,58 +324,63 @@ async function ordinaryCapture(context: BrowserContext) {
   return page;
 }
 
-test("a working Sydecar access token does not prove a refresh token survived another login", async ({
-  isMobile,
-}) => {
-  test.skip(isMobile, "The provider worker uses desktop Chrome.");
-  test.setTimeout(90_000);
-  const runtime = await fixture();
-  const messages: string[] = [];
-  const original = console.error;
-  try {
-    const first = await runtime.launch(true);
-    await ordinaryCapture(first.context);
-    await first.close();
-    runtime.signInElsewhere();
-    runtime.state.now = start + hour / 2;
-    const immediate = await runtime.launch();
-    const immediatePage = await ordinaryCapture(immediate.context);
-    const hung = immediatePage.waitForEvent("console", {
-      predicate: (message) =>
-        message.text() === "Synthetic shutdown hang ready",
-    });
-    await immediatePage.evaluate(() => {
-      setTimeout(() => {
-        console.info("Synthetic shutdown hang ready");
-        for (;;) {
-          performance.now();
-        }
-      }, 0);
-    });
-    await hung;
-    await immediate.close();
-    expect(runtime.state.refreshes).toBe(0);
-    runtime.state.now = start + 6 * hour;
-    const later = await runtime.launch(false, { rejectedPage: table + login });
-    console.error = (message: unknown) => {
-      messages.push(String(message));
-    };
-    await expect(
-      renewSavedSydecarSession(later.context, () => runtime.state.now),
-    ).rejects.toThrow("provider_sign_in_required");
-    expect(messages.map((message) => JSON.parse(message) as unknown)).toEqual([
-      expect.objectContaining({
-        refreshStatus: 403,
-        refreshErrorCode: "INVALID_REFRESH_TOKEN",
-        reason: "authorization",
-      }),
-    ]);
-    expect(runtime.state.refreshes).toBe(1);
-  } finally {
-    console.error = original;
-    await runtime.cleanup();
-  }
-});
+test(
+  "a working Sydecar access token does not prove a refresh token survived another login",
+  { tag: "@desktop-only" },
+  async () => {
+    test.setTimeout(90_000);
+    const runtime = await fixture();
+    const messages: string[] = [];
+    const original = console.error;
+    try {
+      const first = await runtime.launch(true);
+      await ordinaryCapture(first.context);
+      await first.close();
+      runtime.signInElsewhere();
+      runtime.state.now = start + hour / 2;
+      const immediate = await runtime.launch();
+      const immediatePage = await ordinaryCapture(immediate.context);
+      const hung = immediatePage.waitForEvent("console", {
+        predicate: (message) =>
+          message.text() === "Synthetic shutdown hang ready",
+      });
+      await immediatePage.evaluate(() => {
+        setTimeout(() => {
+          console.info("Synthetic shutdown hang ready");
+          for (;;) {
+            performance.now();
+          }
+        }, 0);
+      });
+      await hung;
+      await immediate.close();
+      expect(runtime.state.refreshes).toBe(0);
+      runtime.state.now = start + 6 * hour;
+      const later = await runtime.launch(false, {
+        rejectedPage: table + login,
+      });
+      console.error = (message: unknown) => {
+        messages.push(String(message));
+      };
+      await expect(
+        renewSavedSydecarSession(later.context, () => runtime.state.now),
+      ).rejects.toThrow("provider_sign_in_required");
+      expect(messages.map((message) => JSON.parse(message) as unknown)).toEqual(
+        [
+          expect.objectContaining({
+            refreshStatus: 403,
+            refreshErrorCode: "INVALID_REFRESH_TOKEN",
+            reason: "authorization",
+          }),
+        ],
+      );
+      expect(runtime.state.refreshes).toBe(1);
+    } finally {
+      console.error = original;
+      await runtime.cleanup();
+    }
+  },
+);
 
 // The refresh-observation unit covers HTTP response categories. Chromium owns
 // the requestfailed event and the redacted transport diagnostic here.
@@ -430,18 +435,19 @@ test(
   },
 );
 
-test("Sydecar renewal fails closed at its provider-request admission bound", async ({
-  isMobile,
-}) => {
-  test.skip(isMobile, "The provider worker uses desktop Chrome.");
-  const runtime = await fixture(true);
-  try {
-    const browser = await runtime.launch(true);
-    await expect(
-      renewSavedSydecarSession(browser.context, () => runtime.state.now),
-    ).rejects.toThrow("unexpected_failure");
-    expect(runtime.state.requests).toBeLessThanOrEqual(150);
-  } finally {
-    await runtime.cleanup();
-  }
-});
+test(
+  "Sydecar renewal fails closed at its provider-request admission bound",
+  { tag: "@desktop-only" },
+  async () => {
+    const runtime = await fixture(true);
+    try {
+      const browser = await runtime.launch(true);
+      await expect(
+        renewSavedSydecarSession(browser.context, () => runtime.state.now),
+      ).rejects.toThrow("unexpected_failure");
+      expect(runtime.state.requests).toBeLessThanOrEqual(150);
+    } finally {
+      await runtime.cleanup();
+    }
+  },
+);

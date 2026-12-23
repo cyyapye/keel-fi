@@ -492,317 +492,327 @@ function sydecarDetailPage(
     </body></html>`;
 }
 
-test("captures and reconciles the supported Tokenfolio page contract", async ({
-  isMobile,
-  page,
-}) => {
-  test.skip(isMobile, "The local capture always uses a desktop viewport.");
-  let firstStatus = "Funds Received";
-  await page.route("https://app.tokenfolio.co/**", async (route) => {
-    await route.fulfill({
-      body: tokenfolioPage({
-        statuses: [firstStatus, "Completed"],
-        detailDelayMs: firstStatus === "Funds Received" ? 250 : 0,
-        tabCountDelayMs: firstStatus === "Partially Exited" ? 250 : 0,
-        shareBases:
-          firstStatus === "Funds Received"
-            ? [null, "Before split"]
-            : ["After 10-for-1 split", null],
-      }),
-      contentType: "text/html",
+test(
+  "captures and reconciles the supported Tokenfolio page contract",
+  { tag: "@desktop-only" },
+  async ({ page }) => {
+    let firstStatus = "Funds Received";
+    await page.route("https://app.tokenfolio.co/**", async (route) => {
+      await route.fulfill({
+        body: tokenfolioPage({
+          statuses: [firstStatus, "Completed"],
+          detailDelayMs: firstStatus === "Funds Received" ? 250 : 0,
+          tabCountDelayMs: firstStatus === "Partially Exited" ? 250 : 0,
+          shareBases:
+            firstStatus === "Funds Received"
+              ? [null, "Before split"]
+              : ["After 10-for-1 split", null],
+        }),
+        contentType: "text/html",
+      });
     });
-  });
-  for (firstStatus of ["Funds Received", "Partially Exited"]) {
+    for (firstStatus of ["Funds Received", "Partially Exited"]) {
+      await page.goto("https://app.tokenfolio.co/portfolio?tab=active");
+
+      const bytes = await captureTokenfolio(page, "2026-08-21");
+      await expect(
+        page.getByRole("tab", { name: /^Active Holdings/u }),
+      ).not.toHaveAttribute("data-clicked", "true");
+      const parsed = await parseProviderHoldingsTemplateCsv(
+        "tokenfolio",
+        bytes,
+      );
+      expect(parsed.rows).toMatchObject([
+        {
+          companyOrFund: "Synthetic Atlas",
+          dealMetadata: {
+            sharePrices: {
+              costMicros: 10000000,
+              markMicros: 15000000,
+            },
+          },
+          investedMinor: 1_250_000,
+          status: "Live",
+          unrealizedValueMinor: 1_875_025,
+          realizedValueMinor: 0,
+          netValueMinor: 1_875_025,
+          investmentEntity: "Synthetic Family LLC",
+          investDate: "2025-08-20",
+        },
+        {
+          companyOrFund: "Synthetic Beacon",
+          investedMinor: 800_000,
+          unrealizedValueMinor: null,
+          unrealizedValueState: "not_reported",
+          investDate: "2026-01-03",
+        },
+      ]);
+      const partialExit = firstStatus === "Partially Exited";
+      const reported =
+        parsed.rows[partialExit ? 0 : 1]!.dealMetadata?.sharePrices;
+      const unknown =
+        parsed.rows[partialExit ? 1 : 0]!.dealMetadata?.sharePrices;
+      expect(reported).toMatchObject({
+        markDate: "2026-08-18",
+        shareClass: "Common",
+        shareBasis: {
+          key: "issuer-original",
+          unitsPerOriginal: partialExit ? 10 : 1,
+        },
+      });
+      expect(unknown).toMatchObject({
+        markDate: null,
+        shareClass: null,
+        shareBasis: null,
+      });
+    }
+  },
+);
+
+test(
+  "Tokenfolio waits for each drawer URL to open and clear before associating agreements",
+  { tag: "@desktop-only" },
+  async ({ page }) => {
+    let firstLoad = true;
+    await page.route("https://app.tokenfolio.co/**", (route) => {
+      const body = tokenfolioPage({
+        drawerInitiallyOpen: firstLoad,
+        drawerUrlDelayMs: 300,
+      });
+      firstLoad = false;
+      return route.fulfill({
+        contentType: "text/html",
+        body,
+      });
+    });
+    await page.goto(
+      "https://app.tokenfolio.co/portfolio?tab=active&investmentId=33333333-3333-4333-8333-333333333333",
+    );
+    const ids: Array<string | null> = [];
+    const agreements: AgreementCollector = {
+      collect: async (sourcePage) => {
+        ids.push(new URL(sourcePage.url()).searchParams.get("investmentId"));
+        if (ids.length === 1) {
+          await sourcePage.goto(
+            "https://app.tokenfolio.co/portfolio?tab=active",
+          );
+        }
+      },
+      collectSydecarDocuments: () =>
+        Promise.reject(new Error("Unexpected provider")),
+      flush: () => Promise.resolve(),
+    };
+    const bytes = await captureTokenfolio(
+      page,
+      "2026-08-21",
+      () => undefined,
+      agreements,
+    );
+    const parsed = await parseProviderHoldingsTemplateCsv("tokenfolio", bytes);
+    expect(parsed.rows.map((row) => row.companyOrFund)).toEqual([
+      "Synthetic Atlas",
+      "Synthetic Beacon",
+    ]);
+    expect(ids).toEqual([
+      "11111111-1111-4111-8111-111111111111",
+      "22222222-2222-4222-8222-222222222222",
+    ]);
+    expect(new URL(page.url()).searchParams.has("investmentId")).toBe(false);
+  },
+);
+
+test(
+  "fails closed when the Tokenfolio visible count does not reconcile",
+  { tag: "@desktop-only" },
+  async ({ page }) => {
+    await page.route("https://app.tokenfolio.co/**", async (route) => {
+      await route.fulfill({
+        body: tokenfolioPage({ activeCount: 3 }),
+        contentType: "text/html",
+      });
+    });
     await page.goto("https://app.tokenfolio.co/portfolio?tab=active");
 
-    const bytes = await captureTokenfolio(page, "2026-08-21");
-    await expect(
-      page.getByRole("tab", { name: /^Active Holdings/u }),
-    ).not.toHaveAttribute("data-clicked", "true");
-    const parsed = await parseProviderHoldingsTemplateCsv("tokenfolio", bytes);
+    await expect(captureTokenfolio(page, "2026-08-21")).rejects.toThrow(
+      "incomplete_snapshot",
+    );
+  },
+);
+
+test(
+  "fails closed for an unknown Tokenfolio active-row status",
+  { tag: "@desktop-only" },
+  async ({ page }) => {
+    await page.route("https://app.tokenfolio.co/**", async (route) => {
+      await route.fulfill({
+        body: tokenfolioPage({ statuses: ["Exited", "Completed"] }),
+        contentType: "text/html",
+      });
+    });
+    await page.goto("https://app.tokenfolio.co/portfolio?tab=active");
+
+    await expect(captureTokenfolio(page, "2026-08-21")).rejects.toThrow(
+      "page_not_supported",
+    );
+  },
+);
+
+test(
+  "captures the visible funded Sydecar position and leaves value unreported",
+  { tag: "@desktop-only" },
+  async ({ page }) => {
+    await page.route("https://app.sydecar.io/investments", async (route) => {
+      await route.fulfill({
+        body: sydecarListPage(),
+        contentType: "text/html",
+      });
+    });
+    await page.route(
+      "https://app.sydecar.io/investments/11111111-1111-4111-8111-111111111111",
+      async (route) => {
+        await route.fulfill({
+          body: `${sydecarDetailPage(250)}<h2 data-testid="investment-docs-heading">Investment Docs</h2>`,
+          contentType: "text/html",
+        });
+      },
+    );
+    const clock = await openSydecarFixture(page);
+
+    let inlineCollections = 0;
+    const centralBatches: Array<{
+      count: number;
+      unique: boolean | undefined;
+      legacyUrl: string | undefined;
+    }> = [];
+    const agreements: AgreementCollector = {
+      collect: () => {
+        inlineCollections += 1;
+        return Promise.resolve();
+      },
+      collectSydecarDocuments: (_page, positions) => {
+        centralBatches.push({
+          count: positions.length,
+          unique: positions[0]?.sourceDisplayNameUnique,
+          legacyUrl: positions[0]?.sydecarLegacyDocumentUrl,
+        });
+        return Promise.resolve();
+      },
+      flush: () => Promise.resolve(),
+    };
+
+    const stages: string[] = [];
+    const bytes = await captureSydecar(
+      page,
+      "2026-08-21",
+      (stage) => {
+        stages.push(stage);
+      },
+      agreements,
+      clock,
+    );
+    expect(stages.at(-1)).toBe("csv");
+    expect(stages).toContain("detail");
+    const parsed = await parseProviderHoldingsTemplateCsv("sydecar", bytes);
     expect(parsed.rows).toMatchObject([
       {
-        companyOrFund: "Synthetic Atlas",
-        dealMetadata: {
-          sharePrices: {
-            costMicros: 10000000,
-            markMicros: 15000000,
-          },
-        },
+        companyOrFund: "Synthetic Climate Labs",
         investedMinor: 1_250_000,
-        status: "Live",
-        unrealizedValueMinor: 1_875_025,
-        realizedValueMinor: 0,
-        netValueMinor: 1_875_025,
-        investmentEntity: "Synthetic Family LLC",
-        investDate: "2025-08-20",
-      },
-      {
-        companyOrFund: "Synthetic Beacon",
-        investedMinor: 800_000,
+        dealMetadata: {
+          allocationMinor: 1_500_000,
+          managementFeePpm: 20_000,
+          carryPpm: 200_000,
+        },
         unrealizedValueMinor: null,
         unrealizedValueState: "not_reported",
-        investDate: "2026-01-03",
+        investmentEntity: "Synthetic Investor LLC",
+        investDate: "2025-04-14",
       },
     ]);
-    const partialExit = firstStatus === "Partially Exited";
-    const reported =
-      parsed.rows[partialExit ? 0 : 1]!.dealMetadata?.sharePrices;
-    const unknown = parsed.rows[partialExit ? 1 : 0]!.dealMetadata?.sharePrices;
-    expect(reported).toMatchObject({
-      markDate: "2026-08-18",
-      shareClass: "Common",
-      shareBasis: {
-        key: "issuer-original",
-        unitsPerOriginal: partialExit ? 10 : 1,
+    expect(inlineCollections).toBe(0);
+    expect(centralBatches).toEqual([
+      {
+        count: 1,
+        unique: true,
+        legacyUrl:
+          "https://app.sydecar.io/investments/11111111-1111-4111-8111-111111111111",
       },
-    });
-    expect(unknown).toMatchObject({
-      markDate: null,
-      shareClass: null,
-      shareBasis: null,
-    });
-  }
-});
+    ]);
+  },
+);
 
-test("Tokenfolio waits for each drawer URL to open and clear before associating agreements", async ({
-  isMobile,
-  page,
-}) => {
-  test.skip(isMobile, "The local capture always uses a desktop viewport.");
-  let firstLoad = true;
-  await page.route("https://app.tokenfolio.co/**", (route) => {
-    const body = tokenfolioPage({
-      drawerInitiallyOpen: firstLoad,
-      drawerUrlDelayMs: 300,
-    });
-    firstLoad = false;
-    return route.fulfill({
-      contentType: "text/html",
-      body,
-    });
-  });
-  await page.goto(
-    "https://app.tokenfolio.co/portfolio?tab=active&investmentId=33333333-3333-4333-8333-333333333333",
-  );
-  const ids: Array<string | null> = [];
-  const agreements: AgreementCollector = {
-    collect: async (sourcePage) => {
-      ids.push(new URL(sourcePage.url()).searchParams.get("investmentId"));
-      if (ids.length === 1) {
-        await sourcePage.goto("https://app.tokenfolio.co/portfolio?tab=active");
-      }
-    },
-    collectSydecarDocuments: () =>
-      Promise.reject(new Error("Unexpected provider")),
-    flush: () => Promise.resolve(),
-  };
-  const bytes = await captureTokenfolio(
-    page,
-    "2026-08-21",
-    () => undefined,
-    agreements,
-  );
-  const parsed = await parseProviderHoldingsTemplateCsv("tokenfolio", bytes);
-  expect(parsed.rows.map((row) => row.companyOrFund)).toEqual([
-    "Synthetic Atlas",
-    "Synthetic Beacon",
-  ]);
-  expect(ids).toEqual([
-    "11111111-1111-4111-8111-111111111111",
-    "22222222-2222-4222-8222-222222222222",
-  ]);
-  expect(new URL(page.url()).searchParams.has("investmentId")).toBe(false);
-});
-
-test("fails closed when the Tokenfolio visible count does not reconcile", async ({
-  isMobile,
-  page,
-}) => {
-  test.skip(isMobile, "The local capture always uses a desktop viewport.");
-  await page.route("https://app.tokenfolio.co/**", async (route) => {
-    await route.fulfill({
-      body: tokenfolioPage({ activeCount: 3 }),
-      contentType: "text/html",
-    });
-  });
-  await page.goto("https://app.tokenfolio.co/portfolio?tab=active");
-
-  await expect(captureTokenfolio(page, "2026-08-21")).rejects.toThrow(
-    "incomplete_snapshot",
-  );
-});
-
-test("fails closed for an unknown Tokenfolio active-row status", async ({
-  isMobile,
-  page,
-}) => {
-  test.skip(isMobile, "The local capture always uses a desktop viewport.");
-  await page.route("https://app.tokenfolio.co/**", async (route) => {
-    await route.fulfill({
-      body: tokenfolioPage({ statuses: ["Exited", "Completed"] }),
-      contentType: "text/html",
-    });
-  });
-  await page.goto("https://app.tokenfolio.co/portfolio?tab=active");
-
-  await expect(captureTokenfolio(page, "2026-08-21")).rejects.toThrow(
-    "page_not_supported",
-  );
-});
-
-test("captures the visible funded Sydecar position and leaves value unreported", async ({
-  isMobile,
-  page,
-}) => {
-  test.skip(isMobile, "The local capture always uses a desktop viewport.");
-  await page.route("https://app.sydecar.io/investments", async (route) => {
-    await route.fulfill({ body: sydecarListPage(), contentType: "text/html" });
-  });
-  await page.route(
-    "https://app.sydecar.io/investments/11111111-1111-4111-8111-111111111111",
-    async (route) => {
+test(
+  "keeps equal-amount Sydecar rows distinct by row and destination",
+  { tag: "@desktop-only" },
+  async ({ page }) => {
+    await page.route("https://app.sydecar.io/investments", async (route) => {
       await route.fulfill({
-        body: `${sydecarDetailPage(250)}<h2 data-testid="investment-docs-heading">Investment Docs</h2>`,
+        body: sydecarListPage(true),
         contentType: "text/html",
       });
-    },
-  );
-  const clock = await openSydecarFixture(page);
-
-  let inlineCollections = 0;
-  const centralBatches: Array<{
-    count: number;
-    unique: boolean | undefined;
-    legacyUrl: string | undefined;
-  }> = [];
-  const agreements: AgreementCollector = {
-    collect: () => {
-      inlineCollections += 1;
-      return Promise.resolve();
-    },
-    collectSydecarDocuments: (_page, positions) => {
-      centralBatches.push({
-        count: positions.length,
-        unique: positions[0]?.sourceDisplayNameUnique,
-        legacyUrl: positions[0]?.sydecarLegacyDocumentUrl,
-      });
-      return Promise.resolve();
-    },
-    flush: () => Promise.resolve(),
-  };
-
-  const stages: string[] = [];
-  const bytes = await captureSydecar(
-    page,
-    "2026-08-21",
-    (stage) => {
-      stages.push(stage);
-    },
-    agreements,
-    clock,
-  );
-  expect(stages.at(-1)).toBe("csv");
-  expect(stages).toContain("detail");
-  const parsed = await parseProviderHoldingsTemplateCsv("sydecar", bytes);
-  expect(parsed.rows).toMatchObject([
-    {
-      companyOrFund: "Synthetic Climate Labs",
-      investedMinor: 1_250_000,
-      dealMetadata: {
-        allocationMinor: 1_500_000,
-        managementFeePpm: 20_000,
-        carryPpm: 200_000,
+    });
+    await page.route(
+      "https://app.sydecar.io/investments/11111111-1111-4111-8111-111111111111",
+      async (route) => {
+        await route.fulfill({
+          body: sydecarDetailPage(),
+          contentType: "text/html",
+        });
       },
-      unrealizedValueMinor: null,
-      unrealizedValueState: "not_reported",
-      investmentEntity: "Synthetic Investor LLC",
-      investDate: "2025-04-14",
-    },
-  ]);
-  expect(inlineCollections).toBe(0);
-  expect(centralBatches).toEqual([
-    {
-      count: 1,
-      unique: true,
-      legacyUrl:
-        "https://app.sydecar.io/investments/11111111-1111-4111-8111-111111111111",
-    },
-  ]);
-});
+    );
+    await page.route(
+      "https://app.sydecar.io/investments/22222222-2222-4222-8222-222222222222",
+      async (route) => {
+        await route.fulfill({
+          body: sydecarDetailPage(
+            0,
+            "Synthetic Second Vehicle",
+            "May 15, 2025",
+            true,
+          ),
+          contentType: "text/html",
+        });
+      },
+    );
+    const clock = await openSydecarFixture(page);
 
-test("keeps equal-amount Sydecar rows distinct by row and destination", async ({
-  isMobile,
-  page,
-}) => {
-  test.skip(isMobile, "The local capture always uses a desktop viewport.");
-  await page.route("https://app.sydecar.io/investments", async (route) => {
-    await route.fulfill({
-      body: sydecarListPage(true),
-      contentType: "text/html",
-    });
-  });
-  await page.route(
-    "https://app.sydecar.io/investments/11111111-1111-4111-8111-111111111111",
-    async (route) => {
-      await route.fulfill({
-        body: sydecarDetailPage(),
-        contentType: "text/html",
+    // The second funded position arrives after two identical list reads.
+    // Accepting that first pair as complete would lose the second holding.
+    await page
+      .getByTestId("investment-row")
+      .nth(1)
+      .evaluate((row) => {
+        const list = row.parentElement!;
+        row.remove();
+        setTimeout(() => list.appendChild(row), 1_100);
       });
-    },
-  );
-  await page.route(
-    "https://app.sydecar.io/investments/22222222-2222-4222-8222-222222222222",
-    async (route) => {
-      await route.fulfill({
-        body: sydecarDetailPage(
-          0,
-          "Synthetic Second Vehicle",
-          "May 15, 2025",
-          true,
-        ),
-        contentType: "text/html",
-      });
-    },
-  );
-  const clock = await openSydecarFixture(page);
 
-  // The second funded position arrives after two identical list reads.
-  // Accepting that first pair as complete would lose the second holding.
-  await page
-    .getByTestId("investment-row")
-    .nth(1)
-    .evaluate((row) => {
-      const list = row.parentElement!;
-      row.remove();
-      setTimeout(() => list.appendChild(row), 1_100);
+    // A temporarily absent investment date cannot be accepted on first
+    // sight. Keep the full confirmation window before classifying it.
+    let detailStarted = 0;
+    let lastDetailWait = 0;
+    const bytes = await captureSydecar(
+      page,
+      "2026-08-21",
+      (stage) => {
+        if (stage === "detail") detailStarted = clock.now();
+        if (stage === "detail_read")
+          lastDetailWait = clock.now() - detailStarted;
+      },
+      undefined,
+      clock,
+    );
+    expect(lastDetailWait).toBeGreaterThanOrEqual(2_750);
+    const parsed = await parseProviderHoldingsTemplateCsv("sydecar", bytes);
+    expect(parsed.rows.map((row) => row.companyOrFund)).toEqual([
+      "Synthetic Climate Labs",
+      "Synthetic Offered Deal",
+    ]);
+    expect(parsed.rows[1]).toMatchObject({
+      investDate: null,
+      investDateState: "not_reported",
     });
-
-  // A temporarily absent investment date cannot be accepted on first
-  // sight. Keep the full confirmation window before classifying it.
-  let detailStarted = 0;
-  let lastDetailWait = 0;
-  const bytes = await captureSydecar(
-    page,
-    "2026-08-21",
-    (stage) => {
-      if (stage === "detail") detailStarted = clock.now();
-      if (stage === "detail_read") lastDetailWait = clock.now() - detailStarted;
-    },
-    undefined,
-    clock,
-  );
-  expect(lastDetailWait).toBeGreaterThanOrEqual(2_750);
-  const parsed = await parseProviderHoldingsTemplateCsv("sydecar", bytes);
-  expect(parsed.rows.map((row) => row.companyOrFund)).toEqual([
-    "Synthetic Climate Labs",
-    "Synthetic Offered Deal",
-  ]);
-  expect(parsed.rows[1]).toMatchObject({
-    investDate: null,
-    investDateState: "not_reported",
-  });
-});
+  },
+);
 
 function syntheticGoogleIdentity(email = "known@example.invalid") {
   return {
