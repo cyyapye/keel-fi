@@ -397,11 +397,14 @@ async function capture(page: Page, testInfo: TestInfo, state: string) {
   }
 }
 
+// Both layouts exercise the queued state and source link. The narrower view
+// also covers the alternate explanation for the same recheck action.
 for (const problem of ["name_not_found", "limit_reached"] as const) {
   test(
     problem === "limit_reached"
       ? "queues a targeted recheck after the previous reader reached its limit"
       : "queues a targeted recheck for an older clean agreement with no legal name",
+    problem === "name_not_found" ? { tag: "@mobile-only" } : {},
     async ({ page }, testInfo) => {
       const { row, writes } = await setup(page, problem);
       await row
@@ -434,7 +437,9 @@ for (const problem of ["name_not_found", "limit_reached"] as const) {
       await expect(
         row.getByRole("button", { name: "Check queued" }),
       ).toBeDisabled();
-      await expect(row.getByText("View source progress")).toBeVisible();
+      const progress = row.getByRole("link", { name: "View source progress" });
+      await expect(progress).toBeVisible();
+      await expect(progress).toHaveAttribute("href", "/holdings/sources");
       expect(requests).toEqual([{ provider: "tokenfolio" }]);
       expect(writes).toEqual([]);
       await noOverflow(page);
@@ -443,40 +448,47 @@ for (const problem of ["name_not_found", "limit_reached"] as const) {
   );
 }
 
-test("requires a choice between different interest classes of the same LLC", async ({
-  page,
-}) => {
-  const { row, writes } = await setup(page, "classes");
-  await row.getByRole("button", { name: "Review PDF", exact: true }).click();
-  const resolver = page.locator(".legal-name-resolver");
-  await expect(resolver.getByRole("radio", { checked: true })).toHaveCount(0);
-  await resolver
-    .getByRole("radio", { name: /Interest class: Class A/u })
-    .check();
-  await resolver
-    .getByRole("button", { name: "Continue with this name" })
-    .click();
-  await page
-    .locator(".legal-entity-editor")
-    .getByRole("button", { name: "Add entity", exact: true })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "Edit legal entity", exact: true }),
-  ).toBeVisible();
-  expect(writes).toMatchObject([
-    {
-      source: {
-        nameResolution: {
-          legalName: "Demo Climate Investments VIII LLC",
-          page: 1,
-          documentId: "22222222-2222-4222-8222-222222222222",
-          quote:
-            "Operating Agreement of Demo Climate Investments VIII LLC, Class A",
+test(
+  "requires a choice between different interest classes of the same LLC",
+  { tag: "@mobile-only" },
+  async ({ page }) => {
+    const { row, writes } = await setup(page, "classes");
+    await row.getByRole("button", { name: "Review PDF", exact: true }).click();
+    const resolver = page.locator(".legal-name-resolver");
+    await expect(resolver.getByRole("radio", { checked: true })).toHaveCount(0);
+    await expect(
+      resolver.getByRole("radio", { name: /Interest class: Class B/u }),
+    ).toBeVisible();
+    const proceed = resolver.getByRole("button", {
+      name: "Continue with this name",
+    });
+    await expect(proceed).toBeDisabled();
+    await resolver
+      .getByRole("radio", { name: /Interest class: Class A/u })
+      .check();
+    await proceed.click();
+    await page
+      .locator(".legal-entity-editor")
+      .getByRole("button", { name: "Add entity", exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Edit legal entity", exact: true }),
+    ).toBeVisible();
+    expect(writes).toMatchObject([
+      {
+        source: {
+          nameResolution: {
+            legalName: "Demo Climate Investments VIII LLC",
+            page: 1,
+            documentId: "22222222-2222-4222-8222-222222222222",
+            quote:
+              "Operating Agreement of Demo Climate Investments VIII LLC, Class A",
+          },
         },
       },
-    },
-  ]);
-});
+    ]);
+  },
+);
 
 test("confirms the cited LLC without retyping its name or including the interest class", async ({
   page,

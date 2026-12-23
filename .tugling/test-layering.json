@@ -3,7 +3,7 @@
   "baselineRevision": "1ee7afcccd464510c26b88f64ef6acb22fd1d211",
   "baselineBrowserInventorySha256": "dcc91fae51ceae887cc8d27246dee895af82a62b4cbac6da8b56f910370fa7e4",
   "baselineBrowserCases": 396,
-  "retiredBrowserCaseCount": 375,
+  "retiredBrowserCaseCount": 377,
   "addedBrowserCases": [
     "e2e/app-access.spec.ts :: chromium :: creates, persists, rotates and revokes a scoped key with a retained draft",
     "e2e/app-access.spec.ts :: chromium :: recovers a failed access list without loading unrelated portfolio data",
@@ -3064,6 +3064,24 @@
         "e2e/sydecar-session-renewal.spec.ts :: chromium :: a working Sydecar access token does not prove a refresh token survived another login"
       ],
       "assertions": "These provider capture, document and session tests skipped before their first mobile assertion. Select the required desktop owners during discovery. Responsive readiness, Google account selection and MFA still execute on both devices."
+    },
+    {
+      "id": "legal-name-review-variants",
+      "retiredBrowserCases": [
+        "e2e/legal-name-resolution.visual.spec.ts :: chromium :: queues a targeted recheck for an older clean agreement with no legal name",
+        "e2e/legal-name-resolution.visual.spec.ts :: chromium :: requires a choice between different interest classes of the same LLC"
+      ],
+      "unitCases": [],
+      "browserCases": [
+        "e2e/legal-name-resolution.visual.spec.ts :: chromium :: compares exact alternatives without preselecting and saves a reviewed entity",
+        "e2e/legal-name-resolution.visual.spec.ts :: chromium :: confirms the cited LLC without retyping its name or including the interest class",
+        "e2e/legal-name-resolution.visual.spec.ts :: chromium :: queues a targeted recheck after the previous reader reached its limit",
+        "e2e/legal-name-resolution.visual.spec.ts :: mobile-chromium :: confirms the cited LLC without retyping its name or including the interest class",
+        "e2e/legal-name-resolution.visual.spec.ts :: mobile-chromium :: queues a targeted recheck after the previous reader reached its limit",
+        "e2e/legal-name-resolution.visual.spec.ts :: mobile-chromium :: queues a targeted recheck for an older clean agreement with no legal name",
+        "e2e/legal-name-resolution.visual.spec.ts :: mobile-chromium :: requires a choice between different interest classes of the same LLC"
+      ],
+      "assertions": "Mobile covers the missing-name explanation and choosing an interest class for one issuer. It requires both choices, no preselection, disabled submission until selection and the exact cited document, page and quote. Both layouts retain the reading-limit recheck, provider request, disabled queued state, source destination, width check and single-issuer confirmation. Desktop also keeps the alternative-name comparison and saved choice."
     }
   ],
   "requiredProviderDocumentFlow": "provider-document-runtime"

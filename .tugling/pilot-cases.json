@@ -1912,8 +1912,6 @@
     "e2e/legal-name-resolution.visual.spec.ts :: chromium :: compares exact alternatives without preselecting and saves a reviewed entity",
     "e2e/legal-name-resolution.visual.spec.ts :: chromium :: confirms the cited LLC without retyping its name or including the interest class",
     "e2e/legal-name-resolution.visual.spec.ts :: chromium :: queues a targeted recheck after the previous reader reached its limit",
-    "e2e/legal-name-resolution.visual.spec.ts :: chromium :: queues a targeted recheck for an older clean agreement with no legal name",
-    "e2e/legal-name-resolution.visual.spec.ts :: chromium :: requires a choice between different interest classes of the same LLC",
     "e2e/legal-name-resolution.visual.spec.ts :: chromium :: validates manual name_not_found entry without requiring an excerpt or reason",
     "e2e/legal-name-resolution.visual.spec.ts :: mobile-chromium :: confirms the cited LLC without retyping its name or including the interest class",
     "e2e/legal-name-resolution.visual.spec.ts :: mobile-chromium :: keeps a stale resolution unsaved, reloads evidence, then links the exact existing entity",
