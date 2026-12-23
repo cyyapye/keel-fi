@@ -339,13 +339,13 @@ def package_plan(rootless, *, browser, prepare, early_index=False):
     return version, bool(extras), sources, packages, mirrors, f"keel-index-{selection}.service"
 
 
-def advise_setup_files(rootless):
-    # Fresh VMs can block on first access to the preinstalled engine and
-    # dpkg file lists. Hint while apt refreshes. Never run a tool or treat
+def advise_setup_files(rootless, *, parallel=False):
+    # Fresh VMs can block on first access to the preinstalled engine,
+    # base indexes and dpkg file lists. Never run a tool or treat
     # page-cache residency as installation or verification evidence.
     started = time.monotonic()
     mib = 1024 * 1024
-    deadline = started + 0.25
+    deadline = started + (2.5 if parallel else 0.25)
     advised = 0
 
     def advise(path, limit):
@@ -370,23 +370,34 @@ def advise_setup_files(rootless):
         except OSError:
             pass  # An unavailable hint changes no required check.
 
+    def directory(path, pattern, limit):
+        try:
+            with os.scandir(path) as entries:
+                for index, entry in enumerate(entries):
+                    if index >= 16384 or advised >= limit or time.monotonic() >= deadline:
+                        break
+                    if pattern.fullmatch(entry.name):
+                        advise(entry.path, limit)
+        except OSError:
+            pass
+
+    if parallel:
+        # APT can retain the original release indexes across updates.
+        # Do not touch downloaded partials or mutable security indexes.
+        directory("/var/lib/apt/lists", re.compile(
+            r".+_dists_noble_(?:main|universe|restricted|multiverse)_binary-amd64_Packages(?:\.lz4)?"),
+            96 * mib)
+    indexes = advised
     if rootless:
         for path in ("/usr/bin/docker", "/usr/bin/dockerd", "/usr/bin/containerd",
                      "/usr/libexec/docker/cli-plugins/docker-buildx", "/usr/libexec/docker/cli-plugins/docker-compose"):
-            advise(path, 384 * mib)
-    engines = advised
-    limit = engines + 32 * mib
+            advise(path, indexes + 384 * mib)
+    engines = advised - indexes
+    limit = advised + 32 * mib
     advise("/var/lib/dpkg/status", limit)
-    try:
-        with os.scandir("/var/lib/dpkg/info") as entries:
-            for index, entry in enumerate(entries):
-                if index >= 16384 or advised >= limit or time.monotonic() >= deadline:
-                    break
-                if entry.name.endswith(".list"):
-                    advise(entry.path, limit)
-    except OSError:
-        pass
-    print(json.dumps({"readAhead": {"dockerBytes": engines, "packageBytes": advised - engines,
+    directory("/var/lib/dpkg/info", re.compile(r".+\.list"), limit)
+    print(json.dumps({"readAhead": {"indexBytes": indexes, "dockerBytes": engines,
+                                    "packageBytes": advised - engines - indexes,
                                     "seconds": round(time.monotonic() - started, 3)}}), flush=True)
 
 
@@ -785,10 +796,19 @@ def browser_shell_only(group, hosts):
     return group in ("pdf", "catalogue")
 
 
-def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None, prefetch=False):
+def main(*, tests_only=False, start_index=False, parallel=False, build_browser=None, prefetch=False,
+         read_ahead=False):
     release = platform.freedesktop_os_release() if platform.system() == "Linux" else {}
     uid = os.getuid()
     require_hosted_vm(os.environ, platform.system(), platform.machine(), release, uid)
+    if read_ahead:
+        group = os.environ.get("GROUP")
+        hosts = runpy.run_path(str(Path(__file__).with_name("ci-shards.py")))["BROWSER_GROUPS"]
+        if (group not in (*hosts, "pdf", "deadlines") or tests_only or start_index or parallel
+                or build_browser is not None or prefetch):
+            raise ValueError("Unexpected read-ahead host or mode")
+        advise_setup_files(group in ("pdf", "deadlines"), parallel=True)
+        return
     if run("stat", "-fc", "%T", "/sys/fs/cgroup", capture=True) != "cgroup2fs":
         raise ValueError("Native setup requires cgroup v2")
     user = run("id", "-un", capture=True)
@@ -821,7 +841,8 @@ def main(*, tests_only=False, start_index=False, parallel=False, build_browser=N
         if not rootless:
             disable_rootful_docker()
         extras = start_package_index(rootless=rootless, browser=group != "deadlines")
-        advise_setup_files(rootless)
+        if group in SCOPED_BROWSERS:
+            advise_setup_files(False)
         if rootless:
             with environment_file.open("a") as handle:
                 print(f"KEEL_CI_INSTALL_EXTRAS={int(extras)}", file=handle)
@@ -876,6 +897,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--build-browser")
     parser.add_argument("--stage-browser", dest="prefetch", action="store_true")
+    parser.add_argument("--read-ahead", action="store_true")
     parser.add_argument("--tests-only", action="store_true")
     parser.add_argument("--start-index", action="store_true")
     parser.add_argument("--parallel", action="store_true")

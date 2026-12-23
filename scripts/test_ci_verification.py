@@ -246,11 +246,19 @@ class DisposableSetupTests(unittest.TestCase):
         # Exercise the real tools barrier. A policy failure or an unexpectedly
         # rewritten lock must not release the normal workspace installation.
         tools = step("Start tool checks and the locked browser installer")
-        for mode in ("pass", "reject", "rewrite"):
+        for mode in ("pass", "hint-error", "reject", "rewrite"):
             with self.subTest(policy=mode), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 source = root / "checkout"
                 source.mkdir()
+                # An optional I/O error must neither fail setup nor release
+                # the tools before the frozen policy and lock checks pass.
+                (source / "scripts").mkdir()
+                (source / "scripts/ci-disposable-linux.py").write_text(
+                    'import sys\nfrom pathlib import Path\n'
+                    'if sys.argv[1:] == ["--read-ahead"]: Path("hinted").touch()\n'
+                    'sys.exit(1)\n')
+                group = "units" if mode == "pass" else "deadlines"
                 lock = source / "pnpm-lock.yaml"
                 lock.write_text("synthetic")
                 subprocess.run(["git", "init", "-q"], cwd=source, check=True, timeout=5)
@@ -284,10 +292,11 @@ class DisposableSetupTests(unittest.TestCase):
                     file.chmod(0o700)
                 observed = subprocess.check_output(
                     ["bash", "-c", tools + '\ncat "$KEEL_TOOLS/checked"'], cwd=source, timeout=10,
-                    env=dict(os.environ, KEEL_TOOLS=temp, GROUP="units", GITHUB_ENV=str(root / "env"), MODE=mode),
+                    env=dict(os.environ, KEEL_TOOLS=temp, GROUP=group, GITHUB_ENV=str(root / "env"), MODE=mode),
                     text=True,
                 )
-                self.assertEqual(observed.strip(), "ok" if mode == "pass" else "failed")
+                self.assertEqual(observed.strip(), "ok" if mode in ("pass", "hint-error") else "failed")
+                self.assertEqual((source / "hinted").is_file(), group == "deadlines")
                 self.assertEqual(lock.read_text(), "synthetic")
 
         start = step("Start locked setup while restoring static assets")
@@ -814,12 +823,13 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                     setup.check_chromium_dependencies({"GROUP": "pdf"}, capture=True)
 
     def test_read_ahead_bounds_io_and_never_trusts_writable_files(self):
+        from contextlib import nullcontext
         from types import SimpleNamespace
 
         mib = 1024 * 1024
         with (patch.object(setup.time, "monotonic", return_value=0) as clock,
               patch.object(os, "open", return_value=99) as opened,
-              patch.object(os, "scandir", side_effect=PermissionError),
+              patch.object(os, "scandir", side_effect=PermissionError) as scan,
               patch.object(os, "close") as closed, patch.object(os, "fstat") as info,
               patch.object(os, "POSIX_FADV_WILLNEED", 3, create=True),
               patch.object(os, "posix_fadvise", create=True) as hint, patch("builtins.print")):
@@ -833,6 +843,17 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             hint.reset_mock()
             setup.advise_setup_files(True)
             self.assertEqual(sum(call.args[2] for call in hint.call_args_list), (384 + 32) * mib)
+            self.assertEqual(closed.call_count, opened.call_count)
+            opened.reset_mock()
+            closed.reset_mock()
+            hint.reset_mock()
+            base = "archive_dists_noble_universe_binary-amd64_Packages"
+            names = (base.replace("noble", "noble-security"), base + ".partial", base + ".lz4", base)
+            scan.side_effect = [nullcontext([SimpleNamespace(name=name, path=name) for name in names]), PermissionError]
+            setup.advise_setup_files(False, parallel=True)
+            self.assertEqual([c.args[0] for c in opened.call_args_list], [base + ".lz4", "/var/lib/dpkg/status"])
+            self.assertEqual(sum(call.args[2] for call in hint.call_args_list), (96 + 32) * mib)
+            scan.side_effect = PermissionError
             hint.reset_mock()
             for unsafe in (file(uid=1001), file(mode=0o100664), file(mode=0o10644)):
                 info.return_value = unsafe
@@ -865,6 +886,19 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             for tests_only in (False, True):
                 with self.assertRaises(ValueError):
                     setup.main(tests_only=tests_only)
+            with self.assertRaises(ValueError):
+                setup.main(read_ahead=True)
+            provision.assert_not_called()
+        # Optional read-ahead can never stand in for a required setup mode.
+        with (patch.object(setup, "require_hosted_vm"), patch.dict(os.environ, {"GROUP": "pdf"}),
+              patch.object(setup, "advise_setup_files") as hints, patch.object(setup, "run") as provision):
+            for other in ("start_index", "parallel", "tests_only", "build_browser", "prefetch"):
+                with self.assertRaises(ValueError):
+                    setup.main(read_ahead=True, **{other: True})
+            os.environ["GROUP"] = "units"
+            with self.assertRaises(ValueError):
+                setup.main(read_ahead=True)
+            hints.assert_not_called()
             provision.assert_not_called()
         # A successful package-index refresh cannot hide a failed browser
         # download, and a successful workspace install cannot hide stale apt.

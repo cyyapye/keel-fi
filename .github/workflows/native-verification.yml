@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v50
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v51
 
 defaults:
   run:
@@ -161,7 +161,19 @@ jobs:
           export PNPM_HOME=/home/runner/setup-pnpm/node_modules/.bin
           echo "PNPM_HOME=$PNPM_HOME" >> "$GITHUB_ENV"
           (
-            trap 'echo failed > "$KEEL_TOOLS/checked"' ERR
+            # Best-effort hints have their own deadline. Join this child
+            # after the policy check, before releasing the checked tools.
+            hints=
+            join_hints() {
+              if [[ -n "$hints" ]]; then wait "$hints" || true; fi
+            }
+            trap 'join_hints; echo failed > "$KEEL_TOOLS/checked"' ERR
+            case "$GROUP" in
+              browsers|positions|development|sources|mocked|simulated|gallery|pdf|deadlines)
+                timeout -k 1 4 python3 -I scripts/ci-disposable-linux.py --read-ahead &
+                hints=$!
+                ;;
+            esac
             downloaded=$(timeout 75 cat "$KEEL_TOOLS/ready")
             test "$downloaded" = ok
             tools="$KEEL_TOOLS/node/bin"
@@ -186,7 +198,7 @@ jobs:
             # The pinned pnpm checks release policy while the Actions store
             # restores. Its lockfile-only mode can rewrite the file, so use
             # a private checkout and store. Never persist the policy cache.
-            trap 'echo failed > "$KEEL_TOOLS/checked"' ERR
+            trap 'join_hints; echo failed > "$KEEL_TOOLS/checked"' ERR
             policy="$KEEL_TOOLS/lock-check"
             mkdir -m 700 "$policy"
             git --no-replace-objects checkout-index --all --prefix="$policy/"
@@ -196,6 +208,7 @@ jobs:
             timeout 60 pnpm --dir "$policy" install --lockfile-only --frozen-lockfile --ignore-scripts \
               --store-dir="$KEEL_TOOLS/lock-store"
             cmp pnpm-lock.yaml "$policy/pnpm-lock.yaml"
+            join_hints
             trap - ERR
             echo ok > "$KEEL_TOOLS/checked"
           ) </dev/null > "$KEEL_TOOLS/check.log" 2>&1 &
@@ -243,6 +256,7 @@ jobs:
             exit 1
           fi
           grep -E '^. Lockfile passes supply-chain policies \([0-9]+ entries in [0-9.]+(s|ms)\)$' "$KEEL_TOOLS/check.log" || true
+          grep -E '^\{"readAhead": \{"indexBytes": [0-9]+, "dockerBytes": [0-9]+, "packageBytes": [0-9]+, "seconds": [0-9.]+\}\}$' "$KEEL_TOOLS/check.log" || true
           echo "$KEEL_TOOLS/node/bin" >> "$GITHUB_PATH"
       # Only static asset consumers can overlap restore with installation.
       # Keep rootless setup attached to the worker for its ancestry check.
