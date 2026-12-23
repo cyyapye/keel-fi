@@ -27,11 +27,11 @@ STEP = "Save verified web build"
 
 # Playwright consumes the build. Its specs and baselines are distinct from the
 # catalogue, which does import sibling TS fixtures. Only browser specs import
-# the stateful-view action helpers. Keep every fixture, guide,
-# Vite plugin, TSX source (including tests) and unrecognized file in the key.
+# the named test harnesses. Keep fixtures, the guide, Vite plugins, TSX
+# source (including tests) and unrecognized files in the key.
 NON_BUILD_INPUT = re.compile(
     rb"e2e/[\w.-]+\.spec\.ts(?:-snapshots/[\w.-]+\.png)?"
-    rb"|e2e/stateful-view\.ts"
+    rb"|e2e/(?:api-mocked-test|stable-capture|stateful-view|synthetic-chrome|ui-catalogue-controls)\.ts"
     rb"|docs/(?:deployment/backup-and-recovery|engineering/(?:ci-performance|github-storage-budget|recurring-work-budgets))\.md"
     rb"|scripts/(?:ci-(?:shards|disposable-linux|parallel|impact|prune-pdf)|pilot_native|test_ci_verification|test_tugling_pilot)\.py"
     rb"|scripts/(?:preview-deployment-(?:config|evidence|migrations|smoke|storage|workflow)|browser-test-lanes)(?:\.test)?\.ts"
@@ -89,9 +89,8 @@ def admitted(entries, day, ref):
     oldest = (date.fromisoformat(day) - timedelta(days=CACHE_DAYS)).isoformat()
     size = lambda rows: sum(row["size_in_bytes"] for row in rows) + RESERVE
     # Reserve room for a concurrent PDF export even if both read the same listing.
-    return (size(entries) + CACHE["RESERVE"] <= 7 * 1024 * MIB and size(web) <= 256 * MIB
-            and all(oldest < row["created_at"][:10] <= day for row in web)
-            and (ref == CACHE["MAIN"] or size(r for r in web if r["ref"] != CACHE["MAIN"]) <= 128 * MIB))
+    return (ref == CACHE["MAIN"] and size(entries) + CACHE["RESERVE"] <= 7 * 1024 * MIB
+            and size(web) <= 256 * MIB and all(oldest < row["created_at"][:10] <= day for row in web))
 
 
 def files(root):
@@ -180,7 +179,10 @@ def main(mode):
             or env["ImageOS"] != "ubuntu24" or env["RUNNER_ARCH"] != "X64"):
         return
     if ref != CACHE["MAIN"] or env["GITHUB_EVENT_NAME"] not in ("push", "schedule"):
-        if (env["GITHUB_EVENT_NAME"] != "pull_request" or not re.fullmatch(r"refs/pull/[1-9]\d*/merge", ref)
+        # PR archives cannot serve main or other branches. Only readers
+        # need an inventory lookup on a PR. The clean host always builds.
+        if (mode != "select" or env["GROUP"] == "mocked" or env["GITHUB_EVENT_NAME"] != "pull_request"
+                or not re.fullmatch(r"refs/pull/[1-9]\d*/merge", ref)
                 or json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]["head"]["repo"]["full_name"]
                 != CACHE["REPO"]):
             return

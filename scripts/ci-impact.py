@@ -48,15 +48,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "a5fb0e94e6b68169ff9d826b7cc045a98cabf4258a071db6dc241cd668665716"
-PDF_PARTITION = "ca7e3e39175f6bc9d4a381e853242994bcbf98abd7fb4a0c1b740cc0ad25545f"
+UPGRADE_PARTITION = "e1ac4e5be99ed8bf325ba222124c36f7a226266fa62ab26bfa33690d9b625aa0"
+PDF_PARTITION = "6065d5e67eb6e3a84f5b5baedb337118b29b31f501bceeb5e63bc2cffcad13cc"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "32d6df96e0b2625e601c0c58018fe38f74f3bbf077584f1217cb4f559c7d45a4"
-SERVER_PARTITION = "2b8833bec29d36743a5fb60f593dcaa70835c10ae72116e521959d28d4539d6e"
-MOCK_PARTITION = "bf3d56c2b389bce20cafee80184e80ab614abcc9a5c59558d3e55a0b3d0d9710"
+APP_PARTITION = "162bdc286bee40f04de5ad4f4fc6ae56265538e3f91f56701731ea761b83f55a"
+SERVER_PARTITION = "3b2c8474a11fd11a091a3e40c845b842d63a79d8850bdf7b55bd1a45a1118376"
+MOCK_PARTITION = "76c7d4cb7b775905703e28a53d3c01c979783b98e6223c0c22529e47bcb7b68a"
 FEATURE_PARTITIONS = [
     "b74926d5b8c2a982882b0e99c2db8535ea4c123c8ab78bf5fe09d6c21594276b",
     "31878b504ae4da655b733cd3ae00248cda3e7547b65c8fd3f8440965df86aa1b",
@@ -101,7 +101,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "23f63716ebbb21091e8c8799836ad6f1bf3b3a66e06630fed9f7984aee57f6d3"
+PARTITION = "bc2bcbe77adcfc8224f769ae6ef053c008dbefa4bf1a14987b531db03cfa701d"
 
 
 def require(condition, reason):
@@ -116,7 +116,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "4d34e6c1f26567b890a62612adc75a161d8dbd3f2573e0c2b4886ca1226ca743"
+SEED_INPUT = "e611c564a089d3d315db3451f6d114d7e2511e8bd2835a53a0e630c11da64f47"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -203,10 +203,12 @@ def mock_partition(revision):
 
 def registered(revision):
     inventory = json.loads(git("show", revision + ":" + REGISTRY))
-    require(inventory["schema_version"] == 1, "unreviewed inventory")
+    require(isinstance(inventory, dict) and type(inventory.get("schema_version")) is int
+            and inventory["schema_version"] == 1, "unreviewed inventory")
     for key in ("vitest", "playwright"):
         ids = inventory[key]
-        require(ids and len(ids) == len(set(ids)) and all(" :: " in i for i in ids), "invalid inventory")
+        require(isinstance(ids, list) and ids and all(isinstance(i, str) and " :: " in i for i in ids)
+                and len(ids) == len(set(ids)), "invalid inventory")
     return inventory
 
 
@@ -219,8 +221,10 @@ def checked_inventory(base, revision, paths):
         added = {case.split(" :: ")[0] for case in after - before}
         require(before <= after and added <= paths and all(p.endswith(ending) for p in added),
                 "removed or unrelated case")
-    require({k: v for k, v in current.items() if k not in ("playwright", "vitest")} ==
-            {k: v for k, v in old.items() if k not in ("playwright", "vitest")}, "changed exceptions or harness")
+    def metadata(inventory):
+        return digest({k: v for k, v in inventory.items() if k not in ("playwright", "vitest")})
+
+    require(metadata(current) == metadata(old), "changed exceptions or harness")
     return {case.split(" :: ")[0] for case in current["vitest"]}
 
 
@@ -283,7 +287,7 @@ def feature_specs(paths):
 
 
 def scope_specs(plan):
-    paths = [p for p in plan["changes"] if p not in DRAFT["DOCS"]]
+    paths = [p for p in plan["changes"] if p not in DRAFT["DOCS"] and p != REGISTRY]
     if plan["profile"] == "feature":
         return feature_specs(paths)
     return CATALOGUE_SPECS if plan["profile"] == "catalogue" else paths
@@ -406,10 +410,22 @@ def classify(changes, base, revision):
             browser_selection(specs, registered(revision))
             require(set(CATALOGUE_CHECKS) <= files, "missing feature checks")
             return "feature", sorted(set(CATALOGUE_CHECKS) | {p for p in files if p.startswith(WEB_ROOTS)})
-    if all(changes[p] == "M" and BROWSER_SPEC.fullmatch(p) for p in paths):
-        browser_selection(paths, registered(revision))
-        require(set(BROWSER_CHECKS) <= files, "missing browser checks")
-        return "browser-tests", BROWSER_CHECKS
+    browser_paths = paths - {REGISTRY}
+    if browser_paths and all(changes[p] == "M" and BROWSER_SPEC.fullmatch(p) for p in browser_paths):
+        current = registered(revision)
+        # checked_inventory already binds additions to edited spec files.
+        # Ignore the registry as an execution path only when stripping those
+        # additions reproduces every prior entry, in order, and all metadata.
+        eligible = REGISTRY not in paths
+        if not eligible:
+            old = registered(base)
+            added = set(current["playwright"]) - set(old["playwright"])
+            kept = [case for case in current["playwright"] if case not in added]
+            eligible = bool(added) and dict(current, playwright=kept) == old
+        if eligible:
+            browser_selection(browser_paths, current)
+            require(set(BROWSER_CHECKS) <= files, "missing browser checks")
+            return "browser-tests", BROWSER_CHECKS
     if (all(changes[p] == "M" and CATALOGUE_VIEW.fullmatch(p) for p in paths)
             and catalogue_partition(revision) == CATALOGUE_PARTITION):
         browser_selection(CATALOGUE_SPECS, registered(revision))
@@ -842,9 +858,10 @@ def main():
             print("parallel=" + str(parallel).lower(), file=output)
             if profile in DISTRIBUTED:
                 print(f"application={profile}", file=output)
-            # The checked-out scan runner can own these two scopes after
+            # The checked-out scan runner can own single-host scopes after
             # successful scanning. Drafts and main keep their own gates.
-            if (profile in ("docs", "tests") and os.environ["GITHUB_EVENT_NAME"] == "pull_request"
+            if (profile in ("docs", "tests", "browser-tests", "catalogue", "feature")
+                    and os.environ["GITHUB_EVENT_NAME"] == "pull_request"
                     and json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]["draft"] is False):
                 print(f"focused={profile}", file=output)
             if profile != "full":

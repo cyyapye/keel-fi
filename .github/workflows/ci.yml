@@ -58,7 +58,7 @@ jobs:
           set -euo pipefail
           test "$SCAN_RESULT" = success
           case "$FOCUSED" in
-            docs|tests)
+            docs|tests|browser-tests|catalogue|feature)
               [[ "$NATIVE_RESULT" == skipped && "$PARALLEL" == false &&
                  "$DIRECT" == impact-v1.* && -n "$BASE" ]] || exit 1
               ;;
@@ -484,6 +484,8 @@ jobs:
           python3 -I scripts/ci-impact.py select
       - uses: ./.github/actions/prepare-scoped-workspace
         if: *focused
+        env:
+          TUGLING_VERIFICATION_ENVIRONMENT: *scope-environment
         with:
           root: .
           profile: ${{ steps.scope.outputs.profile }}
@@ -498,8 +500,29 @@ jobs:
           BASELINE: ${{ steps.scope.outputs.baseline }}
         run: |
           set -euo pipefail
-          [[ "$PROFILE" == "$FOCUSED" && ("$PROFILE" == docs || "$PROFILE" == tests) ]] || exit 1
+          test "$PROFILE" = "$FOCUSED"
+          case "$PROFILE" in docs|tests|browser-tests|catalogue|feature) ;; *) exit 1 ;; esac
           python3 -I scripts/ci-impact.py run
+      - name: Package bounded native diagnostics
+        id: diagnostics
+        if: >-
+          always() && (steps.partition.outputs.focused == 'browser-tests' ||
+          steps.partition.outputs.focused == 'catalogue' ||
+          steps.partition.outputs.focused == 'feature')
+        env:
+          DIAGNOSTIC_STATUS: ${{ job.status }}
+        run: python3 -I scripts/ci-diagnostics.py --status "$DIAGNOSTIC_STATUS"
+      - name: Retain native diagnostics
+        if:
+          ${{ always() && steps.diagnostics.outcome == 'success' &&
+          vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}
+        uses: ./.github/actions/upload-bounded-artifact
+        with:
+          paused: ${{ vars.KEEL_PAUSE_ARTIFACT_UPLOADS || 'false' }}
+          kind: diagnostics
+          status: ${{ job.status }}
+          name: native-diagnostics-${{ github.sha }}-${{ github.run_attempt }}
+          path: .tugling/local/ci-upload/diagnostics.zip
 
   draft-checks:
     name: Selected draft checks

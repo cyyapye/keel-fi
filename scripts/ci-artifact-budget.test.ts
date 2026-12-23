@@ -236,7 +236,7 @@ describe("GitHub artifact storage budgets", () => {
     );
     expect(action).toContain("path: ${{ steps.budget.outputs.paths }}");
     expect(action).not.toContain("continue-on-error");
-    for (const file of ["native-verification.yml", "tugling-pilot.yml"]) {
+    for (const file of uploaders) {
       const source = await readFile(join(".github/workflows", file), "utf8");
       expect(source).toContain(
         'scripts/ci-diagnostics.py --status "$DIAGNOSTIC_STATUS"',
@@ -245,10 +245,22 @@ describe("GitHub artifact storage budgets", () => {
       expect(source).toContain(
         "path: .tugling/local/ci-upload/diagnostics.zip",
       );
-      const uploadCondition =
-        file === "native-verification.yml"
-          ? "if: ${{ always() && inputs.layout_plan == '' && steps.diagnostics.outcome == 'success' && vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}"
-          : "if: ${{ always() && steps.diagnostics.outcome == 'success' }}";
+      if (file === "ci.yml") {
+        const packaging = source
+          .split(/^ {6}- /m)
+          .find((step) => step.includes("scripts/ci-diagnostics.py --status"));
+        expect(packaging).toContain("always()");
+        for (const scope of ["browser-tests", "catalogue", "feature"])
+          expect(packaging).toContain(`focused == '${scope}'`);
+      }
+      const uploadCondition = {
+        "ci.yml":
+          "if: ${{ always() && steps.diagnostics.outcome == 'success' && vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}",
+        "native-verification.yml":
+          "if: ${{ always() && inputs.layout_plan == '' && steps.diagnostics.outcome == 'success' && vars.KEEL_PAUSE_ARTIFACT_UPLOADS != 'true' }}",
+        "tugling-pilot.yml":
+          "if: ${{ always() && steps.diagnostics.outcome == 'success' }}",
+      }[file];
       expect(source.replace(/\s+/g, " ")).toContain(uploadCondition);
     }
   });

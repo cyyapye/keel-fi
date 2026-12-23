@@ -230,6 +230,15 @@ def active_browser_workers(processes, execution):
                if process.poll() is None)
 
 
+def check_host_browser_ports():
+    ports = validate_browser_execution(**browser_manifest())
+    low, high = map(int, Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split())
+    if not 0 < low <= high <= 65535 or any(low <= port <= high for port in ports):
+        raise ValueError("invalid or overlapping ephemeral port range")
+    assert_browser_ports_available(ports)
+    print(f"Checked {len(ports)} browser ports outside ephemeral range {low}-{high}")
+
+
 def assert_browser_ports_available(ports):
     sockets = []
     try:
@@ -1621,6 +1630,9 @@ def run_suite(runner, *, record_timings=False, shard=None):
     if runner == "migration-seed":
         prepare_browser_seed(shard)
         return
+    if runner == "browser-ports":
+        check_host_browser_ports()
+        return
     if runner == "browser-fixture":
         validate_browser_seed_seal()
         return
@@ -1703,7 +1715,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "runner",
-        choices=("local-verify", "migration-seed", "browser-fixture", "vitest", "vitest-main", "preflight", "playwright", "playwright-prepared", "python"),
+        choices=("local-verify", "migration-seed", "browser-fixture", "browser-ports", "vitest", "vitest-main", "preflight", "playwright", "playwright-prepared", "python"),
     )
     parser.add_argument("--shard")
     args = parser.parse_args()

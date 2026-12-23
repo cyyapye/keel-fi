@@ -359,6 +359,17 @@ class NativeAccountingTests(unittest.TestCase):
             native.validate_browser_execution(lanes, execution, schedule),
             [31031, 31034, 31035, 32035, 31032, 32032, 31033, 32033, 31039, 32039, 31036, 32036, 31037, 32037, 31038],
         )
+        with (unittest.mock.patch.object(native, "browser_manifest",
+                                         return_value=dict(lanes=lanes, execution=execution, schedule=schedule)),
+              unittest.mock.patch.object(native, "assert_browser_ports_available") as probe,
+              unittest.mock.patch.object(Path, "read_text", return_value="32768 60999") as bounds):
+            native.check_host_browser_ports()
+            probe.assert_called_once_with(native.validate_browser_execution(lanes, execution, schedule))
+            for invalid in ("31031 32000", "32000 32037", "32768 1024", "missing"):
+                bounds.return_value = invalid
+                with self.assertRaises(ValueError):
+                    native.check_host_browser_ports()
+            probe.assert_called_once()
         # A shorter selection can spend spare workers only on blocked APIs.
         for selected, reserved in (
             (("catalogue",), 4), (("catalogue", "mocked-development"), 4),

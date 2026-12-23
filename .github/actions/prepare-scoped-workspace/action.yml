@@ -12,6 +12,15 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Start signed browser package installation
+      if:
+        contains(fromJSON('["web","browser-tests","catalogue","feature"]'),
+        inputs.profile)
+      shell: bash
+      working-directory: ${{ inputs.root }}
+      env:
+        GROUP: ${{ inputs.profile }}
+      run: python3 -I scripts/ci-disposable-linux.py --start-index
     - name: Restore the locked store
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
       with:
@@ -49,3 +58,19 @@ runs:
         else
           pnpm install --frozen-lockfile --config.prefer-symlinked-executables=true
         fi
+    - name: Overlap locked workspace and canonical browser setup
+      if:
+        contains(fromJSON('["web","browser-tests","catalogue","feature"]'),
+        inputs.profile)
+      shell: bash
+      working-directory: ${{ inputs.root }}
+      env:
+        GROUP: ${{ inputs.profile }}
+      run: python3 -I scripts/ci-disposable-linux.py --tests-only --parallel
+    - name: Check dedicated CI browser ports before verification
+      if:
+        contains(fromJSON('["web","browser-tests","catalogue","feature"]'),
+        inputs.profile)
+      shell: bash
+      working-directory: ${{ inputs.root }}
+      run: python3 -I scripts/pilot_native.py browser-ports

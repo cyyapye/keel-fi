@@ -857,6 +857,15 @@ def browser_shell_only(group, hosts):
     # on their host through both staging and the locked workspace recheck.
     if group in hosts:
         return "sessions" not in hosts[group]
+    if group in ("browser-tests", "feature"):
+        # Reconstruct the same event plan used by the executor. A change to
+        # either restart spec selects the entire sessions lane.
+        impact = runpy.run_path(str(Path(__file__).with_name("ci-impact.py")))
+        plan = impact["context"](os.environ)
+        if plan["profile"] != group:
+            raise ValueError("browser setup scope differs from event")
+        lanes = impact["browser_selection"](impact["scope_specs"](plan), impact["registered"](plan["revision"]))
+        return "sessions" not in lanes
     return group in ("pdf", "catalogue")
 
 
