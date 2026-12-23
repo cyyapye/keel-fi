@@ -21,7 +21,9 @@ CACHE_DAYS = 7
 MIB = 1024 * 1024
 LIMIT = 24 * MIB
 RESERVE = LIMIT + 2 * MIB
-JOB = "Isolated mock browsers"
+# This host survives every distributed selection, including server-only scopes.
+BUILDER = "sources"
+JOB = "Sources, distributions and legal profiles"
 STEP = "Save verified web build"
 
 
@@ -181,7 +183,7 @@ def main(mode):
     if ref != CACHE["MAIN"] or env["GITHUB_EVENT_NAME"] not in ("push", "schedule"):
         # PR archives cannot serve main or other branches. Only readers
         # need an inventory lookup on a PR. The clean host always builds.
-        if (mode != "select" or env["GROUP"] == "mocked" or env["GITHUB_EVENT_NAME"] != "pull_request"
+        if (mode != "select" or env["GROUP"] == BUILDER or env["GITHUB_EVENT_NAME"] != "pull_request"
                 or not re.fullmatch(r"refs/pull/[1-9]\d*/merge", ref)
                 or json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]["head"]["repo"]["full_name"]
                 != CACHE["REPO"]):
@@ -191,7 +193,7 @@ def main(mode):
     entries = CACHE["inventory"]()
     if mode == "select":
         CACHE["output"]("key", choose(entries, ref, day, base))
-    elif mode == "save" and env["GROUP"] == "mocked" and admitted(entries, day, ref):
+    elif mode == "save" and env["GROUP"] == BUILDER and admitted(entries, day, ref):
         if choose(entries, ref, day, base):
             return
         sha = pack(DIST, ARCHIVE, env["VERIFIED_WEB"])

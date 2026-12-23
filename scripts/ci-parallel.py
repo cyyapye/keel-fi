@@ -20,6 +20,7 @@ SHARDS = runpy.run_path(str(ROOT / "scripts/ci-shards.py"))
 UNIT_GROUPS = SHARDS["UNIT_GROUPS"]
 WEB_UNITS = {"checks", "costs", "activity"}
 BROWSER_GROUPS = SHARDS["BROWSER_GROUPS"]
+WEB = runpy.run_path(str(ROOT / "scripts/ci-web-build.py"))
 PREFLIGHT = "gate-and-artifact-integrity"
 UNIT = "native-unit-and-cost"
 BROWSER = "browser-workflows"
@@ -335,13 +336,11 @@ def verify_databases(receipts, *, scoped=False, reference=None):
 
 def verify_web_builds(receipts):
     hosts = set(receipts).intersection(BROWSER_GROUPS)
-    owner = "mocked" if "mocked" in hosts else "browsers"
+    owner = WEB["BUILDER"]
     expected = receipts.get(owner, {}).get("web")
     require(isinstance(expected, str) and re.fullmatch(r"[0-9a-f]{64}", expected)
             and receipts[owner].get("restored") is False, "missing clean web build")
     for name in hosts:
-        # Scoped server checks retain a clean desktop build when mocks are
-        # omitted. Every restored peer still has to match it byte for byte.
         require(receipts[name].get("web") == expected and type(receipts[name].get("restored")) is bool,
                 "browser assets differ from the clean production build")
 
@@ -357,13 +356,12 @@ def run(group, helper, source, validate):
     check_group(validate, source, group, evidence)
     receipt = {"evidence": evidence}
     if group in BROWSER_GROUPS:
-        web = runpy.run_path(str(ROOT / "scripts/ci-web-build.py"))
         before = json.loads((local / "web-build.json").read_bytes())
-        require(before["web"] == web["fingerprint"](web["DIST"]), "production assets changed during browser checks")
+        require(before["web"] == WEB["fingerprint"](WEB["DIST"]), "production assets changed during browser checks")
         receipt.update(web=before["web"], restored=before["restored"])
-        if group == "mocked":
+        if group == WEB["BUILDER"]:
             require(before["restored"] is False, "clean web build required before export")
-            web["CACHE"]["output"]("web", before["web"])
+            WEB["CACHE"]["output"]("web", before["web"])
         print(f"Production web build {receipt['web']} restored={receipt['restored']}", flush=True)
     if group in WEB_UNITS or group in ("upgrades", "scale"):
         # Derive the flag from the actual validated cases, never from job inputs.

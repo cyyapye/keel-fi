@@ -176,8 +176,7 @@ class DisposableSetupTests(unittest.TestCase):
         """
         for workflow, name, group in (("ci", route, ""), ("post-merge", route, ""),
                                       ("native-verification", lookup, "deadlines"),
-                                      ("native-verification", lookup, "gallery"),
-                                      ("native-verification", lookup, "mocked")):
+                                      ("native-verification", lookup, "sources")):
             for corrupt in (False, True):
                 with self.subTest(workflow=workflow, group=group, corrupt=corrupt), tempfile.TemporaryDirectory() as temp:
                     root = Path(temp)
@@ -747,18 +746,16 @@ class DisposableSetupTests(unittest.TestCase):
             # A leaked restore key must fail before the archive can be read.
             with patch.dict(os.environ, KEEL_WEB_BUILD_KEY=key), patch.object(setup, "run") as build:
                 with self.assertRaisesRegex(ValueError, "Clean build owner"):
-                    setup.browser_build("mocked")
+                    setup.browser_build("sources")
                 build.assert_not_called()
-            verify(dict(mocked=fresh, gallery=hit))
-            verify(dict(browsers=fresh, positions=fresh))
-            verify(dict(browsers=fresh, positions=hit, development=hit, sources=hit))
-            for wrong in (dict(mocked=hit), dict(mocked=fresh, gallery={}), dict(browsers=hit, positions=fresh),
-                          dict(browsers=fresh, positions=dict(hit, web="0" * 64))):
+            verify(dict(sources=fresh, mocked=hit, gallery=fresh))
+            verify(dict(sources=fresh, browsers=hit, positions=hit, development=hit))
+            for wrong in (dict(mocked=fresh), dict(browsers=fresh, sources=hit), dict(sources=fresh, gallery={})):
                 with self.assertRaises(ValueError):
                     verify(wrong)
             asset.write_bytes(b"changed")
             with self.assertRaises(ValueError):
-                verify(dict(mocked=dict(fresh, web=web["fingerprint"](src)), gallery=hit))
+                verify(dict(sources=dict(fresh, web=web["fingerprint"](src)), gallery=hit))
             with self.assertRaises(ValueError):
                 web["pack"](src, root / "changed", fresh["web"])
             archive.write_bytes(b"tampered")

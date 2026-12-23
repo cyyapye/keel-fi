@@ -35,14 +35,12 @@ it("bounds purchase-head reads and writes across 120 positions and growing revie
     const unrelatedPositions = (
       await reader.listForHousehold("purchase-other-household")
     ).connections.flatMap((c) => c.containers.flatMap((c) => c.positions));
-    await fixture.measurePurchaseHistory({
-      subject: "purchase-other-subject",
-      householdId: "purchase-other-household",
-      positions: unrelatedPositions.map((position) => ({
+    await fixture.seedUnrelatedHistory(
+      unrelatedPositions.map((position) => ({
         id: position.id,
         snapshotId: position.snapshot.id,
       })),
-    });
+    );
     const history = await fixture.measurePurchaseHistory({
       subject: COST_SUBJECT,
       householdId: "hh_demo",

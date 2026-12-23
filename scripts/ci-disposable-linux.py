@@ -820,9 +820,9 @@ def browser_build(group):
     # running while Playwright warms the isolated application servers.
     key = os.environ.get("KEEL_WEB_BUILD_KEY")
     if key:
-        if group == "mocked":
-            raise ValueError("Clean build owner must not restore assets")
         web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+        if group == web["BUILDER"]:
+            raise ValueError("Clean build owner must not restore assets")
         day = web["CACHE"]["today"]()
         base = web["restore_prefix"](key, day, web["prefix"](day))
         if base:
