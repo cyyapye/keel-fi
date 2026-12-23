@@ -904,7 +904,10 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
         authenticated = true;
         return route.fulfill({
           contentType: "text/html",
-          body: `<script>${finish}</script>`,
+          body:
+            provider === "sydecar" && firstEnrollment
+              ? "<title>Callback ready</title>"
+              : `<script>${finish}</script>`,
         });
       }
       if (path === "/challenge/totp")
@@ -963,6 +966,23 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
           );
       if (interactive) await page.goto(login);
       await page.waitForURL(login);
+      if (provider === "sydecar" && firstEnrollment) {
+        // Deliver the real callback between observing the opener and reading
+        // the popup. Keep background recovery and MFA independently timed.
+        page.once("popup", (popup) => {
+          const opener = popup.opener.bind(popup);
+          popup.opener = async () => {
+            const parent = await opener();
+            if (popup.url() === "https://accounts.google.com/selected") {
+              await Promise.all([
+                popup.waitForEvent("close"),
+                popup.evaluate(finish),
+              ]);
+            }
+            return parent;
+          };
+        });
+      }
       const recovery = createProviderGoogleRecovery({
         provider,
         context,
