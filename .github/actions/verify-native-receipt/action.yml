@@ -48,7 +48,7 @@ runs:
         BASELINE: ${{ inputs.baseline }}
         NATIVE_RECEIPT: ${{ inputs.receipt }}
         TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-        TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v58
+        TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v59
       run: |
         set -euo pipefail
         test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -62,10 +62,11 @@ runs:
           exit 0
         fi
         test "$PARALLEL" = false
-        test -z "$NATIVE_JOBS$APPLICATION$ANCHOR"
+        test -z "$NATIVE_JOBS$APPLICATION"
         if [[ "$NATIVE_RECEIPT" == impact-v1.* ]]; then
+          test -n "$ANCHOR"
           python3 -I scripts/ci-impact.py check
         else
-          test -z "$BASELINE"
+          test -z "$BASELINE$ANCHOR"
           python3 -I scripts/ci-verification.py check
         fi

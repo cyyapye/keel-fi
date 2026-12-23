@@ -58,13 +58,23 @@ def summarize(run, listing):
     native = [j for j in active if "verification_seconds" in j]
     phases = {key: sum(j[key] for j in native)
               for key in ("setup_seconds", "verification_seconds", "cleanup_seconds")}
+    pr = run.get("event") == "pull_request" and run["conclusion"] == "success"
+    steps = {step["name"] for job in jobs if job["conclusion"] == "success"
+             for step in job.get("steps", []) if step["conclusion"] == "success"}
+    replay = "Native execution / Canonical migration replay"
+    full = pr and (any(j["name"] == replay for j in native)
+                   or "Validate and publish the complete receipt" in steps)
+    # Distributed PRs forward receipts directly to all four independent
+    # consumers. Only their scoped path explicitly skips canonical replay.
+    scoped = pr and not full and (
+        "Verify the selected scope and record exact coverage" in steps or
+        (native and any(j["name"] == replay and j["conclusion"] == "skipped" for j in jobs)
+         and "Run ./keel/.github/actions/verify-native-receipt" in steps))
     return dict(run=run["id"], attempt=run["run_attempt"], head=run["head_sha"],
                 conclusion=run["conclusion"], elapsed_seconds=elapsed, runner_seconds=occupied,
                 native=dict(hosts=len(native), **phases),
-                below_full_pr_targets=dict(elapsed=elapsed < 60, compute=occupied < 1000)
-                if run.get("event") == "pull_request" and run["conclusion"] == "success"
-                and native and any(j["name"].endswith(" / Canonical migration replay") for j in native)
-                else None,
+                below_full_pr_targets=dict(elapsed=elapsed < 120, compute=occupied < 1000) if full else None,
+                below_scoped_pr_target=elapsed < 60 if scoped else None,
                 rounded_job_minutes=sum(math.ceil(j["seconds"] / 60) for j in active),
                 jobs=sorted(active, key=lambda j: -j["seconds"]))
 

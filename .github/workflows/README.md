@@ -29,8 +29,13 @@ Every PR and merge group runs the secret scan. On public Keel, PR and push scans
 can fetch the exact event SHA without credentials. Full parallel jobs and their
 receipt consumers use the same fetch with depth one. Each checkout requires the
 exact detached revision. If the public fetch is unavailable, the checkout action
-fetches that revision with credential persistence disabled. Scoped verification
-keeps its existing history requirements.
+fetches that revision with credential persistence disabled. Public scoped
+selectors, upgrade owners and receipt consumers fetch the complete event history
+with a blob filter. Checkout retrieves the working files and the first parent's
+test inventory before the selector runs with lazy fetching disabled. Unrelated
+refs and unused historical blobs stay out. The scoped host downloads the same
+checksum-pinned Node and pnpm archives during checkout, restores the existing
+store read-only and requires both exact versions before the frozen install.
 
 PRs first fetch 8 levels for up to 6 commits, 16 for up to 14 and 32 otherwise,
 including all file contents. Only after proving the candidate parents, commit
@@ -98,15 +103,18 @@ an otherwise eligible change. Only the code and browser paths determine which
 suites run. The entire diff still binds the receipt, data scan and formatting. A
 new document cannot claim this exception.
 
-A scoped run needs a successful main deployment as its anchor. The selector can
-walk up to four already verified scoped main commits back to a full one. At
-every step it checks the exact SHA, run, attempt, successful verification step,
-expected delivery outcome and first-parent diff. Only the three no-deployment
-profiles below may have skipped deployment. A missing, pending or failed run, an
-API error, an older anchor or a changed policy forces full verification. Each
-main push lookup uses two read-only requests. The selector also checks recent
-main audits. All calls have eight-second timeouts within the existing 24-second
-overall budget.
+A scoped run needs a successful main deployment as its anchor. During the secret
+scan the selector indexes the latest 30 main pushes and walks first parents back
+to a complete deployment or audited release. At every step it checks the exact
+SHA, run, attempt, secret scan, successful verification step, expected delivery
+outcome and first-parent diff. Only the three no-deployment profiles below may
+have skipped deployment. A missing, duplicate, pending or failed push, an
+unresolved audit, a changed policy or an exhausted
+[lookup budget](../../docs/engineering/recurring-work-budgets.md#complete-repository-checks)
+selects the parallel full gate. The scan releases the decision only on success.
+For single-host scopes it binds the verified base attempt to a digest of the
+complete plan. The native host and each PR consumer reconstruct that plan and
+require the same binding.
 
 [Full verification](full-verification.yml) runs daily on public main at 01:37
 UTC. Admission and verification stay read-only. Only a separate job on the first
@@ -430,8 +438,11 @@ standalone pilot retains all single-VM barriers and complete inventory checks.
 Use `python3 -I scripts/ci-run-timing.py RUN_ID` for the latest attempt once it
 finishes. Add `--attempt 3` to measure the third attempt even after a rerun. It
 sums each assigned job once and separates each native job's setup, verification
-and cleanup at the execution step boundaries. The full PR targets are under 60
-seconds elapsed and under 1,000 runner-seconds. They are advisory. The earlier
+and cleanup at the execution step boundaries. The
+[elapsed targets](../../docs/engineering/ci-performance.md#measuring-routine-and-full-checks)
+are under 60 seconds for scoped PRs and under 120 for full PRs. The advisory
+compute target for the full PR Checks workflow remains under 1,000
+runner-seconds. Report total consumption including Tugling separately. The
 native summary excludes provisioning and downstream work. A scoped, failed or
 post-merge run cannot claim a full PR timing result.
 
@@ -693,7 +704,7 @@ the final descriptor close. Live publication still refuses contention
 immediately.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v58` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v59` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

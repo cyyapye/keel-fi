@@ -184,10 +184,11 @@ Full verification applies to `packages/domain/src/position-value.ts`, which the
 document runtime loads through the domain index. A policy change always
 exercises full CI.
 
-Hosted selection requires an exact verified base. It can look back through four
-successful scoped main commits to a complete verification and deployment. After
-five consecutive scoped main commits, the next candidate runs full CI.
-Unavailable history or ambiguous evidence requires a complete run immediately.
+Hosted selection requires an exact verified base. It follows first parents
+through successful scoped main commits until it finds a complete deployment or
+an audited release. Missing or ambiguous evidence, including history beyond the
+[bounded lookup](recurring-work-budgets.md#complete-repository-checks), selects
+parallel full verification before assigning runners.
 
 Local selection includes staged and unstaged work. Untracked files, ambiguous
 history and unsupported edits fall back to full verification. Local feedback

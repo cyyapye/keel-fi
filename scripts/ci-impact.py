@@ -19,7 +19,7 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v58"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v59"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {
@@ -45,22 +45,25 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "69cf749cbbcbdf15e5569206d464325178dd5dfc656d5c02576a0e14ed74d67c"
-PDF_PARTITION = "d6e88b51f637fee25bd691a8c7f02410bd89a5b95d4d345487a46a84f75a0812"
+UPGRADE_PARTITION = "e55fbd4d159d7efc791884228085632aa67c35a78e7f953c3970d64ae8065366"
+PDF_PARTITION = "eb6d8b4c38bd36ae4a96c2b397c75082adb9865de4ed698887f17ac4bee3697e"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "d4ddc8b484a1e2e7af0ce29baf82423e38f468f5f5706ff4bd6f86d06213d4be"
-SERVER_PARTITION = "c6e4ed0db0b88f259b038310de7ef5b41a75d7c69e117ced99ecfd4199f1b3a8"
-MOCK_PARTITION = "41c131c9e608901a1c6568f7001eb79585fc42c9544897eeed578b9caeab7e7b"
+APP_PARTITION = "eb8cd0796c09b53b3e037978287b5b68cdd7d4eaff917b50839d8242c9ebdb4b"
+SERVER_PARTITION = "ae477a1728b17e5cff88a5bac2973eafb7e4132faaa896353a417e5b16facd41"
+MOCK_PARTITION = "9872b945ccdb74cda54f78b37fad85a18974c6f0cf61a0fd3dca51bada62b1a4"
 FEATURE_PARTITIONS = [
     "1d3b1b05c1d4da81cc7a985e8f1c77fa4d6f99b44769983f78bcf6b110697e62",
     "36271bbc0e09751739f6a1c8ce6d82965a67ffeaee808f249f3d71a455fc4e10",
     "35ba66a946562d3ed8afcbe26d35cde35309beb674e23d3e04180aa92c75e068",
     "1efad34c64cc54792628d9f91c1ab4935e2a3e4775f2f868cb38f2054529d722",
 ]
-MAX_SCOPED_BASES = 4
+# The old five-base walk could use ten push requests, one audit listing
+# and two exact audit attempts per base. Spend that same worst-case budget
+# on evidence, without forcing full verification at a fixed commit count.
+MAX_BASE_READS = 21
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
 CATALOGUE_SPECS = ["e2e/ui-catalogue.visual.spec.ts", "e2e/ui-catalogue-pricing.visual.spec.ts"]
 CATALOGUE_CHECKS = sorted(f"scripts/{name}.test.ts" for name in (
@@ -95,7 +98,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "301183ff7a1a7b90a5af4dacbca20fab5487151c75bf476d576d2f8d9c7a92b6"
+PARTITION = "f9db69e5eca1bd6725f43e02e44ff25208d7b1632c55373d63b8841c9081f02f"
 
 
 def require(condition, reason):
@@ -110,7 +113,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "a3ca60011f70557f3df2c4d2f0f225567ce5df237871db8b8de6d80cf8db5cc4"
+SEED_INPUT = "574f57259984e2045acd56676839db1eb93fa788463ff742da73daf56abe6284"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -439,21 +442,23 @@ def context(env):
                 changes=sorted(changes), tests=tests)
 
 
-def api(path):
+def api(path, *, timeout=8):
     result = subprocess.run(["gh", "api", "repos/cyyapye/keel-fi/actions/" + path],
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            check=True, timeout=8)
+                            check=True, timeout=timeout)
     return json.loads(result.stdout)
 
 
-def main_jobs(run, base, workflow, events):
+def main_jobs(run, base, workflow, events, *, read=None):
     run_id, attempt = run["id"], run["run_attempt"]
     require(type(run_id) is int and type(attempt) is int and run_id > 0 and attempt > 0
             and run["head_sha"] == base and run["head_branch"] == "main" and run["event"] in events
             and run["path"] == f".github/workflows/{workflow}.yml" and run["conclusion"] == "success",
             "base did not pass")
-    jobs = api(f"runs/{run_id}/attempts/{attempt}/jobs")["jobs"]
-    require(len({j["name"] for j in jobs}) == len(jobs)
+    result = (read or api)(f"runs/{run_id}/attempts/{attempt}/jobs")
+    jobs = result["jobs"]
+    require(type(result["total_count"]) is int and result["total_count"] == len(jobs)
+            and len({j["name"] for j in jobs}) == len(jobs)
             and all(j["head_sha"] == base and j["run_attempt"] == attempt and j["run_id"] == run_id
                     for j in jobs), "ambiguous base attempt")
     return {j["name"]: j for j in jobs}
@@ -470,12 +475,12 @@ def complete_attempt(jobs, prefix):
             and passed_step(jobs, prefix + " / Canonical migration replay", "Execute the pinned native group"))
 
 
-def audits(base=""):
+def audits(base="", *, read=None):
     query = "workflows/full-verification.yml/runs?branch=main&per_page=30"
-    return api(query + ("&head_sha=" + base if base else ""))["workflow_runs"]
+    return (read or api)(query + ("&head_sha=" + base if base else ""))["workflow_runs"]
 
 
-def audited(base, runs):
+def audited(base, runs, *, read=None):
     matches = sorted((run for run in runs if run["head_sha"] == base), key=lambda row: row["id"])
     if not matches:
         return False
@@ -486,7 +491,7 @@ def audited(base, runs):
         return False
     first = next(run for run in matches if run["conclusion"] == "success")
     for run in [first] if first == latest else [first, latest]:
-        jobs = main_jobs(run, base, "full-verification", ("schedule", "workflow_dispatch"))
+        jobs = main_jobs(run, base, "full-verification", ("schedule", "workflow_dispatch"), read=read)
         if complete_attempt(jobs, "Full main audit"):
             return True
     return False
@@ -514,20 +519,35 @@ def verified_base(base, *, require_cli=False):
     immediate = None
     audit_runs = None
     deadline = time.monotonic() + 24
-    for depth in range(MAX_SCOPED_BASES + 1):
+    remaining = MAX_BASE_READS
+
+    def read(path):
+        nonlocal remaining
+        seconds = deadline - time.monotonic()
+        require(remaining > 0 and seconds > 0, "base lookup budget exceeded")
+        remaining -= 1
+        result = api(path, timeout=min(8, seconds))
         require(time.monotonic() < deadline, "base lookup budget exceeded")
-        runs = api("workflows/post-merge.yml/runs?branch=main&event=push&per_page=1&head_sha=" + base)
-        run = runs["workflow_runs"][0]
+        return result
+
+    # One index, never a success-filtered search. Repeated pushes of the
+    # same SHA, missing parents or a truncated chain are not evidence.
+    pushes = read("workflows/post-merge.yml/runs?branch=main&event=push&per_page=30")["workflow_runs"]
+    require(len(pushes) <= 30, "unexpected push listing")
+    for _ in pushes:
+        matches = [run for run in pushes if run["head_sha"] == base]
+        require(len(matches) == 1, "missing or ambiguous main push")
+        run = matches[0]
         run_id, attempt = run["id"], run["run_attempt"]
-        by_name = main_jobs(run, base, "post-merge", ("push",))
-        require(time.monotonic() < deadline, "base lookup budget exceeded")
+        by_name = main_jobs(run, base, "post-merge", ("push",), read=read)
+        require(by_name["Secret scan"]["conclusion"] == "success", "base secret scan missing")
         immediate = immediate or f"{run_id}/{attempt}"
         native = by_name["Exact merged commit / Complete native gate"]
         deploy = by_name["Deploy exact SHA to preview"]["conclusion"]
         require(native["conclusion"] == "success", "native verification failed")
         steps = {s["name"] for s in native["steps"] if s["conclusion"] == "success"}
         if audit_runs is None:
-            audit_runs = audits()
+            audit_runs = audits(read=read)
         matching = [r for r in audit_runs if r["head_sha"] == base and r["conclusion"] != "skipped"]
         require(not matching or matching[0]["conclusion"] == "success", "unresolved main audit")
         require(time.monotonic() < deadline, "base lookup budget exceeded")
@@ -549,11 +569,25 @@ def verified_base(base, *, require_cli=False):
                     else "Verify the selected scope and record exact coverage")
         require(verified in steps and deploy == ("skipped" if profile in NO_DEPLOY else "success"),
                 "incorrect scoped verification or missing deployment")
-        if matching and deploy == "success" and audited(base, matching):
+        if matching and deploy == "success" and audited(base, matching, read=read):
             require(time.monotonic() < deadline, "base lookup budget exceeded")
             return immediate
         base = parent
     raise ValueError("no complete deployed anchor")
+
+
+def scope_anchor(plan, baseline):
+    require(plan["profile"] in SCOPES and re.fullmatch(r"[1-9][0-9]{0,19}/[1-9][0-9]{0,19}", baseline),
+            "invalid scoped base attempt")
+    return baseline + "." + digest([plan, baseline])
+
+
+def checked_anchor(plan, anchor):
+    # Only the scan job can supply this output. Bind it to the entire plan,
+    # including the exact base, merge tree, workflow run and current attempt.
+    baseline = anchor.partition(".")[0]
+    require(scope_anchor(plan, baseline) == anchor, "scheduled scope differs from the event")
+    return baseline
 
 
 def select(env, *, schedule=False):
@@ -561,9 +595,9 @@ def select(env, *, schedule=False):
         plan = context(env)
         if plan["profile"] in DISTRIBUTED:
             require(seed_reference(), "missing reviewed CLI seed")
-        if schedule and plan["profile"] not in DISTRIBUTED:
-            return plan["profile"], ""
         baseline = verified_base(plan["base"], require_cli=plan["profile"] not in ("docs", "tests"))
+        if schedule and plan["profile"] in SCOPES:
+            return plan["profile"], scope_anchor(plan, baseline)
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError,
             RecursionError, subprocess.SubprocessError):
         return "full", ""
@@ -777,10 +811,18 @@ def main():
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("parallel=" + str(parallel).lower(), file=output)
             if profile in DISTRIBUTED:
-                print(f"application={profile}\nanchor={baseline}", file=output)
+                print(f"application={profile}", file=output)
+            if profile != "full":
+                print(f"anchor={baseline}", file=output)
         return
     if args.mode == "select":
-        profile, baseline = select(os.environ)
+        if os.environ.get("ANCHOR"):
+            plan = context(os.environ)
+            profile = plan["profile"]
+            baseline = checked_anchor(plan, os.environ["ANCHOR"])
+        else:
+            # Layout draft feedback has no prior approval for a scoped pass.
+            profile, baseline = select(os.environ)
         require(profile not in DISTRIBUTED, "missing distributed verification")
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print(f"profile={profile}\nbaseline={baseline}", file=output)
@@ -801,6 +843,8 @@ def main():
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("receipt=impact-v1." + encoded, file=output)
     else:
+        require(checked_anchor(plan, os.environ["ANCHOR"]) == os.environ["BASELINE"],
+                "inconsistent scope and receipt baselines")
         evidence = TRANSPORT["decode_receipt"](os.environ["NATIVE_RECEIPT"].removeprefix("impact-v1."))
         validate(evidence, plan, os.environ["BASELINE"])
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:

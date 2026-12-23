@@ -100,7 +100,9 @@ describe("post-merge preview deployment workflow", () => {
     expect(source.if).toContain(
       "github.event.repository.visibility == 'public'",
     );
-    expect(source.run).toContain("git --no-replace-objects checkout");
+    expect(source.run).toContain(
+      "git --no-replace-objects -c credential.helper= checkout",
+    );
     expect(
       steps.find((step) => step.uses === "actions/checkout@v5"),
     ).toMatchObject({
@@ -584,8 +586,12 @@ describe("post-merge preview deployment workflow", () => {
             },
             {
               id: "public",
-              if: "github.repository == 'cyyapye/keel-fi' && github.event.repository.visibility == 'public' && needs.secret-scan.outputs.parallel == 'true' && needs.secret-scan.outputs.application == ''",
-              env: { DEPTH: "1", TARGET: "keel" },
+              if: "github.repository == 'cyyapye/keel-fi' && github.event.repository.visibility == 'public'",
+              env: {
+                DEPTH:
+                  "${{ (needs.secret-scan.outputs.application != '' || startsWith(needs.native.outputs.receipt, 'impact-v1.')) && 'history' || '1' }}",
+                TARGET: "keel",
+              },
             },
             {
               uses: "actions/checkout@v5",
