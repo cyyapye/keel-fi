@@ -19,7 +19,7 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v55"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v56"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {
@@ -45,15 +45,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "bada496f067247f7aabb76e0506d8a1a1bed76e0bc47ea7ac400d68cd3d330bb"
-PDF_PARTITION = "0853d7934879973189a312e3626dfd2db80fe2101561f3cc42aaaaff67cb17bf"
+UPGRADE_PARTITION = "c2be237d5262987147b07e1ef7c655e5755e73eb585fe89ab8a182c42bf59741"
+PDF_PARTITION = "0b627f4f4b2789189c35bc7094e8db12795ae95ec39da4445ce8e0b7a0e7d702"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "f4ca57125e64060e711a962d46565c3ab958018650c86b5809aec91a6dd8b3c8"
-SERVER_PARTITION = "21f2791e02ee14fe2899d1f80819ccc473cacb53a35d3dbb163b90cd1bcacedb"
-MOCK_PARTITION = "af3449ad4aaa7f2d4f956c510363b833386c049e3a698faef7b3a5ef6836b7de"
+APP_PARTITION = "16b39f73f74bccd954af761e65eb9136f8fe3d0d5a28401f6d3f2dd5221823c6"
+SERVER_PARTITION = "f7651e7b056032735f8639d41c2a8dbc12a51ebbe10d5c29e6c03a707ec84f8f"
+MOCK_PARTITION = "847da6df1665ef156b12f234f69d687f6ad0add59a735f3b4d861b1c7603671f"
 FEATURE_PARTITIONS = [
     "0ca46b61e0a7624e1297804081565667c13b2fb422ae0b737179b54005c73fc1",
     "dae4b4d693aa6b269c0254447d437ba713fdddf933a42510bcb520aae9f70a4b",
@@ -95,7 +95,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "91338523727172a22eb9b63ebe5506b19abfc31fe0de8443326c705955b50621"
+PARTITION = "f84dcc64aa6c3426324a115e35db7bec93767fbdc73a85e86bf4644c7b2bfa02"
 
 
 def require(condition, reason):
@@ -110,7 +110,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "f3e066523cfcbaa839bfa41e94de5ed000bdbea1afbda3325076b778c3f840ca"
+SEED_INPUT = "e7731c830f83d9677b2b67acaa90fde3f58d757b9faf5f1b0a910a7ea01dafe8"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -654,31 +654,33 @@ def verify_browser_edits(paths, registry, *, canonical, catalogue=False):
     native["load_module"]("tugling-pilot").require_unfiltered_environment()
     sources = [p for p in paths if p.endswith(".ts")]
 
-    def build_web():
+    stateful = any(lane.startswith("stateful-") for lane in selection)
+
+    def prepare():
+        if stateful:
+            command(sys.executable, "-I", "scripts/ci-impact.py", "scoped-seed")
+        if not set(selection) - {"stateful-development", "sessions"}:
+            return
         # Match Makefile's local pin, including machines without global pnpm.
         pnpm = ["pnpm"] if os.environ.get("GITHUB_ACTIONS") == "true" else ["npx", "--yes", "pnpm@11.9.0"]
         command(*pnpm, "--filter", "@keel/web", "build")
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        seed = None
-        if any(lane.startswith("stateful-") for lane in selection):
-            seed = pool.submit(command, sys.executable, "-I", "scripts/ci-impact.py", "scoped-seed")
-        # Vite writes only ignored output. Keep compiler and build overlap
-        # away from D1 setup and join both before launching any browser.
-        isolated = set(selection) <= MOCK_LANES
-        build = pool.submit(build_web) if isolated else None
+        # Serialize D1 and Vite together while the source checks run. Join
+        # both branches and recheck the seal before launching any browser.
+        ready = pool.submit(prepare)
         if catalogue:
+            isolated = set(selection) <= MOCK_LANES
             command("make", "lint-typecheck", f"KEEL_BROWSER_TYPECHECK={int(isolated)}", timeout=600)
         elif sources:
-            lint = pool.submit(command, "node_modules/.bin/eslint", "--max-warnings=0", *sources)
-            command("node_modules/.bin/tsc", "--noEmit", "-p", "tsconfig.json")
+            # Match make lint-typecheck's V8 settings while sharing the host
+            # with Vite. Keep the entire root typecheck and zero-warning lint.
+            node = ("node", "--v8-pool-size=1", "--max-old-space-size=4096", "--max-semi-space-size=48")
+            lint = pool.submit(command, *node, "node_modules/eslint/bin/eslint.js", "--max-warnings=0", *sources)
+            command(*node, "node_modules/typescript/bin/tsc", "--noEmit", "-p", "tsconfig.json")
             lint.result()
-        if build:
-            build.result()
-        elif set(selection) - {"stateful-development", "sessions"}:
-            build_web()
-        if seed:
-            seed.result()
+        ready.result()
+        if stateful:
             command(sys.executable, "-I", "scripts/pilot_native.py", "browser-fixture")
     return run_selected_browsers(paths, registry, canonical=canonical)
 
