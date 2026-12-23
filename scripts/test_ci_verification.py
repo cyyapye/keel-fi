@@ -268,8 +268,10 @@ class DisposableSetupTests(unittest.TestCase):
             """
             receipt = (ci.ROOT / ".github/actions/verify-native-receipt/action.yml").read_text()
             consumer = textwrap.dedent(receipt.split("run: |\n", 1)[1])
+            setup = (ci.ROOT / ".github/actions/prepare-scoped-workspace/action.yml").read_text()
+            scoped_tools = textwrap.dedent(setup.split("run: |\n", 1)[1].split("\n    - ", 1)[0])
             for script, inputs in ((step("Require both verified tools"), ("checked", "verifier-ready")),
-                                   (step("Require both verified tools for scoped checks"), ("ready",)),
+                                   (scoped_tools, ("ready",)),
                                    (step("Require the pinned verifier"), ("verifier-ready",)),
                                    (consumer, ("verifier-ready",)),
                                    (step("Collect the optional build selection"), ("selection",))):
@@ -2028,6 +2030,25 @@ class ImpactTests(unittest.TestCase):
                 with self.subTest(path=path), self.assertRaises(ValueError):
                     impact.classify({test: "M", path: "M"}, base, "other")
 
+        # A reviewed selection alone does not authorize reusing the scan host.
+        with tempfile.TemporaryDirectory() as temp:
+            event, output = Path(temp, "event"), Path(temp, "output")
+            for scope, kind, draft, expected in (
+                    ("docs", "pull_request", False, "docs"), ("tests", "pull_request", False, "tests"),
+                    ("docs", "pull_request", True, None), ("tests", "push", False, None),
+                    ("docs", "merge_group", False, None), ("web", "pull_request", False, None),
+                    ("full", "pull_request", False, None)):
+                event.write_text(json.dumps({"pull_request": {"draft": draft}}))
+                output.write_text("")
+                with (patch.object(impact, "select", return_value=(scope, "77/2.proof")),
+                      patch.object(sys, "argv", ["ci-impact.py", "partition"]),
+                      patch.dict(os.environ, GITHUB_EVENT_NAME=kind, GITHUB_EVENT_PATH=str(event),
+                                 GITHUB_OUTPUT=str(output))):
+                    impact.main()
+                result = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual(result.get("focused"), expected)
+                self.assertEqual(result["parallel"], str(scope == "full").lower())
+
     # Model a clean invocation, even when this test runs under recursive make.
     @patch.dict(os.environ, {}, clear=True)
     def test_browser_edits_require_the_build_and_every_source_check_before_launch(self):
@@ -2434,6 +2455,45 @@ class ImpactTests(unittest.TestCase):
             verify(docs, api, full)
         with patch.object(impact.time, "monotonic", side_effect=[0, 0, 25]), self.assertRaisesRegex(ValueError, "budget"):
             verify(docs, api, full)
+
+    def test_scoped_workspace_joins_every_check_before_success(self):
+        checks = runpy.run_path(str(ci.ROOT / "scripts/ci-draft-checks.py"))
+        path = "apps/api/src/example.test.ts"
+        projects = ["apps/api/tsconfig.json", "packages/domain/tsconfig.json"]
+        owners = {"lint", *projects}
+        for failure in (*owners, "tests", None):
+            done = set()
+
+            def complete(name):
+                if name == failure:
+                    raise subprocess.CalledProcessError(1, name)
+                done.add(name)
+
+            def run(args, **options):
+                self.assertTrue(options["check"])
+                if "--max-warnings=0" in args:
+                    self.assertIn(path, args)
+                    complete("lint")
+                else:
+                    self.assertIn("--noEmit", args)
+                    complete(args[args.index("-p") + 1])
+
+            def test(*args, **options):
+                if failure is None:
+                    self.assertEqual(done, owners)
+                complete("tests")
+                return [path]
+
+            execute = checks["check_workspace"]
+            native = {"STRICT_VITEST_FILES": [path] if failure is None else []}
+            with (patch.dict(execute.__globals__, run_selected_tests=test),
+                  patch.object(subprocess, "run", side_effect=run)):
+                if failure:
+                    with self.assertRaises(subprocess.CalledProcessError) as error:
+                        execute([path], projects, [path], ci.ROOT, native)
+                    self.assertEqual(error.exception.cmd, failure)
+                else:
+                    self.assertEqual(execute([path], projects, [path], ci.ROOT, native), [path])
 
     def test_scope_cannot_hide_a_missing_case_or_reuse_a_receipt(self):
         spec = "e2e/overview-links.visual.spec.ts"

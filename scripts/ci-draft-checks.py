@@ -105,6 +105,31 @@ def select_merge(selector, base, head, merge):
     return plan
 
 
+def check_workspace(source, projects, files, root, native, *, environment=None, timeout=None):
+    """Join all three owners. Keep the latency-sensitive phase off a busy host."""
+    def units():
+        return run_selected_tests(files, root, native, environment=environment)
+
+    def check(*args):
+        subprocess.run(args, cwd=root, check=True, timeout=timeout, env=environment)
+
+    # Keep both complete compiler programs, with bounded V8 background work
+    # while the isolated Vitest workers are running on a four-core host.
+    node = ("node", "--v8-pool-size=1", "--max-old-space-size=4096", "--max-semi-space-size=48")
+    isolated = files and set(files).intersection(native["STRICT_VITEST_FILES"])
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        lint = workers.submit(check, *node, "node_modules/eslint/bin/eslint.js",
+                              "--max-warnings=0", *source) if source else None
+        tests = workers.submit(units) if files and not isolated else None
+        for project in projects:
+            check(*node, "node_modules/typescript/bin/tsc", "--noEmit", "-p", project)
+        if lint:
+            lint.result()
+        if tests:
+            return tests.result()
+    return units() if files else []
+
+
 def run_feedback(plan, root):
     changed = plan["changed_files"]
     source = [name for name in changed if name.endswith((".ts", ".tsx"))]
@@ -120,20 +145,8 @@ def run_feedback(plan, root):
         subprocess.run(["node_modules/.bin/prettier", "--check", *changed], cwd=root, check=True)
     if not quick and (bool(source) != bool(plan["test_files"]) or (not source and plan["profile"] != "docs")):
         raise ValueError("missing source owner for selected tests")
-    with ThreadPoolExecutor(max_workers=2) as workers:
-        tests = lint = None
-        if plan["test_files"]:
-            native = runpy.run_path(str(root / "scripts/pilot_native.py"))
-            tests = workers.submit(run_selected_tests, plan["test_files"], root, native)
-        if source:
-            lint = workers.submit(subprocess.run, [
-                "node_modules/.bin/eslint", "--max-warnings=0", *source,
-            ], cwd=root, check=True)
-        for project in projects:
-            subprocess.run(["node_modules/.bin/tsc", "--noEmit", "-p", project], cwd=root, check=True)
-        if lint:
-            lint.result()
-        cases = tests.result() if tests else []
+    native = runpy.run_path(str(root / "scripts/pilot_native.py")) if plan["test_files"] else None
+    cases = check_workspace(source, projects, plan["test_files"], root, native)
     print("Keel partial checks " + json.dumps({
         "profile": plan["profile"], "projects": projects, "test_files": plan["test_files"], "cases": len(cases),
         "case_ids_sha256": hashlib.sha256(json.dumps(sorted(cases), separators=(",", ":")).encode()).hexdigest(),

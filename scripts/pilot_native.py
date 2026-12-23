@@ -289,6 +289,7 @@ def browser_seed_input_digest():
         ROOT / "scripts/ci-web-build.py",
         ROOT / "scripts/ci-pdf-images.py",
         ROOT / ".github/workflows/native-verification.yml",
+        ROOT / ".github/actions/prepare-scoped-workspace/action.yml",
         ROOT / ".github/actions/setup-verification-tools/action.yml",
         ROOT / "scripts/reset-e2e-state.mjs",
         ROOT / "scripts/local-seed-scenarios.ts",
