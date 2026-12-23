@@ -48,15 +48,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "e1ac4e5be99ed8bf325ba222124c36f7a226266fa62ab26bfa33690d9b625aa0"
-PDF_PARTITION = "6065d5e67eb6e3a84f5b5baedb337118b29b31f501bceeb5e63bc2cffcad13cc"
+UPGRADE_PARTITION = "d8eed2c59e0ac50626dad55aa2d25af1fdc6546e9e8c7958d0351132aad2b349"
+PDF_PARTITION = "79b3db7d9fa3865ced4d57f40df4ae6c0f425aa2e56ce82c05c5db9e0d708cb6"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "162bdc286bee40f04de5ad4f4fc6ae56265538e3f91f56701731ea761b83f55a"
-SERVER_PARTITION = "3b2c8474a11fd11a091a3e40c845b842d63a79d8850bdf7b55bd1a45a1118376"
-MOCK_PARTITION = "76c7d4cb7b775905703e28a53d3c01c979783b98e6223c0c22529e47bcb7b68a"
+APP_PARTITION = "3fe12e9079be1ef5dc6ad8c419d182b437da979a581ad50ff50608a641bdf34c"
+SERVER_PARTITION = "3c0bd3effc0ee76333fdd5fd4f4eab3cc323e6faeaf5682495dc3d8fe389d294"
+MOCK_PARTITION = "90d053fb922c168525a36a543ffe946ed91ec8538ac19049e1c7cad50e57f2a9"
 FEATURE_PARTITIONS = [
     "b74926d5b8c2a982882b0e99c2db8535ea4c123c8ab78bf5fe09d6c21594276b",
     "31878b504ae4da655b733cd3ae00248cda3e7547b65c8fd3f8440965df86aa1b",
@@ -101,7 +101,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "bc2bcbe77adcfc8224f769ae6ef053c008dbefa4bf1a14987b531db03cfa701d"
+PARTITION = "99da4ec78fae4da1acd7d575c660defe2070bdbee692a7b9f97bd36d27ec68fb"
 
 
 def require(condition, reason):
@@ -116,7 +116,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "e611c564a089d3d315db3451f6d114d7e2511e8bd2835a53a0e630c11da64f47"
+SEED_INPUT = "f3737b0460d7cdaf3a4e183c167428fff16148d1d5567d971714565359af0b86"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -727,7 +727,12 @@ def browser_gate(paths=None, *, canonical=True):
     return elapsed
 
 
-def verify_browser_edits(paths, registry, *, canonical, catalogue=False):
+def check_browser_setup(profile, selection):
+    setup = runpy.run_path(str(SCRIPTS / "ci-disposable-linux.py"))
+    setup["require_host_browser"](profile, selection=selection)
+
+
+def verify_browser_edits(paths, registry, *, canonical, profile="browser-tests"):
     selection = browser_selection(paths, registry)
     native = runpy.run_path(str(SCRIPTS / "pilot_native.py"))
     native["load_module"]("tugling-pilot").require_unfiltered_environment()
@@ -744,11 +749,12 @@ def verify_browser_edits(paths, registry, *, canonical, catalogue=False):
         pnpm = ["pnpm"] if os.environ.get("GITHUB_ACTIONS") == "true" else ["npx", "--yes", "pnpm@11.9.0"]
         command(*pnpm, "--filter", "@keel/web", "build")
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        # Serialize D1 and Vite together while the source checks run. Join
-        # both branches and recheck the seal before launching any browser.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        # D1 still precedes Vite. Join the signed install, the locked
+        # browser and all source checks before releasing a browser.
+        dependencies = pool.submit(check_browser_setup, profile, selection) if canonical else None
         ready = pool.submit(prepare)
-        if catalogue:
+        if profile in ("catalogue", "feature"):
             isolated = set(selection) <= MOCK_LANES
             command("make", "lint-typecheck", f"KEEL_BROWSER_TYPECHECK={int(isolated)}", timeout=600)
         elif sources:
@@ -759,6 +765,8 @@ def verify_browser_edits(paths, registry, *, canonical, catalogue=False):
             command(*node, "node_modules/typescript/bin/tsc", "--noEmit", "-p", "tsconfig.json")
             lint.result()
         ready.result()
+        if dependencies is not None:
+            dependencies.result()
         if stateful:
             command(sys.executable, "-I", "scripts/pilot_native.py", "browser-fixture")
     return run_selected_browsers(paths, registry, canonical=canonical)
@@ -811,7 +819,7 @@ def execute(plan, *, canonical=True):
     if plan["profile"] in ("browser-tests", "catalogue", "feature"):
         require(test(tests) == expected, "wrong browser checks")
         return verify_browser_edits(scope_specs(plan), registered(plan["revision"]), canonical=canonical,
-                                    catalogue=plan["profile"] in ("catalogue", "feature"))
+                                    profile=plan["profile"])
 
     require(plan["profile"] == "web", "unknown verification profile")
     strict = set(native["STRICT_VITEST_FILES"])
