@@ -85,10 +85,15 @@ def main():
     role = sys.argv[1]
     os.environ["GROUP"] = role if role != "browser" else "positions"
     params = dict(rootless=role != "browser", browser=role != "deadlines")
+    original = setup["UPDATE_NOTIFIER"].read_bytes()
+    if not setup["login_notice"]():
+        raise ValueError("Unexpected login hook")
+    stamp = Path("/var/lib/update-notifier/dpkg-run-stamp")
+    started_ns = time.time_ns()
     start = time.monotonic()
     extras = setup["start_package_index"](**params)
     os.environ["KEEL_CI_INSTALL_EXTRAS"] = "1" if extras else "0"
-    version, _, _, packages, _, unit = setup["package_plan"](**params, prepare=False, early_index=True)
+    version, _, _, packages, _, _, unit = setup["package_plan"](**params, prepare=False, early_index=True)
     if not re.fullmatch(r"keel-index-[0-9a-f]{64}\.service", unit):
         raise ValueError("Unexpected package unit")
     done = threading.Event()
@@ -104,6 +109,11 @@ def main():
     if observer.is_alive() or not samples:
         raise ValueError("No complete timing series")
     elapsed = time.monotonic() - start
+    if (setup["UPDATE_NOTIFIER"].read_bytes() != original
+            or stamp.stat().st_mtime_ns < started_ns - 1_000_000_000):
+        raise ValueError("Missing change stamp or modified host configuration")
+    if any("apt-check" == key[0] for _, observed in samples for key in observed):
+        raise ValueError("Unexpected login notification")
     events = subprocess.check_output([
         "sudo", "-n", "journalctl", "--quiet", "--no-pager", "--boot", "--unit", unit, "--output=json",
         "--output-fields=MESSAGE", "--grep=^(keel-apt-(update|install|dpkg|done)|Processing triggers for (libc-bin|man-db|fontconfig) .*)$",
