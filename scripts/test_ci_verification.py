@@ -733,11 +733,16 @@ class DisposableSetupTests(unittest.TestCase):
             self.assertFalse(web["choose"]([row], ref, day, base))
             self.assertFalse(web["choose"]([row], ref, tomorrow, current))
         mib = web["MIB"]
-        self.assertFalse(web["admitted"]([], day, ref))
-        self.assertTrue(web["admitted"]([row], day, images.MAIN))
-        self.assertFalse(web["admitted"]([dict(row, size_in_bytes=231*mib)], day, images.MAIN))
-        self.assertFalse(web["admitted"]([dict(row, created_at="2025-12-25")], day, images.MAIN))
-        self.assertFalse(web["admitted"]([dict(row, key="other", size_in_bytes=6700*mib)], day, images.MAIN))
+        budget = web["archive_budget"]
+        self.assertEqual(budget([], day, ref), 0)
+        self.assertEqual(budget([row], day, images.MAIN), 24 * mib)
+        self.assertEqual(budget([dict(row, created_at="2025-12-25")], day, images.MAIN), 0)
+        # A previous PR still counts against the web cap. Reserve 2 MiB for transport.
+        previous = dict(row, size_in_bytes=240 * mib)
+        self.assertEqual(budget([previous], day, images.MAIN), 14 * mib)
+        other = dict(row, key="other", size_in_bytes=(7 * 1024 - 256) * mib - images.RESERVE + 1)
+        self.assertEqual(budget([previous, other], day, images.MAIN), 14 * mib - 1)
+        self.assertEqual(budget([dict(previous, size_in_bytes=255 * mib)], day, images.MAIN), 0)
 
     def test_web_reuse_rejects_unsafe_assets_and_requires_a_fresh_matching_build(self):
         import hashlib
@@ -753,7 +758,13 @@ class DisposableSetupTests(unittest.TestCase):
             asset.write_bytes(b"initial")
             fresh = dict(web=web["fingerprint"](src), restored=False)
             base = "keel-web-v1-test-"
-            key = base + "41-1-" + web["pack"](src, archive, fresh["web"])
+            checksum = web["pack"](src, archive, fresh["web"], web["LIMIT"])
+            # Include the ZIP directory in the limit, even when every asset fits.
+            packed = archive.stat().st_size
+            self.assertEqual(web["pack"](src, root / "exact", fresh["web"], packed), checksum)
+            with self.assertRaisesRegex(ValueError, "Oversized web build"):
+                web["pack"](src, root / "over", fresh["web"], packed - 1)
+            key = base + "41-1-" + checksum
             web["restore"](archive, dest, key, base)
             hit = dict(web=web["fingerprint"](dest), restored=True)
             # A successful lookup on the producer may only suppress a save.
@@ -771,7 +782,7 @@ class DisposableSetupTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(dict(sources=dict(fresh, web=web["fingerprint"](src)), gallery=hit))
             with self.assertRaises(ValueError):
-                web["pack"](src, root / "changed", fresh["web"])
+                web["pack"](src, root / "changed", fresh["web"], web["LIMIT"])
             archive.write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "checksum"):
                 web["restore"](archive, root / "untrusted", key, base)

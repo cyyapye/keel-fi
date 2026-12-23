@@ -20,7 +20,8 @@ PLATFORM = NAMESPACE + "ubuntu24-x64-"
 CACHE_DAYS = 7
 MIB = 1024 * 1024
 LIMIT = 24 * MIB
-RESERVE = LIMIT + 2 * MIB
+OVERHEAD = 2 * MIB
+RESERVE = LIMIT + OVERHEAD
 # This host survives every distributed selection, including server-only scopes.
 BUILDER = "sources"
 JOB = "Sources, distributions and legal profiles"
@@ -92,13 +93,15 @@ def choose(entries, ref, day, base):
     return ""
 
 
-def admitted(entries, day, ref):
+def archive_budget(entries, day, ref):
     web = [row for row in entries if row["key"].startswith(NAMESPACE)]
     oldest = (date.fromisoformat(day) - timedelta(days=CACHE_DAYS)).isoformat()
-    size = lambda rows: sum(row["size_in_bytes"] for row in rows) + RESERVE
-    # Reserve room for a concurrent PDF export even if both read the same listing.
-    return (ref == CACHE["MAIN"] and size(entries) + CACHE["RESERVE"] <= 7 * 1024 * MIB
-            and size(web) <= 256 * MIB and all(oldest < row["created_at"][:10] <= day for row in web))
+    if ref != CACHE["MAIN"] or any(not oldest < row["created_at"][:10] <= day for row in web):
+        return 0
+    # Charge all refs. Leave space for a concurrent PDF export and web transport.
+    web_free = 256 * MIB - sum(row["size_in_bytes"] for row in web)
+    repo_free = 7 * 1024 * MIB - sum(row["size_in_bytes"] for row in entries) - CACHE["RESERVE"]
+    return max(0, min(LIMIT, min(web_free, repo_free) - OVERHEAD))
 
 
 def files(root):
@@ -129,7 +132,9 @@ def static_name(name):
             and name.endswith((".html", ".js", ".css", ".json", ".webp", ".map")))
 
 
-def pack(root, archive, verified):
+def pack(root, archive, verified, budget):
+    if type(budget) is not int or not 0 < budget <= LIMIT:
+        raise ValueError("Invalid web build budget")
     # The Actions cache already compresses its input. A stored-only inner ZIP
     # permits bounded, file-by-file reconstruction without archive extraction.
     archive.parent.mkdir(parents=True, exist_ok=True)
@@ -140,16 +145,18 @@ def pack(root, archive, verified):
     with zipfile.ZipFile(archive, "x") as bundle:
         for count, (name, path) in enumerate(files(root), 1):
             total += path.stat().st_size
-            if count > 512 or total > LIMIT or not static_name(name):
+            if count > 512 or total > budget or not static_name(name):
                 raise ValueError("Uncacheable web build")
             data = path.read_bytes()
             digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
             bundle.writestr(zipfile.ZipInfo(name), data)
     if digest.hexdigest() != verified:
         raise ValueError("Static assets changed since verification")
-    if archive.stat().st_size > LIMIT:
+    with archive.open("rb") as stream:
+        payload = stream.read(budget + 1)
+    if len(payload) > budget:
         raise ValueError("Oversized web build")
-    return hashlib.sha256(archive.read_bytes()).hexdigest()
+    return hashlib.sha256(payload).hexdigest()
 
 
 def restore(archive, root, key, base):
@@ -199,10 +206,11 @@ def main(mode):
     entries = CACHE["inventory"]()
     if mode == "select":
         CACHE["output"]("key", choose(entries, ref, day, base))
-    elif mode == "save" and env["GROUP"] == BUILDER and admitted(entries, day, ref):
-        if choose(entries, ref, day, base):
+    elif mode == "save" and env["GROUP"] == BUILDER:
+        budget = archive_budget(entries, day, ref)
+        if not budget or choose(entries, ref, day, base):
             return
-        sha = pack(DIST, ARCHIVE, env["VERIFIED_WEB"])
+        sha = pack(DIST, ARCHIVE, env["VERIFIED_WEB"], budget)
         key = f"{base}{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}-{sha}"
         if match(key, base) and day == CACHE["today"]():
             CACHE["output"]("binding", CACHE["binding"](key))
