@@ -207,12 +207,17 @@ runner, checking out the same revision and preparing tools and dependencies took
 another 17 seconds before the verifier began.
 
 Ready same-repository PRs reuse the scanned checkout for reviewed prose,
-registered workspace tests, selected browser specs, catalogue views and isolated
-components. Four independent runners still check the receipt. For workspace test
-edits, local and hosted commands overlap zero-warning lint, complete
-owning-project typechecks and isolated unit execution. A suite with a strict
-timing budget waits for the source checks to release the host. Any failed
-command prevents a successful receipt.
+eligible registered workspace `.test.ts` files, selected browser specs,
+catalogue views and isolated components. Four independent runners still check
+the receipt. For eligible unit edits, local and hosted commands overlap
+zero-warning lint, complete owning-project typechecks and isolated unit
+execution. A suite with a strict timing budget waits for the source checks to
+release the host. Any failed command prevents a successful receipt.
+
+A registered workspace `.test.tsx` edit can qualify for local test-file checks.
+The catalogue and shared usage checks read TSX files, so hosted verification
+requires broader coverage. The current workspace TSX tests use distributed web
+checks on a verified base and require deployment on main.
 
 | Change                                                                                        | PR seconds | Runner-seconds including Tugling | Checks                                             |
 | --------------------------------------------------------------------------------------------- | ---------: | -------------------------------: | -------------------------------------------------- |
@@ -439,10 +444,10 @@ rows and migration order in the combined receipt and all downstream checks.
 
 The Sources host builds the production web assets on every distributed route.
 Peers may reuse [verified assets](github-storage-budget.md#static-web-builds).
-Every host checks its entry budget, verifies the complete tree against the fresh
-build and runs its assigned browser cases. The tooling host runs the other
-workspace builds. Its Playwright discovery uses the pinned package without
-launching Chromium.
+Each browser host checks the entry budget and hashes its tree before and after
+its assigned cases. The receipt verifier compares every tree with the fresh
+build. The tooling host runs the other workspace builds. Its Playwright
+discovery uses the pinned package without launching Chromium.
 
 The document host stages three immutable image IDs. A real Chromium capture of
 the 512-stream clean agreement checks the document size, independently generated
