@@ -255,20 +255,25 @@ class DisposableSetupTests(unittest.TestCase):
                 (root / log).touch()
             os.mkfifo(root / "selection")
             (root / "selected").write_text("key=synthetic\n")
+            (root / "node/bin").mkdir(parents=True)
             env = dict(os.environ, KEEL_TOOLS=temp, RUNNER_TEMP=temp, GITHUB_PATH=str(root / "path"),
-                       GITHUB_OUTPUT=str(root / "output"), GITHUB_SHA="e" * 40,
+                       GITHUB_ENV=str(root / "environment"), GITHUB_OUTPUT=str(root / "output"), GITHUB_SHA="e" * 40,
                        PARALLEL="true", BASELINE="", NATIVE_RECEIPT="")
             shims = """
                 timeout() { echo ok; [[ "${3##*/}" != "$FAIL_READ" ]] || return 124; }
                 git() { echo "$GITHUB_SHA"; }
-                python3() { echo publish; }
+                python3() { echo "publish $*"; }
+                node() { echo v22.13.0; }
+                pnpm() { echo 11.9.0; }
             """
             receipt = (ci.ROOT / ".github/actions/verify-native-receipt/action.yml").read_text()
+            consumer = textwrap.dedent(receipt.split("run: |\n", 1)[1])
             for script, inputs in ((step("Require both verified tools"), ("checked", "verifier-ready")),
+                                   (step("Require both verified tools for scoped checks"), ("ready",)),
                                    (step("Require the pinned verifier"), ("verifier-ready",)),
-                                   (textwrap.dedent(receipt.split("run: |\n", 1)[1]), ("verifier-ready",)),
+                                   (consumer, ("verifier-ready",)),
                                    (step("Collect the optional build selection"), ("selection",))):
-                for failure in ("", *inputs):
+                for failure in (*inputs, ""):
                     (root / "output").write_text("")
                     (root / "path").write_text("")
                     result = subprocess.run(["bash", "-euc", shims + script], cwd=root, timeout=5,
@@ -279,6 +284,24 @@ class DisposableSetupTests(unittest.TestCase):
                     if failure:
                         self.assertEqual((root / "path").read_text(), "")
                         self.assertNotIn("publish", result.stdout)
+                    elif "ready" in inputs:
+                        self.assertEqual((root / "path").read_text().strip(), str(root / "node/bin"))
+
+            # Exercise the actual routing boundary. Mixed proofs must stop
+            # before calling any verifier, even if the payload looks valid.
+            single = dict(PARALLEL="false", NATIVE_JOBS="", APPLICATION="", ANCHOR="", NATIVE_RECEIPT="full")
+            scoped = dict(single, NATIVE_RECEIPT="impact-v1.body", ANCHOR="77/2.proof", BASELINE="77/2")
+            for inputs, expected in (
+                ({}, "ci-parallel.py publish-pr"), (single, "ci-verification.py check"),
+                (scoped, "ci-impact.py check"), (dict(BASELINE="77/2"), None),
+                (dict(NATIVE_RECEIPT="full"), None), (dict(single, ANCHOR="77/2"), None),
+                (dict(scoped, ANCHOR=""), None), (dict(scoped, APPLICATION="api"), None),
+                (dict(scoped, NATIVE_JOBS="{}"), None),
+            ):
+                result = subprocess.run(["bash", "-euc", shims + consumer], cwd=root, timeout=5,
+                                        env={**env, **inputs, "FAIL_READ": ""}, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, bool(expected), inputs)
+                self.assertEqual(result.stdout.strip(), f"publish -I scripts/{expected}" if expected else "")
 
         # Exercise the real tools barrier. A policy failure or an unexpectedly
         # rewritten lock must not release the normal workspace installation.
@@ -1500,6 +1523,14 @@ class ImpactTests(unittest.TestCase):
                 ], cwd=source, text=True).strip()
 
             git("init", "-q", "-b", "main")
+            test = "apps/web/src/synthetic.test.ts"
+            inventory = dict(schema_version=1, vitest=[test + " :: existing"],
+                             playwright=["e2e/example.spec.ts :: existing"])
+            for file in (test, impact.REGISTRY):
+                (source / file).parent.mkdir(parents=True, exist_ok=True)
+            (source / test).write_text("existing\n")
+            (source / impact.REGISTRY).write_text(json.dumps(inventory))
+            git("add", test, impact.REGISTRY)
             for name in ("start", "older", "parent", "base"):
                 git("commit", "-qm", name, "--allow-empty")
             base = git("rev-parse", "HEAD")
@@ -1508,6 +1539,10 @@ class ImpactTests(unittest.TestCase):
             git("add", "temporary")
             git("commit", "-qm", "add")
             git("rm", "-q", "temporary")
+            inventory["vitest"].append(test + " :: added")
+            (source / test).write_text("existing\nadded\n")
+            (source / impact.REGISTRY).write_text(json.dumps(inventory))
+            git("add", test, impact.REGISTRY)
             git("commit", "-qm", "remove")
             head = git("rev-parse", "HEAD")
             git("switch", "-q", "main")
@@ -1578,6 +1613,33 @@ class ImpactTests(unittest.TestCase):
             # Unrelated refs stay out, but even a deleted PR blob must be local.
             git("config", "uploadpack.allowFilter", "true")
             git("branch", "other", base)
+            # A receipt reader needs the actual two parents and the whole
+            # first-parent chain. It must not download unrelated refs or
+            # materialize deleted files to classify the merge.
+            checkout_root = Path(temp, "receipt")
+            checkout_root.mkdir()
+            output = checkout_root / "ready"
+            subprocess.run(["bash", "-c", checkout.replace(origin, source.as_uri())],
+                           cwd=checkout_root, check=True, timeout=10, capture_output=True,
+                           env=dict(os.environ, GITHUB_SHA=merge, DEPTH="history",
+                                    TARGET="keel", GITHUB_OUTPUT=str(output)))
+            self.assertEqual(output.read_text(), "ready=true\n")
+            repo = ("-C", str(checkout_root / "keel"))
+            self.assertEqual(git(*repo, "rev-parse", "--is-shallow-repository"), "false")
+            self.assertEqual(git(*repo, "rev-list", "--parents", "HEAD"), git("rev-list", "--parents", merge))
+            self.assertEqual(git(*repo, "for-each-ref"), "")
+            blob = git("rev-parse", head + "^:temporary")
+            self.assertIn("?" + blob, git(*repo, "rev-list", "--objects", "--missing=print", "HEAD").splitlines())
+            # Receipt verification disables lazy fetching. The prior inventory
+            # must be present even when the PR changes it, without downloads.
+            git(*repo, "remote", "remove", "origin")
+            previous = Path.cwd()
+            try:
+                os.chdir(checkout_root / "keel")
+                changes = impact.checked_inputs(base, merge, head)
+                self.assertEqual(impact.classify(changes, base, merge), ("tests", [test, "scripts/test-layering.test.ts"]))
+            finally:
+                os.chdir(previous)
             for event, depth, expected in ((workflow, "4", merge), (post, "2", head)):
                 finish = event.split("id: ancestry", 1)[1].split("run: |\n", 1)[1].split("\n      - name:", 1)[0]
                 clone = Path(temp, "fetch-" + depth)
@@ -1652,10 +1714,18 @@ class ImpactTests(unittest.TestCase):
         native = dict(jobs[0], name="Native execution / Canonical migration replay", steps=[step])
         measured = report(full, dict(total_count=1, jobs=[native]))
         self.assertEqual(measured["native"], dict(hosts=1, setup_seconds=10, verification_seconds=45, cleanup_seconds=6))
-        self.assertEqual(measured["below_full_pr_targets"], dict(elapsed=False, compute=True))
-        fast = dict(native, completed_at=step["completed_at"])
-        short = dict(full, run_started_at="2026-01-01T00:00:04Z", updated_at=fast["completed_at"])
-        self.assertTrue(report(short, dict(total_count=1, jobs=[fast]))["below_full_pr_targets"]["elapsed"])
+        self.assertEqual(measured["below_full_pr_targets"], dict(elapsed=True, compute=True))
+        self.assertIsNone(measured["below_scoped_pr_target"])
+        limit = dict(full, updated_at="2026-01-01T00:02:00Z")
+        self.assertFalse(report(limit, dict(total_count=1, jobs=[native]))["below_full_pr_targets"]["elapsed"])
+        selected = dict(jobs[0], name="Native execution / Complete native gate",
+                        completed_at="2026-01-01T00:00:58Z",
+                        steps=[dict(step, name="Verify the selected scope and record exact coverage",
+                                    completed_at="2026-01-01T00:00:57Z")])
+        for finish, passed in (("00:00:59", True), ("00:01:00", False)):
+            scoped = report(dict(full, updated_at=f"2026-01-01T{finish}Z"), dict(total_count=1, jobs=[selected]))
+            self.assertIsNone(scoped["below_full_pr_targets"])
+            self.assertIs(scoped["below_scoped_pr_target"], passed)
         for steps in [[step, step], [dict(step, started_at=run["run_started_at"])]]:
             with self.assertRaises(ValueError):
                 report(full, dict(total_count=1, jobs=[dict(native, steps=steps)]))
@@ -1912,6 +1982,7 @@ class ImpactTests(unittest.TestCase):
         job = dict(run_id=77, run_attempt=2, head_sha=base, conclusion="success")
         native = dict(job, name="Exact merged commit / Complete native gate", steps=[step])
         deploy = dict(job, name="Deploy exact SHA to preview")
+        scan = dict(job, name="Secret scan")
         for expected, jobs in (
             ("docs", [native, deploy]),
             ("full", [native, dict(deploy, conclusion="skipped")]),
@@ -1920,15 +1991,28 @@ class ImpactTests(unittest.TestCase):
             ("full", [dict(native, head_sha="b" * 40), deploy]),
             ("full", []),
         ):
-            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}, {"workflow_runs": []}]),
-                  patch.object(impact, "context", return_value=dict(profile="docs", base=base))):
-                self.assertEqual(impact.select({})[0], expected)
+            listing = dict(total_count=len(jobs) + 1, jobs=[scan, *jobs])
+            plan = dict(profile="docs", base=base, run="900", attempt="1", changes=["docs/product/roadmap.md"])
+            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, listing, {"workflow_runs": []}]),
+                  patch.object(impact, "context", return_value=plan)):
+                profile, anchor = impact.select({}, schedule=True)
+                self.assertEqual(profile, expected)
+                if profile == "docs":
+                    self.assertEqual(impact.checked_anchor(plan, anchor), "77/2")
+                    for changed in (dict(plan, attempt="2"), dict(plan, changes=[]), dict(plan, profile="tests")):
+                        with self.assertRaises(ValueError):
+                            impact.checked_anchor(changed, anchor)
+                    with self.assertRaises(ValueError):
+                        impact.checked_anchor(plan, anchor.replace("77/2", "77/3"))
+                else:
+                    self.assertEqual(anchor, "")
         for pin, status, profile in ((None, "success", "full"), ("a" * 64, "skipped", "full"),
                                      ("a" * 64, "success", "api")):
             replay = dict(job, name="Exact merged commit / Canonical migration replay",
                           steps=[dict(name="Execute the pinned native group", conclusion=status)])
-            jobs = [native, deploy, replay]
-            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, {"jobs": jobs}, {"workflow_runs": []}]),
+            jobs = [scan, native, deploy, replay]
+            with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, dict(jobs=jobs, total_count=len(jobs)),
+                                                         {"workflow_runs": []}]),
                   patch.object(impact, "context", return_value=dict(profile="api", base=base)),
                   patch.object(impact, "seed_reference", return_value=pin)):
                 self.assertEqual(impact.select({}, schedule=True)[0], profile)
@@ -2276,7 +2360,8 @@ class ImpactTests(unittest.TestCase):
         previous = full(44, "Full main audit")
         complete = [scan, *full(17, "Exact merged commit")]
         def required(jobs, runs=(), proof=previous, event="schedule"):
-            responses = [dict(workflow_runs=[push]), dict(jobs=jobs), dict(workflow_runs=list(runs)), dict(jobs=proof)]
+            responses = [dict(workflow_runs=[push]), dict(jobs=jobs, total_count=len(jobs)),
+                         dict(workflow_runs=list(runs)), dict(jobs=proof, total_count=len(proof))]
             with patch.object(impact, "value", return_value=base), patch.object(impact, "api", side_effect=responses):
                 return impact.audit_required(dict(env, GITHUB_EVENT_NAME=event))
         self.assertTrue(required([scan]))
@@ -2307,26 +2392,48 @@ class ImpactTests(unittest.TestCase):
                           steps=[dict(name=step, conclusion="success"),
                                  dict(name="Require the matching receipt before deciding delivery", conclusion="success")])
             deploy = dict(job, name="Deploy exact SHA to preview", conclusion=deployment)
-            return [dict(workflow_runs=[run]), dict(jobs=[native, deploy])]
+            scan = dict(job, name="Secret scan", conclusion="success")
+            return run, dict(jobs=[native, deploy, scan], total_count=3)
         full = evidence(anchor, 71, "Validate and publish the complete receipt", "success")
         docs = evidence(head, 73, "Verify the selected scope and record exact coverage", "skipped")
         api = evidence(previous, 72, "Validate the application scope and publish its receipt", "success")
-        def verify(responses):
-            with (patch.object(impact, "api", side_effect=responses),
-                  patch.object(impact, "audits", return_value=[]),
-                  patch.object(impact, "value", side_effect=[previous, anchor]),
+        def verify(*entries, audits=(), extra=()):
+            pushes, attempts = zip(*entries, strict=True)
+            # GitHub may also return the current main run or unrelated SHAs.
+            # Only actual first parents and their exact attempts count.
+            index = dict(workflow_runs=[*reversed(pushes), *extra])
+            replies = [index, attempts[0], dict(workflow_runs=audits), *attempts[1:]]
+            parents = [previous, *[r["head_sha"] for r in pushes[2:-1]], anchor]
+            with (patch.object(impact, "api", side_effect=replies) as read,
+                  patch.object(impact, "value", side_effect=parents),
                   patch.object(impact, "checked_inputs", return_value={}),
-                  patch.object(impact, "classify", side_effect=[("docs", []), ("api", [])])):
-                return impact.verified_base(head)
-        self.assertEqual(verify(docs + api + full), "73/1")
-        for invalid in [api + full, docs + full,
-                        docs + evidence(previous, 72, "Validate the application scope and publish its receipt", "skipped"),
-                        docs + evidence(previous, 72, "Verify the selected scope and record exact coverage", "success"),
-                        docs + api + evidence(anchor, 71, "Validate and publish the complete receipt", "failure")]:
+                  patch.object(impact, "classify", side_effect=[("docs", []), ("api", [])] +
+                               [("docs", [])] * len(entries))):
+                result = impact.verified_base(head)
+                self.assertEqual(read.call_count, 2 + len(entries))
+                return result
+        self.assertEqual(verify(docs, api, full), "73/1")
+        siblings = [evidence(f"{n:040x}", n, "Verify the selected scope and record exact coverage", "skipped")
+                    for n in range(65, 70)]
+        self.assertEqual(verify(docs, api, *siblings, full), "73/1")
+        for invalid in [(api, full), (docs, full),
+                        (docs, evidence(previous, 72, "Validate the application scope and publish its receipt", "skipped")),
+                        (docs, evidence(previous, 72, "Verify the selected scope and record exact coverage", "success")),
+                        (docs, api, evidence(anchor, 71, "Validate and publish the complete receipt", "failure")),
+                        (docs, (dict(api[0], conclusion="failure"), api[1]), full),
+                        (docs, (api[0], dict(api[1], total_count=4)), full),
+                        (docs, (api[0], dict(api[1], jobs=[*api[1]["jobs"][:2],
+                                                         dict(api[1]["jobs"][2], conclusion="skipped")])), full)]:
             with self.assertRaises(ValueError):
-                verify(invalid)
-        with patch.object(impact, "MAX_SCOPED_BASES", 1), self.assertRaises(ValueError):
-            verify(docs + api + full)
+                verify(*invalid)
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            verify(docs, api, full, extra=[dict(api[0], id=74)])
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            verify(docs, api, full, audits=[dict(head_sha=previous, conclusion="failure")])
+        with patch.object(impact, "MAX_BASE_READS", 4), self.assertRaisesRegex(ValueError, "budget"):
+            verify(docs, api, full)
+        with patch.object(impact.time, "monotonic", side_effect=[0, 0, 25]), self.assertRaisesRegex(ValueError, "budget"):
+            verify(docs, api, full)
 
     def test_scope_cannot_hide_a_missing_case_or_reuse_a_receipt(self):
         spec = "e2e/overview-links.visual.spec.ts"

@@ -75,24 +75,37 @@ jobs:
         id: public
         if: >-
           github.repository == 'cyyapye/keel-fi' &&
-          github.event.repository.visibility == 'public' &&
-          needs.secret-scan.outputs.parallel == 'true' &&
-          needs.secret-scan.outputs.application == ''
+          github.event.repository.visibility == 'public'
         env:
-          DEPTH: "1"
+          DEPTH: >-
+            ${{ (needs.secret-scan.outputs.application != '' ||
+            startsWith(needs.native.outputs.receipt, 'impact-v1.')) && 'history'
+            || '1' }}
           TARGET: keel
         run: &public-fetch |
           set -euo pipefail
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$DEPTH" =~ ^(1|2|8|16|32)$ ]]
+          # Selectors and receipt checks need all parents and trees, but
+          # only the current checkout and explicitly read historical blobs.
+          case "$DEPTH" in
+            history) options=(--filter=blob:none) ;;
+            1|2|8|16|32) options=(--depth="$DEPTH") ;;
+            *) exit 1 ;;
+          esac
           export GIT_TERMINAL_PROMPT=0
           git init -q "$TARGET"
           cd "$TARGET"
           git remote add origin https://github.com/cyyapye/keel-fi.git
           # An unavailable public object falls back to checkout at the event SHA.
           git -c credential.helper= -c protocol.version=2 fetch --quiet --no-tags \
-            --no-recurse-submodules --depth="$DEPTH" origin "$GITHUB_SHA" || exit 0
-          git --no-replace-objects checkout -q --detach "$GITHUB_SHA"
+            --no-recurse-submodules "${options[@]}" origin "$GITHUB_SHA" || exit 0
+          git --no-replace-objects -c credential.helper= checkout -q --detach "$GITHUB_SHA" || exit 0
+          if [[ "$DEPTH" == history ]]; then
+            test "$(git --no-replace-objects rev-parse --is-shallow-repository)" = false
+            # The bounded selector reads both inventories without network access.
+            git --no-replace-objects -c credential.helper= cat-file blob \
+              'HEAD^1:.tugling/pilot-cases.json' > /dev/null || exit 0
+          fi
           test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
           echo 'ready=true' >> "$GITHUB_OUTPUT"
       - &checkout-merge
@@ -309,7 +322,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v58
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v59
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")

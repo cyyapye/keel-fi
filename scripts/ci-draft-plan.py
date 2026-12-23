@@ -17,13 +17,17 @@ import time
 # Historical human-readable documents. The source-quality check also covers
 # ci-performance.md. UI contracts read by the catalogue are deliberately absent.
 DOCS = frozenset({
+    "docs/deployment/multi-source-holdings.md",
     "docs/engineering/ci-performance.md",
+    "docs/engineering/test-performance-coverage.md",
     *(f"docs/product/holdings-ux-proposal-v{version}.md" for version in (2, 3, 5, 6, 7, 8, 9)),
     "docs/product/holdings-concept-map.md",
     "docs/product/holdings-ux-pilot.md",
     "docs/product/holdings-ux-proposal-v10.md",
     "docs/product/legal-entities-inventory-polish.md",
     "docs/product/portfolio-performance.md",
+    "docs/product/roadmap.md",
+    "docs/product/ui-components.md",
     "docs/product/ui-refactor-targets.md",
 })
 # Only listed modules with a registered sibling test. A module change

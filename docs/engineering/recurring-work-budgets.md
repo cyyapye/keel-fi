@@ -76,10 +76,15 @@ leave ample headroom within the repository token's hourly allowance. No deployed
 application, D1, R2, provider or artifact calls are added. Check the deletion
 count and remaining inventory after the first scheduled run.
 
-Each hosted selection also checks the latest 30 main audit records once and can
-inspect at most two exact attempts per matching deployed base, within the
-existing 24-second overall lookup deadline. Missing evidence requires broader
-verification. No background polling is involved.
+Each hosted selection has at most 21 read-only requests within 24 seconds, with
+an eight-second limit per call and no retries. It indexes 30 main pushes and 30
+main audits once, then reads the exact job attempt for every required parent. A
+matching deployed base can need two audit attempt reads. A short chain ending at
+a full deployment costs three reads, plus one per intervening scoped parent. The
+previous five-base walk allowed ten push queries, one audit listing and up to
+ten audit attempt queries. The same ceiling now covers longer verified chains.
+Missing evidence or budget exhaustion selects full verification. No background
+polling is involved.
 
 GitHub Actions owns verification. On a PR, merge group or main verification, the
 existing native workflow can schedule eighteen disposable Ubuntu jobs

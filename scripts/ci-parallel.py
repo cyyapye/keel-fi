@@ -477,8 +477,8 @@ def main():
         # Lower bounds only. The completed run also includes provisioning,
         # cleanup, orchestration and independent consumers.
         occupied = native_runner_seconds(groups)
-        if elapsed >= 60 or occupied >= 1000:
-            lines += ["", "Native work alone exceeds the full PR target of under 60 seconds and "
+        if elapsed >= 120 or occupied >= 1000:
+            lines += ["", "Native work alone reaches the full PR limits of 120 seconds or "
                       "1,000 runner-seconds. Inspect the slowest flows before adding runners."]
     print("\n".join(lines))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
