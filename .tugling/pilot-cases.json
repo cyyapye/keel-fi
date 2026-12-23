@@ -2181,6 +2181,7 @@
     "test_ci_verification.ImpactTests.test_secret_scan_requires_complete_pr_range_before_filtering_history",
     "test_ci_verification.ImpactTests.test_timing_counts_parallel_jobs_once_and_rejects_incomplete_attempts",
     "test_ci_verification.ImpactTests.test_web_accepts_functional_results_only_for_local_checks",
+    "test_ci_verification.ImpactTests.test_web_receipts_reject_partial_or_substituted_unit_shards",
     "test_ci_verification.PdfCleanupTests.test_pdf_cleanup_keeps_unrelated_and_current_archives",
     "test_ci_verification.PdfCleanupTests.test_pdf_cleanup_limits_deletes_to_scheduled_main_ids",
     "test_ci_verification.PdfCleanupTests.test_pdf_cleanup_refuses_ambiguous_or_oversized_batches",

@@ -1295,8 +1295,15 @@ def run_vitest(runner, inventory, *, shard=None):
         excluded = {case.partition(" :: ")[0] for case in skipped}
         inventory = {"vitest": [c for c in original["vitest"] if c not in skipped],
                      "exclusions": [e for e in original["exclusions"] if e["id"] not in skipped]}
+    web = False
     if shard:
-        inventory = load_module("ci-shards").unit_shards(original, STRICT_VITEST_FILES)[shard]
+        profile = os.environ.get("APPLICATION")
+        impact = load_module("ci-impact")
+        web = profile in impact.WEB_PROFILES
+        if web:
+            inventory = impact.web_unit_shards(profile, original, STRICT_VITEST_FILES)[shard]
+        else:
+            inventory = load_module("ci-shards").unit_shards(original, STRICT_VITEST_FILES)[shard]
     local_scope = runner in ("local-current", "local-api", "local-application")
     if local_scope and (shard or os.environ.get("GITHUB_ACTIONS") == "true"):
         raise ValueError("local feedback cannot replace hosted verification")
@@ -1342,6 +1349,9 @@ def run_vitest(runner, inventory, *, shard=None):
           cost_seed_directory(prefix="migration-fixtures-") as migration_fixtures):
         env = {**os.environ, "KEEL_TEST_SQLITE_SNAPSHOT_ROOT": seed,
                "NODE_DISABLE_COMPILE_CACHE": "1"}
+        if web:
+            for key in ("GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH"):
+                env.pop(key, None)
         env.pop("NODE_COMPILE_CACHE", None)
         if "KEEL_CI_NODE_CACHE_ROOT" in env:
             cache_owner = load_module("ci-disposable-linux")
@@ -1352,10 +1362,14 @@ def run_vitest(runner, inventory, *, shard=None):
         env.pop("KEEL_TEST_SCOPED_UPGRADES", None)
         if scoped:
             env["KEEL_TEST_SCOPED_UPGRADES"] = "current"
-        if strict:
+        if strict or (web and shard == "costs"):
             # Keep strict files serial and in fresh isolates. A single worker
             # thread avoids starting a new Node process for each file.
-            command.extend(["--maxWorkers=1", "--pool=threads", "--isolate", *STRICT_VITEST_FILES])
+            files = STRICT_VITEST_FILES
+            if web:
+                selected = {case.partition(" :: ")[0] for case in subset["vitest"]}
+                files = [file for file in files if file in selected]
+            command.extend(["--maxWorkers=1", "--pool=threads", "--isolate", *files])
             returncode = subprocess.run(command, cwd=ROOT, check=False, env=env).returncode
         else:
             if excluded:
@@ -1388,7 +1402,11 @@ def run_vitest(runner, inventory, *, shard=None):
                 # Workspace cases use the SQLite snapshot, not a workerd
                 # cost fixture. Leave the seed path unsealed so an unexpected
                 # cost consumer fails admission instead of silently rebuilding.
-                if shard == "checks":
+                if web and shard == "checks":
+                    # Only the activity host needs a workerd cost fixture.
+                    # Keep browser discovery and reject unregistered cases.
+                    verify_browser_inventory(original)
+                elif shard == "checks":
                     # Discovery reads only source files. Join both prerequisites
                     # before Vitest starts or can issue any case results.
                     with ThreadPoolExecutor(max_workers=1) as pool:

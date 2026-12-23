@@ -18,6 +18,7 @@ PILOT = runpy.run_path(str(ROOT / "scripts/tugling-pilot.py"))
 TRANSPORT = runpy.run_path(str(ROOT / "scripts/ci-verification.py"))
 SHARDS = runpy.run_path(str(ROOT / "scripts/ci-shards.py"))
 UNIT_GROUPS = SHARDS["UNIT_GROUPS"]
+WEB_UNITS = {"checks", "costs", "activity"}
 BROWSER_GROUPS = SHARDS["BROWSER_GROUPS"]
 PREFLIGHT = "gate-and-artifact-integrity"
 UNIT = "native-unit-and-cost"
@@ -364,14 +365,20 @@ def run(group, helper, source, validate):
             require(before["restored"] is False, "clean web build required before export")
             web["CACHE"]["output"]("web", before["web"])
         print(f"Production web build {receipt['web']} restored={receipt['restored']}", flush=True)
-    if group in ("upgrades", "scale"):
+    if group in WEB_UNITS or group in ("upgrades", "scale"):
         # Derive the flag from the actual validated cases, never from job inputs.
         native = runpy.run_path(str(ROOT / "scripts/pilot_native.py"))
         raw = native["read_vitest_artifact"](native["ARTIFACTS"] / "vitest.json")
         if group == "upgrades":
             receipt["historical_0089"] = native["historical_results"](json.loads(raw))
-        else:
+        elif group == "scale":
             receipt["compiler_fixtures"] = native["compiler_results"](json.loads(raw))
+        else:
+            # A web subset must never be accepted in place of a normal
+            # shard. Bind both paths to the identities in the actual report.
+            impact = runpy.run_path(str(ROOT / "scripts/ci-impact.py"))
+            receipt["unit_ids"] = impact["digest"](sorted(
+                case for case, _ in native["vitest_cases"](json.loads(raw))))
     if "migration-and-seed" in GROUPS[group]:
         receipt["database"] = (local / "pilot/browser-db.sha256").read_text()
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -413,6 +420,26 @@ def verify_upgrade_coverage(receipts, scope):
             "missing or mismatched historical upgrade coverage")
 
 
+def verify_unit_coverage(receipts, scope):
+    native = runpy.run_path(str(ROOT / "scripts/pilot_native.py"))
+    impact = runpy.run_path(str(ROOT / "scripts/ci-impact.py"))
+    inventory = json.loads(native["INVENTORY"].read_bytes())
+    strict = native["STRICT_VITEST_FILES"]
+    if scope and scope["profile"] in impact["WEB_PROFILES"]:
+        require("scale" not in receipts and "units" not in receipts, "unexpected web unit host")
+        shards = impact["web_unit_shards"](scope["profile"], inventory, strict)
+        files = {case.partition(" :: ")[0] for shard in shards.values() for case in shard["vitest"]}
+        require(sorted(files) == scope["tests"],
+                "web coverage differs from verified selection")
+    else:
+        require(receipts["scale"].get("compiler_fixtures") is (scope is None),
+                "missing or mismatched compiler fixture coverage")
+        shards = SHARDS["unit_shards"](inventory, strict)
+    require(WEB_UNITS.intersection(receipts) == WEB_UNITS.intersection(shards) and all(
+        receipts[name].get("unit_ids") == impact["digest"](sorted(shards[name]["vitest"]))
+        for name in WEB_UNITS.intersection(shards)), "missing or mismatched unit coverage")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("sync", "validate", "publish", "publish-pr", "check", *GROUPS))
@@ -448,8 +475,7 @@ def main():
         require(receipt.startswith(PREFIX), "wrong receipt kind")
         receipts = TRANSPORT["decode_receipt"](receipt[len(PREFIX):])
     verify_upgrade_coverage(receipts, scope)
-    require(receipts["scale"].get("compiler_fixtures") is (scope is None),
-            "missing or mismatched compiler fixture coverage")
+    verify_unit_coverage(receipts, scope)
     groups = {name: data["evidence"] for name, data in receipts.items()}
     reference = runpy.run_path(str(ROOT / "scripts/ci-impact.py"))["seed_reference"]()
     verify_databases(receipts, scoped=bool(scope), reference=reference)
