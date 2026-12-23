@@ -1,17 +1,13 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
-import {
-  DatabaseSync,
-  type SQLInputValue,
-  type StatementSync,
-} from "node:sqlite";
+import { readdirSync } from "node:fs";
+import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite";
 import { MAX_COMPANY_WEB_DISCOVERY_CANDIDATES } from "@keel/connectors";
 import {
   D1AlphaRepository,
   type PortfolioWatchSourceRecord,
 } from "@keel/database";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { createSqliteFixture } from "../../../scripts/test-support/sqlite-fixture";
 import {
   __portfolioWatchTest,
   fetchApprovedCompanySource,
@@ -85,11 +81,7 @@ class TestD1Database {
   }
 }
 
-function createMigratedTestDatabase(): DatabaseSync {
-  const database = new DatabaseSync(":memory:");
-  for (const file of migrationFiles) {
-    database.exec(readFileSync(resolve(process.cwd(), file), "utf8"));
-  }
+function seedFinancingSource(database: DatabaseSync) {
   database.exec(`
     UPDATE portfolio_watch_targets
     SET status = 'active'
@@ -110,7 +102,6 @@ function createMigratedTestDatabase(): DatabaseSync {
       '2026-08-07T00:00:00Z'
     );
   `);
-  return database;
 }
 
 function tableSnapshot(database: DatabaseSync, table: string): string {
@@ -123,13 +114,6 @@ function tableCount(database: DatabaseSync, table: string): number {
     .get() as { count: number };
   return row.count;
 }
-
-let database: DatabaseSync | null = null;
-
-afterEach(() => {
-  database?.close();
-  database = null;
-});
 
 const source: PortfolioWatchSourceRecord = {
   id: "synthetic-source",
@@ -339,7 +323,9 @@ describe("Portfolio Watch network boundary", () => {
   });
 
   it("persists fetched financing facts for Review without mutating financial state", async () => {
-    database = createMigratedTestDatabase();
+    const database = createSqliteFixture(migrationFiles);
+    onTestFinished(() => database.close());
+    seedFinancingSource(database);
     const d1 = new TestD1Database(database);
     const document = `<!doctype html>
       <html><head>

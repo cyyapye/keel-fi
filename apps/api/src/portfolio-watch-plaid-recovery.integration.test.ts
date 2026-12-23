@@ -1,6 +1,5 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { readdirSync } from "node:fs";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 import {
   __investmentConnectionsTest,
@@ -8,6 +7,7 @@ import {
 } from "@keel/database";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { createSqliteFixture } from "../../../scripts/test-support/sqlite-fixture";
 import { plaidInvestmentsSourceKey } from "./investment-identity";
 import {
   connectInvestmentConnection,
@@ -193,11 +193,8 @@ describe("Plaid webhook queue recovery", () => {
     const startedAt = Date.parse("2026-08-14T12:00:00.000Z");
     vi.setSystemTime(startedAt);
 
-    const sqlite = new DatabaseSync(":memory:");
+    const sqlite = createSqliteFixture(migrationFiles);
     try {
-      for (const file of migrationFiles) {
-        sqlite.exec(readFileSync(resolve(process.cwd(), file), "utf8"));
-      }
       const database = new TestD1Database(sqlite);
       const repository = new D1InvestmentConnectionsRepository(
         database as unknown as D1Database,
