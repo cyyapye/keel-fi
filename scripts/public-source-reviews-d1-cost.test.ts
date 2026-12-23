@@ -117,28 +117,32 @@ for (const history of [12, 24] as const) {
           }>()
       ).results;
       expect(anchors).toHaveLength(120);
-      let version = 0;
-      const receiptIds = new Map<string, string>();
-      let receiptCost = { rowsRead: 0, rowsWritten: 0 };
       const sqlText = (value: string | null) =>
         value === null ? "NULL" : `'${value.replaceAll("'", "''")}'`;
-      for (let round = 0; round < history; round++) {
-        const statements = anchors.map((anchor, index) => {
-          const id = `synthetic-source-cost-${round}-${index}`;
-          const prior = receiptIds.get(anchor.position_id) ?? null;
-          receiptIds.set(anchor.position_id, id);
-          return `INSERT INTO public_holding_source_reviews(id,household_id,review_key,import_row_id,position_id,source_snapshot_id,prior_position_id,prior_snapshot_id,prior_review_id,expected_household_version,decision,decision_source,policy_version,reviewer_user_id,created_at,initial_acceptance)
-            VALUES (${sqlText(id)},'hh_demo',${sqlText(`${anchor.container_id}:${anchor.protected_position_key}`)},${sqlText(anchor.row_id)},${sqlText(anchor.position_id)},${sqlText(anchor.snapshot_id)},NULL,NULL,${sqlText(prior)},${version++},'separate','manual',NULL,'usr_demo','2026-08-25T12:00:00.000Z',0)`;
+      const insert = `INSERT INTO public_holding_source_reviews(id,household_id,review_key,import_row_id,position_id,source_snapshot_id,prior_position_id,prior_snapshot_id,prior_review_id,expected_household_version,decision,decision_source,policy_version,reviewer_user_id,created_at,initial_acceptance) VALUES `;
+      const receiptId = (round: number, index: number) =>
+        `synthetic-source-cost-${round}-${index}`;
+      const values = (round: number) =>
+        anchors.map((anchor, index) => {
+          const id = receiptId(round, index);
+          const prior = round ? receiptId(round - 1, index) : null;
+          const version = round * anchors.length + index;
+          return `(${sqlText(id)},'hh_demo',${sqlText(`${anchor.container_id}:${anchor.protected_position_key}`)},${sqlText(anchor.row_id)},${sqlText(anchor.position_id)},${sqlText(anchor.snapshot_id)},NULL,NULL,${sqlText(prior)},${version},'separate','manual',NULL,'usr_demo','2026-08-25T12:00:00.000Z',0)`;
         });
-        // Prepare fixture-history statements inside workerd. The host proxy's
-        // per-statement handles are not part of this D1 billing holdout.
-        const results = await runtime.execute(statements);
-        if (round === history - 1)
-          receiptCost = {
-            rowsRead: results.rowsRead,
-            rowsWritten: results.rowsWritten,
-          };
+      // Group only the setup. D1 checks each predecessor and advances
+      // the household version through its usual triggers on every row.
+      for (let round = 0; round < history - 1; round++) {
+        const sql = insert + values(round).join(",");
+        if (Buffer.byteLength(sql) > 90_000)
+          throw new Error("Oversized public review history fixture");
+        await runtime.execute([sql]);
       }
+      // Meter the same single-receipt writes at both history depths.
+      const { rowsRead, rowsWritten, statements } = await runtime.execute(
+        values(history - 1).map((row) => insert + row),
+      );
+      expect(statements).toBe(anchors.length);
+      const receiptCost = { rowsRead, rowsWritten };
       expect(receiptCost.rowsWritten).toBeLessThanOrEqual(5000);
       expect(receiptCost.rowsRead).toBeLessThanOrEqual(12000);
       const measured = measureD1(db);

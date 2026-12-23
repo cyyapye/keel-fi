@@ -1264,6 +1264,20 @@ writeFileSync(join(process.env.NODE_COMPILE_CACHE, 'late'), 'synthetic');
                 self.assertTrue(fixture_stores)
                 self.assertTrue(all(not store.exists() for store in fixture_stores))
 
+    @staticmethod
+    def accounting_cases(test):
+        # One green native report carries both the complete control and the
+        # faults. The filter keeps every control but omits the real filtered
+        # test. "removed" is absent from the file altogether.
+        return (
+            f"{test}('kept',()=>expect(1).toBe(1));\n"
+            f"{test}('removed control',()=>{{}});\n"
+            f"{test}('skipped control',()=>{{}});\n"
+            f"{test}('filtered control',()=>{{}});\n"
+            f"{test}.skip('skipped',()=>{{}});\n"
+            f"{test}('filtered',()=>expect(1).toBe(1));\n"
+        )
+
     def test_native_vitest_removed_skipped_and_filtered_cases_fail_accounting(self):
         # Real native execution proves a green filtered/omitted run cannot pass
         # the reviewed inventory. The fixture is .ts, outside native discovery.
@@ -1274,20 +1288,14 @@ writeFileSync(join(process.env.NODE_COMPILE_CACHE, 'late'), 'synthetic');
             report = root / "report.json"
             config.write_text("export default {test:{include:['fixture.ts'],maxWorkers:1}}\n")
             prefix = fixture.relative_to(pilot.ROOT).as_posix() + " :: "
-            inventory = {"vitest": [prefix + title for title in ("kept", "removed", "skipped", "filtered")], "exclusions": []}
             args = ["node", str(pilot.ROOT / "node_modules/vitest/vitest.mjs"), "run", "--root", str(root),
                     "--config", str(config), "--reporter=json", f"--outputFile={report}",
                     "--reporter=" + str(pilot.ROOT / "scripts/pilot-vitest-reporter.ts")]
             setup = "import {it,expect} from 'vitest';\n"
-            kept = "it('kept',()=>expect(1).toBe(1));\n"
-            filtered = "it('filtered',()=>expect(1).toBe(1));\n"
-            fixture.write_text(setup + kept + filtered + "it('skipped',()=>{});it('removed',()=>{});\n")
-            subprocess.run(args, cwd=pilot.ROOT, capture_output=True, check=True)
-            baseline = native.vitest_cases(json.loads(report.read_text()))
-            native.compare_cases("vitest", baseline, inventory)
-            fixture.write_text(setup + kept + filtered + "it.skip('skipped',()=>{});\n")
-            subprocess.run([*args, "-t", "kept|skipped"], cwd=pilot.ROOT, capture_output=True, check=True)
-            self.assert_rejected_cases("vitest", baseline, native.vitest_cases(json.loads(report.read_text())), inventory, prefix)
+            fixture.write_text(setup + self.accounting_cases("it"))
+            subprocess.run([*args, "-t", "(kept|control|skipped)$"], cwd=pilot.ROOT,
+                           capture_output=True, check=True)
+            self.assert_rejected_cases("vitest", native.vitest_cases(json.loads(report.read_text())), prefix)
 
             for title, source in (
                 ("expected failure", "it.fails('expected failure',()=>expect(2).toBe(3));"),
@@ -1524,27 +1532,29 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
             config.write_text("module.exports={captureGitInfo:{commit:false,diff:false},testDir:'.',"
                               "testMatch:'fixture.ts',workers:1,projects:[{name:'synthetic'}]};\n")
             prefix = "e2e/fixture.ts :: synthetic :: "
-            inventory = {"playwright": [prefix + title for title in ("kept", "removed", "skipped", "filtered")], "exclusions": []}
             args = ["node", str(pilot.ROOT / "node_modules/@playwright/test/cli.js"), "test", "--config", str(config),
                     "--reporter=json", f"--output={root / 'results'}"]
             env = {**os.environ, "PLAYWRIGHT_JSON_OUTPUT_FILE": str(report)}
             setup = "import {test,expect} from '@playwright/test';\n"
-            kept = "test('kept',()=>expect(1).toBe(1));\n"
-            filtered = "test('filtered',()=>expect(1).toBe(1));\n"
-            fixture.write_text(setup + kept + filtered + "test('skipped',()=>{});test('removed',()=>{});\n")
-            subprocess.run(args, cwd=pilot.ROOT, capture_output=True, check=True, env=env)
-            baseline = native.playwright_cases(json.loads(report.read_text()))
-            native.compare_cases("playwright", baseline, inventory)
-            fixture.write_text(setup + kept + filtered + "test.skip('skipped',()=>{});\n")
-            subprocess.run([*args, "--grep", "kept|skipped"], cwd=pilot.ROOT, capture_output=True, check=True, env=env)
-            self.assert_rejected_cases("playwright", baseline, native.playwright_cases(json.loads(report.read_text())), inventory, prefix)
+            fixture.write_text(setup + self.accounting_cases("test"))
+            subprocess.run([*args, "--grep", "(kept|control|skipped)$"], cwd=pilot.ROOT,
+                           capture_output=True, check=True, env=env)
+            self.assert_rejected_cases("playwright", native.playwright_cases(json.loads(report.read_text())), prefix)
 
-    def assert_rejected_cases(self, runner, baseline, observed, inventory, prefix):
-        self.assertIn((prefix + "kept", "passed"), observed)
-        for title in ("removed", "skipped", "filtered"):
+    def assert_rejected_cases(self, runner, observed, prefix):
+        titles = ("removed", "skipped", "filtered")
+        controls = [prefix + "kept", *(prefix + t + " control" for t in titles)]
+        candidates = {prefix + t for t in titles}
+        baseline = [case for case in observed if case[0] not in candidates]
+        self.assertCountEqual(baseline, [(name, "passed") for name in controls])
+        native.compare_cases(runner, baseline, {runner: controls, "exclusions": []})
+        # Replace just one control at a time. Another missing or skipped
+        # case must never mask a broken accounting check.
+        for title in titles:
             identity = prefix + title
             fault = [case for case in observed if case[0] == identity]
-            restored = [case for case in baseline if case[0] != identity]
+            kept = [case for case in baseline if case[0] != identity + " control"]
+            expected = [name for name in controls if name != identity + " control"]
             with self.subTest(title=title):
                 if title == "removed":
                     self.assertEqual(fault, [])
@@ -1553,7 +1563,7 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
                 else:
                     self.assertIn(fault, ([], [(identity, "skipped")]))
                 with self.assertRaises(ValueError):
-                    native.compare_cases(runner, restored + fault, inventory)
+                    native.compare_cases(runner, kept + fault, {runner: [*expected, identity], "exclusions": []})
 
     def test_parallel_python_cleanup_finishes_before_coordinator_exit(self):
         with tempfile.TemporaryDirectory() as root:
