@@ -186,7 +186,7 @@ describe("post-merge preview deployment workflow", () => {
           '    test "$FAIL" != policy',
           '    if test "$FAIL" = rewrite; then echo changed > "$2/pnpm-lock.yaml"; fi',
           '    touch "$KEEL_TOOLS/policy-ran" ;;',
-          '  "install --frozen-lockfile") test -f "$KEEL_TOOLS/policy-ran" && test "$FAIL" != install && echo installed ;;',
+          '  "install --frozen-lockfile --config.prefer-symlinked-executables=true") test -f "$KEEL_TOOLS/policy-ran" && test "$FAIL" != install && echo installed ;;',
           "  *) exit 1 ;;",
           "esac",
         ].join("\n"),

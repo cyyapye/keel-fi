@@ -255,15 +255,15 @@ Both SHA-256 pins must match before extraction. Check new pins against the Node
 release manifest and the npm tarball integrity on each toolchain update. The
 jobs restore the lockfile-specific setup-node store and still validate tool
 versions and run the frozen installation on every host. On disposable Linux
-verification hosts, pnpm links the installed executables directly when
-supported. This avoids generating shell wrappers while keeping the lockfile,
-store integrity checks and existing build script policy. Local bootstrap and the
-protected Preview deployment keep their default launchers. Regular setup-node
-jobs populate the store. A miss costs a cold installation. Browser jobs that
-restore static assets can install the workspace during that restore. They must
-join a successful installation before accepting its environment or using the
-build. Both PDF jobs keep setup attached to the Actions worker so the user
-manager restart checks the actual worker ancestry.
+verification and Preview hosts, pnpm links the installed executables directly
+when supported. This avoids generating shell wrappers while keeping the
+lockfile, store integrity checks and existing build script policy. Local
+bootstrap keeps its default launchers. Regular setup-node jobs populate the
+store. A miss costs a cold installation. Browser jobs that restore static assets
+can install the workspace during that restore. They must join a successful
+installation before accepting its environment or using the build. Both PDF jobs
+keep setup attached to the Actions worker so the user manager restart checks the
+actual worker ancestry.
 
 Required setup and verifier pipes must return the success token and exit
 successfully. A timed-out optional cache selection starts a fresh build, even if
