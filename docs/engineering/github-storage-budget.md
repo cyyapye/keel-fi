@@ -190,7 +190,10 @@ platform and current input digest fixed. The cache key date, creation date and
 successful producer attempt start date must agree. Check only the newest
 matching date under the existing four-request limit for producer metadata.
 Recheck the age and input digest before restoring. A qualifying build avoids a
-duplicate save across midnight. This window does not apply to PDF images.
+duplicate save across midnight. The clean mock host looks up the same key during
+dependency setup. A hit on that host skips only a duplicate upload. It must
+still build from source. A miss requires fresh inventory, provenance and quota
+checks before saving. This window does not apply to PDF images.
 
 A miss or unavailable inventory requires a fresh build. A corrupt exact hit
 fails verification. Only allowlisted static paths may be recreated in an empty

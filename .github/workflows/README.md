@@ -623,6 +623,15 @@ separate data root and an owned socket. If either fails, neither proof can
 start. Missing prerequisites fail the job. The helper never changes a developer
 or provider runtime registry.
 
+Ubuntu's
+[login message hook](https://ubuntu.com/pro-client/docs/en/latest/explanations/motd_messages/)
+normally scans available updates twice. Only when the entire Noble hook matches
+the reviewed file does the disposable service bind a read-only copy containing
+just its dpkg change stamp. This leaves the VM's original configuration, package
+authentication, security indexes and service restart checks intact. An unknown
+hook runs unchanged. The choice is bound to the service identity and logged as
+`loginBanner`.
+
 During parallel tool downloads, an unprivileged child asks Linux to read ahead
 on at most 96 MiB of Ubuntu base package indexes, 32 MiB of package inputs and,
 only for PDF hosts, 384 MiB of Docker and container tools. The package allowance
@@ -666,7 +675,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v56` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v57` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

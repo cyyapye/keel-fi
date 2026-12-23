@@ -2174,6 +2174,7 @@
     "test_ci_verification.DisposableSetupTests.test_hosted_cache_owns_distinct_bounded_phases_without_local_opt_in",
     "test_ci_verification.DisposableSetupTests.test_locked_setup_join_rejects_partial_environment",
     "test_ci_verification.DisposableSetupTests.test_only_pdf_capture_can_omit_reviewed_font_packs",
+    "test_ci_verification.DisposableSetupTests.test_package_service_keeps_non_banner_hooks_and_rejects_plan_drift",
     "test_ci_verification.DisposableSetupTests.test_parallel_pdf_engines_require_both_owned_sockets",
     "test_ci_verification.DisposableSetupTests.test_pdf_cache_requires_matching_day_inputs_scope_producer_and_bytes",
     "test_ci_verification.DisposableSetupTests.test_pdf_cache_reserves_aggregate_headroom_and_refuses_incomplete_accounting",
