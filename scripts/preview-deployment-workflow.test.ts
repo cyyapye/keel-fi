@@ -83,9 +83,10 @@ function deploymentSteps(workflow: string) {
 
 describe("post-merge preview deployment workflow", () => {
   it("requires both pinned tools and a frozen web build before private configuration", async () => {
-    const [workflow, native] = await Promise.all([
+    const [workflow, native, pullRequest] = await Promise.all([
       readFile(".github/workflows/post-merge.yml", "utf8"),
       readFile(".github/workflows/native-verification.yml", "utf8"),
+      readFile(".github/workflows/ci.yml", "utf8"),
     ]);
     const steps = deploymentSteps(workflow);
     const download = steps.find(
@@ -161,6 +162,7 @@ describe("post-merge preview deployment workflow", () => {
     // Changes to the reviewed archive origins or checksums must travel together.
     const pins = /fetch (?:node|pnpm) https:\/\/\S+ [a-f0-9]{64} &/gu;
     expect(download.match(pins)).toEqual(native.match(pins));
+    expect(download.match(pins)).toEqual(pullRequest.match(pins));
     expect(download.match(pins)).toHaveLength(2);
     const root = await mkdtemp(join(tmpdir(), "keel-preview-setup-"));
     try {
@@ -529,6 +531,11 @@ describe("post-merge preview deployment workflow", () => {
         }
       }
       if (name === "ci.yml") {
+        const admissions = new Set<string>();
+        expect(workflow.jobs.native).toMatchObject({
+          needs: "secret-scan",
+          if: "success() && needs.secret-scan.outputs.plan == '' && needs.secret-scan.outputs.focused == ''",
+        });
         for (const [key, label] of Object.entries({
           complete: "Complete native pilot gate / Complete native gate",
           quality: "Quality",
@@ -540,6 +547,7 @@ describe("post-merge preview deployment workflow", () => {
           const { steps } = z
             .object({ steps: z.array(z.unknown()) })
             .parse(job);
+          admissions.add(z.object({ run: z.string() }).parse(steps[0]).run);
           const uploads = steps.filter(
             (step) =>
               z
@@ -573,8 +581,11 @@ describe("post-merge preview deployment workflow", () => {
               env: {
                 SCAN_RESULT: "${{ needs.secret-scan.result }}",
                 NATIVE_RESULT: "${{ needs.native.result }}",
+                FOCUSED: "${{ needs.secret-scan.outputs.focused }}",
+                DIRECT: "${{ needs.secret-scan.outputs.receipt }}",
+                BASE: "${{ needs.secret-scan.outputs.baseline }}",
+                PARALLEL: "${{ needs.secret-scan.outputs.parallel }}",
               },
-              run: 'test "$SCAN_RESULT" = success && test "$NATIVE_RESULT" = success',
             },
             {
               if: "needs.secret-scan.outputs.parallel == 'true'",
@@ -589,7 +600,7 @@ describe("post-merge preview deployment workflow", () => {
               if: "github.repository == 'cyyapye/keel-fi' && github.event.repository.visibility == 'public'",
               env: {
                 DEPTH:
-                  "${{ (needs.secret-scan.outputs.application != '' || startsWith(needs.native.outputs.receipt, 'impact-v1.')) && 'history' || '1' }}",
+                  "${{ (needs.secret-scan.outputs.focused != '' || needs.secret-scan.outputs.application != '' || startsWith(needs.native.outputs.receipt, 'impact-v1.')) && 'history' || '1' }}",
                 TARGET: "keel",
               },
             },
@@ -605,11 +616,53 @@ describe("post-merge preview deployment workflow", () => {
                 application: "${{ needs.secret-scan.outputs.application }}",
                 anchor: "${{ needs.secret-scan.outputs.anchor }}",
                 groups: "${{ needs.native.outputs.groups }}",
-                receipt: "${{ needs.native.outputs.receipt }}",
-                baseline: "${{ needs.native.outputs.baseline }}",
+                receipt:
+                  "${{ needs.secret-scan.outputs.receipt || needs.native.outputs.receipt }}",
+                baseline:
+                  "${{ needs.secret-scan.outputs.baseline || needs.native.outputs.baseline }}",
               },
             },
           ]);
+        }
+        // Each required check must refuse a missing producer or mixed proof.
+        const native = {
+          SCAN_RESULT: "success",
+          NATIVE_RESULT: "success",
+          PARALLEL: "true",
+          FOCUSED: "",
+          DIRECT: "",
+          BASE: "",
+        };
+        const scoped = {
+          ...native,
+          NATIVE_RESULT: "skipped",
+          PARALLEL: "false",
+          FOCUSED: "tests",
+          DIRECT: "impact-v1.proof",
+          BASE: "12/1",
+        };
+        for (const command of admissions) {
+          for (const [env, pass] of [
+            [native, true],
+            [scoped, true],
+            [{ ...scoped, FOCUSED: "docs" }, true],
+            [{ ...native, NATIVE_RESULT: "skipped" }, false],
+            [{ ...native, DIRECT: scoped.DIRECT }, false],
+            [{ ...scoped, SCAN_RESULT: "failure" }, false],
+            [{ ...scoped, NATIVE_RESULT: "success" }, false],
+            [{ ...scoped, PARALLEL: "true" }, false],
+            [{ ...scoped, FOCUSED: "web" }, false],
+            [{ ...scoped, BASE: "" }, false],
+            [{ ...scoped, DIRECT: "" }, false],
+          ] as const) {
+            const result = spawnSync("bash", ["-euc", command], {
+              env,
+              timeout: 5000,
+            });
+            expect(result.error).toBeUndefined();
+            expect(result.status).not.toBeNull();
+            expect(result.status === 0, JSON.stringify(env)).toBe(pass);
+          }
         }
       }
       if (name === "ci.yml" || name === "post-merge.yml") {
@@ -716,8 +769,15 @@ describe("post-merge preview deployment workflow", () => {
             },
           ],
         });
-      } else if (triggers.includes("schedule"))
-        expect(name).toBe("tugling.yml");
+      } else if (name === "tugling.yml") {
+        // Main already runs this pin as a hard dependency in post-merge.
+        expect(triggers.sort()).toEqual([
+          "merge_group",
+          "pull_request",
+          "schedule",
+          "workflow_dispatch",
+        ]);
+      } else expect(triggers).not.toContain("schedule");
       if (name === "preview-daily-prices.yml")
         expect(workflow).toMatchObject({
           on: "workflow_dispatch",

@@ -1868,8 +1868,8 @@ with native.native_lease('playwright'):
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v59", entry)
-        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v59", action)
+            self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v60", entry)
+        self.assertIn("keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v60", action)
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)
@@ -1885,7 +1885,6 @@ with native.native_lease('playwright'):
         self.assertNotIn("forward_groups:", post_merge)
         self.assertIn("inputs.parallel && inputs.forward_groups && toJSON(jobs)", " ".join(workflow.split()))
         self.assertIn("!cancelled() && !(inputs.parallel && inputs.forward_groups)", workflow)
-        self.assertIn("if: success() && needs.secret-scan.outputs.plan == ''", ci)
         self.assertIn("if: success() && needs.secret-scan.outputs.plan != ''", " ".join(ci.split()))
         self.assertIn("github.event_name == 'pull_request' && github.event.pull_request.draft", ci)
         self.assertIn("github.event.pull_request.base.ref == 'main'", ci)

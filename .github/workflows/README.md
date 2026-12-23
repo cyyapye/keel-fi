@@ -33,9 +33,9 @@ fetches that revision with credential persistence disabled. Public scoped
 selectors, upgrade owners and receipt consumers fetch the complete event history
 with a blob filter. Checkout retrieves the working files and the first parent's
 test inventory before the selector runs with lazy fetching disabled. Unrelated
-refs and unused historical blobs stay out. The scoped host downloads the same
-checksum-pinned Node and pnpm archives during checkout, restores the existing
-store read-only and requires both exact versions before the frozen install.
+refs and unused historical blobs stay out. Scoped jobs download the same
+checksum-pinned Node and pnpm archives alongside checkout or the read-only store
+restore. Both versions must match before the frozen install.
 
 PRs first fetch 8 levels for up to 6 commits, 16 for up to 14 and 32 otherwise,
 including all file contents. Only after proving the candidate parents, commit
@@ -113,8 +113,18 @@ unresolved audit, a changed policy or an exhausted
 [lookup budget](../../docs/engineering/recurring-work-budgets.md#complete-repository-checks)
 selects the parallel full gate. The scan releases the decision only on success.
 For single-host scopes it binds the verified base attempt to a digest of the
-complete plan. The native host and each PR consumer reconstruct that plan and
+complete plan. The executor and each PR consumer reconstruct that plan and
 require the same binding.
+
+Only ready same-repository PRs classified as `docs` or `tests` can reuse the
+scan runner for verification. The privacy checks, incoming commit scan and
+baseline lookup must pass before setup starts. The runner rechecks the event,
+installs the pinned tools and runs the same selected verifier. All four required
+consumers use separate checkouts. Each requires a successful scan job, a skipped
+second producer and a matching scoped receipt with its baseline. Other scopes
+require a successful native producer and reject scan-job receipts. Failed or
+incomplete verification blocks the PR. Drafts, merge groups and main retain
+their separate jobs and delivery rules.
 
 [Full verification](full-verification.yml) runs daily on public main at 01:37
 UTC. Admission and verification stay read-only. Only a separate job on the first
@@ -532,15 +542,16 @@ retention. Payload limits, repository capacity admission, account billing
 boundaries and native enforcement are defined in the
 [GitHub storage budget](../../docs/engineering/github-storage-budget.md).
 
-`tugling.yml` separately verifies the project adapter, synthetic dogfood case,
-instruction routing, ignored local-learning ledger, and exact accepted Tugling
-revision. It is deterministic and does not call a model. Main requires pull
-requests, current GitHub Actions checks, and resolved review conversations.
-These protections also apply to administrators. Force pushes and branch deletion
-are disabled. Formal GitHub approval count is zero so the sole owner can merge a
-verified PR. The independent pre-merge review remains required. `post-merge.yml`
-repeats the pinned contract, required native checks, and secret scan as hard
-deployment dependencies for the exact merged commit.
+`tugling.yml` verifies the project adapter, synthetic dogfood case, instruction
+routing, ignored local-learning ledger, and exact accepted Tugling revision. It
+is deterministic and does not call a model. Main requires pull requests, current
+GitHub Actions checks, and resolved review conversations. These protections also
+apply to administrators. Force pushes and branch deletion are disabled. Formal
+GitHub approval count is zero so the sole owner can merge a verified PR. The
+independent pre-merge review remains required. PRs and merge groups use the
+standalone pinned contract. On a main push, `post-merge.yml` owns that check
+once at the exact merged commit. Both native verification and deployment depend
+on its success and the secret scan.
 
 Every Monday, and on manual dispatch, the workflow also checks Tugling's
 `stable` branch. It passes while stable is the accepted version and fails closed
@@ -704,7 +715,7 @@ the final descriptor close. Live publication still refuses contention
 immediately.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v59` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v60` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

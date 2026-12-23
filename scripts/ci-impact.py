@@ -19,7 +19,7 @@ DRAFT = runpy.run_path(str(SCRIPTS / "ci-draft-plan.py"))
 TRANSPORT = runpy.run_path(str(SCRIPTS / "ci-verification.py"))
 OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
-ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v59"
+ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v60"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {
@@ -45,15 +45,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "e55fbd4d159d7efc791884228085632aa67c35a78e7f953c3970d64ae8065366"
-PDF_PARTITION = "eb6d8b4c38bd36ae4a96c2b397c75082adb9865de4ed698887f17ac4bee3697e"
+UPGRADE_PARTITION = "cb9edaee790023ed60e1dbf1518e8f55b707c9f17b7fdc282cf686bfb1fb1913"
+PDF_PARTITION = "f6b24f9c916750a73037aca2652c4919cc961419bdca6d110b4286d75adefcaa"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "eb8cd0796c09b53b3e037978287b5b68cdd7d4eaff917b50839d8242c9ebdb4b"
-SERVER_PARTITION = "ae477a1728b17e5cff88a5bac2973eafb7e4132faaa896353a417e5b16facd41"
-MOCK_PARTITION = "9872b945ccdb74cda54f78b37fad85a18974c6f0cf61a0fd3dca51bada62b1a4"
+APP_PARTITION = "8d9160ed4f938d75411b98eb7af5d08e5307a260e31c56c5d86c326a49394e17"
+SERVER_PARTITION = "be7e737507106595273fafbd983eb023b1e71859ffb3f68f73047db5bd265759"
+MOCK_PARTITION = "45667aaeb2a7c80c9d098912f5100a57cb3cb9e81d9da2aabc1ac094d473bcc5"
 FEATURE_PARTITIONS = [
     "1d3b1b05c1d4da81cc7a985e8f1c77fa4d6f99b44769983f78bcf6b110697e62",
     "36271bbc0e09751739f6a1c8ce6d82965a67ffeaee808f249f3d71a455fc4e10",
@@ -98,7 +98,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "f9db69e5eca1bd6725f43e02e44ff25208d7b1632c55373d63b8841c9081f02f"
+PARTITION = "dc9f1b139850fc428b782bba4ce51230f0fee573965db49b92383b32df029231"
 
 
 def require(condition, reason):
@@ -113,7 +113,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "574f57259984e2045acd56676839db1eb93fa788463ff742da73daf56abe6284"
+SEED_INPUT = "495f28f2ba96995cc1bc860890fb18b7bc8b33635364b1c18d34b500de044e88"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -743,23 +743,24 @@ def execute(plan, *, canonical=True):
     if plan["profile"] == "docs":
         return 0
 
-    def test(files, scratch=""):
-        if not files:
-            return []
+    def workspace_env(scratch=""):
         env = {**os.environ, "KEEL_PROVIDER_DAY_SCRATCH": scratch}
         for key in ("GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH"):
             env.pop(key, None)
-        return checks["run_selected_tests"](files, ROOT, native, environment=env)
+        return env
+
+    def test(files, scratch=""):
+        if not files:
+            return []
+        return checks["run_selected_tests"](files, ROOT, native, environment=workspace_env(scratch))
 
     tests = plan["tests"]
     expected, _ = coverage(plan)
     if plan["profile"] == "tests":
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            lint = pool.submit(command, "node_modules/.bin/eslint", "--max-warnings=0", *tests)
-            for project in sorted({name.split("/src/")[0] for name in tests if "/src/" in name}):
-                command("node_modules/.bin/tsc", "--noEmit", "-p", project + "/tsconfig.json")
-            lint.result()
-        require(test(tests) == expected, "wrong test inventory")
+        projects = sorted({name.split("/src/")[0] + "/tsconfig.json" for name in tests if "/src/" in name})
+        observed = checks["check_workspace"](tests, projects, tests, ROOT, native,
+                                             environment=workspace_env(), timeout=300)
+        require(observed == expected, "wrong test inventory")
         return 0
 
     if plan["profile"] in ("browser-tests", "catalogue", "feature"):
@@ -812,6 +813,11 @@ def main():
             print("parallel=" + str(parallel).lower(), file=output)
             if profile in DISTRIBUTED:
                 print(f"application={profile}", file=output)
+            # The checked-out scan runner can own these two scopes after
+            # successful scanning. Drafts and main keep their own gates.
+            if (profile in ("docs", "tests") and os.environ["GITHUB_EVENT_NAME"] == "pull_request"
+                    and json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]["draft"] is False):
+                print(f"focused={profile}", file=output)
             if profile != "full":
                 print(f"anchor={baseline}", file=output)
         return

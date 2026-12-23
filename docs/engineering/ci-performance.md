@@ -197,6 +197,22 @@ runtime or migration changes. Only hosted checks compare canonical screenshots.
 
 ### Hosted verification by change
 
+In
+[the Portfolio Watch test change](https://github.com/cyyapye/keel-fi/actions/runs/51271160260),
+the ten selected cases finished in a 2.92-second Vitest invocation. The PR
+workflow took 61 seconds and used 74 runner-seconds plus 8 for
+[the pinned contract](https://github.com/cyyapye/keel-fi/actions/runs/51271160171).
+The scan finished 10 seconds after the workflow started. Starting another
+runner, checking out the same revision and preparing tools and dependencies took
+another 17 seconds before the verifier began.
+
+Ready PRs touching only reviewed prose or registered workspace tests now reuse
+the scanned checkout. The four independent receipt checks stay on separate
+runners. For test edits, both local and hosted commands overlap zero-warning
+lint, complete owning-project typechecks and isolated unit execution. If a
+selected suite has a strict timing budget, run the units after the source checks
+release the host. Any failed command prevents a successful receipt.
+
 The
 [successful second attempt for PR #422](https://github.com/cyyapye/keel-fi/actions/runs/50325766993/attempts/2)
 took 803 seconds from attempt start to completion. The secret scan took 18

@@ -26,7 +26,9 @@ jobs:
   native:
     name: Native execution
     needs: secret-scan
-    if: success() && needs.secret-scan.outputs.plan == ''
+    if: >-
+      success() && needs.secret-scan.outputs.plan == '' &&
+      needs.secret-scan.outputs.focused == ''
     uses: ./.github/workflows/native-verification.yml
     with:
       forward_groups: true
@@ -48,7 +50,21 @@ jobs:
         env:
           SCAN_RESULT: ${{ needs.secret-scan.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
-        run: test "$SCAN_RESULT" = success && test "$NATIVE_RESULT" = success
+          FOCUSED: ${{ needs.secret-scan.outputs.focused }}
+          DIRECT: ${{ needs.secret-scan.outputs.receipt }}
+          BASE: ${{ needs.secret-scan.outputs.baseline }}
+          PARALLEL: ${{ needs.secret-scan.outputs.parallel }}
+        run: |
+          set -euo pipefail
+          test "$SCAN_RESULT" = success
+          case "$FOCUSED" in
+            docs|tests)
+              [[ "$NATIVE_RESULT" == skipped && "$PARALLEL" == false &&
+                 "$DIRECT" == impact-v1.* && -n "$BASE" ]] || exit 1
+              ;;
+            "") [[ "$NATIVE_RESULT" == success && -z "$DIRECT$BASE" ]] || exit 1 ;;
+            *) exit 1 ;;
+          esac
       - &prepare-source
         name: Fetch the public verifier alongside the merge tree
         if: needs.secret-scan.outputs.parallel == 'true'
@@ -78,7 +94,8 @@ jobs:
           github.event.repository.visibility == 'public'
         env:
           DEPTH: >-
-            ${{ (needs.secret-scan.outputs.application != '' ||
+            ${{ (needs.secret-scan.outputs.focused != '' ||
+            needs.secret-scan.outputs.application != '' ||
             startsWith(needs.native.outputs.receipt, 'impact-v1.')) && 'history'
             || '1' }}
           TARGET: keel
@@ -115,7 +132,8 @@ jobs:
           ref: ${{ github.sha }}
           path: keel
           fetch-depth:
-            ${{ (needs.secret-scan.outputs.application != '' ||
+            ${{ (needs.secret-scan.outputs.focused != '' ||
+            needs.secret-scan.outputs.application != '' ||
             startsWith(needs.native.outputs.receipt, 'impact-v1.')) && '0' ||
             '1' }}
           persist-credentials: false
@@ -126,8 +144,12 @@ jobs:
           application: ${{ needs.secret-scan.outputs.application }}
           anchor: ${{ needs.secret-scan.outputs.anchor }}
           groups: ${{ needs.native.outputs.groups }}
-          receipt: ${{ needs.native.outputs.receipt }}
-          baseline: ${{ needs.native.outputs.baseline }}
+          receipt:
+            ${{ needs.secret-scan.outputs.receipt ||
+            needs.native.outputs.receipt }}
+          baseline:
+            ${{ needs.secret-scan.outputs.baseline ||
+            needs.native.outputs.baseline }}
 
   migrations:
     name: D1 migration and synthetic seed
@@ -198,6 +220,9 @@ jobs:
       parallel: ${{ steps.partition.outputs.parallel }}
       application: ${{ steps.partition.outputs.application }}
       anchor: ${{ steps.partition.outputs.anchor }}
+      focused: ${{ steps.partition.outputs.focused }}
+      receipt: ${{ steps.scoped.outputs.receipt }}
+      baseline: ${{ steps.scope.outputs.baseline }}
       plan: >-
         ${{ steps.draft.outcome == 'success' && steps.draft.outputs.selected ==
         'true' && steps.draft.outputs.plan || '' }}
@@ -322,7 +347,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v59
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v60
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")
@@ -417,6 +442,63 @@ jobs:
           ' <<< "$plan" >/dev/null || full "invalid decision"
           printf 'plan=%s\nselected=true\n' "$plan" >> "$GITHUB_OUTPUT"
           printf 'Selected draft checks (%s) on merge `%s`.\n' "$profile" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      # Only ready same-repository PRs with a verified anchor can use this
+      # checkout. Never start project tools before the independent scan passes.
+      - name: Start verified Linux toolchain downloads
+        if: &focused steps.partition.outputs.focused != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d "$RUNNER_TEMP/keel-tools.XXXXXXXX")
+          echo "KEEL_TOOLS=$root" >> "$GITHUB_ENV"
+          cd "$root"
+          mkfifo ready
+          fetch() {
+            local name=$1 url=$2 sha=$3
+            curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 --max-filesize 67108864 "$url" -o "$name.tgz" &&
+              echo "$sha  $name.tgz" | sha256sum --check --strict &&
+              mkdir "$name" &&
+              tar --extract --gzip --no-same-owner --strip-components=1 -f "$name.tgz" -C "$name"
+          }
+          (
+            fetch node https://nodejs.org/dist/v22.13.0/node-v22.13.0-linux-x64.tar.gz 9a33e89093a0d946c54781dcb3ccab4ccf7538a7135286528ca41ca055e9b38f &
+            node_pid=$!
+            fetch pnpm https://registry.npmjs.org/pnpm/-/pnpm-11.9.0.tgz 2b567aa66026238078ac2e0a33bec3febd60e962987aac697456f3180819b287 &
+            pnpm_pid=$!
+            result=ok
+            wait "$node_pid" || result=failed
+            wait "$pnpm_pid" || result=failed
+            echo "$result" > ready
+          ) </dev/null > fetch.log 2>&1 &
+      - name: Recheck the selection against the scanned event
+        if: *focused
+        id: scope
+        env:
+          ANCHOR: ${{ steps.partition.outputs.anchor }}
+          TUGLING_VERIFICATION_ENVIRONMENT: &scope-environment keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v60
+        run: |
+          set -euo pipefail
+          test -n "$ANCHOR"
+          python3 -I scripts/ci-impact.py select
+      - uses: ./.github/actions/prepare-scoped-workspace
+        if: *focused
+        with:
+          root: .
+          profile: ${{ steps.scope.outputs.profile }}
+      - name: Verify the selected scope and record exact coverage
+        if: *focused
+        id: scoped
+        env:
+          KEEL_SCREENSHOT_MODE: canonical
+          TUGLING_VERIFICATION_ENVIRONMENT: *scope-environment
+          FOCUSED: ${{ steps.partition.outputs.focused }}
+          PROFILE: ${{ steps.scope.outputs.profile }}
+          BASELINE: ${{ steps.scope.outputs.baseline }}
+        run: |
+          set -euo pipefail
+          [[ "$PROFILE" == "$FOCUSED" && ("$PROFILE" == docs || "$PROFILE" == tests) ]] || exit 1
+          python3 -I scripts/ci-impact.py run
 
   draft-checks:
     name: Selected draft checks
