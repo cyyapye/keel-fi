@@ -38,12 +38,12 @@ jobs:
   required:
     strategy:
       fail-fast: false
-      max-parallel: 18
+      max-parallel: 6
       matrix:
         probe:
           ${{ fromJSON(inputs.setup_sample && '["browser","pdf","deadlines"]' ||
           '["off"]') }}
-        sample: ${{ fromJSON(inputs.setup_sample && '[1,2,3,4,5,6]' || '[0]') }}
+        sample: ${{ fromJSON(inputs.setup_sample && '[2,4]' || '[0]') }}
     name:
       ${{ inputs.setup_sample && format('Package setup timing {0} {1} (no
       receipt)', matrix.probe, matrix.sample) || inputs.isolated_browser &&

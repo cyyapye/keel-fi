@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import tempfile
 
 
 def classify(name):
@@ -73,9 +74,58 @@ def summarize(samples, markers):
     return totals
 
 
+def prove_preconfiguration(packages):
+    # This archive is never installed. Extract both files through the real
+    # preconfiguration helper with and without the service configuration.
+    candidate = dict(os.environ, APT_CONFIG="/run/keel-install.conf")
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work).resolve()
+        source = root / "sample"
+        meta = source / "DEBIAN"
+        meta.mkdir(parents=True)
+        template = "Template: keel-sample/timing\nType: boolean\nDefault: false\nDescription: Synthetic option\n"
+        config = "#!/bin/sh\nexit 0\n"
+        (meta / "control").write_text(
+            "Package: keel-sample\nVersion: 1\nArchitecture: all\nMaintainer: Synthetic <test@example.invalid>\n"
+            "Depends: debconf (>= 1.0)\nDescription: Synthetic preconfiguration check\n")
+        (meta / "templates").write_text(template)
+        (meta / "config").write_text(config)
+        (meta / "config").chmod(0o755)
+        archive = root / "sample.deb"
+        subprocess.run(["dpkg-deb", "--build", "--root-owner-group", source, archive],
+                       check=True, capture_output=True, timeout=10)
+
+        def check(env):
+            def invoke(*args):
+                return subprocess.run(args, env=env, check=True, capture_output=True, timeout=15).stdout
+            hooks = [s for s in invoke("apt-config", "dump").splitlines()
+                     if s.lower().startswith((b"dpkg::pre-install-pkgs", b"dpkg::post-invoke"))]
+            if not any(b"dpkg-preconfigure" in s for s in hooks):
+                raise ValueError("No preconfiguration hook")
+            fields = invoke("apt-extracttemplates", "-t", root, archive).decode().split()
+            if len(fields) != 3 or fields[0] != "keel-sample":
+                raise ValueError("No synthetic templates")
+            for file, expected in zip(fields[1:], (template, config), strict=True):
+                if Path(file).resolve().parent != root or Path(file).read_text() != expected:
+                    raise ValueError("Different synthetic content")
+            return hooks
+
+        if check(candidate) != check(dict(os.environ)):
+            raise ValueError("Hook selection differs")
+    durations = []
+    for env in (candidate, dict(os.environ)):
+        start = time.monotonic()
+        status = subprocess.run(["apt-get", "install", "-s", "--no-install-recommends", *packages],
+                                check=True, env=env, capture_output=True, timeout=15)
+        if any(line.startswith((b"Inst ", b"Remv ")) for line in status.stdout.splitlines()):
+            raise ValueError("Unresolved package change")
+        durations.append(round(time.monotonic() - start, 3))
+    return durations
+
+
 def main():
     if (len(sys.argv) != 2 or sys.argv[1] not in ("browser", "pdf", "deadlines")
-            or os.environ["SAMPLE"] not in tuple("123456")
+            or os.environ["SAMPLE"] not in ("2","4")
             or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"
             or os.environ["GITHUB_REF"] != "refs/heads/codex/measure-apt-dependency-inputs"
             or os.environ["GITHUB_REPOSITORY"] != "cyyapye/keel-fi"):
@@ -139,14 +189,11 @@ def main():
         for name in ("docker-ce", "docker-ce-rootless-extras"):
             if setup["run"]("dpkg-query", "-W", "-f=${Version}", name, capture=True) != version:
                 raise ValueError("Rootless extras mismatch")
-    check = subprocess.run(["apt-get", "install", "-s", "--no-install-recommends", *packages],
-                           check=True, capture_output=True, timeout=15)
-    if any(line.startswith((b"Inst ", b"Remv ")) for line in check.stdout.splitlines()):
-        raise ValueError("Unresolved package change")
+    simulations = prove_preconfiguration(packages)
     print(json.dumps({"packageSample": {
         "role": role, "inherit": os.environ["SAMPLE"] in ("2", "4", "6"), "total": round(elapsed, 3), "samples": len(samples),
         "markers": {name: round(stamp - markers["update"], 3) for name, stamp in markers.items()},
-        "activity": summarize(samples, markers),
+        "activity": summarize(samples, markers), "simulations": simulations,
     }}, sort_keys=True))
 
 
