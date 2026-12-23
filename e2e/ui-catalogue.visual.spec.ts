@@ -1,3 +1,4 @@
+import { clickInView, pressVisible } from "./stateful-view";
 import { saveReviewImage } from "./stable-capture";
 import {
   adjustOverlappingCash,
@@ -31,6 +32,23 @@ const watchDecisionMs = 250;
 const cashHistoryMs = 250;
 const valuationSaveMs = 600;
 const baselineRefreshMs = 350;
+
+// Each scenario picker gets its own pointer check. Use real keyboard input
+// for subsequent examples, retaining the state assertions after each choice.
+function examplePicker(page: Page, trigger: Locator) {
+  let first = true;
+  return async (name: string) => {
+    const option = page.getByRole("option", { name, exact: true });
+    if (first) {
+      await trigger.click();
+      await option.click();
+      first = false;
+      return;
+    }
+    await pressVisible(trigger);
+    await pressVisible(option);
+  };
+}
 
 test("financial summaries keep their primary amount and supporting facts distinct", async ({
   page,
@@ -1263,9 +1281,9 @@ test("catalogue inline details, source hierarchy and table alignment preserve be
     name: "Import table & file selection",
     exact: true,
   });
-  await card
-    .getByRole("button", { name: "Use sample CSV", exact: true })
-    .click();
+  await clickInView(
+    card.getByRole("button", { name: "Use sample CSV", exact: true }),
+  );
   await card.getByRole("button", { name: "Preview file", exact: true }).click();
   await page.clock.runFor(importStepMs);
   await expect(card.locator('td[data-label="Jurisdiction"]').first()).toHaveCSS(
@@ -1493,12 +1511,10 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
     requests.push(request.method() + " " + request.url());
   });
   const demo = page.getByRole("region", { name: "App access walkthrough" });
-  const choose = async (name: string) => {
-    await page
-      .getByRole("combobox", { name: /^(Access|Request) example$/ })
-      .click();
-    await page.getByRole("option", { name, exact: true }).click();
-  };
+  const choose = examplePicker(
+    page,
+    page.getByRole("combobox", { name: "Access example", exact: true }),
+  );
   const view = () =>
     demo.getByRole("button", { name: "View access", exact: true });
   await expect(
@@ -1588,8 +1604,12 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
     demo.getByText("Read only selected · Manage goals requested"),
   ).toBeVisible();
   await expect(demo.getByText("90 days", { exact: true })).toBeVisible();
+  const chooseRequest = examplePicker(
+    page,
+    page.getByRole("combobox", { name: "Request example", exact: true }),
+  );
   for (const state of ["Invalid request", "Request unavailable"]) {
-    await choose(state);
+    await chooseRequest(state);
     await expect(demo.getByText(/No access has been granted/)).toBeVisible();
     await expect(demo.getByText("90 days", { exact: true })).toHaveCount(0);
   }
@@ -2898,12 +2918,10 @@ test("reconciles fund attribution and a missing position value independently", a
       scale: "css",
     });
   }
-  async function statement(label: string) {
-    await page
-      .getByRole("combobox", { name: "Simulated fund statement" })
-      .click();
-    await page.getByRole("option", { name: label, exact: true }).click();
-  }
+  const statement = examplePicker(
+    page,
+    page.getByRole("combobox", { name: "Simulated fund statement" }),
+  );
   await expect(total).toContainText("Known total");
   await expect(total).toContainText("$950K");
   await expect(total).toContainText("4 exposures · 7 positions");
@@ -3093,10 +3111,7 @@ test("Cash history keeps the account and visible page through a failed read", as
   const back = cash.getByRole("button", { name: "← Back to cash" });
   const retry = cash.getByRole("button", { name: "Try again" });
   const picker = page.getByRole("combobox", { name: "History example" });
-  const choose = async (name: string) => {
-    await picker.click();
-    await page.getByRole("option", { name, exact: true }).click();
-  };
+  const choose = examplePicker(page, picker);
   const capture = async (state: string, area = cash) => {
     const out = process.env.KEEL_CASH_JOURNEY_REVIEW_DIR;
     if (!out) return;
@@ -3194,10 +3209,10 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
       animations: "disabled",
     });
   };
-  const choose = async (name: string) => {
-    await page.getByRole("combobox", { name: "Example scenario" }).click();
-    await page.getByRole("option", { name, exact: true }).click();
-  };
+  const choose = examplePicker(
+    page,
+    page.getByRole("combobox", { name: "Example scenario" }),
+  );
   const finished = page.getByText(
     /Your financial independence plan now counts/,
   );
