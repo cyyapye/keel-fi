@@ -162,6 +162,42 @@ class PdfCleanupTests(unittest.TestCase):
 
 
 class DisposableSetupTests(unittest.TestCase):
+    def test_background_selectors_keep_the_launch_event(self):
+        # The runner rewrites event.json at the next step. Force that
+        # transition after launch but before the selector opens its input.
+        route = "Prepare the verified base route during secret scanning"
+        lookup = "Look up verified builds during the pnpm store restore"
+        shims = """
+            git() { echo "$BASE_SHA"; }
+            timeout() {
+              : > "$RUNNER_TEMP/event.json"
+              cat "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/observed"
+            }
+        """
+        for workflow, name, group in (("ci", route, ""), ("post-merge", route, ""),
+                                      ("native-verification", lookup, "deadlines"),
+                                      ("native-verification", lookup, "gallery")):
+            for corrupt in (False, True):
+                with self.subTest(workflow=workflow, group=group, corrupt=corrupt), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp)
+                    source = (ci.ROOT / f".github/workflows/{workflow}.yml").read_text()
+                    step = source.split("      - name: " + name, 1)[1].split("run: |\n", 1)[1]
+                    launch = textwrap.dedent(step.split("\n      - ", 1)[0])
+                    payload = {"synthetic": "quoted '\" $(exit 7)\n" + ("x" * 150_000 if group else "")}
+                    event = json.dumps(payload).encode() + b"\n"
+                    if corrupt:
+                        event = event.replace(b"quoted", b"quo\0ted")
+                    (root / "event.json").write_bytes(event)
+                    env = dict(os.environ, KEEL_TOOLS=temp, RUNNER_TEMP=temp, GITHUB_OUTPUT=str(root / "out"),
+                               GITHUB_EVENT_PATH=str(root / "event.json"), BASE_SHA="e" * 40, GROUP=group)
+                    signal = '"$KEEL_TOOLS/selection"' if group else '"$dir/ready"'
+                    result = subprocess.run(["bash", "-euc", shims + launch + f"\ncat {signal}\nwait\n"],
+                                            cwd=ci.ROOT, env=env, timeout=5, capture_output=True, text=True, check=True)
+                    self.assertEqual((root / "event.json").read_bytes(), b"")
+                    self.assertFalse(list(root.glob("keel-event.*")))
+                    self.assertTrue((root / "observed").read_bytes() == event, "selector received altered event bytes")
+                    self.assertNotIn("quoted", result.stdout + result.stderr)
+
     def test_capture_waits_for_its_own_descendants_without_masking_errors(self):
         script = Path(__file__).with_name("ci-pdf-capture.py")
         capture = runpy.run_path(str(script))

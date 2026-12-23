@@ -48,7 +48,7 @@ permissions:
 env:
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v53
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v54
 
 defaults:
   run:
@@ -230,9 +230,13 @@ jobs:
           selector=scripts/ci-web-build.py
           case "$GROUP" in pdf|deadlines) selector=scripts/ci-pdf-images.py ;; esac
           mkfifo "$KEEL_TOOLS/selection"
+          # Read before the next step can truncate the runner's event file.
+          input=$(mktemp "$RUNNER_TEMP/keel-event.XXXXXXXX")
+          if ! cat "$GITHUB_EVENT_PATH" > "$input"; then : > "$input"; fi
           (
+            trap 'unlink "$input"' EXIT
             export GITHUB_OUTPUT="$KEEL_TOOLS/selected"
-            if timeout 45 python3 -I "$selector" select; then
+            if GITHUB_EVENT_PATH="$input" timeout 45 python3 -I "$selector" select; then
               echo ok > "$KEEL_TOOLS/selection"
             else
               echo failed > "$KEEL_TOOLS/selection"
