@@ -20,7 +20,7 @@ import { expectSelectedFinancingReport } from "./watch-evidence-parity";
 import { taskJourneys } from "./ui-catalogue/task-journey-spec";
 import { fileURLToPath } from "node:url";
 import type { Locator, Page, TestInfo } from "@playwright/test";
-import { expect, test } from "./api-mocked-test";
+import { expect, catalogueTest as test } from "./api-mocked-test";
 import { expectWatchUnreadEmpty } from "./ui-catalogue-controls";
 
 // Only advance the isolated walkthroughs' simulated responses. Keep the
@@ -499,11 +499,6 @@ test("Journeys compares portfolio returns and inspects net worth without live re
   page,
   isMobile,
 }) => {
-  const requests: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/"))
-      requests.push(request.url());
-  });
   await page.goto("/ui/#journeys");
   await page.getByRole("searchbox", { name: "Search journeys" }).fill("TVPI");
   await page.getByRole("link", { name: "Review performance" }).click();
@@ -544,7 +539,6 @@ test("Journeys compares portfolio returns and inspects net worth without live re
   await expect(readout).toHaveText("$497,680.55 +$6,680.55 (+1.36%)", {
     useInnerText: true,
   });
-  expect(requests).toEqual([]);
 });
 
 test("Journeys preserves company scope, lot uncertainty and component round trips", async ({
@@ -1901,10 +1895,6 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
   page,
 }) => {
   await page.clock.install();
-  const writes: string[] = [];
-  page.on("request", (request) => {
-    if (request.method() !== "GET") writes.push(request.url());
-  });
   await page.goto("/ui/#journeys/planning-history");
   await expect(
     page.getByRole("heading", {
@@ -2014,7 +2004,6 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
   await expect(
     page.getByText("Synthetic rename", { exact: true }),
   ).toBeVisible();
-  expect(writes).toEqual([]);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -2238,10 +2227,6 @@ test("accepted source journey explains value reuse and preserves a selected alte
   page,
 }) => {
   await page.goto("/ui/#journeys/source-updates-sources");
-  const mutations: string[] = [];
-  page.on("request", (request) => {
-    if (request.method() !== "GET") mutations.push(request.url());
-  });
   const open = page.getByRole("link", {
     name: "View value outcome for Demo Cedar Fund",
     exact: true,
@@ -2324,7 +2309,6 @@ test("accepted source journey explains value reuse and preserves a selected alte
   await expect(
     page.getByRole("searchbox", { name: "Search journeys" }),
   ).toBeVisible();
-  expect(mutations).toEqual([]);
 });
 
 async function expectProminentEvidenceFacts(report: Locator) {
@@ -2404,11 +2388,6 @@ test("Watch opens the selected report and offers decisions for its claim", async
   page,
 }, testInfo) => {
   await page.clock.install();
-  const writes: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/"))
-      writes.push(request.url());
-  });
   await page.goto("/ui/#journeys/evidence-watch");
   await expect(page.getByText("Shipped", { exact: true })).toBeVisible();
   const watch = page.getByRole("region", { name: "Watch updates" });
@@ -2756,7 +2735,6 @@ test("Watch opens the selected report and offers decisions for its claim", async
   await inspectStatement();
   await expect(report.getByText("Applied", { exact: true })).toBeVisible();
   await expect(decisions).toHaveCount(0);
-  expect(writes).toEqual([]);
 });
 
 test("specialized task routes preserve their native context and separate legal-entity reference", async ({
@@ -2825,11 +2803,6 @@ test("specialized task routes preserve their native context and separate legal-e
 test("SPV journey reconciles carry, keeps edits local and resets the reviewed position", async ({
   page,
 }) => {
-  const api: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/"))
-      api.push(request.url());
-  });
   await page.goto("/ui/#journeys");
   await page.getByRole("searchbox", { name: "Search journeys" }).fill("carry");
   const entry = page.getByRole("link", { name: /^SPV holding detail/ });
@@ -2907,18 +2880,12 @@ test("SPV journey reconciles carry, keeps edits local and resets the reviewed po
   await page.reload();
   await expect(after).toContainText("$32,000.00");
   await expect(story).toContainText("$30,502.00");
-  expect(api).toEqual([]);
 });
 
 test("reconciles fund attribution and a missing position value independently", async ({
   page,
 }, testInfo) => {
   await page.clock.install();
-  const requests: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/"))
-      requests.push(request.url());
-  });
   await page.goto("/ui/#journeys");
   await page
     .getByRole("link", { name: /^Exposure and resolution views/ })
@@ -3114,18 +3081,12 @@ test("reconciles fund attribution and a missing position value independently", a
     .getByRole("tab", { name: "Needs resolution", exact: true })
     .click();
   await expect(journey.getByText("All positions valued")).toBeVisible();
-  expect(requests).toEqual([]);
 });
 
 test("Cash history keeps the account and visible page through a failed read", async ({
   page,
 }, testInfo) => {
   await page.clock.install();
-  const requests: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/"))
-      requests.push(request.url());
-  });
   await page.goto("/ui/#journeys/cash-history");
   await expect(page.getByText("Shipped", { exact: true })).toBeVisible();
   const cash = page.locator(".cash-holdings");
@@ -3210,18 +3171,12 @@ test("Cash history keeps the account and visible page through a failed read", as
       page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     )
     .toBe(true);
-  expect(requests).toEqual([]);
 });
 
 test("Planning baseline refreshes routine changes and preserves the selected overlap decision on retry", async ({
   page,
 }, testInfo) => {
   await page.clock.install();
-  const requests: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/"))
-      requests.push(request.url());
-  });
   const capture = async (state: string, area?: Locator) => {
     const out = process.env.KEEL_BASELINE_JOURNEY_REVIEW_DIR;
     if (!out) return;
@@ -3359,17 +3314,11 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
       page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     )
     .toBe(true);
-  expect(requests).toEqual([]);
 });
 
 test("Observed burn capture keeps draft, save and later reviewed drift distinct", async ({
   page,
 }) => {
-  const calls: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/"))
-      calls.push(request.url());
-  });
   await page.goto("/ui/#journeys/observed-burn");
   await expect(page.getByText("Shipped", { exact: true })).toBeVisible();
   await expect(
@@ -3388,5 +3337,4 @@ test("Observed burn capture keeps draft, save and later reviewed drift distinct"
   ).toBeFocused();
   await page.reload();
   await expectEditedBurnDraftKeepsItsOwnVersion(page);
-  expect(calls).toEqual([]);
 });
