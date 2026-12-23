@@ -17,26 +17,21 @@
     {
       "id": "pdf-sandbox-build",
       "description": "Stage the daily reader, probe and scanner for the required live clean preflight.",
-      "argv": [
-        "node",
-        "--import",
-        "tsx",
-        "scripts/test-support/ci-pdf-images.ts",
-        "--ci-candidate"
-      ],
+      "argv": ["python3", "-I", "scripts/ci-pdf-capture.py", "--stage"],
       "timeout_seconds": 1200,
       "sources": [
         ".tugling/pilot-verification.json",
         "scripts/ci-parallel.py",
         "scripts/ci-shards.py",
         "scripts/test-support/ci-pdf-images.ts",
-        "scripts/ci-pdf-images.py"
+        "scripts/ci-pdf-images.py",
+        "scripts/ci-pdf-capture.py"
       ],
       "runtime": {
         "owner": "native-command",
         "launch": "Build fresh images or load the exact same-day archive on the attested rootless engine.",
         "health": "Stage private candidate digests exclusively for the following Chromium capture.",
-        "cleanup": "Remove temporary files and leave candidate configs only on this disposable runner."
+        "cleanup": "Remove temporary files, wait for staging helpers to exit and leave candidate configs only on this disposable runner."
       },
       "depends_on": []
     },

@@ -433,12 +433,12 @@ provisioning. A failure requires a fresh complete attempt, since receipts cannot
 cross attempts. The document host runs Compose and stages the reader, probe and
 scanner in a private candidate directory. Chromium must download the exact
 512-stream agreement, prove a clean scan tied to its digest and read the
-expected issuer and page before promoting that directory. A Linux child
-subreaper owns just this capture. After Node succeeds it waits up to two seconds
-for any adopted helpers to exit, inside the same 60-second deadline. It keeps
-the original process group for cancellation and the verifier's independent
-cleanup check. A failed capture or a surviving helper blocks the remaining
-proof.
+expected issuer and page before promoting that directory. Staging and capture
+each use a separate Linux child subreaper. After Node succeeds it waits up to
+two seconds for adopted helpers to exit within the existing flow deadline. Each
+flow keeps its original process group for cancellation and the verifier's
+independent cleanup check. A failed command, a failed staging helper or a
+surviving helper blocks the remaining proof.
 
 During capture a second network-isolated rootless engine imports the scanner. A
 warm document host rechecks the authenticated archive checksum before that

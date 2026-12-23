@@ -6,6 +6,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, ExitStack, nullcontext
 from datetime import datetime
+import errno
 import fcntl
 import hashlib
 import importlib.util
@@ -548,10 +549,14 @@ def owned_browser_profiles(lane, execution):
     return (lane, peer) if peer else (lane,)
 
 
+def browser_lane_ports(lane, execution):
+    return [execution[profile][key] for profile in owned_browser_profiles(lane, execution)
+            for key in ("webPort", "apiPort") if execution[profile][key] is not None]
+
+
 def wait_for_browser_lane_teardown(lane, process, execution, timeout_seconds=5):
     process.wait(timeout=1)
-    ports = [execution[profile][key] for profile in owned_browser_profiles(lane, execution)
-             for key in ("webPort", "apiPort") if execution[profile][key] is not None]
+    ports = browser_lane_ports(lane, execution)
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         if not browser_process_group_alive(process.pid):
@@ -573,10 +578,29 @@ def release_browser_lane(lane, processes, execution, timeout_seconds=5):
     del processes[lane]
 
 
-def cleanup_browser_runtime(processes, original_failure):
+def cleanup_browser_runtime(processes, execution, original_failure):
+    # A failed report can interrupt release_browser_lane. Detached servers
+    # can still hold their ports or finish writing a profile after SIGINT.
+    deadline = time.monotonic() + 2.5
     try:
-        cleanup_browser_processes(processes)
-        remove_browser_profiles()
+        cleanup_browser_processes(processes.values())
+        ports = [port for lane in processes for port in browser_lane_ports(lane, execution)]
+        while True:
+            try:
+                assert_browser_ports_available(ports)
+            except ValueError:
+                if time.monotonic() >= deadline:
+                    raise
+            else:
+                try:
+                    # Recheck ownership and links before every removal.
+                    remove_browser_profiles()
+                    return
+                except OSError as error:
+                    if (original_failure is None or error.errno != errno.ENOTEMPTY
+                            or time.monotonic() >= deadline):
+                        raise
+            time.sleep(0.05)
     except BaseException as cleanup_error:
         if original_failure is None:
             raise
@@ -833,7 +857,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
         raise
     finally:
         try:
-            cleanup_browser_runtime(processes.values(), original_failure)
+            cleanup_browser_runtime(processes, execution, original_failure)
         finally:
             for name, handler in previous_handlers.items():
                 signal.signal(name, handler)

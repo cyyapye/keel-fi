@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+import errno
 import importlib.util
 import io
 import json
@@ -490,6 +491,13 @@ class NativeAccountingTests(unittest.TestCase):
                       self.assertRaisesRegex(ValueError, "did not release")):
                     native.release_browser_lane("stateful-carry", pending, owned, timeout_seconds=0.05)
                 self.assertIn("stateful-carry", pending)
+                with (patch.object(native, "cleanup_browser_processes"),
+                      patch.object(native.time, "monotonic", side_effect=[0, 3]),
+                      patch.object(native, "remove_browser_profiles") as remove,
+                      patch("sys.stderr", new_callable=io.StringIO) as diagnostic):
+                    native.cleanup_browser_runtime(pending, owned, ValueError("bad report"))
+                    remove.assert_not_called()
+                    self.assertIn(f"port {previous_port} is unavailable", diagnostic.getvalue())
             self.assertEqual(
                 native.ready_browser_lanes(started, completed, schedule), []
             )
@@ -594,7 +602,7 @@ class NativeAccountingTests(unittest.TestCase):
                 try:
                     raise original
                 except BaseException as error:
-                    native.cleanup_browser_runtime([stuck], error)
+                    native.cleanup_browser_runtime({"catalogue": stuck}, {}, error)
                     raise
 
             with (
@@ -846,9 +854,25 @@ class NativeAccountingTests(unittest.TestCase):
             playwright, port, server_group = start_gated("sigint", True)
             runtime = root / ".keel-local" / "e2e-lanes"
             (runtime / "stateful-a").mkdir(parents=True)
+            remove_tree = native.shutil.rmtree
+
+            def late_write(path):
+                marker = path / "late.log"
+                if not marker.exists():
+                    marker.write_text("synthetic")
+                    raise OSError(errno.ENOTEMPTY, "late server write")
+                remove_tree(path)
+
             try:
                 wait_for((root / "sigint-started").exists, "valid grant never reached the test")
-                native.cleanup_browser_processes([playwright])
+                with (patch.object(native, "ROOT", root),
+                      patch.object(native, "BROWSER_RUNTIME", runtime),
+                      patch.object(native.shutil, "rmtree", side_effect=late_write)):
+                    native.cleanup_browser_runtime(
+                        {"stateful-a": playwright},
+                        {"stateful-a": {"webPort": port, "apiPort": None}},
+                        ValueError("bad report"),
+                    )
                 wait_for(
                     lambda: not native.browser_process_group_alive(server_group),
                     "Playwright left its detached webServer process group alive",
@@ -865,11 +889,6 @@ class NativeAccountingTests(unittest.TestCase):
                         "owned webServer cleanup did not release its port",
                     )
                 playwright.stdout.close()
-            with (
-                patch.object(native, "ROOT", root),
-                patch.object(native, "BROWSER_RUNTIME", runtime),
-            ):
-                native.remove_browser_profiles()
             self.assertFalse(runtime.exists())
 
     def test_browser_profiles_reject_symlinked_parent_and_unowned_entries(self):

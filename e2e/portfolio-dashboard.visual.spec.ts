@@ -631,16 +631,12 @@ test(
     await page.addStyleTag({
       content: ".topbar { visibility: hidden !important; }",
     });
-    // Focus lands before the disclosure panel and its indicator finish moving.
-    // Preserve the focus ring and compare the complete, settled exposure list.
     const views = page.locator(".investment-views");
     await expect(opened.locator(".exposure-group__positions")).toBeVisible();
-    await views.scrollIntoViewIfNeeded();
-    await expectStableCapture(views);
     await expect
       .poll(() =>
-        opened.evaluate((group) =>
-          group
+        views.evaluate((list) =>
+          list
             .getAnimations({ subtree: true })
             .some(
               (animation) =>
@@ -649,6 +645,12 @@ test(
         ),
       )
       .toBe(false);
+    // The list is taller than the mobile viewport. Align its bottom after
+    // expansion so repeated captures don't nudge a fractional top edge.
+    await views.evaluate((list) =>
+      list.scrollIntoView({ block: "end", behavior: "instant" }),
+    );
+    await expectStableCapture(views);
     await expect(opened.locator(".exposure-group__summary")).toBeFocused();
     await expect(views).toHaveScreenshot("portfolio-exposure-drilldown.png", {
       animations: "disabled",
