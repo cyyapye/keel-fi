@@ -420,7 +420,10 @@ def start_package_index(*, rootless=False, browser=True):
     mode = ("runner-default" if not mirrors else
             "split-index" if "type:index" in mirrors else "split-suites")
     print(json.dumps({"ubuntuMirror": mode}), flush=True)
-    command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS)
+    # Keep refreshed indexes compressed on disposable hosts. APT still
+    # authenticates them before installation and selects the same archives.
+    command = ("/usr/bin/apt-get", "update", *sources, *UPDATE_OPTIONS,
+               "-o", "Acquire::GzipIndexes=true")
     # The transient service has no terminal. Feed debconf its unattended
     # defaults and distinguish package retrieval from unpacking and hooks.
     install = ("/usr/bin/apt-get", "install", *sources, *INSTALL_OPTIONS, *CI_DOCUMENT_FILTERS,
