@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
 
-async function checkScanGate(command: string) {
+async function checkScanGate(command: string, draft?: string) {
   const route = await mkdtemp(join(tmpdir(), "keel-scan-gate-"));
   try {
     const output = join(route, "output");
@@ -56,6 +56,51 @@ async function checkScanGate(command: string) {
       expect(result.status).not.toBeNull();
       expect(result.status === 0).toBe(publish);
       expect(await readFile(output, "utf8")).toBe(publish ? plan : "");
+    }
+    if (!draft) return;
+    // Replay a trusted stylesheet decision with and without a verified base.
+    // A distributed route must keep its own workers even for a draft.
+    const base = "a".repeat(40);
+    const head = "b".repeat(40);
+    const decision = JSON.stringify({
+      schema_version: 1,
+      profile: "layout",
+      reason: "reviewed-layout-files",
+      base,
+      head,
+      merge_base: base,
+      test_files: [],
+      changed_count: 1,
+      changed_files: ["apps/web/src/styles.css"],
+    });
+    await writeFile(join(route, "git"), "#!/bin/bash\nexit 0\n", {
+      mode: 0o700,
+    });
+    await writeFile(join(route, "python3"), '#!/bin/bash\necho "$DECISION"\n', {
+      mode: 0o700,
+    });
+    for (const anchor of ["12/1", ""]) {
+      await writeFile(output, "");
+      const result = spawnSync("bash", ["-euc", draft], {
+        env: {
+          PATH: `${route}:${process.env.PATH}`,
+          RUNNER_TEMP: route,
+          ANCHOR: anchor,
+          PARALLEL: "true",
+          BASE_SHA: base,
+          HEAD_SHA: head,
+          GITHUB_SHA: "c".repeat(40),
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: join(route, "summary"),
+          DECISION: decision,
+        },
+        encoding: "utf8",
+        timeout: 5000,
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect((await readFile(output, "utf8")).includes("selected=true")).toBe(
+        !anchor,
+      );
     }
   } finally {
     await rm(route, { recursive: true, force: true });
@@ -517,16 +562,22 @@ describe("post-merge preview deployment workflow", () => {
             key === "pdf"
               ? "inputs.application == 'documents' || inputs.application == 'documents-only'"
               : "inputs.application == 'watchdog' || inputs.application == 'watchdog-only'";
+          const outsideWeb =
+            "inputs.application != 'web-views' && inputs.application != 'web-client'";
           const condition =
             key === "pdf" || key === "deadlines"
               ? `inputs.parallel && (inputs.application == '' || ${pdfScope})`
               : key === "replay"
                 ? "inputs.parallel && inputs.application == ''"
                 : key === "upgrades"
-                  ? "inputs.parallel && inputs.application != 'api' && inputs.application != 'api-only' && inputs.application != 'documents-only' && inputs.application != 'watchdog-only'"
-                  : ["gallery", "mocked", "simulated"].includes(key)
-                    ? "inputs.parallel && inputs.application != 'api-only' && inputs.application != 'backend-only'"
-                    : "inputs.parallel";
+                  ? `inputs.parallel && inputs.application != 'api' && inputs.application != 'api-only' && inputs.application != 'documents-only' && inputs.application != 'watchdog-only' && ${outsideWeb}`
+                  : ["units", "scale"].includes(key)
+                    ? `inputs.parallel && ${outsideWeb}`
+                    : key === "activity"
+                      ? "inputs.parallel && inputs.application != 'web-views'"
+                      : ["gallery", "mocked", "simulated"].includes(key)
+                        ? "inputs.parallel && inputs.application != 'api-only' && inputs.application != 'backend-only'"
+                        : "inputs.parallel";
           expect(job, key).toMatchObject({ if: condition });
         }
       }
@@ -706,7 +757,14 @@ describe("post-merge preview deployment workflow", () => {
         expect(scan.run?.trim().endsWith(`python3 -I ${scanner}`)).toBe(true);
         expect(steps.indexOf(scan)).toBeLessThan(steps.indexOf(gate));
         expect(gate.env).toMatchObject({ SCAN: "${{ steps.scan.outcome }}" });
-        await checkScanGate(gate.run!);
+        const draft = steps.find((step) => step.id === "draft");
+        if (name === "ci.yml") {
+          expect(draft?.env?.ANCHOR).toBe(
+            "${{ steps.partition.outputs.anchor }}",
+          );
+          expect(draft?.run).toBeTruthy();
+        }
+        await checkScanGate(gate.run!, draft?.run);
       }
       const triggers =
         typeof workflow.on === "string"

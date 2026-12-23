@@ -2339,6 +2339,8 @@ class ImpactTests(unittest.TestCase):
             with patch.object(impact, "partition", return_value="drift"), self.assertRaises(ValueError):
                 classify(watchdog)
         for profile, omitted in (("api", {"pdf", "deadlines", "upgrades"}),
+                                 ("web-views", {"pdf", "deadlines", "upgrades", "scale", "units", "activity"}),
+                                 ("web-client", {"pdf", "deadlines", "upgrades", "scale", "units"}),
                                  ("application", {"pdf", "deadlines"}),
                                  ("api-only", {"pdf", "deadlines", "upgrades", "gallery", "mocked", "simulated"}),
                                  ("backend-only", {"pdf", "deadlines", "gallery", "mocked", "simulated"}),
@@ -2494,6 +2496,43 @@ class ImpactTests(unittest.TestCase):
                     self.assertEqual(error.exception.cmd, failure)
                 else:
                     self.assertEqual(execute([path], projects, [path], ci.ROOT, native), [path])
+
+    def test_web_receipts_reject_partial_or_substituted_unit_shards(self):
+        parallel = runpy.run_path(str(ci.ROOT / "scripts/ci-parallel.py"))
+        verify = parallel["verify_unit_coverage"]
+        native = runpy.run_path(str(ci.ROOT / "scripts/pilot_native.py"))
+        inventory = json.loads(native["INVENTORY"].read_bytes())
+        strict = native["STRICT_VITEST_FILES"]
+        full = parallel["SHARDS"]["unit_shards"](inventory, strict)
+
+        def receipts(groups):
+            return {name: dict(unit_ids=impact.digest(sorted(group["vitest"])))
+                    for name, group in groups.items()}
+
+        complete = dict(receipts(full), scale=dict(compiler_fixtures=True))
+        verify(complete, None)
+        for path, expected in (("App.tsx", "web-views"), ("api.ts", "web-client")):
+            with (patch.object(impact, "partition", return_value=impact.PARTITION),
+                  patch.object(impact, "registered", return_value=inventory)):
+                profile, files = impact.hosted_selection({"apps/web/src/" + path: "M"}, "base", "head")
+            self.assertEqual(profile, expected)
+            scope = dict(profile=profile, tests=files)
+            groups = impact.web_unit_shards(profile, inventory, strict)
+            ids = [case for group in groups.values() for case in group["vitest"]]
+            self.assertCountEqual(ids, [case for case in inventory["vitest"] if case.partition(" :: ")[0] in files])
+            self.assertEqual({case.partition(" :: ")[0] for case in groups["costs"]["vitest"]}, set(strict) & set(files))
+            actual = receipts(groups)
+            verify(actual, scope)
+            with self.assertRaises(ValueError):
+                verify(actual, dict(scope, tests=files[:-1]))
+            with self.assertRaises(ValueError):
+                verify(dict(actual, checks=actual["costs"]), scope)
+            with self.assertRaises(ValueError):
+                verify(dict(complete, checks=actual["checks"]), None)
+            for name in actual:
+                partial = dict(actual, **{name: dict(unit_ids=impact.digest(sorted(groups[name]["vitest"][1:])))})
+                with self.subTest(profile=profile, group=name), self.assertRaises(ValueError):
+                    verify(partial, scope)
 
     def test_scope_cannot_hide_a_missing_case_or_reuse_a_receipt(self):
         spec = "e2e/overview-links.visual.spec.ts"

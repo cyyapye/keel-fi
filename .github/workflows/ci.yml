@@ -419,7 +419,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PARALLEL: ${{ steps.partition.outputs.parallel }}
+          ANCHOR: ${{ steps.partition.outputs.anchor }}
         run: |
           set -euo pipefail
           full() { printf 'Draft verification will run in full (%s).\n' "$1" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
@@ -433,7 +433,8 @@ jobs:
           [[ ${#raw} -le 4096 ]] || full "invalid decision"
           plan=$(jq -ces 'select(length == 1) | .[0] | select(.schema_version == 1 and (.reason | test("^[a-z-]{1,64}$")))' <<< "$raw") || full "invalid decision"
           profile=$(jq -r '.profile' <<< "$plan")
-          if [[ "$profile" == layout && "$PARALLEL" == false ]]; then exit 0; fi
+          # The layout fallback is only for changes without a verified base.
+          if [[ "$profile" == layout && -n "$ANCHOR" ]]; then exit 0; fi
           if [[ "$profile" == full ]]; then full "$(jq -r '.reason' <<< "$plan")"; fi
           [[ "$profile" == docs || "$profile" == test-files || "$profile" == modules || "$profile" == layout ]] || full "unknown profile"
           jq -e --arg base "$BASE_SHA" --arg head "$HEAD_SHA" '

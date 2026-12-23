@@ -199,12 +199,13 @@ publication requirements are unchanged.
   application profiles omit them, while both real compiler and lint jobs remain
   required. A compiler harness edit runs the affected tests or the full suite.
   Full receipts require the complete fixture results.
-- **Web unit checks** run strict CPU tests serially, then isolated workers with
-  a synthetic seed for cost suites. Only modified existing views and styles
-  inside the reviewed web and UI roots may omit the ten independent D1 test
-  files. Existing registered browser specs and their image references may
-  accompany these edits. All browser cases still run. New files, client logic,
-  inventory changes and other mixed inputs retain the probes.
+- **Web unit checks** run strict CPU tests serially on their own host. A
+  separate host checks the web, shared UI and tooling consumers alongside
+  non-web builds. Only modified existing views and styles inside the reviewed
+  web and UI roots may omit the ten independent D1 test files. Existing
+  registered browser specs and their image references may accompany these edits.
+  All browser cases still run. New files, client logic, inventory changes and
+  other mixed inputs retain the probes.
 - **Historical 0089** runs at both sizes on every full run, including manual
   verification and changes to migrations, toolchains and verification policy.
   When an upgrade job runs on a scoped application, document or watchdog change,
@@ -233,11 +234,20 @@ distributed scoped gate requires exactly the expected successful and skipped
 jobs. Its `application-v1` receipt records the selected scope and base attempt
 and cannot act as a complete anchor.
 
-The web route keeps the 300-second browser limit. It omits the isolated PDF
-environment and unrelated server checks only when the reviewed source
-fingerprint still matches. The catalogue reads TSX test files, so these never
-use the test-only route. A changed worker entry point, changed exclusions,
-removed cases or new unregistered tests prevent a scoped pass.
+The hosted web route uses seven canonical browser hosts and both source quality
+hosts. With the two unit hosts this makes eleven for `web-views`. `web-client`
+adds one host with a fresh synthetic seed for the remaining database suites.
+Both routes require the same cases as local `web` selection. Consumers compare
+the actual unit identities on each host with the exact selection, including on
+full runs. A web subset cannot satisfy a full job. The same clean production
+assets and verified database reference apply on every relevant host. The
+combined browser limit stays at 300 seconds.
+
+The web route omits the isolated PDF environment and unrelated server checks
+only when the reviewed source fingerprint still matches. The catalogue reads TSX
+test files, so these never use the test-only route. A changed worker entry
+point, changed exclusions, removed cases or new unregistered tests prevent a
+scoped pass.
 
 For browser spec, catalogue and feature scopes, the source checks run alongside
 fixture preparation and the required production web build. A stateful scope

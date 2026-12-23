@@ -57,7 +57,9 @@ defaults:
 jobs:
   units:
     name: Integrity, Python and workspace units
-    if: inputs.parallel
+    if:
+      inputs.parallel && inputs.application != 'web-views' && inputs.application
+      != 'web-client'
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
@@ -454,17 +456,19 @@ jobs:
     timeout-minutes: 32
     env:
       GROUP: checks
+      APPLICATION: ${{ inputs.application }}
     outputs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
 
   activity:
     name: Watch and investment history
-    if: inputs.parallel
+    if: inputs.parallel && inputs.application != 'web-views'
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
       GROUP: activity
+      APPLICATION: ${{ inputs.application }}
     outputs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
@@ -482,7 +486,9 @@ jobs:
 
   scale:
     name: Provider and investment D1 scale
-    if: inputs.parallel
+    if:
+      inputs.parallel && inputs.application != 'web-views' && inputs.application
+      != 'web-client'
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
@@ -510,7 +516,8 @@ jobs:
     if:
       inputs.parallel && inputs.application != 'api' && inputs.application !=
       'api-only' && inputs.application != 'documents-only' && inputs.application
-      != 'watchdog-only'
+      != 'watchdog-only' && inputs.application != 'web-views' &&
+      inputs.application != 'web-client'
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
@@ -528,6 +535,7 @@ jobs:
     timeout-minutes: 32
     env:
       GROUP: costs
+      APPLICATION: ${{ inputs.application }}
     outputs:
       receipt: ${{ steps.proof.outputs.receipt }}
     steps: *native-steps
@@ -735,10 +743,14 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ -n "$APPLICATION" ]]; then
+          if [[ "$LAYOUT" == true ]]; then
+            # Keep draft feedback on its own graph even if a deployment
+            # becomes available after selection. It cannot publish a receipt.
+            [[ "$PARALLEL" == false && -z "$APPLICATION$ANCHOR" ]]
+            echo 'profile=full' >> "$GITHUB_OUTPUT"
+          elif [[ -n "$APPLICATION" ]]; then
             test "$PARALLEL" = true
             echo 'profile=application' >> "$GITHUB_OUTPUT"
           elif [[ "$PARALLEL" == true ]]; then
@@ -746,7 +758,7 @@ jobs:
           elif [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
              git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- \
                scripts/ci-impact.py scripts/ci-draft-plan.py scripts/ci-verification.py scripts/ci-owners.json scripts/browser-test-files.json scripts/pilot_native.py; then
-            [[ "$LAYOUT" == true || -n "$ANCHOR" ]]
+            test -n "$ANCHOR"
             python3 -I scripts/ci-impact.py select
           else
             echo 'profile=full' >> "$GITHUB_OUTPUT"

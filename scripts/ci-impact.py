@@ -21,8 +21,11 @@ OID = DRAFT["OID"]
 REGISTRY = ".tugling/pilot-cases.json"
 ENVIRONMENT = "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v60"
 SCOPES = ("docs", "tests", "web", "browser-tests", "catalogue", "feature")
+WEB_PROFILES = ("web-views", "web-client")
 # These profiles have their own distributed evidence, never an impact-v1 or full receipt.
 DISTRIBUTED = {
+    "web-views": {"pdf", "deadlines", "upgrades", "replay", "scale", "units", "activity"},
+    "web-client": {"pdf", "deadlines", "upgrades", "replay", "scale", "units"},
     "api": {"pdf", "deadlines", "upgrades", "replay"},
     "application": {"pdf", "deadlines", "replay"},
     "api-only": {"pdf", "deadlines", "upgrades", "replay", "gallery", "mocked", "simulated"},
@@ -45,15 +48,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "cb9edaee790023ed60e1dbf1518e8f55b707c9f17b7fdc282cf686bfb1fb1913"
-PDF_PARTITION = "f6b24f9c916750a73037aca2652c4919cc961419bdca6d110b4286d75adefcaa"
+UPGRADE_PARTITION = "b5305a9e8fb3a262c6d86de73d5257a98ddf2777851a9489c8dd9f9ecd2060f9"
+PDF_PARTITION = "47031fcf578a76d11af9e430be896c5e502f3cbb20e0e341d6b62ed1076ee8c5"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "8d9160ed4f938d75411b98eb7af5d08e5307a260e31c56c5d86c326a49394e17"
-SERVER_PARTITION = "be7e737507106595273fafbd983eb023b1e71859ffb3f68f73047db5bd265759"
-MOCK_PARTITION = "45667aaeb2a7c80c9d098912f5100a57cb3cb9e81d9da2aabc1ac094d473bcc5"
+APP_PARTITION = "ced7acd62e3688408a8b635f1020d10114e2b04b0ae513a246d387176530555a"
+SERVER_PARTITION = "58128f554d0037787cb3ade57b19c66cb03d06b6fd89d658b0b2c77df320563b"
+MOCK_PARTITION = "1ea8c2b2a83a6ae2c71ad925ae587b074897059781fb04f5663b56ecb0717751"
 FEATURE_PARTITIONS = [
     "1d3b1b05c1d4da81cc7a985e8f1c77fa4d6f99b44769983f78bcf6b110697e62",
     "36271bbc0e09751739f6a1c8ce6d82965a67ffeaee808f249f3d71a455fc4e10",
@@ -98,7 +101,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "dc9f1b139850fc428b782bba4ce51230f0fee573965db49b92383b32df029231"
+PARTITION = "4a74b264cfd0af54e9ac7511980976604956e534ca1ef1b1d43b9a24074c814d"
 
 
 def require(condition, reason):
@@ -113,7 +116,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "495f28f2ba96995cc1bc860890fb18b7bc8b33635364b1c18d34b500de044e88"
+SEED_INPUT = "4d34e6c1f26567b890a62612adc75a161d8dbd3f2573e0c2b4886ca1226ca743"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -324,6 +327,26 @@ def backend_profile(paths, revision):
     return "backend-only" if isolated else "application"
 
 
+def web_files(files):
+    require(WEB_CONSUMERS <= files, "missing consumer")
+    return WEB_CONSUMERS | {p for p in files if p.startswith(WEB_ROOTS)}
+
+
+def web_unit_shards(profile, inventory, strict):
+    # Reconstruct the two possible selections from the checked-out registry.
+    # The independent consumers also compare their union with the actual diff.
+    require(profile in WEB_PROFILES, "unexpected web profile")
+    selected = web_files({case.partition(" :: ")[0] for case in inventory["vitest"]})
+    if profile == "web-views":
+        selected -= WEB_D1_SUITES
+    owners = {path: "costs" if path in strict else "activity" if path in WEB_D1_SUITES else "checks"
+              for path in selected}
+    cases = [case for case in inventory["vitest"] if case.partition(" :: ")[0] in selected]
+    shards = runpy.run_path(str(SCRIPTS / "ci-shards.py"))
+    return shards["partition"](dict(inventory, vitest=cases), "vitest", owners,
+                               set(shards["UNIT_GROUPS"]) - DISTRIBUTED[profile])
+
+
 def classify(changes, base, revision):
     paths = set(changes)
     require(paths, "empty diff")
@@ -392,8 +415,7 @@ def classify(changes, base, revision):
         browser_selection(CATALOGUE_SPECS, registered(revision))
         require(set(CATALOGUE_CHECKS) <= files, "missing catalogue checks")
         return "catalogue", CATALOGUE_CHECKS
-    require(WEB_CONSUMERS <= files, "missing consumer")
-    selected = WEB_CONSUMERS | {p for p in files if p.startswith(WEB_ROOTS)}
+    selected = web_files(files)
     # Pair existing views with their registered browser edits. Every browser
     # case still runs. New files, client logic and inventory edits keep costs.
     specs = {p for p in paths if BROWSER_SPEC.fullmatch(p)}
@@ -406,6 +428,13 @@ def classify(changes, base, revision):
     require(all(p in selected for p in paths if p.endswith((".test.ts", ".test.tsx"))),
             "unregistered unit suite")
     return "web", sorted(selected)
+
+
+def hosted_selection(changes, base, revision):
+    profile, tests = classify(changes, base, revision)
+    if profile == "web":
+        profile = "web-client" if WEB_D1_SUITES.intersection(tests) else "web-views"
+    return profile, tests
 
 
 def context(env):
@@ -434,7 +463,7 @@ def context(env):
     require(value("rev-parse", "HEAD") == revision and not git("diff", "--name-only", "HEAD", "--"),
             "checkout differs from event")
     changes = checked_inputs(base, revision, topic)
-    profile, tests = classify(changes, base, revision)
+    profile, tests = hosted_selection(changes, base, revision)
     run, attempt = env["GITHUB_RUN_ID"], env["GITHUB_RUN_ATTEMPT"]
     require(all(re.fullmatch("[1-9][0-9]{0,19}", s) for s in (run, attempt)), "missing attempt identity")
     return dict(profile=profile, revision=revision, tree=value("rev-parse", "HEAD^{tree}"),
@@ -564,7 +593,7 @@ def verified_base(base, *, require_cli=False):
         require("Require the matching receipt before deciding delivery" in steps,
                 "no complete deployed anchor")
         parent = value("rev-parse", base + "^1")
-        profile, _ = classify(checked_inputs(parent, base), parent, base)
+        profile, _ = hosted_selection(checked_inputs(parent, base), parent, base)
         verified = ("Validate the application scope and publish its receipt" if profile in DISTRIBUTED
                     else "Verify the selected scope and record exact coverage")
         require(verified in steps and deploy == ("skipped" if profile in NO_DEPLOY else "success"),
@@ -822,13 +851,9 @@ def main():
                 print(f"anchor={baseline}", file=output)
         return
     if args.mode == "select":
-        if os.environ.get("ANCHOR"):
-            plan = context(os.environ)
-            profile = plan["profile"]
-            baseline = checked_anchor(plan, os.environ["ANCHOR"])
-        else:
-            # Layout draft feedback has no prior approval for a scoped pass.
-            profile, baseline = select(os.environ)
+        plan = context(os.environ)
+        profile = plan["profile"]
+        baseline = checked_anchor(plan, os.environ["ANCHOR"])
         require(profile not in DISTRIBUTED, "missing distributed verification")
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print(f"profile={profile}\nbaseline={baseline}", file=output)
