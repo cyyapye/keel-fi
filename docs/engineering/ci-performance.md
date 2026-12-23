@@ -13,6 +13,56 @@ candidates and merged commits require separate execution. Named checks validate
 the current producer's receipt. Selected cases retain the same native
 assertions, explicit platform exclusions and rejection of flaky successes.
 
+## Measuring routine and full checks
+
+Aim for at least 99 of every 100 ready PRs to finish in under 60 seconds with a
+verified scoped receipt. Aim for every full PR run to finish in under 120
+seconds. A 60-second scoped run or a 120-second full run misses its target.
+Performance targets never authorize omissions.
+
+Track the last 100 merged PRs with a successful **PR Checks** result on the
+final head. Count one final result per PR, including changes to CI itself.
+Separately report the percentage with a scoped receipt under 60 seconds and the
+nearest-rank p99 across the window (the second slowest of 100). Count a full run
+as full even if it takes less than a minute. Show missing matches, other
+attempts, failed or cancelled runs and queue delay separately. Report smaller
+samples as observations. A new selector needs its own sample before it can
+support a claim about its p99.
+
+Measure PR Checks from workflow start to workflow completion, including all
+required checks. Sum assigned job time across PR Checks and Tugling once per
+job. Report the merged revision separately, including delivery and protected
+smoke checks when required. A successful no-deployment decision leaves the
+served revision unchanged.
+
+### Removing duplicate work
+
+The
+[first full run with explicit browser owners](https://github.com/cyyapye/keel-fi/actions/runs/51264636152)
+took 115 seconds and used 1,211 runner-seconds including
+[Tugling](https://github.com/cyyapye/keel-fi/actions/runs/51264635969). The
+[preceding run](https://github.com/cyyapye/keel-fi/actions/runs/51260919726)
+took 112 seconds and used 1,162 runner-seconds including
+[Tugling](https://github.com/cyyapye/keel-fi/actions/runs/51260919675). Both ran
+on 18 native hosts with warm PDF images. The smaller inventory reduced the work
+assigned to the catalogue, but overall elapsed time and compute both rose on
+this pair.
+
+Eight catalogue scenarios now have a single browser owner. Both projects
+rejected the same faults before consolidation. The probes covered component
+targets, navigation, accessible return values, disabled controls, proposal
+labels, IPO pricing, individual GP marks and false success on a failed save.
+Together the omitted copies accounted for 13.1 to 19.7 seconds of summed case
+time across five earlier runs. Parallel case time does not predict elapsed
+savings. Fifteen desktop-only provider checks no longer register a mobile case
+that immediately skips. All 290 remaining browser cases ran. Every retained case
+outcome and all 35 D1 measurements matched.
+
+Keep separate owners for real differences in layout, input, permissions,
+persistence or recovery. Before removing a duplicate, identify its remaining
+owner in the [coverage ledger](../../.tugling/test-layering.json) and verify
+that a plausible fault still fails there.
+
 ## Comparing PDF jobs
 
 Measure cold and same-day warm attempts separately. Include selection, restore,
@@ -421,7 +471,7 @@ The
 took 389 seconds and occupied 987 runner-seconds. Main unit verification took
 252 seconds, browser workflows 227 seconds, source checks 120 seconds and PDF
 isolation 102 seconds. The previous measurements below describe earlier runs.
-The requested 60 seconds includes setup, secret scanning and receipt checks.
+The earlier 60-second target included setup, secret scanning and receipt checks.
 Deployment time is separate on PRs and counts toward the main push target.
 
 The
