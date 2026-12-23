@@ -206,12 +206,35 @@ The scan finished 10 seconds after the workflow started. Starting another
 runner, checking out the same revision and preparing tools and dependencies took
 another 17 seconds before the verifier began.
 
-Ready PRs touching only reviewed prose or registered workspace tests now reuse
-the scanned checkout. The four independent receipt checks stay on separate
-runners. For test edits, both local and hosted commands overlap zero-warning
-lint, complete owning-project typechecks and isolated unit execution. If a
-selected suite has a strict timing budget, run the units after the source checks
+Ready same-repository PRs reuse the scanned checkout for reviewed prose,
+eligible registered workspace `.test.ts` files, selected browser specs,
+catalogue views and isolated components. Four independent runners still check
+the receipt. For eligible unit edits, local and hosted commands overlap
+zero-warning lint, complete owning-project typechecks and isolated unit
+execution. A suite with a strict timing budget waits for the source checks to
 release the host. Any failed command prevents a successful receipt.
+
+A registered workspace `.test.tsx` edit can qualify for local test-file checks.
+The catalogue and shared usage checks read TSX files, so hosted verification
+requires broader coverage. The current workspace TSX tests use distributed web
+checks on a verified base and require deployment on main.
+
+| Change                                                                                        | PR seconds | Runner-seconds including Tugling | Checks                                             |
+| --------------------------------------------------------------------------------------------- | ---------: | -------------------------------: | -------------------------------------------------- |
+| [Valuation fixture](https://github.com/cyyapye/keel-fi/actions/runs/51276408067)              |         49 |                               71 | 14 unit cases                                      |
+| [History browser spec](https://github.com/cyyapye/keel-fi/actions/runs/51295373598)           |         76 |                               94 | 12 unit and four canonical browser cases           |
+| [Build ownership and D1 fixture](https://github.com/cyyapye/keel-fi/actions/runs/51300605217) |        107 |                            1,211 | Full gate, 18 native hosts, seven fresh web builds |
+
+These are individual observations. The browser change needed a separate full
+gate after review of the dependency fingerprints. Only the final head counts
+toward the rolling p99. Include the compute from earlier attempts separately.
+Editing a live PR title or body also triggers verification for the new public
+text. In the history example the
+[cancelled attempt](https://github.com/cyyapye/keel-fi/actions/runs/51296756893)
+used 171 runner-seconds before the
+[replacement](https://github.com/cyyapye/keel-fi/actions/runs/51296827351)
+completed. Prepare and privacy-check the title and description before opening a
+PR to avoid a second run for a routine edit.
 
 The
 [successful second attempt for PR #422](https://github.com/cyyapye/keel-fi/actions/runs/50325766993/attempts/2)
@@ -222,8 +245,8 @@ everything, less than the secret scan in this sample.
 
 Local replays of the hosted checks on synthetic Git revisions took 0.36 seconds
 for a listed document and 1.66 seconds for a nine-case test edit with
-dependencies already installed. The web route selected 279 unit cases and all
-309 browser cases, including reviewed platform exclusions. GitHub setup,
+dependencies already installed. That earlier web route selected 279 unit cases
+and all 309 browser cases, including reviewed platform exclusions. GitHub setup,
 canonical rendering and actual release duration must be measured on Actions.
 
 The web selection pins the files outside the reviewed UI boundary. After changes
@@ -250,9 +273,16 @@ separate catalogue lane is independently selectable because its
 [mock fixture](../../e2e/api-mocked-test.ts) blocks unhandled API traffic. The
 existing browser budget, worker cap, platform exclusions, exact case accounting
 and canonical pixel comparisons apply to selected hosted checks. Local
-`make verify-changed` uses the same file selection with functional checks. Only
-hosted selection supports existing reference image edits. Changing ownership or
-the test inventory precludes this shortcut.
+`make verify-changed` runs functional checks on eligible source edits. A
+reference image or registry change requires full local verification.
+
+Hosted selection can include existing reference image edits and new cases in
+edited, registered specs. Removing only the added identities must recover the
+original ordered registry, exclusions and metadata. Every selected identity must
+run. New specs, removed cases, changes of ownership or edits to the coverage
+ledger require broader checks. Review the affected dependency fingerprints
+before merging a browser change. Stale fingerprints expand later checks even if
+the browser edit itself qualified for a scoped receipt.
 
 Changes confined to existing top-level catalogue TSX and CSS files exercise both
 catalogue specs, the web build, lint and typechecks, guide, usage, journey, lane
@@ -407,16 +437,17 @@ source history a source screenshot differed by one pixel in height. The failure
 interrupted the adjacent Watch example. Keep the two source projects on one
 profile and assert the failure control is armed before testing the error.
 
-Three production browser hosts spent 45–65 seconds each on the CLI replay. All
-stateful browser hosts now reuse a local Wrangler binding for the ordered
-migration batches. The independent tooling host retains the full CLI replay and
-scenario assertions. Each host still gets a fresh D1 database. Compare their
-schema, rows and migration order in the combined receipt and all downstream
-checks. All production browser hosts build their own web assets and verify the
-same entry budget. The tooling host runs all other workspace builds. Its
-Playwright discovery needs the pinned package but never launches Chromium. The
-isolated mock host can therefore start both API-blocked suites as soon as the
-web build finishes, with two workers per suite and four slots in total.
+Three production browser hosts once spent 45–65 seconds each on the CLI replay.
+Stateful hosts now apply ordered migration batches to separate local D1
+bindings. A full run also requires an independent CLI replay. Compare schema,
+rows and migration order in the combined receipt and all downstream checks.
+
+The Sources host builds the production web assets on every distributed route.
+Peers may reuse [verified assets](github-storage-budget.md#static-web-builds).
+Each browser host checks the entry budget and hashes its tree before and after
+its assigned cases. The receipt verifier compares every tree with the fresh
+build. The tooling host runs the other workspace builds. Its Playwright
+discovery uses the pinned package without launching Chromium.
 
 The document host stages three immutable image IDs. A real Chromium capture of
 the 512-stream clean agreement checks the document size, independently generated
