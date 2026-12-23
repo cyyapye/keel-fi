@@ -775,7 +775,7 @@ test("keeps equal-amount Sydecar rows distinct by row and destination", async ({
     .evaluate((row) => {
       const list = row.parentElement!;
       row.remove();
-      setTimeout(() => list.append(row), 1_100);
+      setTimeout(() => list.appendChild(row), 1_100);
     });
 
   // A temporarily absent investment date cannot be accepted on first
