@@ -367,7 +367,12 @@ for (const failurePhase of ["planning", "sources"] as const) {
     page,
     publicSourceFixture,
   }) => {
-    const label = `Synthetic failure ${failurePhase} ${test.info().project.name}`;
+    const { project, retry, repeatEachIndex } = test.info();
+    // The D1 profile survives worker restarts. A previous attempt may
+    // already have saved its own receipt under the same institution.
+    const attempt =
+      retry || repeatEachIndex ? ` ${repeatEachIndex}-${retry}` : "";
+    const label = `Synthetic failure ${failurePhase} ${project.name}${attempt}`;
     const addition = failurePhase === "sources";
     const actionName = addition ? "Add PHOT" : "Confirm same holding";
     const ticker = addition ? "PHOT" : "MSFT";
@@ -647,13 +652,18 @@ for (const failurePhase of ["planning", "sources"] as const) {
         ),
       ).toBe(true);
       await page.getByRole("tab", { name: /^Needs resolution/u }).click();
+      const resolution = page.getByRole("tabpanel", {
+        name: /^Needs resolution/u,
+      });
+      // An absent ticker alone also passes while the tab is still loading.
       await expect(
-        page
-          .getByRole("tabpanel", { name: /^Needs resolution/u })
-          .getByText("PHOT", { exact: true }),
-      ).toHaveCount(0);
+        resolution.getByRole("heading", { name: "No matching positions" }),
+      ).toBeVisible();
+      await expect(resolution.getByText("PHOT", { exact: true })).toHaveCount(
+        0,
+      );
       await page.getByRole("tab", { name: "All exposures" }).click();
-      await visibleGroup.scrollIntoViewIfNeeded();
+      await expect(visibleGroup).toBeVisible();
       const root = process.env.KEEL_SOURCE_REVIEW_DIR;
       if (root)
         await visibleGroup.screenshot({
