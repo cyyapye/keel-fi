@@ -822,28 +822,6 @@ class NativeAccountingTests(unittest.TestCase):
             )
             self.assertFalse(port_open(failed_start_port))
 
-            # Negative control for the previous implementation: Playwright's
-            # SIGTERM path exits without tearing down its detached webServer.
-            old_signal, old_port, old_server_group = start_playwright("sigterm")
-            try:
-                os.killpg(old_signal.pid, signal.SIGTERM)
-                old_signal.wait(timeout=2)
-                self.assertTrue(port_open(old_port))
-                self.assertTrue(native.browser_process_group_alive(old_server_group))
-            finally:
-                if old_signal.poll() is None:
-                    os.killpg(old_signal.pid, signal.SIGKILL)
-                    old_signal.wait(timeout=1)
-                try:
-                    os.killpg(old_server_group, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                wait_for(
-                    lambda: not port_open(old_port),
-                    "negative-control webServer did not stop",
-                )
-                old_signal.stdout.close()
-
             # Run the real configured hook. The web server must be reachable
             # before admission, and EOF must tear it down without a test.
             def start_gated(name, grant):

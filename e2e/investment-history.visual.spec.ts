@@ -420,8 +420,7 @@ test("shows incomplete lot coverage and recovers an expired read without retry l
   let expired = true,
     partial = false,
     unknownActivity = false,
-    emptyActivity = false,
-    reads = 0;
+    emptyActivity = false;
   const activityRequests: URLSearchParams[] = [];
   let releaseInitial!: () => void;
   const initialResponse = new Promise<void>((resolve) => {
@@ -446,10 +445,9 @@ test("shows incomplete lot coverage and recovers an expired read without retry l
     }),
   );
   await page.route("**/api/v1/investment-transactions?*", async (route) => {
-    reads++;
     const query = new URL(route.request().url()).searchParams;
     activityRequests.push(query);
-    if (reads === 1) await initialResponse;
+    if (activityRequests.length === 1) await initialResponse;
     return expired
       ? route.fulfill({
           status: 409,
@@ -512,6 +510,7 @@ test("shows incomplete lot coverage and recovers an expired read without retry l
           },
     }),
   );
+  await page.clock.install();
   const feature = await openHolding(page);
   await expect(
     feature.getByText("Loading activity…", { exact: true }),
@@ -521,12 +520,12 @@ test("shows incomplete lot coverage and recovers an expired read without retry l
   });
   releaseInitial();
   await expect(feature.getByRole("alert")).toContainText("History changed");
-  await page.waitForTimeout(250);
-  expect(reads).toBe(1);
+  // Exercise delayed retries too. Draft filters must stay local until Apply.
+  await page.clock.runFor(1_000);
+  expect(activityRequests).toHaveLength(1);
   await feature.getByRole("button", { name: "Filter", exact: true }).click();
   await feature.getByRole("combobox", { name: "Activity type" }).click();
   await page.getByRole("option", { name: "Purchases", exact: true }).click();
-  expect(reads).toBe(1);
   await feature.getByRole("button", { name: "From", exact: true }).click();
   await page
     .getByRole("button", { name: "Monday, November 9, 2026", exact: true })
@@ -543,8 +542,11 @@ test("shows incomplete lot coverage and recovers an expired read without retry l
   await expect(feature).toHaveScreenshot("investment-history-filters.png", {
     stylePath: "e2e/purchase-details.capture.css",
   });
+  expect(activityRequests).toHaveLength(1);
+  const conflict = page.waitForResponse("**/api/v1/investment-transactions?*");
   await feature.getByRole("button", { name: "Apply", exact: true }).click();
-  await expect.poll(() => reads).toBe(2);
+  expect((await conflict).status()).toBe(409);
+  expect(activityRequests).toHaveLength(2);
   await expect(feature.getByRole("alert")).toContainText("History changed");
   await expect(feature).toHaveScreenshot("investment-history-conflict.png", {
     stylePath: "e2e/purchase-details.capture.css",
@@ -556,10 +558,12 @@ test("shows incomplete lot coverage and recovers an expired read without retry l
   await expect(
     feature.getByText("Buy 40 shares", { exact: true }),
   ).toBeVisible();
-  expect(reads).toBe(3);
-  expect(activityRequests.at(-1)!.get("type")).toBe("buy");
-  expect(activityRequests.at(-1)!.get("from")).toBe("2026-11-09");
-  expect(activityRequests.at(-1)!.get("through")).toBe("2026-11-11");
+  expect(activityRequests).toHaveLength(3);
+  for (const query of activityRequests.slice(1)) {
+    expect(query.get("type")).toBe("buy");
+    expect(query.get("from")).toBe("2026-11-09");
+    expect(query.get("through")).toBe("2026-11-11");
+  }
   await feature
     .getByRole("button", { name: "Filter · 2", exact: true })
     .click();
