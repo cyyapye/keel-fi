@@ -1,4 +1,4 @@
-import { waitForView } from "./stateful-view";
+import { clickInView, waitForView } from "./stateful-view";
 import { fileURLToPath } from "node:url";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Page } from "./api-mocked-test";
@@ -403,7 +403,9 @@ test("holding summary pairs value and return and keeps fees in Investment", asyn
     page.getByRole("button", { name: "Edit valuation" }),
   ).toHaveCount(1);
   await screenshot(page, "holding-summary.png");
-  await page.getByRole("button", { name: "Calculation", exact: true }).click();
+  await clickInView(
+    page.getByRole("button", { name: "Calculation", exact: true }),
+  );
   await expect(
     page.getByRole("region", { name: "Carry", exact: true }),
   ).toContainText("Remaining carry estimate$1,182.00");
@@ -672,7 +674,7 @@ test("custom price share bases save, reload and preserve equivalent valuations",
     following: [save],
   });
   state.reject(true);
-  await save.click();
+  await clickInView(save);
   await expect(page.getByRole("alert")).toContainText(
     "This source price changed",
   );
@@ -684,7 +686,7 @@ test("custom price share bases save, reload and preserve equivalent valuations",
     .click();
   await expect(save).toBeEnabled();
   state.pauseSave();
-  await save.click();
+  await clickInView(save);
   await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
   await expect(basis).toBeDisabled();
   state.resumeSave();
@@ -713,7 +715,7 @@ test("custom price share bases save, reload and preserve equivalent valuations",
   // the edited draft to a total and verify that it drops the share basis.
   await page.getByRole("textbox", { name: "Position total · $" }).fill("16880");
   await basis.fill("");
-  await save.click();
+  await clickInView(save);
   await expect(
     page.getByRole("button", { name: "Edit valuation" }),
   ).toBeVisible();

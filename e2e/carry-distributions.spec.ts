@@ -1,5 +1,5 @@
 import { savingReviewImages } from "./stable-capture";
-import { waitForView } from "./stateful-view";
+import { pressVisible, waitForView } from "./stateful-view";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { HoldingsPageSchema } from "../packages/domain/src/holdings-page";
 import {
@@ -24,13 +24,30 @@ const workspace = (page: Page) => page.locator(".spv-holding");
 const endpoint = (id: string) =>
   `/api/investment-positions/${encodeURIComponent(id)}/distributions`;
 
-async function select(page: Page, label: string, value: string) {
-  await page.getByRole("combobox", { name: label, exact: true }).click();
-  await page.getByRole("option", { name: value, exact: true }).click();
+type Input = "keyboard" | "pointer";
+function activate(control: Locator, input: Input) {
+  return input === "keyboard" ? pressVisible(control) : control.click();
 }
 
-async function chooseDate(page: Page, label: string, iso: string) {
-  await page.getByRole("button", { name: label, exact: true }).click();
+async function select(
+  page: Page,
+  label: string,
+  value: string,
+  input: Input = "pointer",
+) {
+  const trigger = page.getByRole("combobox", { name: label, exact: true });
+  await activate(trigger, input);
+  await activate(page.getByRole("option", { name: value, exact: true }), input);
+  await expect(trigger).toHaveText(value);
+}
+
+async function chooseDate(
+  page: Page,
+  label: string,
+  iso: string,
+  input: Input,
+) {
+  await activate(page.getByRole("button", { name: label, exact: true }), input);
   const calendar = page.getByRole("dialog", {
     name: `${label} calendar`,
     exact: true,
@@ -64,10 +81,10 @@ async function chooseDate(page: Page, label: string, iso: string) {
     name: delta < 0 ? "Previous month" : "Next month",
     exact: true,
   });
-  // Exercise the pointer once, then use real keyboard activation for the
-  // remaining setup months. The final accessible day must still match.
+  // The pointer path clicks the first month. The final accessible day must
+  // still match after keyboard navigation through any remaining months.
   for (let index = 0; index < Math.abs(delta); index++) {
-    if (index === 0) await changeMonth.click();
+    if (index === 0) await activate(changeMonth, input);
     else await changeMonth.press("Enter");
   }
   const day = new Intl.DateTimeFormat("en-US", {
@@ -77,7 +94,10 @@ async function chooseDate(page: Page, label: string, iso: string) {
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(`${iso}T12:00:00Z`));
-  await calendar.getByRole("button", { name: day, exact: true }).click();
+  await activate(
+    calendar.getByRole("button", { name: day, exact: true }),
+    input,
+  );
   await expect(calendar).toBeHidden();
 }
 
@@ -111,6 +131,7 @@ async function readOverview(page: Page, fresh = false) {
 async function fillReview(
   page: Page,
   options: {
+    input?: Input;
     kind?: "Stock" | "Cash";
     amount?: string;
     priorCarry?: string;
@@ -128,8 +149,11 @@ async function fillReview(
     await page
       .getByRole("button", { name: "Add distribution", exact: true })
       .click();
-  await select(page, "Received as", options.kind ?? "Stock");
-  await chooseDate(page, "Received on", "2026-06-01");
+  // The stock and cash receipt cases exercise the full pointer path on
+  // both platforms. Repeat the same setup with real keyboard events.
+  const input = options.input ?? "keyboard";
+  await select(page, "Received as", options.kind ?? "Stock", input);
+  await chooseDate(page, "Received on", "2026-06-01", input);
   if ((options.kind ?? "Stock") === "Stock") {
     await page
       .getByRole("textbox", { name: "Security received", exact: true })
@@ -152,8 +176,9 @@ async function fillReview(
     page,
     "Distribution history",
     "All received distributions recorded",
+    input,
   );
-  await chooseDate(page, "History through", "2026-10-01");
+  await chooseDate(page, "History through", "2026-10-01", input);
   await page
     .getByRole("textbox", { name: "Carry already charged · $", exact: true })
     .fill(options.priorCarry ?? "0");
@@ -161,6 +186,7 @@ async function fillReview(
     page,
     "Recorded distributions in provider total",
     options.inclusion ?? "Already included",
+    input,
   );
 }
 
@@ -711,7 +737,7 @@ test("stock distribution recalculates carry and persists correction, other edits
   });
   const beforeHistory = await history(page, prepared.positionId);
   await openHolding(page, prepared.positionId);
-  await fillReview(page);
+  await fillReview(page, { input: "pointer" });
   await checkStockKeyboard(page);
   const calculation = workspace(page).getByRole("button", {
     name: "Calculation",
@@ -1078,6 +1104,7 @@ test("cash receipts preserve unknown amounts and keep mixed-inclusion returns un
   });
   await openHolding(page, prepared.positionId);
   await fillReview(page, {
+    input: "pointer",
     kind: "Cash",
     priorCarry: "",
     inclusion: "Not included",
