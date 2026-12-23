@@ -876,6 +876,22 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
             setup.advise_setup_files(False, parallel=True)
             self.assertEqual([c.args[0] for c in opened.call_args_list], [base + ".lz4", "/var/lib/dpkg/status"])
             self.assertEqual(sum(call.args[2] for call in hint.call_args_list), (96 + 32) * mib)
+            # Only library headers may use space left by dpkg. A large
+            # library or an unsafe file must not consume the remainder.
+            opened.reset_mock()
+            closed.reset_mock()
+            hint.reset_mock()
+            names = ("libexample.a", "libexample.so.1.2", "libunsafe.so", "libnext.so", "libextra.so")
+            scan.side_effect = [PermissionError, PermissionError,
+                                nullcontext([SimpleNamespace(name=n, path=n) for n in names])]
+            info.side_effect = [SimpleNamespace(st_uid=0, st_mode=0o100644, st_size=32 * mib - 4500),
+                                file(), file(mode=0o100666), file()]
+            setup.advise_setup_files(False, parallel=True)
+            self.assertEqual([c.args[0] for c in opened.call_args_list][1:], list(names[1:4]))
+            self.assertEqual([c.args[1:3] for c in hint.call_args_list[-2:]], [(0, 4096), (0, 404)])
+            self.assertEqual(sum(c.args[2] for c in hint.call_args_list), 32 * mib)
+            self.assertEqual(closed.call_count, opened.call_count)
+            info.side_effect = None
             scan.side_effect = PermissionError
             hint.reset_mock()
             for unsafe in (file(uid=1001), file(mode=0o100664), file(mode=0o10644)):
