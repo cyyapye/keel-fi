@@ -338,7 +338,7 @@ jobs:
           test "$checked" = ok
           tools="$KEEL_TOOLS/node/bin"
           export PATH="$tools:$PATH"
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --config.prefer-symlinked-executables=true
           echo "$tools" >> "$GITHUB_PATH"
       # Vite needs only the verified source and the frozen workspace. Finish it
       # before creating private configuration or staging any backup material.
