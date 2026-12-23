@@ -567,7 +567,8 @@ installation. Browser hosts that launch provider Chrome install both Chromium
 builds. The sessions lane determines which full-suite host needs both. Browser
 and PDF VMs refresh the signed package indexes once during Node setup, including
 single-host browser scopes. The refresh prefers gzip and retains the other
-supported compression formats and signature checks. The same service immediately
+supported compression formats and signature checks. The transient service asks
+APT to keep refreshed lists compressed on disk. The same service immediately
 installs the reviewed packages after a successful refresh. Both operations limit
 idle HTTP and HTTPS connections to ten seconds with up to two transport retries
 per download. The service retains its single 120-second deadline and uses
@@ -657,7 +658,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v54` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v55` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

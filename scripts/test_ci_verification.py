@@ -617,6 +617,7 @@ class DisposableSetupTests(unittest.TestCase):
             self.assertEqual(update("scripts/ci-shards.py", b"lane"), initial)
             self.assertEqual(update("scripts/ci-disposable-linux.py", b"host"), initial)
             for path in ("e2e/position.spec.ts", "e2e/position.spec.ts-snapshots/image.png",
+                         "e2e/stateful-view.ts",
                          "scripts/pilot_native.py", "scripts/browser-test-files.json",
                          "scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts",
                          "scripts/test-support/populated-migration.ts", "scripts/test-support/public-inventory-cost-worker.ts",
@@ -630,6 +631,7 @@ class DisposableSetupTests(unittest.TestCase):
                     ("scripts/ci-pdf-images.py", True, True),
                     ("apps/web/src/App.tsx", False, True),
                     ("e2e/fixture.ts", False, True),
+                    ("e2e/ui-catalogue/stateful-view.ts", False, True),
                     ("e2e/ui-catalogue/demo.tsx", False, True),
                     ("apps/web/src/fixture.test.tsx", False, True),
                     ("docs/product/ui-library.md", False, True),
@@ -1253,7 +1255,8 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
                 '  case " $* " in *" -o $bound "*) ;; *) exit 19 ;; esac\n'
                 'done\n'
                 'if [ "$1" = update ]; then\n'
-                '  for bound in APT::Update::Error-Mode=any Acquire::CompressionTypes::Order::=gz; do\n'
+                '  for bound in APT::Update::Error-Mode=any Acquire::CompressionTypes::Order::=gz '
+                'Acquire::GzipIndexes=true; do\n'
                 '    case " $* " in *" -o $bound "*) ;; *) exit 20 ;; esac\n'
                 '  done\n'
                 'fi\n'

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import { createRequire } from "node:module";
+import type ts from "typescript";
 import { groups } from "../e2e/ui-catalogue/catalogue-manifest";
 import {
   guidance,
@@ -16,7 +17,15 @@ const cataloguePath = "e2e/ui-catalogue/keel-ui-catalogue.tsx";
 const candidatesPath = "e2e/ui-catalogue/keel-ui-candidates.tsx";
 const exportsPath = "packages/ui/src/index.tsx";
 
+// Vite preview serves the built catalogue. Load TypeScript only when
+// building the guide or resolving a reference, never on server startup.
+const requireFromGuide = createRequire(import.meta.url);
+function compiler() {
+  return requireFromGuide("typescript") as typeof ts;
+}
+
 function parse(path: string, root: string) {
+  const ts = compiler();
   return ts.createSourceFile(
     path,
     readFileSync(join(root, path), "utf8"),
@@ -33,6 +42,7 @@ function location(file: ts.SourceFile, node: ts.Node) {
 }
 
 export function readUiExports(root = repository) {
+  const ts = compiler();
   const file = parse(exportsPath, root);
   return file.statements.flatMap((statement) => {
     if (
@@ -94,6 +104,7 @@ export function readUiExports(root = repository) {
 }
 
 function readExample(spec: Guidance["examples"][number], file: ts.SourceFile) {
+  const ts = compiler();
   const owner = file.statements.find(
     (node): node is ts.FunctionDeclaration =>
       ts.isFunctionDeclaration(node) && node.name?.text === spec.symbol,

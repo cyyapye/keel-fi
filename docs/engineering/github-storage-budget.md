@@ -171,19 +171,19 @@ gate.
 The key covers the UTC day, platform, source trees, pinned tool downloads,
 lockfile, producer attempt and SHA-256 of the stored ZIP. The
 [reviewed exclusions](../../scripts/ci-web-build.py) cover top-level Playwright
-specs and their reference images, browser scheduling, CI orchestration, four
-named D1-only test files, selected Preview release scripts and operational
-documentation. The D1 exemptions affect static asset reuse only. The D1 runner
-still runs the tests and meters every required capture. Keep catalogue and
-sibling fixture inputs, TSX tests used by the component index, guide contracts,
-Vite plugins and unknown files in those trees in the key. Review these
-boundaries when changing build imports. A difference from the new clean build
-blocks the receipt even on an exact cache hit. The desktop host supplies the
-mandatory clean build in scopes that omit the mock host. Reuse requires the same
-successful producer and independent job-step checks as the PDF cache, with the
-web job and its own key digest. Main accepts only main. A same-repository PR can
-also use its own successful runs. Forks, merge groups and dispatches build
-locally on the runner.
+specs and their reference images, the browser actions in `e2e/stateful-view.ts`,
+browser scheduling, CI orchestration, four named D1-only test files, selected
+Preview release scripts and operational documentation. The D1 exemptions affect
+static asset reuse only. The D1 runner still runs the tests and meters every
+required capture. Keep catalogue and sibling fixture inputs, TSX tests used by
+the component index, guide contracts, Vite plugins and unknown files in those
+trees in the key. Review these boundaries when changing build imports. A
+difference from the new clean build blocks the receipt even on an exact cache
+hit. The desktop host supplies the mandatory clean build in scopes that omit the
+mock host. Reuse requires the same successful producer and independent job-step
+checks as the PDF cache, with the web job and its own key digest. Main accepts
+only main. A same-repository PR can also use its own successful runs. Forks,
+merge groups and dispatches build locally on the runner.
 
 For static assets only, consider today and the preceding six UTC dates. Keep the
 platform and current input digest fixed. The cache key date, creation date and

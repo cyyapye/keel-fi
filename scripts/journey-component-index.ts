@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import ts from "typescript";
+import { createRequire } from "node:module";
+import type ts from "typescript";
 import { groups } from "../e2e/ui-catalogue/catalogue-manifest";
 import { steps } from "../e2e/ui-catalogue/journey-spec";
 import { taskJourneys } from "../e2e/ui-catalogue/task-journey-spec";
@@ -14,6 +15,8 @@ import {
 } from "../e2e/ui-catalogue/journey-status";
 import { valuationDestinations } from "../e2e/ui-catalogue/valuation-scenarios";
 import type { JourneyComponentIndex } from "../e2e/ui-catalogue/component-references";
+
+type Compiler = typeof ts;
 
 const root = resolve(import.meta.dirname, "..");
 const catalogue = join(root, "e2e/ui-catalogue");
@@ -53,6 +56,8 @@ const routes = new Set([
  * The TypeScript binder resolves local JSX variables and component calls. Stop
  * at the shared UI export so implementation details stay with its own entry. */
 export function buildJourneyComponentIndex(): JourneyComponentIndex {
+  // Preview serves the prebuilt index without loading the compiler.
+  const ts = createRequire(import.meta.url)("typescript") as Compiler;
   const files = [
     ...tsxFiles(catalogue),
     ...tsxFiles(join(root, "apps/web/src")),

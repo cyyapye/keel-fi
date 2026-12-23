@@ -26,10 +26,12 @@ STEP = "Save verified web build"
 
 
 # Playwright consumes the build. Its specs and baselines are distinct from the
-# catalogue, which does import sibling TS fixtures. Keep every fixture, guide,
+# catalogue, which does import sibling TS fixtures. Only browser specs import
+# the stateful-view action helpers. Keep every fixture, guide,
 # Vite plugin, TSX source (including tests) and unrecognized file in the key.
 NON_BUILD_INPUT = re.compile(
     rb"e2e/[\w.-]+\.spec\.ts(?:-snapshots/[\w.-]+\.png)?"
+    rb"|e2e/stateful-view\.ts"
     rb"|docs/(?:deployment/backup-and-recovery|engineering/(?:ci-performance|github-storage-budget|recurring-work-budgets))\.md"
     rb"|scripts/(?:ci-(?:shards|disposable-linux|parallel|impact|prune-pdf)|pilot_native|test_ci_verification|test_tugling_pilot)\.py"
     rb"|scripts/(?:preview-deployment-(?:config|evidence|migrations|smoke|storage|workflow)|browser-test-lanes)(?:\.test)?\.ts"
