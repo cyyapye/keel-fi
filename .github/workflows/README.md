@@ -404,39 +404,39 @@ API writes. The desktop host runs two app workers and two independent Chrome
 restart workers. Each restart chain keeps its own temporary Chrome profile and
 remains serial. The recovery host includes the live Python guard in its
 four-worker limit. Every production browser host checks the entry budget. The
-isolated mock host builds the production web workspace from source. Up to six
-peers can reuse a
+Sources host builds the production web workspace from source on every
+distributed route. Up to six peers can reuse a
 [verified static build from the last seven UTC dates](../../docs/engineering/github-storage-budget.md#static-web-builds)
 with matching inputs. Each host hashes all files before and after its tests. All
 digests must equal the current clean build. When a verified backend scope omits
-the mock host, desktop builds fresh and its three peers may restore the same
-verified assets. The tooling host overlaps unfiltered browser discovery with D1
-fixture preparation. Both must pass before Vitest. Its non-web builds and API
-dry run run alongside the tests. A dedicated host runs the Wrangler CLI replay
-on full runs. The development lane still uses Vite. The two typed quality hosts
-split compiler and lint work by complete project. The root and data host also
-owns formatting, data and migration policy checks. The scale host gives each
-cost test a private copy of a closed synthetic fixture. All four stateful
-browser hosts use Wrangler's local configuration to create a fresh D1 binding
-per host. One local Worker applies each migration and its ledger entry in a
-separate batch, seeds the database and checks foreign keys. Only the embedded
-fixture supplies SQL. The Worker has no remote bindings. Each host closes the
-Worker and reads back the persisted fixture using the Wrangler CLI. The gate and
-each receipt consumer require identical schema and row digests, ignoring only
-the migration clock and whitespace in Wrangler's bookkeeping DDL. Two hosts run
-PDF verification. The deadline host copies one daily probe by image ID to a
-second rootless daemon on that disposable VM. The 30-second caller timeout and
-32-second orphan watchdog run concurrently with separate sockets, data roots,
-admission locks and one-container limits. Both engines and both cleanup paths
-must pass. Each PDF group has 300 seconds of native execution and eight minutes
-including provisioning. A failure requires a fresh complete attempt, since
-receipts cannot cross attempts. The document host runs Compose and stages the
-reader, probe and scanner in a private candidate directory. Chromium must
-download the exact 512-stream agreement, prove a clean scan tied to its digest
-and read the expected issuer and page before promoting that directory. A Linux
-child subreaper owns just this capture. After Node succeeds it waits up to two
-seconds for any adopted helpers to exit, inside the same 60-second deadline. It
-keeps the original process group for cancellation and the verifier's independent
+the mock hosts, the three other stateful hosts can still reuse the build. The
+tooling host overlaps unfiltered browser discovery with D1 fixture preparation.
+Both must pass before Vitest. Its non-web builds and API dry run run alongside
+the tests. A dedicated host runs the Wrangler CLI replay on full runs. The
+development lane still uses Vite. The two typed quality hosts split compiler and
+lint work by complete project. The root and data host also owns formatting, data
+and migration policy checks. The scale host gives each cost test a private copy
+of a closed synthetic fixture. All four stateful browser hosts use Wrangler's
+local configuration to create a fresh D1 binding per host. One local Worker
+applies each migration and its ledger entry in a separate batch, seeds the
+database and checks foreign keys. Only the embedded fixture supplies SQL. The
+Worker has no remote bindings. Each host closes the Worker and reads back the
+persisted fixture using the Wrangler CLI. The gate and each receipt consumer
+require identical schema and row digests, ignoring only the migration clock and
+whitespace in Wrangler's bookkeeping DDL. Two hosts run PDF verification. The
+deadline host copies one daily probe by image ID to a second rootless daemon on
+that disposable VM. The 30-second caller timeout and 32-second orphan watchdog
+run concurrently with separate sockets, data roots, admission locks and
+one-container limits. Both engines and both cleanup paths must pass. Each PDF
+group has 300 seconds of native execution and eight minutes including
+provisioning. A failure requires a fresh complete attempt, since receipts cannot
+cross attempts. The document host runs Compose and stages the reader, probe and
+scanner in a private candidate directory. Chromium must download the exact
+512-stream agreement, prove a clean scan tied to its digest and read the
+expected issuer and page before promoting that directory. A Linux child
+subreaper owns just this capture. After Node succeeds it waits up to two seconds
+for any adopted helpers to exit, inside the same 60-second deadline. It keeps
+the original process group for cancellation and the verifier's independent
 cleanup check. A failed capture or a surviving helper blocks the remaining
 proof.
 

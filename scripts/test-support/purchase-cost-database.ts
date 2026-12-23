@@ -76,6 +76,23 @@ export async function createPurchaseCostDatabase() {
         .array(d1CostSchema)
         .length(input.count)
         .parse(await dispatch({ operation: "link-history", ...input })),
+    seedUnrelatedHistory: async (
+      positions: { id: string; snapshotId: string }[],
+    ) =>
+      z
+        .object({
+          receiptCount: z.literal(960),
+          positionCount: z.literal(120),
+          headCount: z.literal(120),
+        })
+        .parse(
+          await dispatch({
+            operation: "unrelated-history",
+            subject: "purchase-other-subject",
+            householdId: "purchase-other-household",
+            positions,
+          }),
+        ),
     measurePurchaseHistory: async (input: {
       subject: string;
       householdId: string;

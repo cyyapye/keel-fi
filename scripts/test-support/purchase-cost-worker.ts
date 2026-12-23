@@ -20,6 +20,12 @@ const setupOperationSchema = z.discriminatedUnion("operation", [
     positions: z.array(position).length(120),
   }),
   z.object({
+    operation: z.literal("unrelated-history"),
+    subject: z.literal("purchase-other-subject"),
+    householdId: z.literal("purchase-other-household"),
+    positions: z.array(position).length(120),
+  }),
+  z.object({
     operation: z.literal("link-history"),
     count: z.union([z.literal(120), z.literal(240)]),
     source: position,
@@ -73,13 +79,17 @@ export default {
       }
       return Response.json(costs);
     }
+    // Only the unrelated household uses a template. Measure every real
+    // acceptance and projection for the household under test.
+    const unrelated = input.operation === "unrelated-history";
+    const measured = unrelated ? input.positions.slice(0, 1) : input.positions;
     const purchases = new D1PositionPurchaseRepository(meter.database);
     const reader = new D1InvestmentPositionViewRepository(meter.database);
     const heads = new Map<string, string>();
     const acceptances = [];
     const reads = [];
     for (let version = 0; version < 8; version++) {
-      for (const position of input.positions) {
+      for (const position of measured) {
         meter.reset();
         const receipt =
           version === 0 || version === 4
@@ -122,6 +132,30 @@ export default {
           cost: { ...meter.cost },
         });
       }
+      if (unrelated) {
+        // Copy this version's complete distribution to the other snapshots.
+        // D1 still enforces provenance, advances heads and maintains indexes.
+        const copies = input.positions.slice(1).map((p) => ({
+          ...p,
+          reviewId: crypto.randomUUID(),
+        }));
+        await bindings.DB.prepare(
+          `INSERT INTO holding_purchase_reviews
+             (id,household_id,position_id,snapshot_id,prior_id,receipt_json,reviewer_user_id,accepted_at)
+           SELECT p.reviewId, r.household_id, p.positionId, p.snapshotId, h.review_id,
+                  json_set(r.receipt_json, '$.id', p.reviewId, '$.positionId', p.positionId,
+                    '$.snapshotId', p.snapshotId, '$.details.investmentSnapshotId', p.snapshotId,
+                    '$.details.distributionReview.provider.sourceSnapshotId', p.snapshotId),
+                  r.reviewer_user_id, r.accepted_at
+             FROM (SELECT value->>'$.reviewId' reviewId, value->>'$.id' positionId,
+                          value->>'$.snapshotId' snapshotId FROM json_each(?)) p
+             JOIN holding_purchase_reviews r ON r.id=?
+             LEFT JOIN holding_purchase_heads h ON h.position_id=p.positionId`,
+        )
+          .bind(JSON.stringify(copies), heads.get(measured[0]!.id)!)
+          .run();
+        continue;
+      }
       meter.reset();
       const page = await reader.listForHousehold(input.householdId);
       reads.push({
@@ -149,6 +183,14 @@ export default {
         details: { coversPosition: true, lots: [] },
       });
       deepHead = receipt.id;
+    }
+    if (unrelated) {
+      const headCount = await bindings.DB.prepare(
+        "SELECT COUNT(*) AS n FROM holding_purchase_heads WHERE household_id=?",
+      )
+        .bind(input.householdId)
+        .first<number>("n");
+      return Response.json({ ...stored, headCount });
     }
     return Response.json({
       deepHead,
