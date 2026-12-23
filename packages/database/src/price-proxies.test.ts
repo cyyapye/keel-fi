@@ -1071,6 +1071,9 @@ it("advances later changed candidates across multiple owned households beyond on
     observed_at: string;
   }[];
   expect(rows).toHaveLength(518);
+  const insertReview = db.sqlite.prepare(
+    `INSERT INTO holding_purchase_reviews(id,household_id,position_id,snapshot_id,prior_id,receipt_json,reviewer_user_id,accepted_at) VALUES(?,?,?,?,NULL,?,'usr_demo',?)`,
+  );
   for (const row of rows) {
     const id = crypto.randomUUID();
     const details = structuredClone(template.details);
@@ -1097,27 +1100,22 @@ it("advances later changed candidates across multiple owned households beyond on
       supersedesEconomicsTermsId: null,
       details,
     });
-    db.sqlite
-      .prepare(
-        `INSERT INTO holding_purchase_reviews(id,household_id,position_id,snapshot_id,prior_id,receipt_json,reviewer_user_id,accepted_at) VALUES(?,?,?,?,NULL,?,'usr_demo',?)`,
-      )
-      .run(
-        id,
-        row.household_id,
-        row.id,
-        row.snapshot_id,
-        JSON.stringify(receipt),
-        receipt.acceptedAt,
-      );
+    insertReview.run(
+      id,
+      row.household_id,
+      row.id,
+      row.snapshot_id,
+      JSON.stringify(receipt),
+      receipt.acceptedAt,
+    );
   }
   vi.setSystemTime(new Date(Date.now() + 1000));
-  for (const row of rows)
-    db.sqlite
-      .prepare(
-        `INSERT INTO holding_price_quotes(id,household_id,source_position_id,import_row_id,review_id,price_micros,price_date,share_class,basis_json,source_label,source_url,observed_at,accepted_at,decision_policy)
+  const insertQuote = db.sqlite.prepare(
+    `INSERT INTO holding_price_quotes(id,household_id,source_position_id,import_row_id,review_id,price_micros,price_date,share_class,basis_json,source_label,source_url,observed_at,accepted_at,decision_policy)
     SELECT id||':new',household_id,source_position_id,import_row_id,NULL,300_000_000,'2026-09-11',share_class,basis_json,source_label,source_url,?,?,'accepted-import-price-v1' FROM holding_price_quotes WHERE id=?`,
-      )
-      .run(new Date().toISOString(), new Date().toISOString(), row.quote_id);
+  );
+  const observedAt = new Date().toISOString();
+  for (const row of rows) insertQuote.run(observedAt, observedAt, row.quote_id);
   const refresh = new D1PriceProxyRepository(db.asD1());
   expect(await refresh.refresh(COST_SUBJECT)).toEqual({ recalculated: 500 });
   expect(await refresh.refresh(COST_SUBJECT)).toEqual({ recalculated: 18 });
