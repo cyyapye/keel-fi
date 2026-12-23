@@ -116,10 +116,19 @@ For single-host scopes it binds the verified base attempt to a digest of the
 complete plan. The executor and each PR consumer reconstruct that plan and
 require the same binding.
 
-Only ready same-repository PRs classified as `docs` or `tests` can reuse the
-scan runner for verification. The privacy checks, incoming commit scan and
-baseline lookup must pass before setup starts. The runner rechecks the event,
-installs the pinned tools and runs the same selected verifier. All four required
+Existing browser specs may add cases to the registry in the same change. Every
+new identity must belong to an edited spec. Removing just those entries must
+recover the original ordered lists, exclusions and metadata. The browser runner
+checks every selected identity, including the additions. New specs, retirements,
+ownership changes or edits to the coverage ledger require broader verification.
+
+Ready same-repository PRs in the `docs`, `tests`, `browser-tests`, `catalogue`
+and `feature` scopes reuse the scan runner for verification. The privacy checks,
+incoming commit scan and baseline lookup must pass before setup starts. The
+runner rechecks the event, installs the pinned tools and runs the same selected
+verifier. Browser scopes use the same signed package checks, Docker shutdown,
+port checks and canonical Chromium setup as the separate producer. They retain
+the same bounded diagnostics for success, failure and cancellation. All four
 consumers use separate checkouts. Each requires a successful scan job, a skipped
 second producer and a matching scoped receipt with its baseline. Other scopes
 require a successful native producer and reject scan-job receipts. Failed or
@@ -250,9 +259,11 @@ point, changed exclusions, removed cases or new unregistered tests prevent a
 scoped pass.
 
 For browser spec, catalogue and feature scopes, the source checks run alongside
-fixture preparation and the required production web build. A stateful scope
-finishes its D1 replay before starting that build. All checks must pass and the
-fixture seal must still match before the browser can start.
+fixture preparation and the required production web build. Either session
+restart spec requires the full Chromium executable. Other selected lanes use the
+headless shell. A stateful scope finishes its D1 replay before starting that
+build. All checks must pass and the fixture seal must still match before the
+browser can start.
 
 The full and scoped receipts have distinct formats. Each named PR check
 reconstructs the selected scope from the checkout and event, checks the

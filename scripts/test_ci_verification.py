@@ -630,26 +630,28 @@ class DisposableSetupTests(unittest.TestCase):
             fixed = {"cwd": tmp}
             real = subprocess.check_output
 
-            def update(file, data):
-                path = root / file
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(data)
-                git("add", "--", file)
+            def update(data, *files):
+                for name in files:
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+                git("add", "--", *files)
                 git("commit", "-qm", "synthetic")
                 with patch.object(subprocess, "check_output", side_effect=lambda args: real(args, **fixed)):
                     return images.prefix("2026-01-01"), web["prefix"]("2026-01-01")
 
-            initial = update(workflow, source)
-            self.assertEqual(update(workflow, source + b"\n# new scheduling\n"), initial)
-            self.assertEqual(update("scripts/ci-shards.py", b"lane"), initial)
-            self.assertEqual(update("scripts/ci-disposable-linux.py", b"host"), initial)
-            for path in ("e2e/position.spec.ts", "e2e/position.spec.ts-snapshots/image.png",
-                         "e2e/stateful-view.ts",
-                         "scripts/pilot_native.py", "scripts/browser-test-files.json",
-                         "scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts",
-                         "scripts/test-support/populated-migration.ts", "scripts/test-support/public-inventory-cost-worker.ts",
-                         "scripts/preview-deployment-migrations.ts", "docs/engineering/ci-performance.md"):
-                self.assertEqual(update(path, b"verification only"), initial)
+            initial = update(source, workflow)
+            self.assertEqual(update(source + b"\n# new scheduling\n", workflow), initial)
+            # One synthetic commit covers all inert edits. Any extra input
+            # changes the digest. Probe material inputs one at a time below.
+            self.assertEqual(update(
+                b"verification only", "scripts/ci-shards.py", "scripts/ci-disposable-linux.py",
+                "e2e/position.spec.ts", "e2e/position.spec.ts-snapshots/image.png", "e2e/stateful-view.ts",
+                "e2e/api-mocked-test.ts", "e2e/stable-capture.ts", "e2e/synthetic-chrome.ts",
+                "e2e/ui-catalogue-controls.ts", "scripts/pilot_native.py", "scripts/browser-test-files.json",
+                "scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts",
+                "scripts/test-support/populated-migration.ts", "scripts/test-support/public-inventory-cost-worker.ts",
+                "scripts/preview-deployment-migrations.ts", "docs/engineering/ci-performance.md"), initial)
             previous = initial
             for file, pdf, assets in [
                     ("scripts/pdf-sandbox/Dockerfile", True, True),
@@ -658,6 +660,7 @@ class DisposableSetupTests(unittest.TestCase):
                     ("scripts/ci-pdf-images.py", True, True),
                     ("apps/web/src/App.tsx", False, True),
                     ("e2e/fixture.ts", False, True),
+                    ("e2e/investment-holdings-fixtures.ts", False, True),
                     ("e2e/ui-catalogue/stateful-view.ts", False, True),
                     ("e2e/ui-catalogue/demo.tsx", False, True),
                     ("apps/web/src/fixture.test.tsx", False, True),
@@ -667,13 +670,13 @@ class DisposableSetupTests(unittest.TestCase):
                     ("scripts/new-d1-cost.test.ts", False, True),
                     ("scripts/ui-catalogue-plugin.ts", False, True),
                     ("pnpm-lock.yaml", True, True)]:
-                current = update(file, b"changed")
+                current = update(b"changed", file)
                 self.assertEqual(tuple(x != y for x, y in zip(previous, current)), (pdf, assets), file)
                 previous = current
             tools = source.replace(b"fetch node https://", b"fetch node https://example.invalid/")
-            self.assertTrue(all(x != y for x, y in zip(previous, update(workflow, tools))))
+            self.assertTrue(all(x != y for x, y in zip(previous, update(tools, workflow))))
             with self.assertRaisesRegex(ValueError, "build tools"):
-                update(workflow, b"missing pins")
+                update(b"missing pins", workflow)
 
     def test_web_reuse_requires_verified_scope_and_bounded_storage(self):
         web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
@@ -717,11 +720,11 @@ class DisposableSetupTests(unittest.TestCase):
             self.assertFalse(web["choose"]([row], ref, day, base))
             self.assertFalse(web["choose"]([row], ref, tomorrow, current))
         mib = web["MIB"]
-        self.assertTrue(web["admitted"]([row], day, ref))
-        self.assertFalse(web["admitted"]([dict(row, size_in_bytes=103*mib)], day, ref))
+        self.assertFalse(web["admitted"]([], day, ref))
+        self.assertTrue(web["admitted"]([row], day, images.MAIN))
         self.assertFalse(web["admitted"]([dict(row, size_in_bytes=231*mib)], day, images.MAIN))
-        self.assertFalse(web["admitted"]([dict(row, created_at="2025-12-25")], day, ref))
-        self.assertFalse(web["admitted"]([dict(row, key="other", size_in_bytes=6700*mib)], day, ref))
+        self.assertFalse(web["admitted"]([dict(row, created_at="2025-12-25")], day, images.MAIN))
+        self.assertFalse(web["admitted"]([dict(row, key="other", size_in_bytes=6700*mib)], day, images.MAIN))
 
     def test_web_reuse_rejects_unsafe_assets_and_requires_a_fresh_matching_build(self):
         import hashlib
@@ -2035,6 +2038,9 @@ class ImpactTests(unittest.TestCase):
             event, output = Path(temp, "event"), Path(temp, "output")
             for scope, kind, draft, expected in (
                     ("docs", "pull_request", False, "docs"), ("tests", "pull_request", False, "tests"),
+                    ("browser-tests", "pull_request", False, "browser-tests"),
+                    ("catalogue", "pull_request", False, "catalogue"), ("feature", "pull_request", False, "feature"),
+                    ("browser-tests", "pull_request", True, None), ("catalogue", "push", False, None),
                     ("docs", "pull_request", True, None), ("tests", "push", False, None),
                     ("docs", "merge_group", False, None), ("web", "pull_request", False, None),
                     ("full", "pull_request", False, None)):
@@ -2087,6 +2093,12 @@ class ImpactTests(unittest.TestCase):
         isolated = "e2e/company-names.visual.spec.ts"
         source = "e2e/public-source-updates.spec.ts"
         image = source + "-snapshots/public-source-automatic-chromium-linux.png"
+        for version in (True, 1.0):
+            malformed = dict(registry, schema_version=version)
+            with (self.subTest(version=version),
+                  patch.object(impact, "git", return_value=json.dumps(malformed).encode()),
+                  self.assertRaisesRegex(ValueError, "unreviewed inventory")):
+                impact.registered("head")
         with (patch.object(impact, "registered", return_value=registry),
               patch.object(impact, "partition", return_value=impact.PARTITION)):
             profile, tests = impact.classify({isolated: "M", image: "M"}, "base", "head")
@@ -2114,6 +2126,13 @@ class ImpactTests(unittest.TestCase):
             self.assertTrue(set(isolated_names) <= impact.MOCK_LANES)
             provider = "e2e/provider-portfolio-mac-agent.spec.ts"
             renewal = "e2e/sydecar-session-renewal.spec.ts"
+            for files, shell in (([provider], True), ([source], True), ([provider, renewal], False),
+                                 (["e2e/provider-session.spec.ts"], False)):
+                plan = dict(profile="browser-tests", changes=files, revision="head")
+                with patch.object(setup.runpy, "run_path", return_value=vars(impact) | {"context": lambda env: plan}):
+                    self.assertEqual(setup.browser_shell_only("browser-tests", {}), shell)
+                    with self.assertRaisesRegex(ValueError, "differs from event"):
+                        setup.browser_shell_only("feature", {})
             providers = impact.browser_selection([provider, renewal], registry)
             self.assertEqual(providers["mocked-development"], [provider.removeprefix("e2e/")])
             self.assertEqual(set(providers), {"mocked-development", "sessions"})
@@ -2151,6 +2170,26 @@ class ImpactTests(unittest.TestCase):
                 impact.validate(receipt, dict(plan, changes=[isolated, image]), "77/2")
             for path in ("e2e/api-mocked-test.ts", "apps/web/src/App.tsx", impact.REGISTRY):
                 self.assertEqual(impact.classify({isolated: "M", path: "M"}, "base", "head")[0], "web")
+            change = {isolated: "M", impact.REGISTRY: "M"}
+            case = isolated + " :: chromium :: synthetic additional check"
+            expanded = dict(registry, playwright=[*registry["playwright"], case])
+            with patch.object(impact, "registered", side_effect=lambda rev: registry if rev == "base" else expanded):
+                self.assertEqual(impact.classify(change, "base", "head"), ("browser-tests", impact.BROWSER_CHECKS))
+                updated = dict(plan, changes=list(change))
+                proof = dict(impact.manifest(updated, "77/2"), elapsed_ms=2000, browser_ms=1500)
+                self.assertEqual(impact.scope_specs(updated), [isolated])
+                self.assertIn(case, impact.coverage(updated)[1])
+                removed = expanded["playwright"].pop()
+                with self.assertRaises(ValueError):
+                    impact.validate(proof, updated, "77/2")
+                expanded["playwright"].append(removed.replace(isolated, source))
+                with self.assertRaisesRegex(ValueError, "unrelated case"):
+                    impact.classify(change, "base", "head")
+                expanded["playwright"] = [case, *reversed(registry["playwright"])]
+                self.assertEqual(impact.classify(change, "base", "head")[0], "web")
+                expanded["playwright"].pop()
+                with self.assertRaisesRegex(ValueError, "removed"):
+                    impact.classify(change, "base", "head")
             view = {"e2e/ui-catalogue/journey-discovery.tsx": "M"}
             with patch.object(impact, "catalogue_partition", return_value=impact.CATALOGUE_PARTITION):
                 profile, tests = impact.classify(view, "base", "head")

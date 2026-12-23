@@ -171,26 +171,29 @@ gate.
 The key covers the UTC day, platform, source trees, pinned tool downloads,
 lockfile, producer attempt and SHA-256 of the stored ZIP. The
 [reviewed exclusions](../../scripts/ci-web-build.py) cover top-level Playwright
-specs and their reference images, the browser actions in `e2e/stateful-view.ts`,
-browser scheduling, CI orchestration, four named D1-only test files, selected
-Preview release scripts and operational documentation. The D1 exemptions affect
-static asset reuse only. The D1 runner still runs the tests and meters every
-required capture. Keep catalogue and sibling fixture inputs, TSX tests used by
-the component index, guide contracts, Vite plugins and unknown files in those
-trees in the key. Review these boundaries when changing build imports. A
-difference from the new clean build blocks the receipt even on an exact cache
-hit. The desktop host supplies the mandatory clean build in scopes that omit the
-mock host. Reuse requires the same successful producer and independent job-step
-checks as the PDF cache, with the web job and its own key digest. Main accepts
-only main. A same-repository PR can also use its own successful runs. Forks,
-merge groups and dispatches build locally on the runner.
+specs and their reference images, five browser helpers for mocked requests,
+stable capture, stateful views, synthetic Chrome and catalogue controls, browser
+scheduling, CI orchestration, four named D1-only test files, selected Preview
+release scripts and operational documentation. The D1 exemptions affect static
+asset reuse only. The D1 runner still runs the tests and meters every required
+capture. Keep catalogue and sibling fixture inputs, TSX tests used by the
+component index, guide contracts, Vite plugins and unknown files in those trees
+in the key. Review these boundaries when changing build imports. A difference
+from the new clean build blocks the receipt even on an exact cache hit. The
+desktop host supplies the mandatory clean build in scopes that omit the mock
+host. Reuse requires the same successful producer and independent job-step
+checks as the PDF cache, with the web job and its own key digest. Only verified
+main pushes and scheduled runs may save new web builds. Main accepts only main.
+A same-repository PR can restore a verified main build or a still-valid archive
+from its own earlier runs. The PR's clean host skips the lookup and upload.
+Forks, merge groups and dispatches build locally on the runner.
 
 For static assets only, consider today and the preceding six UTC dates. Keep the
 platform and current input digest fixed. The cache key date, creation date and
 successful producer attempt start date must agree. Check only the newest
 matching date under the existing four-request limit for producer metadata.
 Recheck the age and input digest before restoring. A qualifying build avoids a
-duplicate save across midnight. The clean mock host looks up the same key during
+duplicate save across midnight. On main the clean host looks up the key during
 dependency setup. A hit on that host skips only a duplicate upload. It must
 still build from source. A miss requires fresh inventory, provenance and quota
 checks before saving. This window does not apply to PDF images.
@@ -202,11 +205,10 @@ verification.
 
 Reserve 24 MiB for up to 512 uncompressed files including the ZIP directory and
 2 MiB for transport overhead. Before each save, require the complete repository
-cache inventory. Stop above 128 MiB for non-main web entries, 256 MiB for all
-web entries or 7 GiB total including another concurrent PDF reservation. Stop if
-any web entry is seven UTC days old. At the maximum size, four PR and five main
-saves fit even if all are retained. More runs can still build fresh. Keep all
-existing spending stops, diagnostic caps and retention.
+cache inventory. Include all remaining PR entries in the 256 MiB web ceiling and
+the 7 GiB repository ceiling, including another concurrent PDF reservation. Stop
+saving if any web entry is seven UTC days old. More runs can still build fresh.
+Keep all existing spending stops, diagnostic caps and retention.
 
 ## Daily PDF images
 
