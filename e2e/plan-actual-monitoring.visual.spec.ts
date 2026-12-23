@@ -1,3 +1,5 @@
+import { multiInstitutionInvestmentHoldingsView } from "./investment-holdings-fixtures";
+import { readyState } from "./portfolio-baseline-fixtures";
 import { waitForView } from "./stateful-view";
 import { expect, test, type Page } from "@playwright/test";
 import type { AlphaData } from "../packages/domain/src/index";
@@ -123,6 +125,19 @@ test(
     expect(alphaResponse.ok()).toBe(true);
     const alphaFixture = withStableOverviewValues(
       (await alphaResponse.json()) as AlphaData,
+    );
+    // Desktop imports can move this section by a fractional pixel when
+    // both projects share a profile. Fix only the preceding Overview chart.
+    const portfolio = multiInstitutionInvestmentHoldingsView();
+    await page.route("**/api/investment-holdings", (route) =>
+      route.request().method() === "GET" && new URL(page.url()).pathname === "/"
+        ? route.fulfill({ json: portfolio })
+        : route.fallback(),
+    );
+    await page.route("**/api/portfolio-baseline", (route) =>
+      route.request().method() === "GET" && new URL(page.url()).pathname === "/"
+        ? route.fulfill({ json: readyState })
+        : route.fallback(),
     );
     let monitoringState: object = {
       ...monitoringBase,
