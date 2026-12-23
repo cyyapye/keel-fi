@@ -348,7 +348,7 @@ remains serial. The recovery host includes the live Python guard in its
 four-worker limit. Every production browser host checks the entry budget. The
 isolated mock host builds the production web workspace from source. Up to six
 peers can reuse a
-[verified static build](../../docs/engineering/github-storage-budget.md#static-web-builds)
+[verified static build from the last seven UTC dates](../../docs/engineering/github-storage-budget.md#static-web-builds)
 with matching inputs. Each host hashes all files before and after its tests. All
 digests must equal the current clean build. When a verified backend scope omits
 the mock host, desktop builds fresh and its three peers may restore the same
@@ -647,7 +647,7 @@ pending states. Real browser interactions and screenshot comparisons remain
 required.
 
 The native producer, manual pilot, and receipt consumers use a distinct
-`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v51` environment identity.
+`keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v52` environment identity.
 The active native budget is 900 seconds. The complete browser budget is 300
 seconds. Canonical screenshot baselines and receipt checks remain required. A
 local workflow test does not establish hosted compatibility.

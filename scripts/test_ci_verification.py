@@ -612,7 +612,8 @@ class DisposableSetupTests(unittest.TestCase):
 
     def test_web_reuse_requires_verified_scope_and_bounded_storage(self):
         web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
-        day, ref, base = "2026-01-01", "refs/pull/5/merge", "keel-web-v1-test-"
+        day, ref = "2026-01-01", "refs/pull/5/merge"
+        base = f"keel-web-v1-ubuntu24-x64-{day}-" + "b" * 64 + "-"
         key = base + "41-1-" + "a" * 64
         row = dict(ref=ref, key=key, size_in_bytes=4096, created_at=day)
         step = dict(name=web["STEP"] + " " + images.binding(key), conclusion="success")
@@ -624,10 +625,32 @@ class DisposableSetupTests(unittest.TestCase):
             for bad in (dict(ref=images.MAIN), dict(created_at="2025-12-31"), dict(key=key + "0"),
                         dict(ref="refs/pull/6/merge"), dict(size_in_bytes=web["RESERVE"] + 1)):
                 self.assertFalse(web["choose"]([row | bad], ref, day, base))
-            self.assertFalse(web["choose"]([row], ref, day, base + "other-"))
+            self.assertFalse(web["choose"]([row], ref, day, base.replace("b" * 64, "c" * 64)))
             self.assertFalse(web["choose"]([row], images.MAIN, day, base))
+            # The day in the key still belongs to the successful producer.
+            # A midnight rollover alone cannot invalidate identical assets.
+            for today, expected in (("2026-01-02", key), ("2025-12-31", ""),
+                                    ("2026-01-07", key), ("2026-01-08", "")):
+                current = base.replace(day, today)
+                self.assertEqual(web["choose"]([row], ref, today, current), expected)
+                self.assertEqual(web["restore_prefix"](key, today, current), base if expected else None)
+            tomorrow = "2026-01-02"
+            current = base.replace(day, tomorrow)
+            run["run_started_at"] = tomorrow
+            self.assertFalse(web["choose"]([row], ref, tomorrow, current))
+            run["run_started_at"] = day
+            self.assertFalse(web["choose"]([row | dict(created_at=tomorrow)], ref, tomorrow, current))
+            self.assertFalse(web["choose"]([row], images.MAIN, tomorrow, current))
+            self.assertFalse(web["choose"]([row], ref, tomorrow, current.replace("b" * 64, "d" * 64)))
+            with self.assertRaises(ValueError):
+                web["restore_prefix"](key, tomorrow, base)
+            # A newer matching entry with no successful provenance cannot
+            # cause a separate round of requests for each older UTC day.
+            new = row | dict(created_at=tomorrow, key=key.replace(day, tomorrow))
+            self.assertFalse(web["choose"]([row, new], ref, tomorrow, current))
             step["conclusion"] = "skipped"
             self.assertFalse(web["choose"]([row], ref, day, base))
+            self.assertFalse(web["choose"]([row], ref, tomorrow, current))
         mib = web["MIB"]
         self.assertTrue(web["admitted"]([row], day, ref))
         self.assertFalse(web["admitted"]([dict(row, size_in_bytes=103*mib)], day, ref))
