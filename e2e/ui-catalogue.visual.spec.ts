@@ -43,10 +43,11 @@ function examplePicker(page: Page, trigger: Locator) {
       await trigger.click();
       await option.click();
       first = false;
-      return;
+    } else {
+      await pressVisible(trigger);
+      await pressVisible(option);
     }
-    await pressVisible(trigger);
-    await pressVisible(option);
+    await expect(trigger).toHaveText(name);
   };
 }
 
@@ -1608,9 +1609,14 @@ test("App Access keeps scope, lifetime and failures distinct without authorizing
     page,
     page.getByRole("combobox", { name: "Request example", exact: true }),
   );
-  for (const state of ["Invalid request", "Request unavailable"]) {
+  for (const [state, notice] of [
+    ["Invalid request", "This connection request is invalid."],
+    ["Request unavailable", "The connection request could not be loaded."],
+  ] as const) {
     await chooseRequest(state);
-    await expect(demo.getByText(/No access has been granted/)).toBeVisible();
+    await expect(
+      demo.getByText(notice + " No access has been granted.", { exact: true }),
+    ).toBeVisible();
     await expect(demo.getByText("90 days", { exact: true })).toHaveCount(0);
   }
   await demo.getByRole("link", { name: "Back to app access" }).click();
@@ -3209,10 +3215,10 @@ test("Planning baseline refreshes routine changes and preserves the selected ove
       animations: "disabled",
     });
   };
-  const choose = examplePicker(
-    page,
-    page.getByRole("combobox", { name: "Example scenario" }),
-  );
+  const choose = async (name: string) => {
+    await page.getByRole("combobox", { name: "Example scenario" }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
   const finished = page.getByText(
     /Your financial independence plan now counts/,
   );

@@ -35,11 +35,10 @@ async function select(
   value: string,
   input: Input = "pointer",
 ) {
-  await activate(
-    page.getByRole("combobox", { name: label, exact: true }),
-    input,
-  );
+  const trigger = page.getByRole("combobox", { name: label, exact: true });
+  await activate(trigger, input);
   await activate(page.getByRole("option", { name: value, exact: true }), input);
+  await expect(trigger).toHaveText(value);
 }
 
 async function chooseDate(
