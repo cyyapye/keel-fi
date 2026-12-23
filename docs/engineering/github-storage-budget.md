@@ -204,12 +204,13 @@ fails verification. Only allowlisted static paths may be recreated in an empty
 directory. Each file is written as a new regular file after checksum
 verification.
 
-Reserve 24 MiB for up to 512 uncompressed files including the ZIP directory and
-2 MiB for transport overhead. Before each save, require the complete repository
-cache inventory. Include all remaining PR entries in the 256 MiB web ceiling and
-the 7 GiB repository ceiling, including another concurrent PDF reservation. Stop
-saving if any web entry is seven UTC days old. More runs can still build fresh.
-Keep all existing spending stops, diagnostic caps and retention.
+Limit each uncompressed ZIP to 24 MiB including its directory and at most 512
+files. Before each save, require the complete repository cache inventory.
+Reserve the exact byte count of the ZIP used for the checksum plus 2 MiB for
+transport. Count every web entry across all refs toward the 256 MiB web ceiling.
+Count all caches and one concurrent PDF reservation toward the 7 GiB repository
+ceiling. Stop saving if any web entry is seven UTC days old. More runs can still
+build fresh. Keep all existing spending stops, diagnostic caps and retention.
 
 ## Daily PDF images
 
