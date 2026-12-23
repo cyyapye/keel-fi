@@ -110,6 +110,61 @@ jobs:
           make build
           python3 -I scripts/pilot_native.py migration-seed
           python3 -I scripts/pilot_native.py browser-fixture
+      - name: Locate pixel differences in repeated synthetic drills
+        if:
+          ${{ inputs.isolated_browser && github.ref ==
+          'refs/heads/codex/measure-exposure-rendering' }}
+        timeout-minutes: 5
+        run: |
+          python3 -I - <<'PY'
+          import os, runpy, subprocess, tempfile
+          from pathlib import Path
+          pilot = runpy.run_path("scripts/pilot_native.py")
+          lane = "stateful-b"
+          with pilot["native_lease"]("playwright"), tempfile.TemporaryDirectory() as results:
+              pilot["validate_browser_seed_seal"]()
+              execution = pilot["browser_manifest"]()["execution"]
+              pilot["copy_browser_profiles"]({lane: execution[lane]}, pilot["BROWSER_SEED"])
+              try:
+                  env = {**os.environ, "KEEL_E2E_ISOLATED": "1", "KEEL_BROWSER_LANE": lane,
+                         "KEEL_LOCAL_PERSIST_TO": str(pilot["BROWSER_RUNTIME"] / lane)}
+                  case = ["node", "node_modules/@playwright/test/cli.js", "test",
+                          "--config=playwright.config.ts", "--project=mobile-chromium",
+                          "--workers=3", "--repeat-each=72", "--forbid-only", "--fail-on-flaky-tests",
+                          "--update-snapshots=none", "--reporter=list", "--output=" + results,
+                          "--grep", "drills each portfolio chart", "e2e/portfolio-dashboard.visual.spec.ts"]
+                  with tempfile.TemporaryFile() as output:
+                      status = subprocess.call(case, env=env, stdout=output, stderr=subprocess.STDOUT, timeout=275)
+                      output.seek(0)
+                      import re
+                      for row in output:
+                          match = re.search(rb"\b[0-9]+ (?:pixels|passed|failed|flaky|skipped)\b", row)
+                          if match:
+                              print(match[0].decode(), flush=True)
+                  diagnostics = r"""
+                  const fs = require("node:fs");
+                  const { PNG } = require("./node_modules/.pnpm/playwright-core@1.62.0/node_modules/playwright-core/lib/utilsBundle.js");
+                  const dir = process.argv[2];
+                  for (const entry of fs.readdirSync(dir, { recursive: true })) {
+                    if (!entry.endsWith("drilldown-diff.png")) continue;
+                    const { data, width, height } = PNG.sync.read(fs.readFileSync(dir + "/" + entry));
+                    let minX = width, maxX = -1, minY = height, maxY = -1, changed = 0;
+                    for (let n = 0; n < data.length; n += 4) {
+                      if (data[n] !== 255 || data[n + 1] !== 0 || data[n + 2] !== 0) continue;
+                      const x = n / 4 % width, y = Math.floor(n / 4 / width);
+                      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                      changed++;
+                    }
+                    console.log("Pixel bounds", { width, height, minX, maxX, minY, maxY, changed });
+                  }
+                  """
+                  subprocess.run(["node", "-", results], input=diagnostics, text=True, check=True)
+                  raise SystemExit(status)
+              finally:
+                  pilot["remove_browser_profiles"]()
+                  pilot["validate_browser_seed_seal"]()
+          PY
       - name: Time the complete browser process
         if: ${{ inputs.isolated_browser }}
         timeout-minutes: 5
