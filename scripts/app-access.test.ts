@@ -313,15 +313,12 @@ it("keeps owner keys scoped, isolated, expiring and revocable through the actual
         .parse(await response.json());
     };
     const guidance = (await rpc("initialize")).result?.instructions;
-    expect(guidance).toMatch(/explicit user instruction/i);
-    expect(guidance).toContain("idempotencyKey");
-    expect(guidance).toContain("ifMatch");
-    expect(
-      (await rpc("tools/list")).result?.tools?.map((t) => t.name),
-    ).toContain("listGoals");
-    expect(
-      (await rpc("tools/list")).result?.tools?.map((t) => t.name),
-    ).not.toContain("getOutlook");
+    expect(guidance?.slice(0, 512)).toMatch(/read only/i);
+    expect(guidance).not.toMatch(/idempotencyKey|ifMatch/);
+    const names = (await rpc("tools/list")).result?.tools?.map((t) => t.name);
+    expect(names).toContain("listGoals");
+    for (const name of ["getOutlook", "createGoal", "reviseGoal"])
+      expect(names).not.toContain(name);
     expect(
       (await rpc("tools/call", { name: "getOutlook", arguments: {} })).error,
     ).toBeTruthy();
@@ -732,33 +729,175 @@ it("requires rotation opt-in, attributes goal writes and isolates a foreign hous
       "Content-Type": "application/json",
       "Idempotency-Key": "synthetic-goal-create",
     };
-    const tools = await app.request(
-      origin + "/mcp",
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    const discover = async (token: string) => {
+      const rpc = (method: string) =>
+        app.request(
+          origin + "/mcp",
+          {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + token,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method }),
+          },
+          env,
+        );
+      const instructions = z
+        .object({ result: z.object({ instructions: z.string() }) })
+        .parse(await (await rpc("initialize")).json()).result.instructions;
+      // The observed client cuts off the summary after 512 characters.
+      expect(instructions.length).toBeLessThanOrEqual(512);
+      for (const rule of [
+        /granted areas/i,
+        /access gaps/i,
+        /coverage and freshness/i,
+        /null is unknown/i,
+        /dated citations/i,
+        /previews are unsaved/i,
+        /integer USD cents/,
+        /quantityMicros in millionths/,
+        /page all holdings/i,
+        /exclude closed/i,
+        /never add trades/i,
+        /reconciliation/i,
+        /lot.*event limits/i,
+        /reuse readContextId.*tools.*pages/i,
+        /restart reads on 409/i,
+      ])
+        expect(instructions).toMatch(rule);
+
+      const tools = await rpc("tools/list");
+      expect(tools.status).toBe(200);
+      const discovery = await tools.text();
+      expect(new TextEncoder().encode(discovery).byteLength).toBeLessThan(
+        32 * 1024,
+      );
+      const catalogue = z
+        .object({
+          result: z.object({
+            tools: z.array(
+              z.object({
+                name: z.string(),
+                description: z.string(),
+                inputSchema: z.unknown(),
+                annotations: z.object({ readOnlyHint: z.boolean() }),
+              }),
+            ),
+          }),
+        })
+        .parse(JSON.parse(discovery)).result.tools;
+      return { instructions, catalogue };
+    };
+    const reader = await store.createKey(
+      owner,
+      "Synthetic reader",
+      ["goals:read", "holdings:read", "cash:read", "evidence:read"],
+      30,
+      false,
+    );
+    const holdings = await store.createKey(
+      owner,
+      "Synthetic holdings reader",
+      ["holdings:read"],
+      30,
+      false,
+    );
+    meter.reset();
+    const narrow = await discover(holdings.key);
+    const positionGuidance = narrow.catalogue.find(
+      (t) => t.name === "getPosition",
+    )?.description;
+    expect(positionGuidance).toMatch(
+      /paper gain.*neither.*distribution.*return/i,
+    );
+    expect(positionGuidance).toMatch(/no order management/i);
+    const read = await discover(reader.key);
+    expect(read.instructions).toMatch(
+      /read only.*cite only results.*baseline\.id.*debtEvidence.*both baseline IDs/i,
+    );
+    expect(JSON.stringify(read)).not.toMatch(
+      /createGoal|reviseGoal|ifMatch|idempotencyKey/,
+    );
+    const { instructions: guidance, catalogue } = await discover(key.key);
+    expect(meter.cost.rowsWritten).toBe(0);
+    expect(read.catalogue).toEqual(
+      catalogue.filter((t) => t.annotations.readOnlyHint),
+    );
+    expect(guidance).toMatch(/explicit user instruction/i);
+    expect(guidance).toContain("idempotencyKey");
+    expect(guidance).toContain("ifMatch");
+    const tool = (name: string) => catalogue.find((item) => item.name === name);
+    for (const name of ["createGoal", "reviseGoal"]) {
+      expect(tool(name)?.description).toMatch(
+        /explicit user instruction.*stable idempotencyKey/i,
+      );
+      expect(tool(name)?.inputSchema).toMatchObject({
+        required: expect.arrayContaining(["idempotencyKey"]),
+        properties: {
+          idempotencyKey: {
+            description: expect.stringMatching(/same key and exact request/i),
+          },
+        },
+      });
+    }
+    expect(tool("reviseGoal")?.description).toMatch(/latest ifMatch.*archive/i);
+    expect(tool("reviseGoal")?.inputSchema).toMatchObject({
+      required: expect.arrayContaining(["ifMatch"]),
+      properties: {
+        ifMatch: {
+          description: expect.stringMatching(/ETag from the last read/i),
+        },
       },
-      env,
+    });
+    const baseline = tool("getBaseline")?.description;
+    expect(baseline).toMatch(/baseline\.id.*debtEvidence/);
+    expect(baseline).toMatch(/recordedAt.*sourceObservedAt.*effectiveDate/);
+    expect(baseline).toMatch(/paper gain.*neither.*distribution.*return/i);
+    for (const name of ["getPosition", "listPositions"]) {
+      expect(tool(name)?.description).toMatch(
+        /quantityMicros.*millionths of a unit.*one equity share.*costBasisMinor.*total.*currency minor units.*exclude closed/i,
+      );
+    }
+    expect(tool("listPositions")?.description).toMatch(
+      /all pages.*never add purchases/i,
     );
-    expect(tools.status).toBe(200);
-    const discovery = await tools.text();
-    expect(new TextEncoder().encode(discovery).byteLength).toBeLessThan(
-      32 * 1024,
+    for (const name of [
+      "getInvestmentReconciliation",
+      "listInvestmentTransactions",
+      "listTaxLots",
+    ]) {
+      expect(tool(name)?.inputSchema).toMatchObject({
+        properties: {
+          readContextId: {
+            description: expect.stringMatching(
+              /reuse.*readContextId.*tools and pages.*409.*restart all/i,
+            ),
+          },
+        },
+      });
+    }
+    const events = tool("listInvestmentTransactions")?.description;
+    expect(events).toMatch(/posting.*initiation.*execution/i);
+    expect(events).toMatch(/reported.*missing.*complete report.*unchecked/i);
+    expect(events).toMatch(/absence cannot confirm cancellation/i);
+    expect(events).toMatch(/no order management/i);
+    expect(events).toMatch(
+      /getInvestmentReconciliation.*returned readContextId/,
     );
-    const catalogue = z
-      .object({
-        result: z.object({
-          tools: z.array(
-            z.object({
-              name: z.string(),
-              description: z.string(),
-              inputSchema: z.unknown(),
-            }),
-          ),
-        }),
-      })
-      .parse(JSON.parse(discovery)).result.tools;
+    const reconciliation = tool("getInvestmentReconciliation")?.description;
+    expect(reconciliation).toMatch(
+      /never infer.*add transactions to snapshot/i,
+    );
+    expect(reconciliation).toMatch(
+      /first history result.*readContextId.*every related call and page.*409.*restart all/i,
+    );
+    const lots = tool("listTaxLots")?.description;
+    expect(lots).toMatch(/missing lots are unavailable/i);
+    expect(lots).toMatch(/never estimate lots/i);
+    expect(lots).toMatch(
+      /purchasePriceMicros.*basisPerUnitMicros.*millionths of USD.*totals USD cents/,
+    );
     const preview = catalogue.find((tool) => tool.name === "previewOutlook");
     for (const name of ["getOutlook", "previewOutlook"]) {
       expect(

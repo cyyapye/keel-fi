@@ -167,6 +167,18 @@ const views = {
   review: z.object({ ...context, baseline, wealth, cashPlan, liquidity }),
 };
 
+// Some clients show only the first 512 characters. Keep the shared rules
+// within that view and place field-specific details on the permitted tools.
+const guidance =
+  "Use only granted areas. Report access gaps, coverage and freshness. Null is unknown. Result first. Brief assumptions, dated citations. Reuse evidence per question. " +
+  "Previews are unsaved. Outlook in integer USD cents. quantityMicros in millionths. Page all holdings. Exclude closed. Never add trades. " +
+  "Check reconciliation and lot/event limits. Reuse readContextId on history tools/pages. Restart reads on 409. ";
+const goalWrite =
+  "Writes need explicit user instruction and stable idempotencyKey.";
+const goalRevision = "Use latest ifMatch on edits/archives.";
+const paperGain = " A paper gain proves neither a distribution nor a return.";
+const positionUnits =
+  " quantityMicros uses millionths of a unit (1000000 = one equity share). costBasisMinor is total reported cost in position currency minor units. Exclude closed positions from current totals.";
 function description(op: Operation) {
   switch (op.operationId) {
     case "getOutlook":
@@ -197,11 +209,45 @@ function description(op: Operation) {
         op.summary +
         ". Cite the source reference and effective date. No inbox or document contents."
       );
+    case "getBaseline":
+      return (
+        op.summary +
+        ". For tracked wealth cite outlook baseline.id and wealth.debtEvidence. Distinguish baseline.recordedAt, sourceObservedAt and debt effectiveDate. Compare both baseline IDs." +
+        paperGain
+      );
+    case "listPositions":
+      return (
+        op.summary +
+        ". Follow all pages." +
+        positionUnits +
+        " Never add purchases to holdings."
+      );
     case "getPosition":
       return (
         op.summary +
-        ". Start here for SPV terms and access limits. Cite instrument, observedAt and evidenceId. No GP email, agreement reconciliation, terms booking or mark approval."
+        ". Start here for SPV terms and access limits. Cite instrument, observedAt and evidenceId. No GP email, agreement reconciliation, terms booking or mark approval. No order management." +
+        positionUnits +
+        paperGain
       );
+    case "listInvestmentTransactions":
+      return (
+        op.summary +
+        " Distinguish reported, missing from a complete report and unchecked events. Absence cannot confirm cancellation. No order management. Check getInvestmentReconciliation with the returned readContextId before claiming inclusion. unitPriceMicros uses millionths of USD, totals USD cents."
+      );
+    case "getInvestmentReconciliation":
+      return (
+        op.summary +
+        " Use the first history result's readContextId for every related call and page. On 409 restart all related reads."
+      );
+    case "listTaxLots":
+      return (
+        op.summary +
+        " Check lot coverage. Never estimate lots. purchasePriceMicros and basisPerUnitMicros use millionths of USD, totals USD cents."
+      );
+    case "createGoal":
+      return op.summary + ". " + goalWrite;
+    case "reviseGoal":
+      return op.summary + ". " + goalWrite + " " + goalRevision;
     default:
       return op.summary;
   }
@@ -341,8 +387,10 @@ export function registerMcp(app: Hono<AppEnvironment>) {
             capabilities: { tools: {} },
             serverInfo: { name: "Keel", version: "1.0.0" },
             instructions:
-              "Use only granted areas. Disclose unavailable access, coverage and freshness. Null is unknown. Lead with the result. Keep assumptions and dated citations brief. Reuse evidence for the same question. Outlook uses integer USD cents. Cite baseline.id and debtEvidence for tracked wealth. Distinguish baseline.recordedAt, sourceObservedAt and debt effectiveDate. Compare both baseline IDs. A paper gain proves neither a distribution nor a return. Previews are unsaved. " +
-              "Position quantityMicros uses millionths of a unit (1000000 = one equity share). costBasisMinor is total source-reported cost in position currency minor units. Follow all position pages and exclude closed positions from current totals. Never add purchases to holdings. Check getInvestmentReconciliation and its limits. Reuse readContextId across history tools and pages. Restart on 409. Empty lots can mean unavailable. Lot prices and basisPerUnitMicros use millionths of USD, totals USD cents. Posting and order-initiation dates cannot establish exact execution times. Distinguish reported, missing from a complete report and unchecked events. Absence cannot confirm cancellation. No estimated lots or order management. Goal writes require explicit user instruction and a stable idempotencyKey. Revisions and archives require the latest ifMatch.",
+              guidance +
+              (principal.scopes.includes("goals:write")
+                ? goalWrite + " " + goalRevision
+                : "Read only. Cite only results. For wealth cite baseline.id and debtEvidence. Compare both baseline IDs."),
           },
         });
       if (v.method === "ping")
