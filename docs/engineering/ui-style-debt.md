@@ -10,7 +10,7 @@ screen name or selector fragment. After a repair, run `pnpm lint:css --prune`
 and commit the reduced inventory with the stylesheet. See the
 [type and spacing contract](../product/ui-library.md#type-and-spacing-hierarchy).
 
-Tracked declarations: 1050.
+Tracked declarations: 1049.
 
 - [App access (2)](#app-access)
 - [Cash accounts and baseline (106)](#cash-accounts-and-baseline)
@@ -18,7 +18,7 @@ Tracked declarations: 1050.
 - [Holdings and position details (263)](#holdings-and-position-details)
 - [Holdings sources and imports (91)](#holdings-sources-and-imports)
 - [Legal entities and ownership (54)](#legal-entities-and-ownership)
-- [Obligations (52)](#obligations)
+- [Obligations (51)](#obligations)
 - [Other and shared app layouts (70)](#other-and-shared-app-layouts)
 - [Overview and portfolio summaries (37)](#overview-and-portfolio-summaries)
 - [Planning and goals (94)](#planning-and-goals)
@@ -657,7 +657,7 @@ apps/web/src/styles.css | @media (max-width: 980px) › .legal-entity-candidate 
 
 ## Obligations
 
-33 spacing, 19 typography.
+32 spacing, 19 typography.
 
 ```text
 apps/web/src/styles.css | .manual-obligation footer, .obligation-review__actions | margin-top: 28px
@@ -704,7 +704,6 @@ apps/web/src/styles.css | .obligations-pending small, .obligation-sources small,
 apps/web/src/styles.css | .obligations-pending small, .obligation-sources small, .obligation-sources em | margin-top: 5px
 apps/web/src/styles.css | .obligations-pending strong, .obligation-sources strong | font-size: 11px
 apps/web/src/styles.css | .reviewed-obligations > header > span | font-size: 8px
-apps/web/src/styles.css | .reviewed-obligations__list > article | gap: 34px
 apps/web/src/styles.css | .reviewed-obligations__list | margin-top: 18px
 apps/web/src/styles.css | .reviewed-obligations__status small | font-size: 8px
 apps/web/src/styles.css | .reviewed-obligations__status | gap: 7px

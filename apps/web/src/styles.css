@@ -6111,7 +6111,7 @@ h1,
 }
 
 .reviewed-obligations__list > article > div:nth-child(2) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 0.65fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr) minmax(0, 0.5fr);
   overflow-wrap: anywhere;
 }
 
@@ -6250,12 +6250,12 @@ h1,
 
 .reviewed-obligations__list > article {
   display: grid;
-  grid-template-columns: minmax(190px, 0.72fr) minmax(330px, 1fr) minmax(
-      170px,
+  grid-template-columns: minmax(176px, 0.72fr) minmax(360px, 1fr) minmax(
+      164px,
       0.55fr
     );
   align-items: center;
-  gap: 34px;
+  gap: var(--space-6);
   padding: 20px 0;
   border-bottom: 1px solid var(--line-soft);
 }
