@@ -6110,12 +6110,19 @@ h1,
   gap: 18px;
 }
 
+.reviewed-obligations__list > article > div:nth-child(2) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 0.65fr);
+  overflow-wrap: anywhere;
+}
+
 .obligation-review__facts strong,
 .reviewed-obligations__list > article > div:nth-child(2) strong {
   display: block;
-  margin-top: 6px;
-  overflow: hidden;
   font-size: 10px;
+}
+
+.obligation-review__facts strong {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

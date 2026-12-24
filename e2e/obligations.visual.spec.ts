@@ -321,8 +321,21 @@ test(
     await expect(
       page.getByRole("heading", { name: "Accepted obligations" }),
     ).toBeVisible();
-    await expect(pageContent).toContainText("Family mortgage");
-    await expect(pageContent).toContainText("Unknown");
+    const accepted = page.getByRole("region", { name: "Accepted obligations" });
+    const nextPayment = (account: string) =>
+      accepted
+        .getByRole("article")
+        .filter({ hasText: account })
+        .getByText("Next payment", { exact: true })
+        .locator("..");
+    const cardPayment = nextPayment("Everyday card");
+    await expect(
+      cardPayment.getByText("$125.00", { exact: true }),
+    ).toBeVisible();
+    await expect(cardPayment.getByText("Due Aug 10, 2026")).toBeVisible();
+    await expect(nextPayment("Family mortgage")).toHaveText(
+      "Next paymentUnknown",
+    );
     await expect(page.getByText("Stale", { exact: true })).toBeVisible();
     await expect(page.getByText("Overdue", { exact: true })).toBeVisible();
     await expect(pageContent).toContainText("3 checks left this month");
