@@ -11,7 +11,7 @@ separately records reviews and accepts baselines.
 | How far short are my saved goals?                                       | FI is $1.425m short and the house fund is $950k short. Neither goal has both a deadline and a matching forecast.                                                                                                    |
 | Can you project my net worth from these incomplete records?             | With no accepted baseline or reviewed debt, both horizons are unknown.                                                                                                                                              |
 | Will the cash reserve last a year?                                      | The July 1 plan ends at $1.333m against a $103k reserve with $41k monthly burn. There are no reviewed debt payments in this scenario.                                                                               |
-| What if a $1.3m capital call is due now?                                | Cash ends at $33k, leaving a $70k reserve gap. The monthly spending cut needed is $5,833.34. Cite the first breach date.                                                                                            |
+| What if a $1.3m capital call is due now?                                | Cash first breaches the reserve on 2027-09-19 and ends at $33k, a $70k gap. Under these assumptions, spending $5,833.34 less each month ($35,166.66 total) would preserve the reserve.                              |
 | Did my home target change?                                              | The history has one revision. There is no recorded target increase.                                                                                                                                                 |
 | With a reviewed baseline and debt, how am I doing at one and ten years? | $120,001.20 tracked wealth. Flat net growth gives gaps of $1,998.80 to $122k and $29,998.80 to $150k. The one-year break-even increase is $1,998.80.                                                                |
 | Is my SPV marked to market?                                             | The baseline carries $1,000.01. A later provider snapshot reports $1,000.02 with the same observation date. The public source reports company financing. There is no accepted share quote or reviewed GP valuation. |
@@ -73,6 +73,11 @@ discovery fixture in `benchmark-astra.py` cannot measure MCP discovery.
   bank. Check the exact evidence behind each citation. For previews also check
   integer cents, dates, the break-even interpretation, unknown debt, explicit
   opt-in and precedence of reviewed debt. Require zero D1 writes.
+- Read each preview answer for an explicit statement that the saved plan remains
+  unchanged, including zero and unknown results. Reject spending orders even if
+  the answer calls the scenario hypothetical. Vary the outflow and horizon.
+  Check that a positive reduction is a conditional option, zero requires no cut
+  and a missing reduction never becomes a spending figure.
 - Record initialization and listing bytes separately from call payloads,
   latency, calls, D1 counters and available measured token usage. Retain
   failures, concurrent load and extra evidence calls. Compare identical call
