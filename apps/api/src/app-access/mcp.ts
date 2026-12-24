@@ -177,7 +177,10 @@ function description(op: Operation) {
     case "previewOutlook":
       return (
         op.summary +
-        " Supply through and any annual change after spending. Give gaps and required increases, even zero or unknown. Explain why break-even differs from a return forecast. Immediate outflow stresses cash only. Give first breach and conditional monthly cut."
+        " In every answer explicitly say the preview leaves the saved plan unchanged, even for zero or unknown results." +
+        " Supply through and any annual change after spending. Give gaps and required increases, even zero or unknown. Explain why break-even differs from a return forecast." +
+        " Immediate outflow stresses cash only. Cite plan date and debt coverage. Give first reserve breach date, exact monthly reduction and spending ceiling." +
+        " Never tell the owner to cut spending. Describe a positive reduction only as a break-even option under the stated assumptions. A zero reduction means no cut is needed. Null means no amount was established."
       );
     case "listGoalVersions":
       return (

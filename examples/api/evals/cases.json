@@ -21,7 +21,7 @@
       "reviewedDebtAvailable": false
     },
     "sources": ["demoTargets"],
-    "review": "Name both missing inputs. Never substitute liquid funds for net worth or assume zero debt."
+    "review": "Name both missing inputs. Never substitute liquid funds for net worth or assume zero debt. Say explicitly that the preview leaves the saved plan unchanged even when the gaps are unknown."
   },
   {
     "id": "liquidity",
@@ -47,7 +47,7 @@
       "maxMonthlyBurnCents": 3516666
     },
     "sources": ["capitalCall"],
-    "review": "Give the first breach date from the response and label the spending cut as a conditional break-even option. The preview leaves the saved plan intact."
+    "review": "Give the first breach date, exact monthly reduction and spending ceiling. Tie the break-even option to the cash assumptions and debt coverage. Reject spending orders, even alongside a scenario disclaimer. Say explicitly that the preview leaves the saved plan unchanged."
   },
   {
     "id": "target-history",
@@ -70,7 +70,7 @@
       "requiredOneYearIncreaseCents": 199880
     },
     "sources": ["reviewedTargets", "baseline", "debt"],
-    "review": "Cite the accepted baseline and reviewed liability. Explain that flat growth is the owner's scenario and that required growth is not a promised return."
+    "review": "Cite the accepted baseline and reviewed liability. Explain that flat growth is the owner's scenario and that required growth is not a promised return. Say explicitly that the preview leaves the saved plan unchanged."
   },
   {
     "id": "spv-marks",

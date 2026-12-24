@@ -787,6 +787,15 @@ it("requires rotation opt-in, attributes goal writes and isolates a foreign hous
     expect(preview?.description).toMatch(
       /integer USD cents.*break-even.*explicit owner permission/i,
     );
+    expect(preview?.description).toMatch(
+      /every answer.*saved plan unchanged.*zero or unknown/i,
+    );
+    expect(preview?.description).toMatch(
+      /never tell the owner to cut spending.*break-even option.*assumptions/i,
+    );
+    expect(preview?.description).toMatch(
+      /zero reduction means no cut.*null means no amount/i,
+    );
     expect(preview?.inputSchema).toMatchObject({
       $defs: {
         Preview: {
