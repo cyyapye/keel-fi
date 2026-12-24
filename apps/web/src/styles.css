@@ -6112,6 +6112,7 @@ h1,
 
 .reviewed-obligations__list > article > div:nth-child(2) {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr) minmax(0, 0.5fr);
+  column-gap: var(--space-3);
   overflow-wrap: anywhere;
 }
 
