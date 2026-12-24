@@ -49,6 +49,36 @@ changes:
    question. A packet replay tests interpretation of supplied evidence. A
    live-agent run also tests which calls it chooses.
 
+### Compare connector sessions
+
+Keep the packet fixed as an interpretation control. It contains no MCP
+descriptions. Separately run the same questions against the disposable household
+with a read-only connection. Use the actual `initialize` and `tools/list`
+responses, including input schemas. The
+[Astra trials](../engineering/agent-guidance-evaluation.md#repeatable-astra-trials)
+also cover missing, explicitly assumed and reviewed debt. The compact OpenAPI
+discovery fixture in `benchmark-astra.py` cannot measure MCP discovery.
+`replay-astra.ts` accepts the full preview or the MCP `wealth` view.
+
+- Supply the date and necessary question context equally to each client. Use the
+  packet's hypothetical targets for incomplete wealth, the highlighted position
+  and baseline IDs for SPV questions, and the retained prior outlook for the
+  two-review comparison. Keep setup writes outside the measured reads.
+- Alternate variant order. Separate optional startup from
+  [required connection](README.md#dedicated-keel-sessions). Check missing
+  connection, rejected authentication and missing scope separately. Record
+  whether tools reached the client before the first answer. A successful server
+  listing alone cannot prove this.
+- Compare selected calls and arguments, results, citations and prose against the
+  bank. Check the exact evidence behind each citation. For previews also check
+  integer cents, dates, the break-even interpretation, unknown debt, explicit
+  opt-in and precedence of reviewed debt. Require zero D1 writes.
+- Record initialization and listing bytes separately from call payloads,
+  latency, calls, D1 counters and available measured token usage. Retain
+  failures, concurrent load and extra evidence calls. Compare identical call
+  sequences separately from freely chosen ones. Smaller responses alone do not
+  establish lower database work, model cost or better answers.
+
 ## After the first v1 rollout
 
 1. **Explain the change since my last review.** The suite already supplies two

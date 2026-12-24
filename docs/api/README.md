@@ -16,6 +16,63 @@ environment. No per-user Worker variables are required. See
 [App access](../product/app-access.md) for permissions, expiry, rotation and
 revocation.
 
+## Dedicated Keel sessions
+
+For a Codex session that depends on an already configured MCP server named
+`keel`, require its connection for this invocation only. Substitute the
+configured server name in both flags. Keep credentials in the client.
+
+```sh
+codex -c 'mcp_servers.keel.required=true' -c 'mcp_servers.keel.startup_readiness="connection"'
+```
+
+Check the tools available to this session. If connection or authentication
+fails, say which check failed and stop the financial lookup. If a tool is
+missing, explain what the current grant leaves unverified. Never infer a zero
+balance from unavailable access. Outlook and baseline reads require all four
+read areas. Marks require holdings and evidence. A connection alone establishes
+neither permission nor freshness.
+
+### Answering with MCP
+
+Lead with the answer, then give the decisive dated records and any assumptions.
+Use the optional top-level `view` on `getOutlook` and `previewOutlook` when one
+section answers the question. Leave it out for the full response. These options
+only reduce what the connector returns. The underlying reads, grant checks and
+REST contract stay the same.
+
+| Question                          | View        | Evidence to keep                                                                                                                                                                                      |
+| --------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How far short are my saved goals? | `goals`     | Cite the revision, unit and current gap. Pace requires a deadline and a matching forecast. Follow `nextAfterGoal` with `afterGoal`.                                                                   |
+| How much must wealth grow?        | `wealth`    | Cite the accepted baseline ID, source date and reviewed liability evidence. Give the assumed change after spending and the break-even increase, even if zero. Required growth cannot predict returns. |
+| Can I cover a cash call?          | `liquidity` | Give the plan effective date separately from `evaluatedOn`, constant burn, payment coverage, first breach and any conditional spending cut.                                                           |
+| What changed between reviews?     | `review`    | Compare the prior retained outlook with the new one. Cite both baseline IDs. Reconcile paper, liquid assets, reviewed debt and ending cash. Identify any unexplained difference.                      |
+
+For example, these `previewOutlook` arguments model an immediate $1.3 million
+cash outflow. Use the requested through-date. Money is integer USD cents.
+
+```json
+{
+  "view": "liquidity",
+  "body": { "through": "2027-11-09", "immediateCashOutflowMinor": 130000000 }
+}
+```
+
+The preview leaves the plan unchanged. The outflow affects liquidity only.
+Missing reviewed debt stays unknown. Set `body.assumeNoDebt` only with explicit
+owner permission for this one scenario. Recorded debt still applies. For an
+unexplained null, inspect coverage and the full outlook before drawing a
+conclusion. A field omitted by a view carries no information about its value.
+
+For a known SPV, call `listBaselineMarks` with `baselineId` and optionally
+`positionId`. The filter applies to each page. Repeat both IDs with
+`after: nextAfter` on empty pages until found or exhausted. Compare snapshot IDs
+even when observation dates match. Use `getEvidence` for the provider document
+and public observation when needed. Distinguish observation, capture and
+valuation dates. Company news cannot price a membership interest. `getPosition`
+supplies recorded instrument and terms. These tools cannot read a GP inbox,
+reconcile agreements, approve a mark or book terms.
+
 ## Try it locally
 
 1. From a bootstrapped Keel checkout, run `make dev`.

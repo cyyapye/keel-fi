@@ -305,12 +305,17 @@ it("keeps owner keys scoped, isolated, expiring and revocable through the actual
           result: z
             .object({
               tools: z.array(z.object({ name: z.string() })).optional(),
+              instructions: z.string().optional(),
             })
             .optional(),
           error: z.unknown().optional(),
         })
         .parse(await response.json());
     };
+    const guidance = (await rpc("initialize")).result?.instructions;
+    expect(guidance).toMatch(/explicit user instruction/i);
+    expect(guidance).toContain("idempotencyKey");
+    expect(guidance).toContain("ifMatch");
     expect(
       (await rpc("tools/list")).result?.tools?.map((t) => t.name),
     ).toContain("listGoals");
@@ -320,6 +325,17 @@ it("keeps owner keys scoped, isolated, expiring and revocable through the actual
     expect(
       (await rpc("tools/call", { name: "getOutlook", arguments: {} })).error,
     ).toBeTruthy();
+    expect(
+      (
+        await rpc("tools/call", {
+          name: "getOutlook",
+          arguments: { view: "goals" },
+        })
+      ).error,
+    ).toMatchObject({
+      code: -32602,
+      message: "Tool is unavailable for this connection.",
+    });
     const revoked = await request(
       "/api/app-access/" + receipt.grant.id + "/revoke",
       "POST",
@@ -730,7 +746,7 @@ it("requires rotation opt-in, attributes goal writes and isolates a foreign hous
     expect(new TextEncoder().encode(discovery).byteLength).toBeLessThan(
       32 * 1024,
     );
-    const preview = z
+    const catalogue = z
       .object({
         result: z.object({
           tools: z.array(
@@ -742,8 +758,32 @@ it("requires rotation opt-in, attributes goal writes and isolates a foreign hous
           ),
         }),
       })
-      .parse(JSON.parse(discovery))
-      .result.tools.find((tool) => tool.name === "previewOutlook");
+      .parse(JSON.parse(discovery)).result.tools;
+    const preview = catalogue.find((tool) => tool.name === "previewOutlook");
+    for (const name of ["getOutlook", "previewOutlook"]) {
+      expect(
+        catalogue.find((item) => item.name === name)?.inputSchema,
+      ).toMatchObject({
+        properties: {
+          view: {
+            enum: expect.arrayContaining([
+              "goals",
+              "wealth",
+              "liquidity",
+              "review",
+            ]),
+          },
+        },
+      });
+    }
+    const marks = catalogue.find((tool) => tool.name === "listBaselineMarks");
+    expect(marks?.inputSchema).toMatchObject({
+      properties: {
+        positionId: { description: expect.stringContaining("nextAfter") },
+      },
+    });
+    expect(marks?.description).toMatch(/company signal cannot value an SPV/i);
+    expect(marks?.description).toContain("getEvidence");
     expect(preview?.description).toMatch(
       /integer USD cents.*break-even.*explicit owner permission/i,
     );
@@ -761,6 +801,28 @@ it("requires rotation opt-in, attributes goal writes and isolates a foreign hous
         },
       },
     });
+    for (const [name, args] of [
+      ["getOutlook", { view: "unsupported" }],
+      ["listBaselineMarks", { baselineId: "unknown", positionId: null }],
+      ["listGoals", { view: "goals" }],
+      ["getOutlook", { view: "wealth", householdId: "other" }],
+    ]) {
+      const invalid = await app.request(
+        origin + "/mcp",
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name, arguments: args },
+          }),
+        },
+        env,
+      );
+      expect(await invalid.json()).toMatchObject({ error: { code: -32602 } });
+    }
     const target = {
       name: "Synthetic delegated target",
       metric: "net_worth",
