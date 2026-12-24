@@ -102,6 +102,8 @@ synthetic input.
   [storage budget](docs/engineering/github-storage-budget.md), bounded uploads,
   one-day success diagnostics, preserved backup/failure retention, aggregate
   volume and headroom checks, and hard spending stops.
+- Before publishing, follow the
+  [local review and PR sequence](CONTRIBUTING.md#development-workflow).
 
 ## Codex and local verification
 

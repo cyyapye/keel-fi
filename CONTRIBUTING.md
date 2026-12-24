@@ -56,10 +56,20 @@ standard input from pre-push. Use Node on the Git client's PATH.
    files without direct tests. For stricter selection, `make verify-changed`
    compares the branch and working tree with the merge base of `origin/main`.
    Use `BASE=<revision>` to choose another base. Unsupported changes run the
-   full suite. Run `make verify` for complete local verification before
-   publication.
-6. Explain calculation, migration, security, and data-provenance effects in the
-   pull request.
+   full suite.
+6. After focused checks, get independent review of the complete change locally.
+   Fix related findings together, rerun the affected checks and refresh review
+   on the updated diff before pushing. Preserve any required order for
+   task-specific evidence, including rendered UI review.
+7. Finish all required checks on the settled revision, including unfiltered
+   `make verify` before publication. After further edits or a rebase, refresh
+   review and rerun invalidated checks. Prepare and
+   [privacy-check](#publication-privacy) the final PR title and body locally.
+   Explain calculation, migration, security, and data-provenance effects.
+8. Only push or open a PR with authorization. Once local checks pass and
+   independent review has no open findings, open the PR ready for review unless
+   a draft is intended. Keep intentional drafts until authorized and ready.
+   Marking a draft ready starts fresh checks even on the same commit.
 
 Bootstrap reuses the host's registered PDF runtime. On a host with an existing
 configured checkout, run `make pdf-sandbox-register` there once. For a new host,
@@ -79,9 +89,10 @@ The isolated [Tugling candidate pilot](docs/engineering/tugling-pilot.md) adds
 Its separate source pin and PR-head evidence do not promote the candidate or
 replace the accepted release/deployment checks.
 
-Repository rules for `main` should require the PR Checks jobs documented in
-`.github/workflows/README.md`. The post-merge workflow verifies the exact merged
-commit before automatically deploying it to the protected preview environment.
+Before an authorized merge, resolve all review findings and conversations and
+require [current PR checks](.github/workflows/README.md#pull-request-checks).
+Merge groups and the merged commit require separate verification. The post-merge
+workflow deploys eligible changes to protected Preview.
 
 ## Design constraints
 
