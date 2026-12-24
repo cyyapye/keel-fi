@@ -1038,8 +1038,16 @@ export function Obligations() {
                   <Stat
                     as="span"
                     label="Next payment"
-                    labelAs="small"
+                    variant="financial"
                     value={valueLabel(liability.paymentMinor)}
+                    detailAs="span"
+                    detail={
+                      liability.nextPaymentDueDate ? (
+                        <time dateTime={liability.nextPaymentDueDate}>
+                          Due {formatDate(liability.nextPaymentDueDate)}
+                        </time>
+                      ) : undefined
+                    }
                   />
                   <Stat
                     as="span"

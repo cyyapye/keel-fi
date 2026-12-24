@@ -6110,12 +6110,20 @@ h1,
   gap: 18px;
 }
 
+.reviewed-obligations__list > article > div:nth-child(2) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr) minmax(0, 0.5fr);
+  column-gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
 .obligation-review__facts strong,
 .reviewed-obligations__list > article > div:nth-child(2) strong {
   display: block;
-  margin-top: 6px;
-  overflow: hidden;
   font-size: 10px;
+}
+
+.obligation-review__facts strong {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -6243,12 +6251,12 @@ h1,
 
 .reviewed-obligations__list > article {
   display: grid;
-  grid-template-columns: minmax(190px, 0.72fr) minmax(330px, 1fr) minmax(
-      170px,
+  grid-template-columns: minmax(176px, 0.72fr) minmax(360px, 1fr) minmax(
+      164px,
       0.55fr
     );
   align-items: center;
-  gap: 34px;
+  gap: var(--space-6);
   padding: 20px 0;
   border-bottom: 1px solid var(--line-soft);
 }
