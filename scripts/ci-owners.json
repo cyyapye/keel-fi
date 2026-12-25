@@ -28,6 +28,7 @@
     "agent-api/outlook",
     "agent-api/read",
     "agent-api/resources",
+    "app-access/mcp",
     "holding-import-upload",
     "market-close",
     "plaid-cash-flow-sync",

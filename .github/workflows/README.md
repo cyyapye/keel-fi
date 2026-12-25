@@ -240,13 +240,19 @@ publication requirements are unchanged.
   stateful lane, including prior writes, and both browser projects.
 
 The [dependency audit](../../scripts/ci-owners.test.ts) bundles the real PDF
-entry points and populated upgrade workers to check transitive imports.
-Fingerprints bind inputs outside each reviewed area. Re-review runtime imports,
-indirect file reads, subprocesses, entry points and browser consumers before
-changing those fingerprints. Never regenerate them automatically. The
-distributed scoped gate requires exactly the expected successful and skipped
-jobs. Its `application-v1` receipt records the selected scope and base attempt
-and cannot act as a complete anchor.
+entry points and populated upgrade workers to check transitive imports. The MCP
+module may include its registered App access integration test. Its activity
+host, authentication checks and stateful browsers remain required. The companion
+alone cannot select a workspace test scope. Changes to the root contributor
+instructions still run full verification, but their prose does not invalidate
+application dependencies for the next change. Use the
+[selector health check](../../docs/engineering/ci-performance.md#hosted-verification-by-change)
+to review drift. Fingerprints bind inputs outside each reviewed area. Re-review
+runtime imports, indirect file reads, subprocesses, entry points and browser
+consumers before changing those fingerprints. Never regenerate them
+automatically. The distributed scoped gate requires exactly the expected
+successful and skipped jobs. Its `application-v1` receipt records the selected
+scope and base attempt and cannot act as a complete anchor.
 
 The hosted web route uses seven canonical browser hosts and both source quality
 hosts. With the two unit hosts this makes eleven for `web-views`. `web-client`

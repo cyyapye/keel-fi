@@ -38,6 +38,13 @@ DISTRIBUTED = {
 NO_DEPLOY = {"docs", "tests", "browser-tests"}
 OWNERS = json.loads((SCRIPTS / "ci-owners.json").read_bytes())
 API = {"apps/api/src/" + item + ".ts" for item in OWNERS["api"]}
+# This integration test runs on the D1 activity host, never as an isolated
+# workspace test. The import audit covers both sides of the boundary.
+MCP = "apps/api/src/app-access/mcp.ts"
+MCP_TEST = "scripts/app-access.test.ts"
+# Contributor policy edits still take the full route. Neither text file is a
+# runtime importer, migration input or browser consumer on subsequent PRs.
+CONTRIBUTOR_TEXT = {"AGENTS.md", "CONTRIBUTING.md"}
 DATABASE = {"packages/database/src/" + item + ".ts" for item in OWNERS["database"]}
 DOMAIN = {p for p in DRAFT["MODULES"] if p.startswith("packages/domain/src/")}
 BACKEND = API | DATABASE | DOMAIN
@@ -48,20 +55,20 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "b10c9339a416c882a250caa154c37f1114c894b1b28e956659a36fe3b9e510db"
-PDF_PARTITION = "4c81cd3a506e05db599392e7e0af6aa69abc2af04bd1007cca7118d50528c1c2"
+UPGRADE_PARTITION = "071042a084752bf0514319b69db61c6d8ffb4b5f746557be3c704ccc0a358244"
+PDF_PARTITION = "c17321a4866c880dd6da81cebd47d760ff72595afdbe97535d9bb0c5e816b3bc"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "9b7eadc047adcf699a8a157c2194a0f5efa38288a8a94c545f0782c3c1ce1b76"
-SERVER_PARTITION = "43c358131f6857d146b72cbaa7e5d45250dfb8489df79ea033a2338d53c46c1d"
-MOCK_PARTITION = "bba336eca923c96578601c377fb51f0daf5941d0866ebf5636f9a9895c51fe96"
+APP_PARTITION = "562aaa5a4573b41a07481f2d097696cf7b7bf46d50899c0a76178d2b0f96ff8b"
+SERVER_PARTITION = "9b926ae56599a93a7d10f149936e6489b5d7e71b57d1d4cf9d26a1e6cbe0a2eb"
+MOCK_PARTITION = "d6f047132c96288d9a5cef23fbb8e4f1616e778732722ab5cad47f5a2a745796"
 FEATURE_PARTITIONS = [
-    "242262a8ee64cdd43e53a0cff95b6d7f4071b29896c3b0993f5b15116e66ee9c",
-    "5826081997b3d73513cdca0de7935e07440e4b7ed2d4a0bf0a928323bcd7e8f9",
-    "2f0caa608111bf87d72ea92d1da25b3fc415fa7b86accb889b4e162125e646e3",
-    "ecbef4ffaa20065ef6a3ed23e19e51c6477798c64e3994e819c54e7ddac52c79",
+    "ff0508b15e6f821a0c8f5c45a19fe11aaef60ae1ba5aa34cfa93747c3cff2b08",
+    "987bb65ec1409a68e2341fc8b456266083ee3887dc607ecb98f1856c30101eea",
+    "83b20f2e7ed5bd0bbd24e0066d4b7cdb189406eaa36674b4d36803893cd68d87",
+    "40c4e703eb07d57c7796a8450a7fddc3d1d7215f89bfbeb8c246add2622facf5",
 ]
 # The old five-base walk could use ten push requests, one audit listing
 # and two exact audit attempts per base. Spend that same worst-case budget
@@ -101,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "2627f7c2b375f6b9724f08c2a6ed033bdd0654b8e97b155d9b702f185895e080"
+PARTITION = "46735cc6528c6041658b4ab99b08e5be54580fc288fbbc6371ec8ab7640b963f"
 
 
 def require(condition, reason):
@@ -116,7 +123,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "e06ad817affee0176095ff2bbec01769a4f005bf02e715bbcbff64edb1e4db19"
+SEED_INPUT = "13dc0eb238583e88ba3babe3aa4668293eba49d1285171c3fe85cbf7218c41e5"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -167,19 +174,21 @@ def partition(revision, owners=frozenset()):
     # Pin the code outside the browser boundary, including test support and
     # toolchain configuration. No path-only guess for indirect dependencies.
     tree = git("ls-tree", "-r", "-z", revision).decode().split("\0")
+    outside = CONTRIBUTOR_TEXT | {REGISTRY, "scripts/ci-impact.py", "scripts/journey-spec.test.ts",
+                                  MCP, MCP_TEST}
     return digest([entry for entry in tree if entry and
                    entry.split("\t", 1)[1] not in owners and
                    not (owners and DRAFT["TEST_PATH"].fullmatch(entry.split("\t", 1)[1]) and
                         (owners not in (API, UPGRADE_INDEPENDENT)
                          or not entry.split("\t", 1)[1].startswith(MIGRATION_INPUTS))) and
                    not entry.split("\t", 1)[1].startswith((*WEB_ROOTS, "e2e/", "docs/")) and
-                   entry.split("\t", 1)[1] not in (REGISTRY, "scripts/ci-impact.py", "scripts/journey-spec.test.ts")])
+                   entry.split("\t", 1)[1] not in outside])
 
 
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "10b09c28ee08e94e9f0cc44a0c805f394b7b3a5268ca5e38c83c2fa2cda9fc11"
+CATALOGUE_PARTITION = "06d58f4fb5c3162fb18e19a36caa935c00694819386c4fed9e0399e7fb019169"
 
 
 def catalogue_partition(revision):
@@ -189,14 +198,15 @@ def catalogue_partition(revision):
 
 
 def with_unit_tests(modules):
-    return modules | {p.removesuffix(".ts") + ".test.ts" for p in modules}
+    return modules | {p.removesuffix(".ts") + ".test.ts" for p in modules} | (
+        {MCP_TEST} if MCP in modules else set())
 
 
 def mock_partition(revision):
     # The blocked-API hosts still execute the web app, catalogue, browser
     # harness and provider scripts. Bind every possible importer and shared
     # input outside the audited server modules, including the owner lists.
-    ignored = with_unit_tests(API | DATABASE) | DRAFT["DOCS"] | {"scripts/ci-impact.py"}
+    ignored = with_unit_tests(API | DATABASE) | DRAFT["DOCS"] | CONTRIBUTOR_TEXT | {"scripts/ci-impact.py"}
     tree = git("ls-tree", "-r", "-z", revision).decode().split("\0")
     return digest([entry for entry in tree if entry and entry.split("\t", 1)[1] not in ignored])
 
@@ -371,6 +381,9 @@ def classify(changes, base, revision):
         return "tests", sorted(tests)
     reviewed = paths & PDF_REVIEWED
     owned = paths & (BACKEND | PDF_REVIEWED)
+    if MCP in owned and MCP_TEST in paths:
+        require(changes[MCP_TEST] == "M", "new integration test owner")
+        tests.add(MCP_TEST)
     require(all(WEB_PATH.fullmatch(p) or p in WEB_DOCS or p == REGISTRY or p in owned
                 or (owned and p in tests) for p in paths)
             and (owned or any(WEB_PATH.fullmatch(p) for p in paths)), "unowned files")
@@ -382,6 +395,8 @@ def classify(changes, base, revision):
         # Newly registered test cases are checked by the same pinned unit hosts.
         files = checked_inventory(base, revision, paths)
         require(tests <= files, "unregistered mixed unit suite")
+        if MCP in owned:
+            require(MCP_TEST in files, "missing MCP integration coverage")
         if reviewed:
             # Pin all shared inputs independently of the upgrade decision,
             # including the probe, engine, supervisor and verification harness.
@@ -451,6 +466,48 @@ def hosted_selection(changes, base, revision):
     if profile == "web":
         profile = "web-client" if WEB_D1_SUITES.intersection(tests) else "web-views"
     return profile, tests
+
+
+# Replay representative edits against one real tree. These observations
+# cannot authorize a selection, prove ancestry or supply a receipt.
+PROBES = {
+    "api-only": ("apps/api/src/agent-api/outlook.ts",),
+    "backend-only": ("packages/database/src/holding-imports.ts",),
+    "browser-tests": ("e2e/obligations.visual.spec.ts",),
+    "feature": ("apps/web/src/Obligations.tsx",),
+    "web-views": ("apps/web/src/Obligations.tsx", "apps/web/src/styles.css"),
+    "web-client": ("apps/web/src/api-request.ts",),
+    "documents-only": ("scripts/pdf-sandbox/reader.py",),
+    "watchdog-only": ("scripts/test-support/watchdog-removal.ts",),
+}
+
+
+def route_health(revision):
+    results = {}
+    for expected, paths in PROBES.items():
+        try:
+            results[expected] = hosted_selection(dict.fromkeys(paths, "M"), revision, revision)[0]
+        except ValueError:
+            results[expected] = "full"
+    return results
+
+
+def report_boundaries(revision):
+    pins = {"web": (partition(revision), PARTITION),
+            "server": (partition(revision, API), SERVER_PARTITION),
+            "application": (partition(revision, BACKEND), APP_PARTITION),
+            "upgrades": (partition(revision, UPGRADE_INDEPENDENT), UPGRADE_PARTITION),
+            "pdf": (partition(revision, BACKEND | PDF_REVIEWED), PDF_PARTITION),
+            "mock": (mock_partition(revision), MOCK_PARTITION),
+            "catalogue": (catalogue_partition(revision), CATALOGUE_PARTITION)}
+    for (components, _), expected in zip(FEATURES, FEATURE_PARTITIONS, strict=True):
+        pins[sorted(components)[0]] = (feature_partition(revision, components), expected)
+    stale = [name for name, (current, expected) in pins.items() if current != expected]
+    if not seed_reference():
+        stale.append("CLI seed")
+    if stale:
+        print("::warning::Broader checks required. Review CI boundaries for " + ", ".join(stale))
+    return stale
 
 
 def context(env):
@@ -636,15 +693,19 @@ def checked_anchor(plan, anchor):
 
 
 def select(env, *, schedule=False):
+    phase = "event or changed files"
     try:
         plan = context(env)
         if plan["profile"] in DISTRIBUTED:
+            phase = "CLI seed reference"
             require(seed_reference(), "missing reviewed CLI seed")
+        phase = "verified main history"
         baseline = verified_base(plan["base"], require_cli=plan["profile"] not in ("docs", "tests"))
         if schedule and plan["profile"] in SCOPES:
             return plan["profile"], scope_anchor(plan, baseline)
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError,
             RecursionError, subprocess.SubprocessError):
+        print("Full verification required by " + phase)
         return "full", ""
     return plan["profile"], baseline
 
@@ -841,13 +902,20 @@ def execute(plan, *, canonical=True):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("partition", "select", "run", "check", "browsers", "scoped-seed", "audit"))
+    parser.add_argument("mode", choices=("partition", "select", "run", "check", "browsers", "scoped-seed", "audit", "health"))
     parser.add_argument("paths", nargs="*")
     args = parser.parse_args()
     if args.mode == "browsers":
         scoped_browsers(args.paths)
         return
     require(not args.paths, "unexpected path arguments")
+    if args.mode == "health":
+        revision = value("write-tree")
+        routes = route_health(revision)
+        print("Staged selector probes", json.dumps(routes, sort_keys=True))
+        if report_boundaries(revision) or any(route != actual for route, actual in routes.items()):
+            raise SystemExit(1)
+        return
     if args.mode == "audit":
         run = audit_required(os.environ)
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:

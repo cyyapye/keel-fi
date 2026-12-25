@@ -321,12 +321,12 @@ jobs:
       - name: Restore exact static assets
         id: web
         if:
-          env.GROUP != 'sources' && startsWith(steps.images.outputs.key,
-          'keel-web-v1-')
+          env.GROUP != 'sources' && startsWith(steps.images.outputs.archive_key,
+          'keel-web-v2-')
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          key: ${{ steps.images.outputs.key }}
-          path: keel/.keel-local/web-build.zip
+          key: ${{ steps.images.outputs.archive_key }}
+          path: keel/.keel-local/web-build.zlib
       - name: Require successful locked setup before using the environment
         timeout-minutes: 15
         shell: bash
@@ -388,7 +388,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           key: ${{ steps.assets.outputs.key }}
-          path: keel/.keel-local/web-build.zip
+          path: keel/.keel-local/web-build.zlib
       - name: Export verified PDF images within the cache budget
         id: bundle
         if: >-

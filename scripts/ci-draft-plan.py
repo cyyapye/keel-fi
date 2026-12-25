@@ -276,7 +276,7 @@ def local_plan(base):
         impact = runpy.run_path(str(Path(__file__).with_name("ci-impact.py")))
         def reviewed(*args):
             return reviewed_changes(git(*diff, *args, ancestor, "--"), local=True,
-                                    local_owners=impact["PDF_REVIEWED"])
+                                    local_owners=impact["PDF_REVIEWED"] | {impact["MCP_TEST"]})
         _, files, reason = reviewed()
         if reason or files.keys() & OVERVIEW_REFERENCES:
             return dict(profile="full", reason=reason or "layout")

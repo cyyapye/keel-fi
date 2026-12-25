@@ -197,6 +197,23 @@ runtime or migration changes. Only hosted checks compare canonical screenshots.
 
 ### Hosted verification by change
 
+Run `python3 -I scripts/ci-impact.py health` with edits staged. It reports
+representative routes against the index using the current checkout's selector,
+names stale dependency boundaries and fails on drift. It issues no receipt and
+does not change the pins. The native regression exercises the real tree and
+registry. It rejects a stale CLI reference and checks the exact routes for
+representative API, database, component, web, browser and PDF edits. It permits
+broader coverage only for the affected routes when a dependency changes.
+
+If a boundary changes, inspect the affected graph, including indirect file
+reads, worker entry points and subprocesses. Check the exclusions in
+`scripts/ci-owners.test.ts` and review the corresponding fingerprint in
+`scripts/ci-impact.py`. Never automatically refresh pins. A new dependency
+requires updating the proof or broadening the affected scope. For the seed
+follow the
+[independent CLI comparison](../../.github/workflows/README.md#full-native-execution).
+Changes to the selector itself take full verification.
+
 In
 [the Portfolio Watch test change](https://github.com/cyyapye/keel-fi/actions/runs/51271160260),
 the ten selected cases finished in a 2.92-second Vitest invocation. The PR
