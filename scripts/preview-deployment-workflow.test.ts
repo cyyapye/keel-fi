@@ -489,6 +489,106 @@ describe("post-merge preview deployment workflow", () => {
     );
   });
 
+  it("rejects missing scan evidence and keeps checking independent scopes", async ({
+    task,
+  }) => {
+    const { jobs } = z
+      .object({
+        jobs: z.record(
+          z.string(),
+          z.object({
+            steps: z.array(z.object({ run: z.string().optional() })),
+          }),
+        ),
+      })
+      .parse(parse(await readFile(".github/workflows/security.yml", "utf8")));
+    const directory = await mkdtemp(join(tmpdir(), "keel-daily-"));
+    try {
+      const executables = {
+        timeout: 'shift; exec "$@"',
+        git: "echo synthetic",
+        pnpm: `if [[ "$1" == --version ]]; then echo 11.9.0; exit; fi
+          echo "$*" >> "$RUNNER_TEMP/calls"
+          if [[ "$MODE" == offline && "$*" == *--prod* ]]; then exit 2; fi
+          if [[ "$MODE" == invalid ]]; then echo '{}'; exit; fi
+          high=0
+          if [[ "$MODE" == dev && "$*" != *--prod* ]]; then high=1; fi
+          printf '{"advisories":{},"metadata":{"totalDependencies":2,"vulnerabilities":{"critical":0,"high":%s,"moderate":0,"low":0,"info":0}}}' "$high"`,
+        docker: '[[ "$1" == build ]]',
+        grype: `echo "$1" >> "$RUNNER_TEMP/calls"
+          case "$MODE/$1" in
+            offline/*probe) exit 2 ;;
+            invalid/*) echo '{}' ;;
+            urgent/*reader) echo '{"matches":[{"vulnerability":{"severity":"High","fix":{"state":"fixed"}}}]}' ;;
+            *) echo '{"matches":[]}' ;;
+          esac`,
+      };
+      for (const [name, source] of Object.entries(executables)) {
+        await writeFile(
+          join(directory, name),
+          "#!/bin/bash\n" + source + "\n",
+          { mode: 0o700 },
+        );
+      }
+      const calls = join(directory, "calls");
+      for (const [key, finding, expected] of [
+        [
+          "dependencies",
+          "dev",
+          [
+            "audit --prod --json --config.fetch-retries=0",
+            "audit --json --config.fetch-retries=0",
+          ],
+        ],
+        [
+          "containers",
+          "urgent",
+          ["reader", "probe", "scanner", "development"].map(
+            (name) => "docker:keel-audit:" + name,
+          ),
+        ],
+      ] as const) {
+        const results = [];
+        for (const mode of ["clean", "offline", "invalid", finding]) {
+          await writeFile(calls, "");
+          const result = spawnSync(
+            "bash",
+            ["-c", jobs[key]!.steps.at(-1)!.run!],
+            {
+              env: {
+                PATH: directory + ":" + process.env.PATH,
+                RUNNER_TEMP: directory,
+                GITHUB_SHA: "synthetic",
+                MODE: mode,
+              },
+              encoding: "utf8",
+              timeout: 5000,
+            },
+          );
+          expect(result.error).toBeUndefined();
+          expect((await readFile(calls, "utf8")).trim().split("\n")).toEqual(
+            expected,
+          );
+          results.push(result.status);
+        }
+        prove(
+          { task },
+          "An outage or outstanding finding is treated as a clean " +
+            key +
+            " scan",
+          "Execute the scheduled shell with synthetic tools and no remote requests",
+          results,
+          [0, 0, 1, 1],
+          (value) => {
+            expect(value).toEqual([0, 1, 1, 1]);
+          },
+        );
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("routes every concrete workflow job to disposable workers and gates deployment separately", async ({
     task,
   }) => {
@@ -540,6 +640,7 @@ describe("post-merge preview deployment workflow", () => {
       ],
       "preview-backup-storage-check.yml": ["check"],
       "preview-daily-prices.yml": ["refresh"],
+      "security.yml": ["dependencies", "code", "containers"],
       "tugling-pilot.yml": ["required"],
       "tugling.yml": ["pinned-contract", "stable-update-signal"],
     };
@@ -776,7 +877,42 @@ describe("post-merge preview deployment workflow", () => {
           : Array.isArray(workflow.on)
             ? workflow.on
             : Object.keys(workflow.on);
-      if (name === "ci-review.yml") {
+      if (name === "security.yml") {
+        expect(workflow.on).toEqual({
+          schedule: [{ cron: "17 2 * * *" }],
+          workflow_dispatch: null,
+        });
+        expect(workflow.permissions).toEqual({ contents: "read" });
+        expect(source).not.toMatch(
+          /secrets\.|environment:|upload-artifact|actions\/cache|continue-on-error|write-all/u,
+        );
+        for (const [key, job] of Object.entries(workflow.jobs)) {
+          expect(job).toMatchObject({
+            if: "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && github.run_attempt == '1'",
+            "timeout-minutes": { dependencies: 4, containers: 35, code: 20 }[
+              key
+            ],
+            steps: expect.arrayContaining([
+              expect.objectContaining({
+                with: {
+                  ref: "${{ github.sha }}",
+                  "persist-credentials": false,
+                },
+              }),
+            ]),
+          });
+          if (key !== "code") expect(job).not.toHaveProperty("permissions");
+        }
+        expect(workflow.jobs.code).toMatchObject({
+          permissions: { contents: "read", "security-events": "write" },
+          strategy: {
+            "fail-fast": false,
+            matrix: {
+              language: ["actions", "javascript-typescript", "python"],
+            },
+          },
+        });
+      } else if (name === "ci-review.yml") {
         prove(
           { task },
           "The timing collector starts on every pull request",

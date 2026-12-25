@@ -48,6 +48,43 @@ Migration changes also follow the populated OLD-schema proof in the
 deferred to its separate runtime draft. These workload measurements and R2
 storage budgets alone do not reserve D1 account capacity.
 
+## Daily security
+
+GitHub Actions owns
+[security verification](../../.github/workflows/security.yml). Target one scan
+per day, including weekends and days without a commit. At 02:17 UTC one
+concurrency group serializes the daily run with operator dispatches. Only first
+attempts on public main run. Each manual dispatch adds one equivalent budget.
+Jobs have no retry loop. A missing or delayed schedule is a gap to report.
+Verify a manual run after merge, then the first scheduled run, its exact SHA,
+both scopes, all three analyses and all four images.
+
+| Work per daily run      | Idle, failure and useful-day maximum                                                                | Job limit  |
+| ----------------------- | --------------------------------------------------------------------------------------------------- | ---------- |
+| Dependency verification | One checkout, one Node setup, one verified pnpm download, two registry audits with no fetch retries | 4 min      |
+| CodeQL                  | Three checkouts and three language analyses, each with one security result submission               | 3 × 20 min |
+| Image verification      | One checkout, one verified Grype download, one database refresh, four builds and four local scans   | 35 min     |
+
+An unchanged tip and a failing day cost at most five disposable hosts and 99
+runner minutes each. Allow up to 300 seconds per build and 120 per image scan
+within the job deadline. Tool-managed package downloads, security processing and
+transport retries share these limits. No persistent service, Actions cache
+publication, diagnostic artifact, deployment token, application call, D1 row
+read or write, R2 operation, private PDF or provider session is required. Only
+CodeQL can submit security events. Use the existing included public runner
+allowance and [storage hard stops](github-storage-budget.md).
+
+Dependabot owns advisory-driven PR creation. The personal reviewer checks once
+daily, with at most one candidate release per review. Limit discovery to one
+page of 100 per source and stop on truncation or an outage. Bound review and
+delivery to two hours with at most 120 status reads spaced at least 30 seconds
+apart. Reserve 180 additional GitHub reads for discovery, checks, review and
+post-release evidence. The 300 reads leave more than 90% of a 5,000-request
+hourly allowance. An idle review writes nothing to GitHub. A useful review can
+add one PR and one main verification and Preview release under the existing
+[repository limits](#complete-repository-checks). Do not queue a merge on an
+unverified revision or keep retrying a failed release.
+
 ## CI performance reviews
 
 GitHub Actions owns verification. PRs, merge groups and main pushes compare two
