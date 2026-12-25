@@ -21,7 +21,10 @@ import {
 } from "@keel/domain";
 
 import { agentHeartbeatCutoff } from "./agent-heartbeat";
-import { recordProviderSessionVerification } from "./provider-session-renewals";
+import {
+  expireActiveReconnect,
+  recordProviderSessionVerification,
+} from "./provider-session-renewals";
 
 const DEFAULT_INTERVAL: AngelListMacAgentInterval = "daily";
 const OFFLINE_AFTER_MS = 36 * 60 * 60 * 1_000;
@@ -544,6 +547,14 @@ export class D1ProviderPortfolioAgentRepository implements ProviderPortfolioAgen
     // Keep the counter at three until verification so every extended retry
     // needs a completed transient failure and remaining refresh lifetime.
     await this.db.batch([
+      // A completion may have read the lease just before expiry. Retire it
+      // atomically so a late delivery cannot overwrite this renewal.
+      expireActiveReconnect(
+        this.db,
+        identity.household_id,
+        "sydecar",
+        timestamp,
+      ),
       this.db
         .prepare(
           `DELETE FROM provider_session_renewal_attempts
@@ -570,7 +581,7 @@ export class D1ProviderPortfolioAgentRepository implements ProviderPortfolioAgen
           WHERE run.agent_id = provider_session_renewals.agent_id AND run.status IN ('queued', 'leased'))
         AND NOT EXISTS (SELECT 1 FROM provider_browser_sessions session
           WHERE session.household_id = ? AND session.provider = 'sydecar'
-            AND session.status IN ('requested', 'starting', 'ready', 'opened') AND session.expires_at > ?)`,
+            AND session.status IN ('requested', 'starting', 'ready', 'opened'))`,
         )
         .bind(
           digest,
@@ -582,7 +593,6 @@ export class D1ProviderPortfolioAgentRepository implements ProviderPortfolioAgen
           cutoff,
           timestamp,
           identity.household_id,
-          timestamp,
         ),
       this.db
         .prepare(

@@ -6,7 +6,7 @@ import {
   type SQLInputValue,
   type StatementSync,
 } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { D1ProviderPortfolioAgentRepository } from "./provider-portfolio-agent";
 import { D1ProviderBrowserSessionRepository } from "./provider-browser-sessions";
@@ -126,7 +126,8 @@ describe("Sydecar session renewal admission", () => {
   async function fixture() {
     database = createTestDatabase();
     const sql = database;
-    const d1 = new TestD1Database(sql) as unknown as D1Database;
+    const storage = new TestD1Database(sql);
+    const d1 = storage as unknown as D1Database;
     const clock = { now: Date.parse("2026-08-21T12:00:00.000Z") };
     const repository = new D1ProviderPortfolioAgentRepository(
       d1,
@@ -148,7 +149,7 @@ describe("Sydecar session renewal admission", () => {
       run.leaseToken,
       seedPendingImport(sql, "sydecar"),
     );
-    return { sql, clock, repository, reconnects };
+    return { sql, storage, clock, repository, reconnects };
   }
   const subject = "synthetic-access-subject";
   const hour = 3_600_000;
@@ -219,10 +220,7 @@ describe("Sydecar session renewal admission", () => {
     ).not.toBeNull();
   });
 
-  it("starts a new renewal window after a completed fresh reconnect", async () => {
-    const { clock, repository, reconnects } = await fixture();
-    const start = clock.now;
-    clock.now = start + 5 * hour;
+  async function openReconnect(reconnects: D1ProviderBrowserSessionRepository) {
     const session = await reconnects.create(subject, "sydecar");
     const leaseToken = (await reconnects.lease(subject, "sydecar")).session!
       .leaseToken;
@@ -231,6 +229,64 @@ describe("Sydecar session renewal admission", () => {
       liveUrl: `https://keel-sydecar-reconnect.example.com/${"c".repeat(43)}.html`,
     });
     await reconnects.consume(subject, session.id);
+    return { session, leaseToken };
+  }
+
+  it.each(["cancelled", "expired", "failed", "connected", "renewal"] as const)(
+    "preserves renewal state when %s wins before reconnect completion commits",
+    async (winner) => {
+      const { sql, storage, clock, repository, reconnects } = await fixture();
+      clock.now += 6 * hour;
+      const { session, leaseToken } = await openReconnect(reconnects);
+      if (winner === "renewal") clock.now = Date.parse(session.expiresAt) - 1;
+      const complete = () =>
+        reconnects.complete(subject, "sydecar", session.id, { leaseToken });
+
+      // Pause after the lease read. A competing request commits first.
+      const batch = storage.batch.bind(storage);
+      let newerLease: string | undefined;
+      vi.spyOn(storage, "batch").mockImplementationOnce(async (statements) => {
+        if (winner === "cancelled" || winner === "renewal") {
+          if (winner === "cancelled")
+            await reconnects.cancel(subject, session.id);
+          else clock.now++; // Renewal sees expiry before any reconnect poll.
+          newerLease = (await repository.leaseSessionRenewal(subject)).renewal!
+            .leaseToken;
+        } else if (winner === "expired") {
+          clock.now = Date.parse(session.expiresAt);
+          await reconnects.lease(subject, "sydecar");
+        } else if (winner === "failed") {
+          await reconnects.fail(subject, "sydecar", session.id, {
+            leaseToken,
+            errorCode: "unexpected_failure",
+          });
+        } else {
+          await complete();
+        }
+        const changes = sql.prepare("SELECT total_changes() AS count");
+        const before = changes.get();
+        const result = await batch(statements);
+        expect(changes.get()).toEqual(before);
+        return result;
+      });
+
+      expect((await complete()).status).toBe(
+        winner === "renewal" ? "expired" : winner,
+      );
+      if (newerLease !== undefined) {
+        await repository.finishSessionRenewal(subject, newerLease, null);
+      } else {
+        const { renewal } = await repository.leaseSessionRenewal(subject);
+        expect(renewal === null).toBe(winner === "connected");
+      }
+    },
+  );
+
+  it("starts a new renewal window after a completed fresh reconnect", async () => {
+    const { clock, repository, reconnects } = await fixture();
+    const start = clock.now;
+    clock.now = start + 5 * hour;
+    const { session, leaseToken } = await openReconnect(reconnects);
     await reconnects.complete(subject, "sydecar", session.id, { leaseToken });
     clock.now = start + 6 * hour;
     expect((await repository.leaseSessionRenewal(subject)).renewal).toBeNull();

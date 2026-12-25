@@ -16,7 +16,10 @@ import {
 } from "@keel/domain";
 
 import { agentHeartbeatCutoff } from "./agent-heartbeat";
-import { recordProviderSessionVerification } from "./provider-session-renewals";
+import {
+  expireActiveReconnect,
+  completeProviderReconnect,
+} from "./provider-session-renewals";
 
 const SESSION_DURATION_MS = 15 * 60 * 1_000;
 
@@ -408,13 +411,11 @@ export class D1ProviderBrowserSessionRepository implements ProviderBrowserSessio
       throw new ProviderBrowserSessionRepositoryError("session_not_ready");
     }
     const identity = await this.findIdentity(accessSubject);
-    const now = this.now();
-    await this.requireLease(
+    const { now } = await this.requireLease(
       identity.household_id,
       provider,
       sessionId,
       input.leaseToken,
-      now,
       ["starting"],
     );
     const timestamp = now.toISOString();
@@ -449,64 +450,21 @@ export class D1ProviderBrowserSessionRepository implements ProviderBrowserSessio
     const provider = MacAgentTargetSchema.parse(rawProvider);
     const input = ProviderBrowserSessionCompletionInputSchema.parse(rawInput);
     const identity = await this.findIdentity(accessSubject);
-    const now = this.now();
-    await this.requireLease(
+    const { now, digest } = await this.requireLease(
       identity.household_id,
       provider,
       sessionId,
       input.leaseToken,
-      now,
       ["opened"],
     );
-    const timestamp = now.toISOString();
-    await this.db.batch([
-      // A verified AngelList sign-in resolves that error before the next
-      // capture. Guard the write so cancellation or another completion wins.
-      ...(provider === "angellist"
-        ? [
-            this.db
-              .prepare(
-                `UPDATE angellist_mac_agents
-                 SET last_error_code = NULL, updated_at = ?
-                 WHERE household_id = ? AND last_error_code = 'angellist_sign_in_required'
-                   AND EXISTS (
-                     SELECT 1 FROM provider_browser_sessions
-                     WHERE id = ? AND household_id = ?
-                       AND provider = 'angellist' AND status = 'opened'
-                   )`,
-              )
-              .bind(
-                timestamp,
-                identity.household_id,
-                sessionId,
-                identity.household_id,
-              ),
-          ]
-        : []),
-      this.db
-        .prepare(
-          `UPDATE provider_browser_sessions
-           SET status = 'connected', lease_token_sha256 = NULL,
-             live_url = NULL, connected_at = ?, finished_at = ?, updated_at = ?
-           WHERE id = ? AND household_id = ? AND provider = ?
-             AND status = 'opened'`,
-        )
-        .bind(
-          timestamp,
-          timestamp,
-          timestamp,
-          sessionId,
-          identity.household_id,
-          provider,
-        ),
-      ...recordProviderSessionVerification(
-        this.db,
-        identity.household_id,
-        provider,
-        now,
-        true,
-      ),
-    ]);
+    await completeProviderReconnect(
+      this.db,
+      identity.household_id,
+      provider,
+      sessionId,
+      digest,
+      now,
+    );
     return toSession(
       await this.requireSession(identity.household_id, sessionId),
     );
@@ -521,13 +479,11 @@ export class D1ProviderBrowserSessionRepository implements ProviderBrowserSessio
     const provider = MacAgentTargetSchema.parse(rawProvider);
     const input = ProviderBrowserSessionFailureInputSchema.parse(rawInput);
     const identity = await this.findIdentity(accessSubject);
-    const now = this.now();
-    await this.requireLease(
+    const { now } = await this.requireLease(
       identity.household_id,
       provider,
       sessionId,
       input.leaseToken,
-      now,
       ["starting", "ready", "opened"],
     );
     const timestamp = now.toISOString();
@@ -561,20 +517,8 @@ export class D1ProviderBrowserSessionRepository implements ProviderBrowserSessio
     provider: MacAgentTarget,
     now: Date,
   ): Promise<void> {
-    const timestamp = now.toISOString();
     await this.db.batch([
-      this.db
-        .prepare(
-          `UPDATE provider_browser_sessions
-           SET status = 'expired', lease_token_sha256 = NULL, live_url = NULL,
-             error_code = NULL, started_at = NULL, ready_at = NULL,
-             opened_at = NULL, connected_at = NULL, finished_at = ?,
-             updated_at = ?
-           WHERE household_id = ? AND provider = ?
-             AND status IN ('requested', 'starting', 'ready', 'opened')
-             AND expires_at <= ?`,
-        )
-        .bind(timestamp, timestamp, householdId, provider, timestamp),
+      expireActiveReconnect(this.db, householdId, provider, now.toISOString()),
     ]);
   }
 
@@ -583,9 +527,8 @@ export class D1ProviderBrowserSessionRepository implements ProviderBrowserSessio
     provider: MacAgentTarget,
     sessionId: string,
     leaseToken: string,
-    now: Date,
     statuses: readonly ProviderBrowserSessionStatus[],
-  ): Promise<void> {
+  ) {
     const digest = await sha256(leaseToken);
     const placeholders = statuses.map(() => "?").join(", ");
     const leased = await this.db
@@ -597,12 +540,14 @@ export class D1ProviderBrowserSessionRepository implements ProviderBrowserSessio
       )
       .bind(sessionId, householdId, provider, ...statuses, digest)
       .first<LeasedSessionRow>();
+    const now = this.now();
     if (
       leased === null ||
       new Date(leased.expires_at).getTime() <= now.getTime()
     ) {
       throw new ProviderBrowserSessionRepositoryError("lease_invalid");
     }
+    return { now, digest };
   }
 
   private async touchAgent(

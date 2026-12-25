@@ -580,6 +580,16 @@ window together with its retry counter, preserving the existing recovery policy
 without admitting hourly failures. The macOS Sydecar job also wakes hourly;
 capture scheduling remains in D1.
 
+Only a reconnect that wins the transition from opened to connected restarts
+maintenance. Its verification and status change check the same open session,
+provider, household, lease and expiry in one batch. Cancellation, failure,
+persisted expiry or an earlier completion leaves a late delivery with zero
+writes, including when a new renewal has already started. Renewal admission
+persists any expired reconnect in the same batch, even before the next browser
+poll. This adds one indexed expiry statement per admission batch and an indexed
+session check on completion, with no extra requests or round trips. At most one
+active session per household and provider can need expiry.
+
 One atomic five-minute lease excludes competing maintenance, capture and managed
 reconnect browser ownership. Already queued captures and reconnects win
 admission. An admitted operation opens the ordinary provider application so its
