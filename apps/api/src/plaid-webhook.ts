@@ -11,7 +11,7 @@ import { z } from "zod";
 import {
   createPlaidInvestmentsClient,
   PlaidInvestmentsClientError,
-  syncInvestmentConnection,
+  executeInvestmentConnectionSync,
   type PlaidInvestmentsClient,
   type PlaidWebhookVerificationKey,
 } from "./plaid-investments-sync";
@@ -362,20 +362,32 @@ export async function processPlaidHoldingsWebhookJob(
     return "processed";
   }
   try {
-    const status = await syncInvestmentConnection({
-      env,
-      repository,
-      holdingImports: new D1HoldingImportRepository(env.DB),
-      portfolioBaselines: new D1PortfolioBaselineRepository(env.DB),
-      client: createPlaidInvestmentsClient(env),
-      accessSubject: delivery.accessSubject,
-      connectionId: delivery.connectionId,
-    });
-    if (status.status === "syncing") {
-      return "retry";
+    const client = createPlaidInvestmentsClient(env);
+    const run = await repository.beginWebhookSync(
+      delivery.accessSubject,
+      delivery.connectionId,
+      message.deliveryId,
+    );
+    if (run !== null) {
+      await executeInvestmentConnectionSync(
+        {
+          env,
+          repository,
+          holdingImports: new D1HoldingImportRepository(env.DB),
+          portfolioBaselines: new D1PortfolioBaselineRepository(env.DB),
+          client,
+          accessSubject: delivery.accessSubject,
+        },
+        run,
+      );
     }
-    await repository.markPlaidWebhookDelivery(message.deliveryId, "processed");
-    return "processed";
+    // A busy connection or an expired lease is not proof of completion.
+    const current = await repository.getPlaidWebhookDelivery(
+      message.deliveryId,
+    );
+    return current === null || current.status === "processed"
+      ? "processed"
+      : "retry";
   } catch (error) {
     await repository
       .markPlaidWebhookDelivery(message.deliveryId, "failed")

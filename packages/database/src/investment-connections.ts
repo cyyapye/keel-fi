@@ -159,6 +159,10 @@ export type InvestmentSyncRun = {
   readonly id: string;
   readonly connection: InvestmentConnection;
   readonly created: boolean;
+  readonly webhook?: {
+    readonly deliveryId: string;
+    readonly expiresAt: number;
+  };
 };
 
 export type PlaidWebhookDeliveryClaim =
@@ -226,7 +230,7 @@ export interface InvestmentConnectionsRepository {
   ): Promise<PlaidWebhookDelivery | null>;
   markPlaidWebhookDelivery(
     deliveryId: string,
-    status: "queued" | "processing" | "processed" | "failed",
+    status: "queued" | "processing" | "failed",
   ): Promise<boolean>;
   beginSync(
     accessSubject: string,
@@ -241,6 +245,7 @@ export interface InvestmentConnectionsRepository {
     accessSubject: string,
     runId: string,
     input: {
+      webhookDeliveryId?: string;
       discoveredCount: number;
       proposedCount: number;
       importId: string | null;
@@ -1301,16 +1306,13 @@ export class D1InvestmentConnectionsRepository
 
   public async markPlaidWebhookDelivery(
     rawDeliveryId: string,
-    rawStatus: "queued" | "processing" | "processed" | "failed",
+    rawStatus: "queued" | "processing" | "failed",
   ): Promise<boolean> {
     const deliveryId = z.uuid().parse(rawDeliveryId);
-    const status = z
-      .enum(["queued", "processing", "processed", "failed"])
-      .parse(rawStatus);
+    const status = z.enum(["queued", "processing", "failed"]).parse(rawStatus);
     const priorStatuses = {
       queued: ["received"],
       processing: ["received", "queued", "processing", "failed"],
-      processed: ["processing"],
       failed: ["processing"],
     }[status];
     const placeholders = priorStatuses.map(() => "?").join(", ");
@@ -1467,8 +1469,34 @@ export class D1InvestmentConnectionsRepository
     rawConnectionId: string,
     rawSyncedAfter: string,
   ): Promise<InvestmentSyncRun | null> {
+    return this.beginGuardedSync(
+      accessSubject,
+      rawConnectionId,
+      "automatic",
+      z.iso.datetime({ offset: true }).parse(rawSyncedAfter),
+    );
+  }
+
+  public async beginWebhookSync(
+    accessSubject: string,
+    rawConnectionId: string,
+    rawDeliveryId: string,
+  ): Promise<InvestmentSyncRun | null> {
+    return this.beginGuardedSync(
+      accessSubject,
+      rawConnectionId,
+      "webhook",
+      z.uuid().parse(rawDeliveryId),
+    );
+  }
+
+  private async beginGuardedSync(
+    accessSubject: string,
+    rawConnectionId: string,
+    trigger: "automatic" | "webhook",
+    cutoffOrDeliveryId: string,
+  ): Promise<InvestmentSyncRun | null> {
     const connectionId = z.string().min(1).parse(rawConnectionId);
-    const syncedAfter = z.iso.datetime({ offset: true }).parse(rawSyncedAfter);
     const connection = await this.getConnection(accessSubject, connectionId);
     if (connection === null) {
       return null;
@@ -1482,6 +1510,34 @@ export class D1InvestmentConnectionsRepository
       connection.connectorAccountId,
       connection.id,
     );
+    // Recheck the delivery in the lease insert. A duplicate may have passed
+    // the initial claim before another worker completed this exact delivery.
+    const webhook = trigger === "webhook";
+    const guard = webhook
+      ? `EXISTS (
+           SELECT 1 FROM plaid_webhook_deliveries delivery
+           JOIN plaid_webhook_investment_connections scope
+             ON scope.delivery_id = delivery.id
+            AND scope.household_id = delivery.household_id
+           WHERE delivery.id = ? AND delivery.household_id = ?
+             AND delivery.connector_account_id = ? AND scope.connection_id = ?
+             AND delivery.status = 'processing'
+         )`
+      : `NOT EXISTS (
+           SELECT 1
+           FROM connector_sync_runs recent
+           JOIN connector_sync_investment_connections recent_scope
+             ON recent_scope.sync_run_id = recent.id
+           WHERE recent.household_id = ?
+             AND recent.connector_account_id = ?
+             AND recent_scope.connection_id = ?
+             AND recent.started_at >= ?
+         )`;
+    const scope = [
+      identity.household_id,
+      connection.connectorAccountId,
+      connection.id,
+    ];
     try {
       await this.db.batch([
         this.db
@@ -1492,7 +1548,7 @@ export class D1InvestmentConnectionsRepository
                error_code
              )
              SELECT ?, ?, ?, 'running', ?, NULL,
-                    'investment-holdings-auto-v1', 0, 0, NULL
+                    ?, 0, 0, NULL
              WHERE NOT EXISTS (
                SELECT 1 FROM connector_sync_runs active
                WHERE active.household_id = ?
@@ -1525,33 +1581,23 @@ export class D1InvestmentConnectionsRepository
                  AND current_link.connection_id = ?
                  AND current_state.lifecycle_state = 'active'
              )
-             AND NOT EXISTS (
-               SELECT 1
-               FROM connector_sync_runs recent
-               JOIN connector_sync_investment_connections recent_scope
-                 ON recent_scope.sync_run_id = recent.id
-               WHERE recent.household_id = ?
-                 AND recent.connector_account_id = ?
-                 AND recent_scope.connection_id = ?
-                 AND recent.started_at >= ?
-             )
-`,
+             AND ${guard}`,
           )
           .bind(
             runId,
             identity.household_id,
             connection.connectorAccountId,
             startedAt,
+            webhook ? cutoffOrDeliveryId : "investment-holdings-auto-v1",
             identity.household_id,
             connection.connectorAccountId,
             connection.connectorAccountId,
             identity.household_id,
             CONNECTOR_TYPE,
             connection.id,
-            identity.household_id,
-            connection.connectorAccountId,
-            connection.id,
-            syncedAfter,
+            ...(webhook
+              ? [cutoffOrDeliveryId, ...scope]
+              : [...scope, cutoffOrDeliveryId]),
           ),
         this.db
           .prepare(
@@ -1576,6 +1622,7 @@ export class D1InvestmentConnectionsRepository
           ),
       ]);
     } catch (error) {
+      if (webhook) throw error;
       const blocked = await this.db
         .prepare(
           `SELECT run.id
@@ -1594,7 +1641,7 @@ export class D1InvestmentConnectionsRepository
           identity.household_id,
           connection.connectorAccountId,
           connection.id,
-          syncedAfter,
+          cutoffOrDeliveryId,
         )
         .first<{ id: string }>();
       if (blocked !== null) {
@@ -1602,26 +1649,32 @@ export class D1InvestmentConnectionsRepository
       }
       throw error;
     }
+    // A paused worker may receive its batch response after a retry has
+    // already reclaimed the lease. Never hand back a failed or expired run.
     const created = await this.db
       .prepare(
         `SELECT id FROM connector_sync_runs
-         WHERE id = ? AND household_id = ?`,
+         WHERE id = ? AND household_id = ? AND status = 'running'`,
       )
       .bind(runId, identity.household_id)
       .first<{ id: string }>();
-    return created === null
-      ? null
-      : {
-          id: runId,
-          connection,
-          created: true,
-        };
+    const expiresAt = Date.parse(startedAt) + INVESTMENT_SYNC_STALE_AFTER_MS;
+    if (created === null || Date.now() >= expiresAt) return null;
+    return {
+      id: runId,
+      connection,
+      created: true,
+      ...(webhook
+        ? { webhook: { deliveryId: cutoffOrDeliveryId, expiresAt } }
+        : {}),
+    };
   }
 
   public async completeSync(
     accessSubject: string,
     runId: string,
     input: {
+      webhookDeliveryId?: string;
       discoveredCount: number;
       proposedCount: number;
       importId: string | null;
@@ -1637,6 +1690,7 @@ export class D1InvestmentConnectionsRepository
   ): Promise<void> {
     const parsed = z
       .object({
+        webhookDeliveryId: z.uuid().optional(),
         discoveredCount: z.number().int().nonnegative().max(500),
         proposedCount: z.number().int().nonnegative().max(500),
         importId: z.string().min(1).nullable(),
@@ -1715,14 +1769,41 @@ export class D1InvestmentConnectionsRepository
           .prepare(
             `INSERT OR IGNORE INTO connector_sync_imports (
                id, household_id, sync_run_id, holding_import_id, created_at
-             ) VALUES (?, ?, ?, ?, ?)`,
+             ) SELECT ?, household_id, id, ?, ?
+               FROM connector_sync_runs
+               WHERE id = ? AND household_id = ? AND status = 'succeeded'`,
           )
           .bind(
             crypto.randomUUID(),
-            identity.household_id,
-            runId,
             parsed.importId,
             finishedAt,
+            runId,
+            identity.household_id,
+          ),
+      );
+    }
+    if (parsed.webhookDeliveryId) {
+      // The run cursor holds the opaque delivery id. Only its successful
+      // owner can finalize the delivery, in the same commit as the run.
+      statements.push(
+        this.db
+          .prepare(
+            `UPDATE plaid_webhook_deliveries
+           SET status = 'processed', updated_at = ?
+           WHERE id = ? AND household_id = ? AND status IN ('processing', 'failed')
+             AND EXISTS (
+               SELECT 1 FROM connector_sync_runs run
+               WHERE run.id = ? AND run.status = 'succeeded'
+                 AND run.household_id = plaid_webhook_deliveries.household_id
+                 AND run.connector_account_id = plaid_webhook_deliveries.connector_account_id
+                 AND run.cursor = plaid_webhook_deliveries.id
+             )`,
+          )
+          .bind(
+            finishedAt,
+            parsed.webhookDeliveryId,
+            identity.household_id,
+            runId,
           ),
       );
     }

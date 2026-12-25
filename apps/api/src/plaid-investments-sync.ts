@@ -1116,13 +1116,22 @@ export function certifyInventoryStatus(
   return new Date(success).toISOString();
 }
 
-async function executeInvestmentConnectionSync(
+class ExpiredWebhookLease extends Error {}
+
+export async function executeInvestmentConnectionSync(
   input: InvestmentSyncDependencies,
   run: InvestmentSyncRun,
 ): Promise<InvestmentConnectionStatus> {
   let stagedObjectKey: string | null = null;
   let stagedStatusKey: string | null = null;
   let stagingAttempted = false;
+  // A request started by the current owner can return after a takeover.
+  // Check the original deadline before starting each new phase.
+  const leaseExpired = () =>
+    run.webhook !== undefined && Date.now() >= run.webhook.expiresAt;
+  const requireLease = () => {
+    if (leaseExpired()) throw new ExpiredWebhookLease();
+  };
   try {
     const encrypted = await input.env.DOCUMENTS.get(
       run.connection.secretReference,
@@ -1139,13 +1148,17 @@ async function executeInvestmentConnectionSync(
       input.accessSubject,
       run.connection.secretReference,
     );
+    requireLease();
     const before = await input.client.getInvestmentStatus(
       credential.accessToken,
     );
+    requireLease();
     const holdings = await input.client.getHoldings(credential.accessToken);
+    requireLease();
     const after = await input.client.getInvestmentStatus(
       credential.accessToken,
     );
+    requireLease();
     const retrievedAt = new Date().toISOString();
     const sourceUpdatedAt = certifyInventoryStatus(
       before.parsed,
@@ -1241,12 +1254,27 @@ async function executeInvestmentConnectionSync(
         "holdings_incomplete",
         "The holdings status evidence is too large. Previous holdings are unchanged.",
       );
+    requireLease();
     await input.env.DOCUMENTS.put(stagedStatusKey, statusBytes, {
       httpMetadata: { contentType: "application/json" },
     });
+    requireLease();
     await input.env.DOCUMENTS.put(stagedObjectKey, holdings.bytes, {
       httpMetadata: { contentType: "application/json" },
     });
+    const normalizedFingerprint = await sha256(
+      JSON.stringify([
+        "plaid-inventory-capture-v1",
+        normalized.normalizedFingerprint,
+        sourceUpdatedAt,
+        canonicalScope.containers
+          .map((container) => container.protectedAccountKey)
+          .sort(),
+        zeroCashAccountKeys,
+      ]),
+    );
+    const statusSha256 = await sha256Bytes(statusBytes);
+    requireLease();
     let staged: Awaited<
       ReturnType<
         D1HoldingImportRepository["stagePlaidInvestmentsHoldingImport"]
@@ -1260,22 +1288,12 @@ async function executeInvestmentConnectionSync(
           objectKey: stagedObjectKey,
           sha256: rawSha256,
           byteSize: holdings.bytes.byteLength,
-          normalizedFingerprint: await sha256(
-            JSON.stringify([
-              "plaid-inventory-capture-v1",
-              normalized.normalizedFingerprint,
-              sourceUpdatedAt,
-              canonicalScope.containers
-                .map((container) => container.protectedAccountKey)
-                .sort(),
-              zeroCashAccountKeys,
-            ]),
-          ),
+          normalizedFingerprint,
           inventoryEvidence: {
             sourceUpdatedAt,
             zeroCashAccountKeys,
             objectKey: stagedStatusKey,
-            sha256: await sha256Bytes(statusBytes),
+            sha256: statusSha256,
             byteSize: statusBytes.byteLength,
           },
           effectiveDate: normalized.effectiveDate,
@@ -1303,20 +1321,25 @@ async function executeInvestmentConnectionSync(
     }
     // Re-enter idempotent acceptance on identical reports as well: a prior
     // attempt may have committed acceptance before grouping or planning failed.
+    requireLease();
     const adjudication =
       await input.holdingImports.autoAdjudicatePlaidInvestmentsHoldingImport(
         input.accessSubject,
         staged.preview.id,
       );
+    requireLease();
     await (
       input.exposureReconciler ??
       new D1RetainedPublicExposureReconciler(input.env)
     ).reconcile(input.accessSubject, staged.preview.id);
+    requireLease();
     const baselineRefresh = await refreshPortfolioBaseline({
       repository: input.portfolioBaselines,
       accessSubject: input.accessSubject,
     });
+    requireLease();
     await capturePlaidInvestmentHistory({
+      leaseExpired,
       env: input.env,
       client: input.client,
       accessSubject: input.accessSubject,
@@ -1336,7 +1359,9 @@ async function executeInvestmentConnectionSync(
         JSON.stringify({ event: "investment_history_capture_failed" }),
       ),
     );
+    requireLease();
     await input.repository.completeSync(input.accessSubject, run.id, {
+      ...(run.webhook ? { webhookDeliveryId: run.webhook.deliveryId } : {}),
       discoveredCount: normalized.rows.length,
       proposedCount: staged.created ? normalized.rows.length : 0,
       importId: staged.preview.id,
@@ -1361,6 +1386,13 @@ async function executeInvestmentConnectionSync(
     }
     if (!stagingAttempted && stagedStatusKey !== null)
       await input.env.DOCUMENTS.delete(stagedStatusKey).catch(() => undefined);
+    if (error instanceof ExpiredWebhookLease) {
+      // The queue must observe the durable delivery state before acknowledging.
+      return input.repository.getConnectionStatus(
+        input.accessSubject,
+        run.connection.id,
+      );
+    }
     const code = syncErrorCode(error);
     await input.repository.failSync(input.accessSubject, run.id, code);
     throw error;

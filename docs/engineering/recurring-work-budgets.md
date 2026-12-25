@@ -1392,6 +1392,28 @@ recovery producer or shared account allowance is created. An unchanged source
 watermark creates no new application receipt; a newly verified source
 observation records its dated inventory even when financial facts are unchanged.
 
+For a Plaid webhook, the lease insert rechecks the exact delivery and current
+connection. A successful run records the delivery as processed in its D1 batch.
+A busy consumer still retries after 120 seconds. The last of three retries can
+recover a five-minute abandoned lease. Check its deadline before each provider
+request and before staging. Discard an expired history upload only if this
+attempt created it and recording has not started. A reclaimed run cannot publish
+a late history head. Distinct verified notifications remain eligible during the
+automatic sync cooldown. No new poll, idle work, credential, provider request,
+queue attempt or object is required. Expiry during a new history upload adds at
+most one R2 delete per attempt, up to twelve for three messages exhausting all
+four attempts. Idle days and failures before upload add zero deletes.
+
+In a synthetic two-position local D1 replay, three deliveries with one serial
+redelivery each would add 51 row reads and zero writes over the previous path.
+Three deliveries each failing at the holdings read on all four attempts would
+add 60 reads and zero writes (24 status/holdings calls unchanged). With success
+on the fourth attempt the sample added 96 reads and zero writes across three
+deliveries. In three duplicate races, including a lost completion response,
+provider calls including history fell from ten to five with one successful run.
+These are measured examples within the existing reserve. The reserve is not a
+daily cap on external webhook traffic.
+
 The populated OLD-0091 upgrade is registered with 120 public and 120 unrelated
 public positions plus existing private, review and baseline history. History
 12/24 holdouts measure the full migration, including index replacement and
