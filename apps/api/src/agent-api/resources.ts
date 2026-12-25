@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { publicPositionPageState } from "@keel/database";
+import { InvestmentTaxLotsPageSchema } from "@keel/domain/investment-history";
 import { InvestmentTermsSchema } from "@keel/domain/investment-details";
 import {
   PurchaseReceiptSchema,
@@ -17,7 +19,7 @@ export const collectionArgs = z.strictObject({
 });
 const encode = (parts: (string | number)[]) =>
   encodeURIComponent(JSON.stringify(parts));
-function unpack<T extends z.ZodType>(
+export function unpack<T extends z.ZodType>(
   after: string | undefined,
   schema: T,
   initial: z.output<T>,
@@ -42,7 +44,29 @@ export const position = z.object({
   owner: string,
   currency: string,
   accountId: optionalText,
-  ownership: z.enum(["closed", "recorded"]),
+  ownership: z
+    .enum(["closed", "recorded", "superseded", "unresolved"])
+    .describe(
+      "Only recorded positions count. Superseded includes linked and ignored records. Unresolved source records are retained for review.",
+    ),
+  connectionId: optionalText,
+  taxTreatment: z
+    .enum(["taxable", "tax_deferred", "tax_exempt", "unknown"])
+    .nullable()
+    .describe(
+      "Recorded brokerage account treatment. Confirm applicability before interpreting gains.",
+    ),
+  lotReport: z
+    .object({
+      readContextId: optionalText,
+      capturedAt: optionalText,
+      providerUpdatedAt: optionalText,
+      coverage: InvestmentTaxLotsPageSchema.shape.coverage,
+    })
+    .nullable()
+    .describe(
+      "Latest matching brokerage snapshot. Null for closed, excluded, cash or unsupported positions. Quantity coverage alone cannot establish basis or dates.",
+    ),
   latestSnapshotId: optionalText,
   reportedValueMinor: money,
   ticker: optionalText.describe(
@@ -85,18 +109,113 @@ export const positionPage = z.object({
   nextAfter: optionalText,
 });
 const positionSQL = `SELECT p.id,p.provider,COALESCE(iv.legal_vehicle_name,p.legal_vehicle_name) name,COALESCE(iv.position_kind,p.position_kind) kind,p.instrument_type instrument,COALESCE(iv.owner_label,p.owner_label) owner,p.currency,
- 'container:'||(SELECT o.container_id FROM holding_position_ownerships o WHERE o.position_id=p.id AND o.household_id=p.household_id ORDER BY o.version DESC LIMIT 1) accountId,
- CASE WHEN k.position_id IS NOT NULL AND a.position_id IS NULL THEN 'closed' ELSE 'recorded' END ownership,
+ 'container:'||o.container_id accountId, container.connection_id connectionId,cv.tax_treatment taxTreatment,
+ CASE WHEN EXISTS(SELECT 1 FROM holding_position_continuities prior WHERE prior.predecessor_position_id=p.id)
+    OR EXISTS(SELECT 1 FROM holding_position_link_heads link WHERE link.source_position_id=p.id AND link.state='linked') THEN 'superseded'
+    WHEN (k.position_id IS NOT NULL AND a.position_id IS NULL)
+      OR COALESCE(json_extract(review.state_json,'$.participationStatus'),CASE WHEN s.provider_status='realized' THEN 'historical' ELSE 'current' END) IN ('historical','cancelled') THEN 'closed'
+    WHEN s.id IS NULL OR (p.provider='plaid_investments' AND (k.position_id IS NULL OR k.container_id IS NOT o.container_id OR cv.container_kind='unresolved' OR cv.id IS NULL)) THEN 'unresolved'
+    ELSE 'recorded' END ownership,
+ CASE WHEN k.position_id IS NOT NULL AND (
+    EXISTS(SELECT 1 FROM public_holding_source_heads own WHERE own.position_id=p.id AND own.decision IN ('same','ignore'))
+    OR EXISTS(SELECT 1 FROM public_holding_source_heads child WHERE child.prior_position_id=p.id AND child.decision='same')
+ ) THEN 1 ELSE 0 END reviewedSource,
+ detail.lot_coverage_json lotData, current.capture_id capture, history.captured_at capturedAt,history.provider_updated_at providerUpdatedAt,
+
  s.id latestSnapshotId,s.unrealized_value_minor reportedValueMinor,s.ticker,s.quantity_micros quantityMicros,s.cost_basis_minor costBasisMinor,s.observed_at observedAt,s.source_document_id evidenceId FROM holding_positions p
  LEFT JOIN manual_holding_identity_heads ih ON ih.position_id=p.id AND ih.household_id=p.household_id
  LEFT JOIN manual_holding_identity_versions iv ON iv.id=ih.version_id AND iv.household_id=p.household_id
  LEFT JOIN holding_import_application_heads h ON h.position_id=p.id
  LEFT JOIN holding_position_snapshots s ON s.id=h.snapshot_id AND s.household_id=p.household_id
  LEFT JOIN public_holding_security_heads k ON k.position_id=p.id AND k.household_id=p.household_id
- LEFT JOIN public_holding_active_positions a ON a.position_id=p.id AND a.household_id=p.household_id`;
+ LEFT JOIN public_holding_active_positions a ON a.position_id=p.id AND a.household_id=p.household_id
+ LEFT JOIN holding_position_ownerships o ON o.id=(SELECT recent.id FROM holding_position_ownerships recent WHERE recent.position_id=p.id AND recent.household_id=p.household_id ORDER BY recent.version DESC LIMIT 1)
+ LEFT JOIN ownership_containers container ON container.id=o.container_id AND container.household_id=p.household_id
+ LEFT JOIN ownership_container_versions cv ON cv.id=(SELECT id FROM ownership_container_versions WHERE container_id=k.container_id ORDER BY version DESC LIMIT 1)
+ LEFT JOIN holding_investment_reviews review ON review.id=(SELECT id FROM holding_investment_reviews WHERE household_id=p.household_id AND position_id=p.id ORDER BY version DESC LIMIT 1)
+ LEFT JOIN investment_history_account_heads current ON current.container_id=k.container_id
+ LEFT JOIN investment_history_captures history ON history.id=current.capture_id AND history.household_id=p.household_id
+ LEFT JOIN investment_history_positions detail ON detail.capture_id=history.id AND detail.position_id=p.id AND detail.snapshot_id=s.id AND detail.container_id=k.container_id`;
+
+async function currentRows(db: D1Database, hh: string, raw: unknown[]) {
+  const rows = z
+    .array(
+      position.omit({ lotReport: true }).extend({
+        reviewedSource: z.union([z.literal(0), z.literal(1)]),
+        lotData: optionalText,
+        capture: optionalText,
+        capturedAt: optionalText,
+        providerUpdatedAt: optionalText,
+      }),
+    )
+    .parse(raw);
+  const active = rows.filter(
+    (r) =>
+      r.reviewedSource === 1 &&
+      r.provider === "plaid_investments" &&
+      r.ownership === "recorded",
+  );
+  const state = active.length
+    ? await publicPositionPageState(
+        db,
+        hh,
+        active.map((r) => r.id),
+      )
+    : null;
+  return rows.map((r) => {
+    const brokerage =
+      r.provider === "plaid_investments" && r.ownership === "recorded";
+    if (brokerage && r.reviewedSource === 1) {
+      const source = state?.byId.get(r.id);
+      if (
+        !source ||
+        !source.is_active ||
+        source.snapshot_id !== r.latestSnapshotId ||
+        "container:" + source.container_id !== r.accountId
+      )
+        throw new GoalConflict(
+          409,
+          "stale_revision",
+          "Position changed. Restart the read.",
+        );
+      if (state?.hiddenIds.has(r.id)) r.ownership = "superseded";
+    }
+    const lotReport =
+      brokerage &&
+      r.ownership === "recorded" &&
+      r.instrument.trim().toLowerCase() !== "cash"
+        ? {
+            readContextId: r.capture,
+            capturedAt: r.capturedAt,
+            providerUpdatedAt: r.providerUpdatedAt,
+            coverage: r.lotData
+              ? InvestmentTaxLotsPageSchema.shape.coverage.parse(
+                  JSON.parse(r.lotData),
+                )
+              : {
+                  status: "not_synced",
+                  reportedQuantityMicros: null,
+                  coveredQuantityMicros: null,
+                  knownBasisMinor: null,
+                  allBasisKnown: false,
+                },
+          }
+        : null;
+    return position.parse({ ...r, lotReport });
+  });
+}
+export async function currentPosition(db: D1Database, hh: string, id: string) {
+  const rows = await db
+    .prepare(positionSQL + " WHERE p.household_id=? AND p.id=?")
+    .bind(hh, id)
+    .all();
+  return (await currentRows(db, hh, rows.results))[0] ?? null;
+}
 export async function positions(db: D1Database, hh: string, after?: string) {
   const cursor = unpack(after, z.tuple([string, string]), ["", ""]);
-  const rows = z.array(position).parse(
+  const rows = await currentRows(
+    db,
+    hh,
     (
       await db
         .prepare(
@@ -134,7 +253,7 @@ export async function onePosition(
       .bind(id, hh),
   ]);
   if (!base!.results.length) return null;
-  const row = position.parse(base!.results[0]);
+  const row = (await currentRows(db, hh, base!.results))[0]!;
   const raw = purchase!.results[0];
   const receipt = raw
     ? PurchaseReceiptSchema.parse(JSON.parse(string.parse(raw.receipt)))

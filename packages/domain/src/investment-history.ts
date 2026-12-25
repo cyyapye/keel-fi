@@ -142,6 +142,11 @@ export const InvestmentTaxLotsPageSchema = z.object({
     coveredQuantityMicros: integer.nonnegative().nullable(),
     knownBasisMinor: integer.nonnegative().nullable(),
     allBasisKnown: z.boolean(),
+    lotCount: z.int().nonnegative().optional(),
+    allDatesKnown: z.boolean().optional(),
+    retainedReportAt: InvestmentHistoryTimestampSchema.optional().describe(
+      "Lot source retrieval date on a verified replay of the same accepted report.",
+    ),
     reason: z
       .enum([
         "none",

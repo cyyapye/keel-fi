@@ -1328,6 +1328,7 @@ async function executeInvestmentConnectionSync(
       accessToken: credential.accessToken,
       importId: staged.preview.id,
       holdings: holdings.parsed,
+      reusedImport: !staged.created,
       capturedAt: retrievedAt,
       providerUpdatedAt: sourceUpdatedAt,
     }).catch(() =>

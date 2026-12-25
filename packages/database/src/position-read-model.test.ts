@@ -895,11 +895,17 @@ describe("canonical investment position view", () => {
     expect(plan.map((row) => row.detail).join("\n")).toMatch(
       /SEARCH latest USING INDEX legal_entity_source_decisions_household_source_idx/u,
     );
-    expect(
-      plan.filter((row) =>
-        row.detail.includes("holding_import_applications_position_applied_idx"),
-      ),
-    ).toHaveLength(3);
+    // Both current and prior lookups must seek the position. Linked values
+    // use the source's current head without traversing application history.
+    const candidates = plan.filter((row) =>
+      row.detail.startsWith("SEARCH candidate "),
+    );
+    expect(candidates).toHaveLength(2);
+    for (const lookup of candidates)
+      expect(lookup.detail).toContain("position_id=?");
+    expect(plan.map((row) => row.detail).join("\n")).toMatch(
+      /SEARCH la USING .*position_id=\?/u,
+    );
 
     const pageSqlStart = database.preparedSql.length;
     const page = await new D1HoldingsPageRepository(

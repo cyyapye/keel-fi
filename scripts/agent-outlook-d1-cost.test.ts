@@ -1,3 +1,8 @@
+import {
+  portfolioPerformance,
+  sourcePage,
+} from "../apps/api/src/agent-api/portfolio";
+import { wealthHistory } from "../packages/domain/src/wealth-history";
 import { positionDetail } from "../apps/api/src/agent-api/resources";
 import {
   debtWorkflow,
@@ -198,7 +203,69 @@ it("serves isolated versioned outlooks and evidence pages under fixed D1 budgets
       )
       .bind(offsets)
       .run();
+    meter.reset();
+    const performance = portfolioPerformance.parse(
+      await (await get("portfolio-performance")).json(),
+    );
+    expect(performance.holdingReturn.totalCount).toBe(120);
+    expect(meter.cost.rowsRead).toBeLessThan(4000);
+    expect(meter.cost.roundTrips).toBeLessThanOrEqual(9);
+    expect(meter.cost.rowsWritten).toBe(0);
+    const history = wealthHistory.parse(
+      await (await get("wealth-history?range=All")).json(),
+    );
+    expect(history.points.length).toBeGreaterThan(0);
+    expect(
+      wealthHistory.parse(
+        await (
+          await get("wealth-history?range=All", {
+            ...env,
+            AGENT_READ_HOUSEHOLD_ID: "api-other",
+          })
+        ).json(),
+      ).points,
+    ).toEqual([]);
     await portfolioReads(app, env, headers, meter, base);
+    await db
+      .prepare(
+        "INSERT INTO investment_connections(id,household_id,adapter_type,protected_source_key,created_by_user_id,created_at,immutable) SELECT 'test-source-'||value,'hh_demo','plaid-investments',printf('%064x',5000+value),'usr_demo','2026-01-01',1 FROM json_each(?)",
+      )
+      .bind(offsets)
+      .run();
+    let sourceAfter: string | null = null;
+    const sourceIds = new Set<string>();
+    do {
+      meter.reset();
+      const page = sourcePage.parse(
+        await (
+          await get(
+            "investment-sources" +
+              (sourceAfter ? "?after=" + encodeURIComponent(sourceAfter) : ""),
+          )
+        ).json(),
+      );
+      expect(meter.cost.rowsWritten).toBe(0);
+      expect(meter.cost.roundTrips).toBeLessThanOrEqual(2);
+      expect(meter.cost.rowsRead).toBeLessThan(1200);
+      for (const source of page.items) {
+        expect(sourceIds.has(source.connectionId)).toBe(false);
+        sourceIds.add(source.connectionId);
+      }
+      sourceAfter = page.nextAfter;
+    } while (sourceAfter);
+    expect(
+      [...sourceIds].filter((id) => id.startsWith("test-source-")),
+    ).toHaveLength(120);
+    expect(
+      sourcePage.parse(
+        await (
+          await get("investment-sources", {
+            ...env,
+            AGENT_READ_HOUSEHOLD_ID: "api-other",
+          })
+        ).json(),
+      ).items,
+    ).toEqual([]);
     await goalWorkflow(app, env, headers, subject);
     const fundId = first.positions[0]!.positionId;
     const exposureNumbers = JSON.stringify(

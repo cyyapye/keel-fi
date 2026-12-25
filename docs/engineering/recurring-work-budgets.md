@@ -1216,9 +1216,10 @@ Plaid positions; accepted source labels and existing legacy records are
 retained. These measurements do not activate account-wide admission or authorize
 arbitrary capture volume. At the existing three-capture useful-work envelope the
 added retained-source traffic is at most three reads/15 MiB per day, within that
-source workload, not a new allowance. Including the existing legacy wrapper (up
-to 15 reads/75 MiB across those three captures), the combined retained-source
-envelope is 18 reads/90 MiB. Idle and upstream-outage days add zero such reads.
+source workload. The existing legacy wrapper adds up to 15 reads/75 MiB and
+verified lot recovery can add three reads/15 MiB across those same three
+captures. The combined retained-source envelope is 21 reads/105 MiB. Idle days
+and failures before a holdings response add zero such reads.
 
 Migration 0091 includes the covering report-row index needed to keep acceptance
 local to its import, plus current import/security projections. The registered
@@ -1287,35 +1288,45 @@ footprint.
 A capture makes at most two transaction requests (250 rows each) and one final
 Item-status fence, one conditional private evidence-object write, and no retry.
 Raw pages have a 5 MiB combined bound; individual responses have a 2 MiB bound.
-Normalization retains at most 250 transactions, the first 120 holding reports
-and 120 lots in total, with at most 100 accounts. The admitted transaction limit
-can be smaller. Truncation explicitly sets partial coverage; no missing rows are
-invented. Existing holdings ingestion has its own unchanged bounds.
+Normalization retains up to 250 transactions, 500 holding reports and 10,000
+lots in total, with at most 100 accounts. Current reports and ordered lot pages
+reserve first. Exhausted lot capacity or transaction capacity is partial.
+Existing holdings ingestion has its own unchanged bounds.
+
+For a reused accepted inventory supplying no lots, this same admitted producer
+may read one verified holdings original from private storage (5 MiB maximum,
+three reads or 15 MiB per UTC day). A failed integrity or identity check leaves
+the evidence unavailable. There is no retry, new trigger or credential. A replay
+spends the same reservation, reducing available transaction capacity. Rejected
+or idle work adds zero object reads. Owner reads never access objects.
 
 Reservation weights include replacement index work: 14 fixed writes, six per
-account context/head, four per position report, three per lot, and twenty per
-transaction (including a correction's observation and all current-head indexes).
-The source counts bound the fixed reservation before fetching history. Every
-successful capture records the conservative bound for its actual retained rows;
-uncertain attempts retain the larger initial reservation. Admission guards
-enforce both count and cumulative reservations under contention.
+account context/head, four per position report, three per ordered page of up to
+fifty lots for one position (both orders in one row), and twenty per transaction
+(including a correction's observation and all current-head indexes). The source
+counts bound the fixed reservation before fetching history. Every successful
+capture records the conservative bound for its actual retained rows; uncertain
+attempts retain the larger initial reservation. Admission guards enforce both
+count and cumulative reservations under contention.
 
 Account admission and capture use the same currently reported account set.
 Historical containers do not create extra contexts in a new capture. The account
 lookup drives the connection/account-key index from the bounded reported-key
 list, including an empty reported account. With 12 and 120 older containers, the
 real-D1 holdout reads four rows in one account-lookup statement, writes zero,
-and has unchanged indexed plans. The retained 500-transaction capture measures
-2,574 additional writes / 9,578 reads in both cases, below its 3,986-write
-settled bound and 4,000-write reservation. The older containers retain their
-existing history. These are synthetic workload measurements.
+and has unchanged indexed plans. The two-page 500-transaction response with 121
+holding reports and 319 lots measures 2,587 additional writes / 9,666 reads in
+both cases, below its 3,999-write settled bound and 4,000-write reservation. The
+older containers retain their existing history. These are synthetic workload
+measurements.
 
 The real-D1 sync holdout uses 120 securities plus cash and exercises useful,
-outage and correction captures. Additional history statements measured 1,184 /
-854 / 1,089 writes and 8,371 / 8,172 / 8,473 reads respectively. The preceding
-single-account 500-transaction fixture measured 2,581 writes / 9,261 reads; the
-current reported-empty-account and historical-container holdouts above retain
-both pages and explicitly mark their retained history partial. Tests assert
+outage with original recovery and correction captures. Additional history
+statements measured 1,188 / 858 / 1,093 writes and 8,456 / 8,270 / 8,558 reads
+respectively. The 10,000-lot fixture measures 1,432 additional writes / 8,605
+reads with a settled bound of 1,710 writes. Excess lots in later positions stay
+partial. The reported-empty-account and historical-container holdouts above
+preserve both raw pages and mark their retained history partial. Tests assert
 actual counters are below the reservation, including index rewrites, and race
 twelve admissions against the fixed daily limit. Values describe the synthetic
 fixture, not a target database measurement.
@@ -1332,8 +1343,14 @@ HTTP/MCP collection pages remain projection-only, at most fifty rows, two
 repository round trips and zero writes. The 120-item holdout with a separate
 household and repeated full-date ties reads 495 D1 rows at both 12 and 24
 captures per item. Each read is revision-bound; stale pagination or related
-reads return 409. Filters and paging are user initiated and no frontend polling
-is added.
+reads return 409. An explicit sale preview reads up to 200 ordered pages for a
+single position in one batch after the position and context lookups, returning
+at most fifty selection details. Investment source pages use one projection
+query. Portfolio performance uses current application heads without a prior
+snapshot sort. The 120-position holdout measures six round trips, zero writes,
+and 2,535 / 2,415 rows read before / after adding 24 tied observations per
+position to 120 older captures. Filters and paging are user initiated and no
+frontend polling is added.
 
 ## Personal daily prices
 

@@ -738,6 +738,12 @@ describe("current-holdings portfolio performance", () => {
     position.reviewedInvestment!.terms.reportedValueReview!.carryStatus =
       "before_carry";
     const result = calculatePortfolioPerformance(view, "USD");
+    expect(result.privateAfterCarryReturn).toMatchObject({
+      eligibleCount: 1,
+      totalCount: 2,
+      valueMinor: 17800,
+      estimatedCount: 1,
+    });
     expect(result.privateTvpi).toMatchObject({
       valueMinor: 17_800,
       multiplePpm: 1_733_333,
@@ -785,6 +791,7 @@ describe("current-holdings portfolio performance", () => {
         estimatedCount: missing === "value" ? 0 : 1,
         returnPpm: missing === "value" ? 1_100_000 : 909_090,
       });
+      expect(result.privateAfterCarryReturn.returnPpm).toBeNull();
       expect(result.strictReturn.eligibleCount).toBe(1);
     },
   );

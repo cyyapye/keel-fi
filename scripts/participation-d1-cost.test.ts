@@ -1,3 +1,4 @@
+import { positions } from "../apps/api/src/agent-api/resources";
 import { expect, it } from "vitest";
 import { measureD1 } from "./test-support/d1-cost";
 import { createAutomaticInvestmentCostDatabase } from "./test-support/automatic-investment-cost-database";
@@ -51,6 +52,23 @@ it("keeps 120 participation projections and closure saves bounded across tied hi
       expect(measured.cost.rowsWritten).toBe(0);
       return { ...measured.cost };
     };
+    const countPositions = async () => {
+      let current = 0,
+        closed = 0;
+      let cursor: string | undefined;
+      do {
+        measured.reset();
+        const page = await positions(measured.database, "hh_demo", cursor);
+        current += page.items.filter((p) => p.ownership === "recorded").length;
+        closed += page.items.filter((p) => p.ownership === "closed").length;
+        expect(measured.cost.rowsWritten).toBe(0);
+        expect(measured.cost.roundTrips).toBe(1);
+        expect(measured.cost.rowsRead).toBeLessThan(1300);
+        cursor = page.nextAfter ?? undefined;
+      } while (cursor);
+      expect({ current, closed }).toEqual({ current: 60, closed: 60 });
+    };
+    await countPositions();
     const before = await read();
     const legacyBefore = await readLegacy();
     // 120 versions per position share a timestamp: version ordering, not time,
@@ -101,6 +119,7 @@ it("keeps 120 participation projections and closure saves bounded across tied hi
       subject: "participation-other-subject",
       capturedCount: 0,
     });
+    await countPositions();
     const unrelated = await read();
     const legacyAfter = await readLegacy();
     expect(legacyAfter.rowsRead).toBeLessThanOrEqual(

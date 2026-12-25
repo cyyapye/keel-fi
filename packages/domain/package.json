@@ -18,6 +18,8 @@
     "./legal-entities": "./src/legal-entities.ts",
     "./plan-actual-monitoring": "./src/plan-actual-monitoring.ts",
     "./wealth-history": "./src/wealth-history.ts",
+    "./portfolio-performance": "./src/portfolio-performance.ts",
+    "./sale-preview": "./src/sale-preview.ts",
     "./portfolio-dashboard": "./src/portfolio-dashboard.ts",
     "./portfolio-watch-activity": "./src/portfolio-watch-activity.ts",
     "./watch-website": "./src/watch-website.ts",

@@ -474,6 +474,7 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
     householdId: string,
     asOf = new Date().toISOString(),
     includeLinked = false,
+    history: "current" | "withPrior" = "withPrior",
   ): Promise<InvestmentPositionView> {
     InvestmentPositionViewSchema.shape.asOf.parse(asOf);
     const [connectionRows, containerRows, positionRows] = await Promise.all([
@@ -591,9 +592,7 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
                'minor',CASE WHEN ls.provider_status='live' AND COALESCE(json_extract(lr.state_json,'$.participationStatus'),'current') NOT IN ('historical','cancelled') THEN ls.unrealized_value_minor ELSE NULL END)
                FROM holding_position_link_heads link
                JOIN holding_positions lp ON lp.id=link.source_position_id
-               JOIN holding_import_applications la ON la.id=(
-                 SELECT a.id FROM holding_import_applications a JOIN holding_position_snapshots ss ON ss.id=a.snapshot_id
-                 WHERE a.position_id=lp.id ORDER BY a.applied_at DESC,ss.observed_at DESC,a.id DESC LIMIT 1)
+               JOIN holding_import_application_heads la ON la.position_id=lp.id
                JOIN holding_position_snapshots ls ON ls.id=la.snapshot_id
                LEFT JOIN holding_investment_reviews lr ON lr.id=(SELECT id FROM holding_investment_reviews WHERE household_id=lp.household_id AND position_id=lp.id ORDER BY version DESC LIMIT 1)
                WHERE link.household_id=position.household_id AND link.target_position_id=position.id AND link.state='linked' AND link.use_source_value=1
@@ -726,7 +725,13 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
             )
            CROSS JOIN ownership_containers container
              ON container.id = ownership.container_id
-           CROSS JOIN holding_import_applications application
+           ${
+             history === "current"
+               ? `CROSS JOIN holding_import_application_heads accepted ON accepted.position_id=position.id
+             CROSS JOIN holding_import_applications application ON application.id=accepted.application_id
+             CROSS JOIN holding_position_snapshots snapshot ON snapshot.id=accepted.snapshot_id
+             LEFT JOIN holding_position_snapshots prior_snapshot ON prior_snapshot.id=NULL`
+               : `CROSS JOIN holding_import_applications application
              ON application.id = (
                SELECT candidate.id
                FROM holding_import_applications candidate
@@ -754,7 +759,8 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
                LIMIT 1
              )
            LEFT JOIN holding_position_snapshots prior_snapshot
-             ON prior_snapshot.id = prior_application.snapshot_id
+             ON prior_snapshot.id = prior_application.snapshot_id`
+           }
            CROSS JOIN holding_import_rows accepted_row
              ON accepted_row.id = application.import_row_id
            LEFT JOIN holding_import_row_provider_investments provider_identity ON provider_identity.import_row_id = accepted_row.id

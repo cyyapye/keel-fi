@@ -96,14 +96,41 @@ export default {
   async fetch(request: Request, bindings: { DB: D1Database }) {
     const { mode, retiredAccounts } = z
       .object({
-        mode: z.enum(["success", "outage", "correction", "bounded"]),
+        mode: z.enum([
+          "success",
+          "outage",
+          "correction",
+          "lot-correction",
+          "reassigned",
+          "bounded",
+          "capacity",
+        ]),
         retiredAccounts: z.union([z.literal(12), z.literal(120)]).default(12),
       })
       .parse(await request.json());
     const currentHoldings =
-      mode === "bounded"
+      mode === "bounded" || mode === "capacity"
         ? {
             ...holdings,
+            holdings: holdings.holdings.map((holding, i) =>
+              i === 0
+                ? {
+                    ...holding,
+                    tax_lots: Array.from(
+                      { length: mode === "capacity" ? 10000 : 200 },
+                      (_, n) => ({
+                        ...holding.tax_lots[0]!,
+                        quantity: mode === "capacity" ? "0.001" : "0.05",
+                        cost_basis: mode === "capacity" ? "0.10" : 5,
+                        original_purchase_datetime:
+                          n < 100
+                            ? "2025-01-01T00:00:00Z"
+                            : "2026-01-01T00:00:00Z",
+                      }),
+                    ),
+                  }
+                : holding,
+            ),
             accounts: [
               ...holdings.accounts,
               {
@@ -118,7 +145,31 @@ export default {
               },
             ],
           }
-        : holdings;
+        : mode === "outage" || mode === "reassigned"
+          ? {
+              ...holdings,
+              securities:
+                mode === "reassigned"
+                  ? holdings.securities.map((s, i) =>
+                      i < 2
+                        ? { ...s, security_id: security(1 - i).security_id }
+                        : s,
+                    )
+                  : holdings.securities,
+              holdings: holdings.holdings.map((h) => ({ ...h, tax_lots: [] })),
+            }
+          : mode === "lot-correction"
+            ? {
+                ...holdings,
+                holdings: holdings.holdings.map((h) => ({
+                  ...h,
+                  tax_lots: h.tax_lots.map((lot) => ({
+                    ...lot,
+                    original_purchase_datetime: "2026-02-01T00:00:00Z",
+                  })),
+                })),
+              }
+            : holdings;
     const meter = measureD1(bindings.DB),
       repository = new D1InvestmentConnectionsRepository(meter.database);
     const objects = new Map<string, Uint8Array>();
@@ -302,7 +353,7 @@ export default {
       throw new Error("History account lookup was not measured.");
     const historyCost = [...meter.byQuery]
       .filter(([sql]) =>
-        /investment_history_|investment_transaction_|investment_tax_lots/u.test(
+        /investment_history_|investment_transaction_|investment_tax_lots|e.holdings_object_key objectKey/u.test(
           sql,
         ),
       )
@@ -324,15 +375,16 @@ export default {
     await bindings.DB.prepare(
       "CREATE TABLE IF NOT EXISTS investment_sync_fixture_secrets(key TEXT PRIMARY KEY,value TEXT)",
     ).run();
-    await bindings.DB.prepare(
-      "INSERT OR REPLACE INTO investment_sync_fixture_secrets VALUES('credential',?)",
-    )
-      .bind(
-        JSON.stringify(
-          [...objects.entries()].map(([key, value]) => [key, [...value]]),
-        ),
+    if (mode !== "capacity")
+      await bindings.DB.prepare(
+        "INSERT OR REPLACE INTO investment_sync_fixture_secrets VALUES('credential',?)",
       )
-      .run();
+        .bind(
+          JSON.stringify(
+            [...objects.entries()].map(([key, value]) => [key, [...value]]),
+          ),
+        )
+        .run();
     const row = await bindings.DB.prepare(
       `SELECT a.id containerId,p.position_id positionId,s.quantity_micros quantity FROM ownership_containers a
     JOIN public_holding_security_heads p ON p.container_id=a.id JOIN holding_import_application_heads h ON h.position_id=p.position_id
@@ -401,6 +453,12 @@ export default {
     const lots = await history.taxLots("hh_demo", {
       positionId: row.positionId,
     });
+    const lotTotals = await bindings.DB.prepare(
+      `SELECT COUNT(*) AS reports,SUM(json_extract(lot_coverage_json,'$.lotCount')) AS total,
+    SUM(CASE WHEN json_extract(lot_coverage_json,'$.status')='complete' THEN 1 ELSE 0 END) AS complete FROM investment_history_positions WHERE capture_id=?`,
+    )
+      .bind(activity!.context.readContextId)
+      .first();
     const evidenceEnvelope = z
       .object({ pages: z.array(z.string()) })
       .parse(
@@ -417,6 +475,7 @@ export default {
       statusRequests,
       syncCost,
       historyCost,
+      lotTotals,
       rawPagesPreserved:
         JSON.stringify(evidenceEnvelope.pages) === JSON.stringify(rawPages),
       reservation,

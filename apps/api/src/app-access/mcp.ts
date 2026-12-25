@@ -178,7 +178,7 @@ const goalWrite =
 const goalRevision = "Use latest ifMatch on edits/archives.";
 const paperGain = " A paper gain proves neither a distribution nor a return.";
 const positionUnits =
-  " quantityMicros uses millionths of a unit (1000000 = one equity share). costBasisMinor is total reported cost in position currency minor units. Exclude closed positions from current totals.";
+  " quantityMicros uses millionths of a unit (1000000 = one equity share). costBasisMinor is total reported cost in position currency minor units. Exclude closed, superseded and unresolved positions. Count only recorded positions. Check lotReport for coverage and missing dates.";
 function description(op: Operation) {
   switch (op.operationId) {
     case "getOutlook":
@@ -275,7 +275,8 @@ function tool(entry: (typeof entries)[number]) {
       z.toJSONSchema(option, { target: "draft-2020-12" }).properties,
     );
   const readOnly =
-    entry.method === "GET" || entry.path === "/api/v1/outlook/preview";
+    entry.method === "GET" ||
+    ["/api/v1/outlook/preview", "/api/v1/sales/preview"].includes(entry.path);
   return {
     name: op.operationId,
     description: description(op),

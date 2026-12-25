@@ -34,7 +34,7 @@ export function params(url: string) {
   if (new Set(search.keys()).size !== search.size) return null;
   return Object.fromEntries(search);
 }
-function parameters<T extends z.ZodType>(
+export function parameters<T extends z.ZodType>(
   c: ApiContext,
   schema: T,
 ): z.output<T> {

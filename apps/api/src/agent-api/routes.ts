@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AppEnvironment } from "../app";
 import type { AccessIdentity, Env } from "../types";
 import { marksQuery, pageQuery, previewInput } from "./contract";
+import { registerPortfolio } from "./portfolio";
 import { openApi } from "./spec";
 import { projectOutlook } from "./outlook";
 import { readRecords, readMarks } from "./read";
@@ -54,11 +55,15 @@ export function permitsAgentRead(
   if (method === "GET")
     return (
       Object.values(paths).some((p) => p === path && p !== paths.preview) ||
-      /^\/api\/v1\/(?:investment-transactions|tax-lots|investment-reconciliation|goals(?:\/[^/]+(?:\/versions)?)?|(?:accounts|positions|liabilities)(?:\/[^/]+)?|(?:baselines|evidence)\/[^/]+)$/.test(
+      /^\/api\/v1\/(?:investment-transactions|wealth-history|portfolio-performance|investment-sources|tax-lots|investment-reconciliation|goals(?:\/[^/]+(?:\/versions)?)?|(?:accounts|positions|liabilities)(?:\/[^/]+)?|(?:baselines|evidence)\/[^/]+)$/.test(
         path,
       )
     );
-  if (method === "POST" && path === paths.preview) return true;
+  if (
+    method === "POST" &&
+    (path === paths.preview || path === "/api/v1/sales/preview")
+  )
+    return true;
   return (
     writeHousehold(env, identity) !== null &&
     ((method === "POST" && path === "/api/v1/goals") ||
@@ -184,5 +189,6 @@ export function registerAgentRoutes(parent: Hono<AppEnvironment>) {
       : c.json({ code: "not_found", error: "Baseline not found." }, 404);
   });
   registerResources(app);
+  registerPortfolio(app);
   parent.route("/", app);
 }

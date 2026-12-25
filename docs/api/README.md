@@ -123,6 +123,54 @@ do not infer it from invested capital, market value or another account. Zero is
 a known value. Whole-position price scenarios require both quantity and cost
 basis; these fields do not supply tax lots, sale proceeds or realized gains.
 
+Exclude `superseded` positions (including linked or ignored identities) and
+`unresolved` records from totals. For active noncash brokerage positions inspect
+`lotReport` on each page. Compare reported and covered quantity,
+`allBasisKnown`, `knownBasisMinor`, `allDatesKnown` and the position basis. An
+absent flag on an older report is unknown. Follow `listTaxLots` for the
+individual lots. `retainedReportAt` identifies a recovered original report.
+
+## Portfolio and sale questions
+
+- `getWealthHistory` uses `GET /wealth-history?range=YTD` with all four read
+  areas. Choose `1D`, `1W`, `1M`, `3M`, `YTD` or `All`. Preserve gaps and their
+  reasons. Contributions and withdrawals can change wealth.
+- `getPortfolioPerformance` uses `GET /portfolio-performance` with holdings
+  access. Report the eligible and estimated counts alongside the aggregate
+  holding return, strict return, private after-carry return, TVPI or DPI. Ratios
+  use parts per million. TVPI identifies cost marks, funding estimates and
+  unknown carry. DPI requires reviewed paid-in capital. Each measure has its own
+  coverage, so avoid combining their totals.
+- `listInvestmentSources` uses `GET /investment-sources` with holdings and cash
+  access. Join on `connectionId`. Compare the latest linked run, failure code,
+  last import, activity attempt and provider date. An admission without a
+  capture means the latest evidence may predate that run. Null means unknown.
+- `previewSale` uses `POST /sales/preview` with holdings access. Supply the
+  following JSON as the REST request or the MCP `body`. Replace the synthetic
+  identifiers with the recorded position ID, its `latestSnapshotId` and its
+  `lotReport.readContextId`. Restart on 409.
+
+```json
+{
+  "positionId": "synthetic-position",
+  "snapshotId": "synthetic-snapshot",
+  "readContextId": "synthetic-capture",
+  "saleDate": "2027-09-01",
+  "quantityMicros": 1500000,
+  "priceMicros": 42000000,
+  "sort": "highest_basis"
+}
+```
+
+This models 1.5 units at USD 42 each. Compare with `oldest` using the same
+report. A null estimate includes a reason. Only exact, dated long lots with
+complete quantity and reconciled USD basis qualify. Keel prorates partial basis
+and rounds cumulative gross proceeds to cents. The term split uses reported
+acquisition dates and a period longer than one year for long-term gains. Totals
+cover all selected lots, with details for up to fifty. Confirm account treatment
+separately. The preview excludes fees, taxes and special basis or holding-period
+adjustments. It saves nothing and submits no order or lot election.
+
 ## Reference and evaluation
 
 - [Operation reference](reference.md) lists verbs, paths, inputs and purpose.
