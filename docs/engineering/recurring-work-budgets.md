@@ -1285,6 +1285,22 @@ no provider or object call. This scoped producer bound does not activate the
 draft common account quota owner or establish capacity for an unknown deployment
 footprint.
 
+Admission divides remaining writes equally among the requesting connection and
+other active, linked Plaid investment connections without an admission today, up
+to the remaining attempt count. With two such connections the first can reserve
+at most 2,000 writes. With three the first can reserve at most 1,333. This is
+one database-wide budget across households. The first three distinct requests
+can take turns when more than three sources are active. A repeat waits while any
+active peer has yet to take a turn. Admission checks the owner, current account
+and lifecycle, latest link and specific sync run in the same statement. No extra
+provider check or scheduled retry is needed.
+
+The reported accounts, positions and bounded lot pages must fit the share before
+any activity request. A larger fixed cost skips enrichment for that attempt.
+Only whole transactions fit into the remaining share. Later admissions can use
+rounding remainders and capacity released by settled captures. An oversized or
+denied request does not spend a turn.
+
 A capture makes at most two transaction requests (250 rows each) and one final
 Item-status fence, one conditional private evidence-object write, and no retry.
 Raw pages have a 5 MiB combined bound; individual responses have a 2 MiB bound.
@@ -1315,21 +1331,31 @@ lookup drives the connection/account-key index from the bounded reported-key
 list, including an empty reported account. With 12 and 120 older containers, the
 real-D1 holdout reads four rows in one account-lookup statement, writes zero,
 and has unchanged indexed plans. The two-page 500-transaction response with 121
-holding reports and 319 lots measures 2,587 additional writes / 9,666 reads in
-both cases, below its 3,999-write settled bound and 4,000-write reservation. The
-older containers retain their existing history. These are synthetic workload
+holding reports and 319 lots measures 2,587 additional writes / 9,679 reads in
+both cases, below its 3,999-write reservation and settled bound. The older
+containers retain their existing history. These are synthetic workload
 measurements.
 
 The real-D1 sync holdout uses 120 securities plus cash and exercises useful,
 outage with original recovery and correction captures. Additional history
-statements measured 1,188 / 858 / 1,093 writes and 8,456 / 8,270 / 8,558 reads
-respectively. The 10,000-lot fixture measures 1,432 additional writes / 8,605
+statements measured 1,188 / 858 / 1,093 writes and 8,469 / 8,281 / 8,568 reads
+respectively. The 10,000-lot fixture measures 1,432 additional writes / 8,618
 reads with a settled bound of 1,710 writes. Excess lots in later positions stay
 partial. The reported-empty-account and historical-container holdouts above
 preserve both raw pages and mark their retained history partial. Tests assert
 actual counters are below the reservation, including index rewrites, and race
 twelve admissions against the fixed daily limit. Values describe the synthetic
 fixture, not a target database measurement.
+
+With two active synthetic connections, both sync orders retain all 319 and 120
+lots. The larger sync reserves 1,999 writes when first and 2,519 when second
+after the smaller capture settles at 1,464. History used 2,675 writes and about
+17,300 reads in the first order, 2,961 writes and about 17,500 reads in reverse,
+excluding the deliberately rejected repeat. Three racing claims across two
+households take three statements and twelve writes. An oversized claim reads 25
+rows and writes zero at both 12 and 120 lifecycle versions. The schedule index
+filters eligible accounts and indexed latest-version lookups stop after finding
+two distinct waiting peers.
 
 The declared combined useful-work envelope above becomes at most 80,000 writes
 (76,000 plus this 4,000) before the retained 20,000-write allowance for other

@@ -1,7 +1,9 @@
 import { readSources } from "../apps/api/src/agent-api/portfolio";
 import { expect, it } from "vitest";
 import { build } from "esbuild";
-import { createCostDatabase } from "./test-support/d1-cost";
+import { D1InvestmentConnectionsRepository } from "../packages/database/src/investment-connections";
+import { COST_SUBJECT } from "./test-support/cost-fixtures";
+import { createCostDatabase, measureD1 } from "./test-support/d1-cost";
 import { z } from "zod";
 import {
   InvestmentTransactionsPageSchema,
@@ -34,7 +36,11 @@ const result = z.object({
   lotTotals: z.object({ reports: z.int(), total: z.int(), complete: z.int() }),
   rawPagesPreserved: z.boolean(),
   historyCost: z.object({ rowsRead: z.number(), rowsWritten: z.number() }),
-  reservation: z.object({ reserved: z.number(), bound: z.number() }),
+  reservation: z.object({
+    reserved: z.int(),
+    bound: z.int(),
+    allowed: z.int(),
+  }),
   recordedAccountCount: z.number().int().nonnegative(),
   retiredAccountHistoryCount: z.number().int().nonnegative(),
   emptyAccountHistoryCaptured: z.boolean(),
@@ -261,8 +267,9 @@ it("bounds history discovery in the real sync path, retains lots and last succes
     const repo = new D1InvestmentHistoryRepository(fixture.database);
     const account = await fixture.database
       .prepare(
-        "SELECT id FROM connector_accounts WHERE household_id='hh_demo' LIMIT 1",
+        "SELECT r.connector_account_id id FROM connector_sync_investment_connections l JOIN connector_sync_runs r ON r.id=l.sync_run_id WHERE l.connection_id=? LIMIT 1",
       )
+      .bind(initial.connectionId)
       .first<{ id: string }>();
     await fixture.database.batch(
       Array.from({ length: 12 }, (_, index) =>
@@ -274,6 +281,13 @@ it("bounds history discovery in the real sync path, retains lots and last succes
           .bind("synthetic-history-admission-" + index, account!.id),
       ),
     );
+    await fixture.database
+      .prepare(
+        `INSERT INTO connector_sync_investment_connections(id,household_id,sync_run_id,connection_id,created_at,immutable)
+       SELECT 'test-link-'||id,household_id,id,?,started_at,1 FROM connector_sync_runs WHERE id LIKE 'synthetic-history-admission-%'`,
+      )
+      .bind(initial.connectionId)
+      .run();
     const claims = await Promise.all(
       Array.from({ length: 12 }, (_, index) =>
         repo.admit(
@@ -323,3 +337,175 @@ it("bounds history discovery in the real sync path, retains lots and last succes
     await fixture.close();
   }
 }, 45_000);
+
+it("protects the daily history budget for both active brokerages in either sync order", async () => {
+  for (const largeFirst of [true, false]) {
+    const fixture = await createCostDatabase(await bundle);
+    try {
+      const sync = async (large: boolean, repeat = false) => {
+        const response = await fixture.dispatchFetch(
+          "https://synthetic-history-sync.invalid",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              source: large ? "primary" : "peer",
+              mode: large && !repeat ? "bounded" : "success",
+            }),
+          },
+        );
+        expect(response.status, await response.clone().text()).toBe(200);
+        return response.json();
+      };
+      const first = result.parse(await sync(largeFirst));
+      expect(first.reservation.reserved).toBeLessThanOrEqual(2000);
+      const sources = async () =>
+        (await readSources(fixture.database, "hh_demo")).items;
+      expect(
+        (await sources()).find((s) => s.connectionId === first.connectionId)
+          ?.historyForLatestAttempt,
+      ).toBe("captured");
+      expect(await sync(largeFirst, true)).toEqual({
+        admitted: false,
+        transactionRequests: 0,
+        statusRequests: 2,
+      });
+      const second = result.parse(await sync(!largeFirst));
+      expect(first.connectionId).not.toBe(second.connectionId);
+      const [large, small] = largeFirst ? [first, second] : [second, first];
+      expect(large.lotTotals.total).toBe(319);
+      expect(small.lotTotals.total).toBe(120);
+      expect(large.activity.context.coverage.status).toBe("partial");
+      expect(small.activity.context.coverage.status).toBe("complete");
+      expect(large.reservation.reserved).toBe(large.reservation.bound);
+      for (const run of [first, second]) {
+        expect(run.historyCost.rowsWritten).toBeLessThanOrEqual(
+          run.reservation.bound,
+        );
+        expect(run.reservation.bound).toBeLessThanOrEqual(
+          run.reservation.reserved,
+        );
+      }
+      const remaining =
+        4000 - first.reservation.bound - second.reservation.reserved;
+      expect(remaining).toBeGreaterThanOrEqual(0);
+      expect(remaining).toBeLessThan(20);
+      const diagnostics = await sources();
+      expect(
+        diagnostics.find((s) => s.connectionId === first.connectionId),
+      ).toMatchObject({
+        historyForLatestAttempt: "not_admitted",
+        historyCapturedAt: expect.any(String),
+      });
+      expect(
+        diagnostics.find((s) => s.connectionId === second.connectionId)
+          ?.historyForLatestAttempt,
+      ).toBe("captured");
+      console.info(
+        JSON.stringify({
+          sharedHistoryBudget: [first, second].map((run) => ({
+            reservation: run.reservation,
+            cost: run.historyCost,
+          })),
+        }),
+      );
+    } finally {
+      await fixture.close();
+    }
+  }
+}, 45_000);
+
+it("counts only active connections and retains unsettled reservations under competing history claims", async () => {
+  const fixture = await createCostDatabase();
+  try {
+    const other = "synthetic-other-subject";
+    await fixture.execute(`INSERT INTO users VALUES ('history-other-user','synthetic-other-subject','other@example.invalid','Synthetic Other','2026-09-01');
+    INSERT INTO households VALUES ('history-other','history-other-user','Synthetic Other','USD','2026-09-01');`);
+    const connections = new D1InvestmentConnectionsRepository(fixture.database);
+    const start = async (key: string, subject = COST_SUBJECT) => {
+      const connection = await connections.upsertConnection(
+        subject,
+        "synthetic-reference-" + key,
+        key.repeat(64),
+        "synthetic-" + key,
+        "Synthetic brokerage",
+      );
+      const run = await connections.beginSync(subject, connection.id);
+      return { subject, connectionId: connection.id, runId: run.id };
+    };
+    const first = await start("a");
+    const second = await start("b");
+    const third = await start("c", other);
+    const revoked = await start("d");
+    await connections.disconnectConnection(
+      revoked.subject,
+      revoked.connectionId,
+    );
+    const meter = measureD1(fixture.database);
+    const repo = new D1InvestmentHistoryRepository(meter.database);
+    const claim = (request: typeof first, baseWriteCost = 14) =>
+      repo.admit(
+        request.subject,
+        request.connectionId,
+        request.runId,
+        "2026-10-03T00:00:00Z",
+        { baseWriteCost, maxTransactions: 250 },
+      );
+    expect(await claim(revoked)).toBeNull();
+    expect(await claim({ ...first, subject: other })).toBeNull();
+    expect(await claim({ ...first, runId: second.runId })).toBeNull();
+    expect(meter.cost.rowsWritten).toBe(0);
+    const denialReads: number[] = [];
+    for (const versions of [12, 120]) {
+      await fixture.database
+        .prepare(
+          `INSERT INTO investment_connection_versions
+        SELECT 'synthetic-version-'||j.value, v.household_id, v.connection_id, j.value,
+          v.institution_key, v.institution_label, v.lifecycle_state, v.credential_reference,
+          CASE WHEN j.value=v.version+1 THEN v.id ELSE 'synthetic-version-'||(j.value-1) END,
+          v.recorded_by_user_id, v.recorded_at, 1
+        FROM (SELECT * FROM investment_connection_versions WHERE connection_id=? ORDER BY version DESC LIMIT 1) v
+        CROSS JOIN json_each(?) j WHERE j.value>v.version ORDER BY j.value`,
+        )
+        .bind(
+          third.connectionId,
+          JSON.stringify(Array.from({ length: versions }, (_, i) => i + 1)),
+        )
+        .run();
+      meter.reset();
+      expect(await claim(first, 1334)).toBeNull();
+      expect(meter.cost).toMatchObject({ roundTrips: 1, rowsWritten: 0 });
+      denialReads.push(meter.cost.rowsRead);
+    }
+    expect(denialReads[1]!).toBeLessThanOrEqual(denialReads[0]! + 2);
+    expect(Math.max(...denialReads)).toBeLessThan(40);
+    meter.reset();
+    const results = await Promise.all(
+      [first, second, third].map((request) => claim(request)),
+    );
+    expect(results.map((r) => r?.transactionLimit).sort()).toEqual([
+      65, 66, 66,
+    ]);
+    expect(meter.cost.roundTrips).toBe(3);
+    expect(meter.cost.rowsRead).toBeLessThan(200);
+    console.info(
+      JSON.stringify({ historyAdmissionRace: meter.cost, denialReads }),
+    );
+    for (const source of [first, second, third])
+      await connections.disconnectConnection(
+        source.subject,
+        source.connectionId,
+      );
+    const solo = await start("e");
+    expect(await claim(solo)).toBeNull();
+    expect(
+      await repo.admit(
+        solo.subject,
+        solo.connectionId,
+        solo.runId,
+        "2026-10-04T00:00:00Z",
+      ),
+    ).toEqual({ transactionLimit: 199 });
+  } finally {
+    await fixture.close();
+  }
+});

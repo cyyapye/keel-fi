@@ -283,34 +283,71 @@ export class D1InvestmentHistoryRepository {
       baseWriteCost: z.number().int().min(14).max(4000),
       maxTransactions: z.number().int().min(0).max(250),
     }).parse(bounds);
+    // Read the day and claim this run in one statement. Only two other
+    // connections can still take a turn under the three-attempt ceiling.
     const result = await this.db
       .prepare(
         `INSERT INTO investment_history_admissions
-      SELECT ?,c.household_id,c.id,?,?,? + MIN(?,(4000-used.cost-?)/20)*20,MIN(?,(4000-used.cost-?)/20)
-      FROM investment_connections c
-      JOIN households h ON h.id=c.household_id JOIN users u ON u.id=h.owner_user_id
-      CROSS JOIN (SELECT COALESCE(SUM(COALESCE(capture.write_cost_bound,a.reserved_writes)),0) cost FROM investment_history_admissions a
-        LEFT JOIN investment_history_captures capture ON capture.admission_run_id=a.run_id WHERE a.utc_day=?) used
-      WHERE c.id=? AND u.access_subject=?
-        AND NOT EXISTS(SELECT 1 FROM investment_history_admissions WHERE run_id=?)
-        AND (SELECT COUNT(*) FROM investment_history_admissions WHERE utc_day=?)<3
-        AND used.cost+?<=4000 RETURNING transaction_limit`,
+        WITH request AS (
+          SELECT ? run_id, ? connection_id, ? utc_day, ? admitted_at,
+            CAST(? AS INTEGER) base, CAST(? AS INTEGER) max_tx, ? subject
+        ), today AS MATERIALIZED (
+          SELECT a.connection_id, COALESCE(c.write_cost_bound, a.reserved_writes) cost
+          FROM investment_history_admissions a
+          LEFT JOIN investment_history_captures c ON c.admission_run_id=a.run_id
+          WHERE a.utc_day=(SELECT utc_day FROM request)
+        ), active AS NOT MATERIALIZED (
+          SELECT account.id account_id, account.household_id, link.connection_id
+          FROM connector_accounts account INDEXED BY connector_accounts_investment_schedule_idx
+          CROSS JOIN connector_investment_connection_versions link ON link.id=(
+            SELECT id FROM connector_investment_connection_versions
+            WHERE connector_account_id=account.id ORDER BY version DESC LIMIT 1
+          )
+          CROSS JOIN investment_connection_versions state ON state.id=(
+            SELECT id FROM investment_connection_versions
+            WHERE connection_id=link.connection_id ORDER BY version DESC LIMIT 1
+          )
+          WHERE account.connector_type='plaid-investments' AND account.status='active'
+            AND account.provider_account_key IS NOT NULL
+            AND link.household_id=account.household_id AND state.household_id=account.household_id
+            AND state.lifecycle_state='active'
+        ), waiting AS (
+          SELECT DISTINCT connection_id FROM active
+          WHERE connection_id<>(SELECT connection_id FROM request)
+            AND connection_id NOT IN (SELECT connection_id FROM today)
+          LIMIT 2
+        ), pool AS (
+          SELECT 4000-COALESCE(SUM(cost),0) remaining, 3-COUNT(*) slots,
+            (SELECT COUNT(*) FROM waiting) peers FROM today
+        ), share AS (
+          SELECT request.*, CAST(remaining/MIN(slots,1+peers) AS INTEGER) allowance
+          FROM request CROSS JOIN pool
+          WHERE slots>0 AND (peers=0 OR connection_id NOT IN (SELECT connection_id FROM today))
+        ), priced AS (
+          SELECT share.*, MIN(max_tx, CAST((allowance-base)/20 AS INTEGER)) tx
+          FROM share WHERE base<=allowance
+        )
+        SELECT p.run_id, r.household_id, p.connection_id, p.utc_day, p.admitted_at,
+          p.base+20*p.tx, p.tx
+        FROM priced p
+        JOIN connector_sync_runs r ON r.id=p.run_id
+        JOIN connector_sync_investment_connections scope ON scope.sync_run_id=r.id
+          AND scope.connection_id=p.connection_id AND scope.household_id=r.household_id
+        JOIN active ON active.account_id=r.connector_account_id
+          AND active.connection_id=p.connection_id AND active.household_id=r.household_id
+        JOIN households h ON h.id=r.household_id JOIN users u ON u.id=h.owner_user_id
+        WHERE u.access_subject=p.subject
+          AND NOT EXISTS(SELECT 1 FROM investment_history_admissions WHERE run_id=p.run_id)
+        RETURNING transaction_limit`,
       )
       .bind(
         runId,
+        connectionId,
         at.slice(0, 10),
         at,
         bounds.baseWriteCost,
         bounds.maxTransactions,
-        bounds.baseWriteCost,
-        bounds.maxTransactions,
-        bounds.baseWriteCost,
-        at.slice(0, 10),
-        connectionId,
         subject,
-        runId,
-        at.slice(0, 10),
-        bounds.baseWriteCost,
       )
       .first<{ transaction_limit: number }>();
     return result ? { transactionLimit: result.transaction_limit } : null;
