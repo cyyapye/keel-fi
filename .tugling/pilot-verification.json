@@ -62,6 +62,7 @@
         "scripts/ui-native.py",
         "scripts/ci-case-timings.py",
         "scripts/ci-run-timing.py",
+        "scripts/ci-performance.py",
         "scripts/test_linux_test_run.py",
         "scripts/linux-test-run.py",
         ".tugling/pilot-cases.json",

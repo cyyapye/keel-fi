@@ -43,7 +43,7 @@ NON_BUILD_INPUT = re.compile(
     rb"|e2e/(?:api-mocked-test|stable-capture|stateful-view|synthetic-chrome|ui-catalogue-controls)\.ts"
     rb"|docs/(?:deployment/backup-and-recovery|engineering/(?:ci-performance|github-storage-budget|recurring-work-budgets))\.md"
     rb"|scripts/(?:ci-(?:shards|disposable-linux|parallel|impact|prune-pdf)|pilot_native|test_ci_verification|test_tugling_pilot)\.py"
-    rb"|scripts/ci-(?:draft-checks|draft-plan|run-timing)\.py"
+    rb"|scripts/ci-(?:draft-checks|draft-plan|run-timing|performance)\.py"
     rb"|scripts/(?:check-public-data|install-privacy-hooks)\.mjs"
     rb"|scripts/(?:check-public-data|ci-artifact-budget|lint-typecheck)\.test\.ts"
     rb"|scripts/(?:app-access\.test|owner-api-eval\.test|replay-astra)\.ts"

@@ -48,6 +48,38 @@ Migration changes also follow the populated OLD-schema proof in the
 deferred to its separate runtime draft. These workload measurements and R2
 storage budgets alone do not reserve D1 account capacity.
 
+## CI performance reviews
+
+GitHub Actions owns verification. Ready PRs compare two local test inventories
+after the scan with lazy fetching disabled. Each Git read has three seconds. The
+complete check compares already validated timings. These diagnostics add no
+runner, remote request, artifact, cache, credential or schedule to Actions. They
+never grant a receipt. After merge, check the scan and complete summaries on the
+first ready PR and compare them with the finished attempt.
+
+The [CI performance report](ci-performance.md#reviewing-ci-regressions) supports
+a personal Codex review with the existing read-only GitHub CLI queries. Target
+early observations during the PR, completed trends by the next daily review and
+a broader inspection weekly. Use one invocation per day. An unchanged daily head
+costs one GraphQL page, at most two if recently edited older PRs displaced
+entries. A weekly review replaces the daily one, even on an idle day.
+
+| Review  | Maximum reads on a useful or failed day | Deadline |
+| ------- | --------------------------------------: | -------: |
+| Ten PRs |                                      32 |      90s |
+| 100 PRs |                                     220 |     300s |
+
+These include at most two PR pages, four run pages per workflow, recovery of
+superseded attempts and one job listing per selected workflow attempt. The
+shared counter admits at most three concurrent readers, ten seconds per read and
+no retries. An outage stops new API work. At most two other readers may already
+be in flight. Reserve at most 20 additional reads for focused job diagnostics
+within five minutes. Even the weekly maximum of 240 reads uses less than 5% of a
+5,000-request hourly CLI allowance. Stop on rate limits or missing evidence. No
+provider, deployed Worker, D1, R2, browser, heartbeat or application writes are
+involved. The synthetic review tests exercise idle heads, outages, both request
+caps and the total deadline with a virtual clock.
+
 ## Complete repository checks
 
 GitHub Actions owns one public-main audit at 01:37 UTC each day. Its target is a
