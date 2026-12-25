@@ -23,6 +23,36 @@ run while the pause stays enabled. Do not assume the first day of a month is the
 account's reset date or that deletion immediately restores its accrued
 allowance.
 
+## Daily review handoff
+
+[CI review evidence](ci-review.yml) runs independently of verification and
+release jobs. It has no PR trigger, deployment authority, artifact or cache.
+Leave `KEEL_REVIEW_START_DATE` absent during installation. Dispatch once on
+public main. Require the pinned checkout, authenticated 100-PR collection,
+browser guard and successful job. Use a separate cloud rehearsal to read that
+exact dispatch and exercise the private ledger, frozen dependencies and a known
+fault without claiming the daily date. Never paste credentials in a task.
+
+For the daily run extract the public main archive safely, verify its Git tree
+against the commit and use an isolated index. Run
+`python3 -I scripts/ci-review.py --receive --history "$history" --cursor "$date" "$head"`.
+Only during rehearsal add `--probe <dispatch-run-id>`. The receiver requires one
+successful job and notice for the same date, trigger, run, attempt and tree.
+Rows contain PR number, run, attempt, route, queue delay (nullable), elapsed and
+combined runner seconds. A missing or stale report blocks review. Pass the
+private last completed review date and merged head. Unchanged days carry the
+latest sample so a missed review stays pending. Only advance the cursor after
+reviewing the sample. Always rotate tests. Never use review output as a
+verification receipt.
+
+After successful rehearsal pause the device owner. Enable just one independent
+cloud reviewer for the next unclaimed 09:00 Pacific date. Set the repository
+variable to that same ISO date. Confirm both schedules and the private cursor.
+To roll back, pause the cloud reviewer and remove the variable. Check in-flight
+work, copy progress back and resume the device only on an unclaimed date. See
+the
+[limits](../../docs/engineering/recurring-work-budgets.md#ci-performance-reviews).
+
 ## Pull request checks
 
 Every PR and merge group runs the secret scan. On public Keel, PR and push scans
@@ -120,6 +150,14 @@ selects the parallel full gate. The scan releases the decision only on success.
 For single-host scopes it binds the verified base attempt to a digest of the
 complete plan. The executor and each PR consumer reconstruct that plan and
 require the same binding.
+
+After scanning, PRs, merge groups and main pushes bind the changed test ranges
+and new or replacement identities to the exact event revision.
+[Executed negative controls](../../docs/engineering/test-performance-coverage.md#changed-tests)
+are required on the owning native runs, including the scan runner's scoped
+checks. A missing plan on these events fails verification. It cannot select a
+smaller suite or issue a receipt. A scheduled full replay or manual dispatch has
+no incoming diff and still executes the controls in the tests.
 
 Existing browser specs may add cases to the registry in the same change. Every
 new identity must belong to an edited spec. Removing just those entries must

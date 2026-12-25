@@ -50,19 +50,30 @@ storage budgets alone do not reserve D1 account capacity.
 
 ## CI performance reviews
 
-GitHub Actions owns verification. Ready PRs compare two local test inventories
-after the scan with lazy fetching disabled. Each Git read has three seconds. The
-complete check compares already validated timings. These diagnostics add no
-runner, remote request, artifact, cache, credential or schedule to Actions. They
-never grant a receipt. After merge, check the scan and complete summaries on the
-first ready PR and compare them with the finished attempt.
+GitHub Actions owns verification. PRs, merge groups and main pushes compare two
+local test inventories and the exact diff after the scan with lazy fetching
+disabled. Each Git read has three seconds within a five-second Git budget. The
+test patch is bounded at 8 MiB and the plan at 48 KiB. Native reporters require
+changed cases to exercise a negative control during their existing run. The
+complete check compares already validated timings. These checks add no runner,
+remote request, artifact, cache, credential or schedule to Actions. They never
+grant a receipt. After merge, check the scan and complete summaries on the first
+ready PR and compare them with the finished attempt.
 
 The [CI performance report](ci-performance.md#reviewing-ci-regressions) supports
-a personal Codex review with the existing read-only GitHub CLI queries. Target
-early observations during the PR, completed trends by the next daily review and
-a broader inspection weekly. Use one invocation per day. An unchanged daily head
-costs one GraphQL page, at most two if recently edited older PRs displaced
-entries. A weekly review replaces the daily one, even on an idle day.
+one cloud review at 09:00 America/Los_Angeles. The
+[Actions collector](../../.github/workflows/ci-review.yml) prepares the public
+timings at 08:23 Pacific using a job-scoped read-only token. The cloud task
+cannot authenticate the weekly GitHub reads or download the pinned browser.
+Actions already owns the native browser runs. Reuse that evidence and check the
+real browser guard on handoff only. Never send a token to the reviewer.
+
+One concurrency group serializes admission. Only attempt one on public main can
+collect. Check the run number against the first scheduled delivery of the
+Pacific date and reject late starts outside the 08:00 hour. Require yesterday's
+valid report to skip unchanged work. A missing or failed previous run needs a
+fresh sample. Monday replaces the daily sample even on unchanged main. An
+unchanged day costs one or two PR pages.
 
 | Review  | Maximum reads on a useful or failed day | Deadline |
 | ------- | --------------------------------------: | -------: |
@@ -73,12 +84,32 @@ These include at most two PR pages, four run pages per workflow, recovery of
 superseded attempts and one job listing per selected workflow attempt. The
 shared counter admits at most three concurrent readers, ten seconds per read and
 no retries. An outage stops new API work. At most two other readers may already
-be in flight. Reserve at most 20 additional reads for focused job diagnostics
-within five minutes. Even the weekly maximum of 240 reads uses less than 5% of a
-5,000-request hourly CLI allowance. Stop on rate limits or missing evidence. No
-provider, deployed Worker, D1, R2, browser, heartbeat or application writes are
-involved. The synthetic review tests exercise idle heads, outages, both request
-caps and the total deadline with a virtual clock.
+be in flight. Allow three more authenticated reads (ten recent workflow records,
+one job listing and one annotation listing) for admission and continuity, ten
+seconds each. The ten-minute job has no cache or artifact uploads. Idle, busy
+and failure maxima are one job and 5, 35 or 223 API reads respectively
+(including a busy Monday failure). Stop on missing or rate-limited evidence.
+Reserve 777 of 1,000 hourly repository token requests for other work. Initial
+setup uses a separate manual dispatch with the schedule disabled, one weekly
+sample and one frozen browser guard.
+
+### Existing test review
+
+One independent cloud task owns the
+[test audit](test-performance-coverage.md#existing-test-audit). Claim one
+Pacific date in private persistent state before work. A duplicate does no work.
+Permit one verified main snapshot (commit and archive), three public evidence
+reads and at most fifteen focused diagnostic reads in five minutes. At most
+twenty anonymous requests per day leave forty of sixty hourly requests available
+on a dedicated address. Shared limits may stop the run sooner. No retries.
+Require the reviewed tree and same-day completed job. A failed fetch or evidence
+gap starts zero tests. Allow one frozen dependency install, fifteen minutes,
+twelve identities including one local-only slot, four faults and eight focused
+commands. Only private progress and findings persist. Check the first result and
+the next rotation separately. These jobs add zero application, provider,
+deployed Worker, D1, R2 or sign-in requests on idle, busy and failure days.
+Rollback and cutover follow the
+[workflow instructions](../../.github/workflows/README.md#daily-review-handoff).
 
 ## Complete repository checks
 

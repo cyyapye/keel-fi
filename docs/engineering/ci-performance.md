@@ -46,11 +46,15 @@ python3 -I scripts/ci-performance.py --check
 python3 -I scripts/ci-performance.py --weekly --check
 ```
 
-On ready PRs the scan summary counts newly registered cases separately from
-retirements. Explain expensive additions in the PR, including the failure they
-catch, their measured cost and why a cheaper layer would miss it. Review the
-scope decision in the scan log. Loss of a verified base or CLI seed produces a
-warning and still selects full verification. Use the
+The scan summary counts newly registered cases separately from retirements. The
+[changed-test check](test-performance-coverage.md#changed-tests) also covers
+body edits under unchanged names. The Vitest and Playwright reporters print the
+slowest affected case and a count of repeated failure and layer descriptions in
+that run. Check repeated descriptions for distinct conditions using the existing
+per-case timings. Explain expensive additions in the PR, including the failure
+they catch, their measured cost and why a cheaper layer would miss it. Review
+the scope decision in the scan log. Loss of a verified base or CLI seed produces
+a warning and still selects full verification. Use the
 [selector probes](#hosted-verification-by-change) to investigate changed routes.
 
 The complete PR check uses validated group windows for early observations. These
@@ -59,15 +63,17 @@ lower bound. The three largest overruns appear in the summary. An isolated slow
 runner does not block a merge. The existing verification deadlines and coverage
 checks remain mandatory.
 
-Review the latest ten merged PRs daily. Pass `--since <head>` with the last
-successfully reviewed head to skip an unchanged day. Once a week replace that
-review with `--weekly` for the last 100. Each PR contributes the last successful
-attempt on its final head completed by merge time, paired with Tugling on that
-head. A later rerun cannot replace it. The report separates additional attempts
-seen on those heads and shows queue delay for first attempts only. It excludes
-earlier work from the paired compute, so this is not total spend. Historical p99
-covers all 100 final heads across workflow versions. Report smaller samples
-without a p99. Keep post-merge delivery timings separate.
+The [daily cloud review](../../.github/workflows/README.md#daily-review-handoff)
+uses the same report for the latest ten merged PRs. For local analysis pass
+`--since <head>` with the last successfully reviewed head to skip an unchanged
+day. On Mondays replace that review with `--weekly` for the last 100. Each PR
+contributes the last successful attempt on its final head completed by merge
+time, paired with Tugling on that head. A later rerun cannot replace it. The
+report separates additional attempts seen on those heads and shows queue delay
+for first attempts only. It excludes earlier work from the paired compute, so
+this is not total spend. Historical p99 covers all 100 final heads across
+workflow versions. Report smaller samples without a p99. Keep post-merge
+delivery timings separate.
 
 | Signal                         | Investigate when the latest five runs of that type show                                                                   |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |

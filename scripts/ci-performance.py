@@ -55,16 +55,24 @@ def growth(base, revision):
             env=dict(os.environ, GIT_NO_LAZY_FETCH="1"), timeout=3)
         return json.loads(data)
 
-    before, after = inventory(base), inventory(revision)
-    counts = []
+    return growth_summary(inventory(base), inventory(revision))
+
+
+def growth_summary(before, after):
+    counts, removed = [], []
     for suite in ("vitest", "python", "playwright"):
+        retired = len(set(before[suite]) - set(after[suite]))
+        if retired:
+            removed.append(f"{retired} {suite}")
         added = len(set(after[suite]) - set(before[suite]))
         if added:
             counts.append(f"{added} {suite}")
-    if counts:
-        return ("New test identities: " + ", ".join(counts) +
-                ". Review distinct failure coverage, the cheapest faithful layer and the owning job's timing.")
-    return "No new test identities."
+    summary = "New test identities: " + ", ".join(counts) + "." if counts else "No new test identities."
+    if removed:
+        summary += " Retired identities: " + ", ".join(removed) + "."
+    if counts or removed:
+        summary += " Review distinct failure coverage, the cheapest faithful layer and the owning job's timing."
+    return summary
 
 
 def native_signals(groups, elapsed, scoped):

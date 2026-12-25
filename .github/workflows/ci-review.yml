@@ -1,0 +1,57 @@
+name: CI review evidence
+
+on:
+  schedule:
+    - cron: "23 8 * * *"
+      timezone: America/Los_Angeles
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  checks: read
+
+concurrency:
+  group: ci-review-main
+  cancel-in-progress: false
+
+jobs:
+  evidence:
+    name: Collect CI review evidence
+    if: >-
+      github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main'
+      && github.event.repository.visibility == 'public' && github.run_attempt ==
+      '1' && ((github.event_name == 'schedule' && vars.KEEL_REVIEW_START_DATE !=
+      '') || (github.event_name == 'workflow_dispatch' &&
+      vars.KEEL_REVIEW_START_DATE == ''))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Collect bounded timing evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIRST_DATE: ${{ vars.KEEL_REVIEW_START_DATE }}
+        run: python3 -I scripts/ci-review.py --produce
+      # Exercise the browser dependency at handoff only. The native gate
+      # already runs this guard on a full verification.
+      - uses: pnpm/action-setup@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          version: 11.9.0
+          run_install: false
+      - uses: actions/setup-node@v5
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Exercise browser guard
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          make bootstrap-shell-ci
+          mkdir -p .tugling/local
+          python3 -I scripts/test_tugling_pilot.py NativeAccountingTests.test_mocked_browser_guard_rejects_unknown_reads_and_unexpected_writes

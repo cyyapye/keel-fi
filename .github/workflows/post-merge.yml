@@ -20,11 +20,13 @@ jobs:
     with:
       parallel: ${{ needs.secret-scan.outputs.parallel == 'true' }}
       application: ${{ needs.secret-scan.outputs.application }}
+      changes: ${{ needs.secret-scan.outputs.changes }}
       anchor: ${{ needs.secret-scan.outputs.anchor }}
 
   secret-scan:
     name: Secret scan
     outputs:
+      changes: ${{ steps.controls.outputs.changes }}
       parallel: ${{ steps.partition.outputs.parallel }}
       application: ${{ steps.partition.outputs.application }}
       anchor: ${{ steps.partition.outputs.anchor }}
@@ -204,6 +206,14 @@ jobs:
           grep -Eq '^parallel=(true|false)$' "$ROUTE/plan"
           cat "$ROUTE/plan" >> "$GITHUB_OUTPUT"
           cat "$ROUTE/log"
+      - name: Bind changed tests to the scanned revision
+        id: controls
+        if: github.event_name == 'push'
+        env:
+          BASE:
+            ${{ github.event.pull_request.base.sha ||
+            github.event.merge_group.base_sha || github.event.before }}
+        run: python3 -I scripts/test-effectiveness.py --ci --base "$BASE"
 
   tugling-contract:
     name: Tugling project contract

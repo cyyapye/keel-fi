@@ -165,6 +165,9 @@ def main():
     args = parser.parse_args()
     root = Path.cwd()
     selector = runpy.run_path(str(Path(__file__).with_name("ci-draft-plan.py")))
+    if args.feedback or args.local:
+        controls = runpy.run_path(str(root / "scripts/test-effectiveness.py"))
+        os.environ["KEEL_TEST_CHANGES"] = controls["plan"](os.environ.get("BASE", "origin/main"))[0]
     if args.feedback:
         run_feedback(selector["feedback_plan"](os.environ.get("BASE", "origin/main")), root)
         return

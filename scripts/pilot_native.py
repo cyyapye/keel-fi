@@ -14,6 +14,7 @@ import json
 import math
 import os
 import re
+import runpy
 from pathlib import Path
 import signal
 import shutil
@@ -32,7 +33,7 @@ ARTIFACTS = ROOT / ".tugling/local/pilot"
 SHARED_MEMORY = Path("/dev/shm")
 PYTHON_GROUPS = (
     ("test_tugling_pilot",),
-    ("test_agent_context", "test_linux_test_run", "test_ci_diagnostics", "test_ci_verification"),
+    ("test_agent_context", "test_linux_test_run", "test_ci_diagnostics", "test_ci_verification", "test_effectiveness"),
     ("test_pdf_sandbox_owner", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test"),
 )
 # These runner fault probes use private temporary projects and reports.
@@ -790,7 +791,7 @@ def run_browser_lanes(output, *, prepared=False, manifest=None, shard=None, sele
             if execution[lane]["server"] == "stateful":
                 env["KEEL_LOCAL_PERSIST_TO"] = str(BROWSER_RUNTIME / lane)
             command = ["node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.config.ts",
-                       "--forbid-only", "--update-snapshots=none", "--reporter=list,json",
+                       "--forbid-only", "--update-snapshots=none", "--reporter=list,json,./scripts/test-effectiveness.ts",
                        f"--output={results / lane}"]
             if execution[lane]["workers"] > 1:
                 command.append("--workers=" + str(execution[lane]["workers"]))
@@ -1519,8 +1520,17 @@ def python_observations(modules, part="all"):
             return [name for name in names if owner(name) == part]
 
     loader = Loader()
+    controls = runpy.run_path(str(Path(__file__).with_name("test-effectiveness.py")))
+    required = controls["required_python"](os.environ)
+
+    class CheckedResult(AccountedResult):
+        def addSuccess(self, test):
+            if controls["code"](test.id()) in required and not getattr(test, "_keel_control", None):
+                raise ValueError("Missing executed negative control in " + test.id())
+            super().addSuccess(test)
+
     suite = unittest.TestSuite(loader.loadTestsFromModule(load_module(name)) for name in modules)
-    result = unittest.TextTestRunner(verbosity=2, resultclass=AccountedResult).run(suite)
+    result = unittest.TextTestRunner(verbosity=2, resultclass=CheckedResult).run(suite)
     # A module or class teardown can fail even when every case passed.
     if not result.wasSuccessful():
         raise ValueError("native Python tests failed")
