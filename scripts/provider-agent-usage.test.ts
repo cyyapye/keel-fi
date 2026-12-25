@@ -587,6 +587,66 @@ describe("provider agent operating budget", () => {
     },
   );
 
+  it.each(["forward", "backward"] as const)(
+    "keeps update and renewal deadlines when the host clock moves %s",
+    async (direction) => {
+      const { clock, authorizations } = await fixture();
+      const authorization = authorizations.get("sydecar")!;
+      const rejected = {
+        ...authorization,
+        token: authorizations.get("tokenfolio")!.token,
+      };
+      const controller = new AbortController();
+      const updates: number[] = [];
+      const renewals: number[] = [];
+      const minute = 60_000;
+      const hour = 60 * minute;
+      // Only the client wall clock jumps. The repository clock tracks elapsed time.
+      vi.useFakeTimers({ toFake: ["Date", "performance"], now: START });
+      try {
+        await runProviderAgentPolling({
+          checkReconnect: () => Promise.resolve("idle"),
+          checkUpdates: async () => {
+            updates.push(clock.now - START);
+            await leaseUpdate(
+              direction === "forward" ? rejected : authorization,
+            );
+          },
+          updateIntervalMs:
+            __providerPortfolioMacAgentTest.queuedUpdatePollIntervalMs,
+          checkSessionRenewal: async () => {
+            renewals.push(clock.now - START);
+            await __providerPortfolioMacAgentTest.checkSessionRenewal(
+              new URL(ORIGIN),
+              authorization,
+            );
+          },
+          onError: (error) => {
+            if (error instanceof MacAgentAccessError && direction === "forward")
+              return "authorization";
+            throw error;
+          },
+          sleep: (ms) => {
+            if (clock.now === START) {
+              vi.setSystemTime(
+                START + (direction === "forward" ? hour : -hour),
+              );
+            }
+            vi.advanceTimersByTime(ms);
+            clock.now += ms;
+            if (clock.now > START + hour) controller.abort();
+            return Promise.resolve();
+          },
+          signal: controller.signal,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(updates[1]).toBe(direction === "forward" ? 15 * minute : minute);
+      expect(renewals).toEqual([0, hour]);
+    },
+  );
+
   it("keeps recovery responsive when only update checks fail all day", async () => {
     let now = START;
     let reconnects = 0;
