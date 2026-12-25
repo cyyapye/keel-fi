@@ -62,7 +62,18 @@ def summarize(run, listing):
     steps = {step["name"] for job in jobs if job["conclusion"] == "success"
              for step in job.get("steps", []) if step["conclusion"] == "success"}
     replay = "Native execution / Canonical migration replay"
-    full = pr and (any(j["name"] == replay for j in native)
+    hosts = {j["name"] for j in native}
+    # Before replay had its own host it also ran on distributed scoped
+    # checks. Only the full path kept both independent PDF groups.
+    combined = hosts.intersection({
+        "Native execution / Tooling and canonical migration replay",
+        "Native execution / Source quality and canonical migration replay",
+    })
+    historical_full = combined and {
+        "Native execution / Compose and live PDF isolation",
+        "Native execution / PDF timeout and orphan watchdog",
+    } <= hosts
+    full = pr and (replay in hosts or historical_full
                    or "Validate and publish the complete receipt" in steps)
     # Distributed PRs forward receipts directly to all four independent
     # consumers. Only their scoped path explicitly skips canonical replay.

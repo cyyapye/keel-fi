@@ -2,6 +2,7 @@
 import base64
 import fnmatch
 import importlib.util
+import io
 import json
 import os
 import runpy
@@ -656,6 +657,7 @@ class DisposableSetupTests(unittest.TestCase):
             self.assertEqual(update(
                 b"verification only", "scripts/ci-shards.py", "scripts/ci-disposable-linux.py",
                 "scripts/ci-draft-checks.py", "scripts/ci-draft-plan.py", "scripts/ci-run-timing.py",
+                "scripts/ci-performance.py",
                 "scripts/ci-browser-seed.ts", "scripts/browser-test-provision.ts",
                 "scripts/check-public-data.mjs", "scripts/install-privacy-hooks.mjs",
                 "scripts/check-public-data.test.ts", "scripts/ci-artifact-budget.test.ts",
@@ -2774,6 +2776,142 @@ class ImpactTests(unittest.TestCase):
                                    ("profile", "docs"), ("unit_count", 0)):
                 with self.subTest(field=field), self.assertRaises(ValueError):
                     impact.validate({**receipt, field: changed}, plan, "77/2")
+
+
+class PerformanceTests(unittest.TestCase):
+    perf = runpy.run_path(str(Path(__file__).with_name("ci-performance.py")))
+
+    def test_reviews_only_successful_premerge_attempts_and_includes_tugling_once(self):
+        pr = dict(number=42, headRefOid="a"*40, mergedAt="2026-01-02T00:00:00Z")
+        run = dict(id=7, head_sha=pr["headRefOid"], run_attempt=1, event="pull_request",
+                   path=".github/workflows/ci.yml", status="completed", conclusion="success",
+                   created_at="2026-01-01T00:00:00Z", run_started_at="2026-01-01T00:00:05Z",
+                   updated_at="2026-01-01T00:01:04Z")
+        step = dict(name="Verify the selected scope and record exact coverage", conclusion="success")
+        job = dict(id=1, head_sha=run["head_sha"], run_id=7, run_attempt=1, status="completed",
+                   name="Secret scan", conclusion="success", started_at=run["run_started_at"],
+                   completed_at="2026-01-01T00:00:55Z", steps=[step])
+        rerun = dict(run, run_attempt=2, updated_at="2026-01-03T00:00:00Z")
+        tugling = dict(run, id=8, path=".github/workflows/tugling.yml")
+        pages = {
+            "graphql": dict(data=dict(repository=dict(pullRequests=dict(nodes=[pr], pageInfo=dict(hasNextPage=False))))),
+            "workflows/ci.yml/runs": dict(workflow_runs=[rerun, dict(run, id=9, conclusion="failure"),
+                                                         dict(run, id=10, updated_at="2026-01-01T00:01:03Z")]),
+            "workflows/tugling.yml/runs": dict(workflow_runs=[tugling]),
+            "runs/7/attempts/1": run,
+            "runs/7/attempts/1/jobs": dict(total_count=1, jobs=[job]),
+            "runs/8/attempts/1/jobs": dict(total_count=1, jobs=[dict(job, run_id=8, steps=[])]),
+        }
+
+        def api(url, *args):
+            return pages[url.split("/actions/")[-1].split("?")[0]]
+        (row,), meta = self.perf["collect"](api, False)
+        self.assertEqual((row["route"], row["elapsed"], row["compute"], row["queue"]), ("scoped", 59, 100, 5))
+        self.assertEqual(meta["checks"]["failure"], 1)
+        self.assertEqual(meta["checks"]["other successes"], 1)
+        pages["workflows/tugling.yml/runs"] = dict(workflow_runs=[])
+        rows, _ = self.perf["collect"](api, False)
+        self.assertEqual(self.perf["assess"](rows)[2], [42])
+        pages["runs/7/attempts/1"] = rerun
+        with self.assertRaisesRegex(ValueError, "wrong historical attempt"):
+            self.perf["collect"](api, False)
+        # Old combined replay jobs ran in scoped workflows too.
+        report = self.perf["TIMING"]["summarize"]
+        native = dict(job, steps=[dict(step, name="Execute the pinned native group",
+                                      started_at=job["started_at"], completed_at=job["completed_at"])])
+        jobs = [dict(native, id=i, name="Native execution / " + name) for i, name in enumerate((
+            "Tooling and canonical migration replay", "Compose and live PDF isolation",
+            "PDF timeout and orphan watchdog"))]
+        self.assertIsNone(report(run, dict(total_count=2, jobs=jobs[:2]))["below_full_pr_targets"])
+        self.assertTrue(report(run, dict(total_count=3, jobs=jobs))["below_full_pr_targets"]["elapsed"])
+
+    def test_distinguishes_single_spikes_from_sustained_drift_and_route_misses(self):
+        assess = self.perf["assess"]
+        host = "Integrity, Python and workspace units"
+        normal = dict(pr=1, route="full", elapsed=113, compute=999, suites=dict(self.perf["SUITES"]), setup=243)
+        normal["suites"][host] = 55
+        slow = dict(normal, elapsed=114, compute=1000, setup=268, suites={**normal["suites"], host: 56})
+        scoped = dict(pr=2, route="scoped", elapsed=59, compute=100)
+        self.assertEqual(assess([slow]*2 + [scoped]*3 + [normal]*3)[1], [])
+        _, alerts, _ = assess([slow]*3 + [normal]*2)
+        for reason in ("5%", "compute", host, "setup"):
+            self.assertTrue(any(reason in alert for alert in alerts), reason)
+        self.assertFalse(assess([slow]*4)[1])
+        lines, alerts, _ = assess([scoped]*98 + [dict(scoped, elapsed=60), dict(normal, elapsed=103)])
+        self.assertIn("p99 60s", "\n".join(lines))
+        self.assertIn("99 scoped", alerts[0])
+        self.assertFalse(assess([scoped]*99 + [dict(normal, elapsed=45)])[1])
+        self.assertTrue(assess([dict(scoped, elapsed=60)]*5)[1])
+
+    def test_bounds_idle_outage_and_busy_reviews_without_retries(self):
+        client = self.perf["GitHub"]
+        pr = dict(number=1, headRefOid="a"*40, mergedAt="2026-01-02T00:00:00Z")
+        page = dict(nodes=[pr], pageInfo=dict(hasNextPage=False))
+        with patch.object(subprocess, "check_output", return_value=json.dumps(
+                dict(data=dict(repository=dict(pullRequests=page))))) as read:
+            self.assertEqual(self.perf["collect"](client(False), False, pr["headRefOid"]), ([], {}))
+            read.assert_called_once()
+        with patch.object(subprocess, "check_output", side_effect=subprocess.TimeoutExpired("gh", 10)) as read:
+            api = client(True)
+            for _ in range(2):
+                with self.assertRaises(ValueError):
+                    api("graphql")
+            read.assert_called_once()
+        with patch("time.monotonic", return_value=0) as clock, patch.object(
+                subprocess, "check_output", return_value=b"{}") as read:
+            for weekly, maximum, deadline in ((False, 32, 90), (True, 220, 300)):
+                clock.return_value = 0
+                read.reset_mock()
+                api = client(weekly)
+                for _ in range(maximum):
+                    api("graphql")
+                with self.assertRaises(ValueError):
+                    api("graphql")
+                self.assertEqual(read.call_count, maximum)
+                api = client(weekly)
+                clock.return_value = deadline - 1
+                api("graphql")
+                self.assertEqual(read.call_args.kwargs["timeout"], 1)
+                clock.return_value = deadline
+                with self.assertRaises(ValueError):
+                    api("graphql")
+
+    def test_early_observations_cover_real_hosts_and_detect_replaced_cases(self):
+        workflow = (ci.ROOT / ".github/workflows/native-verification.yml").read_text()
+        self.assertEqual(set(self.perf["GROUPS"]), set(runpy.run_path(str(ci.ROOT / "scripts/ci-parallel.py"))["GROUPS"]))
+        for group, (name, _) in self.perf["GROUPS"].items():
+            self.assertIn(f"  {group}:\n    name: {name}\n", workflow)
+        signal = self.perf["native_signals"]
+        group = dict(started_at="2026-01-01T00:00:00Z", finished_at="2026-01-01T00:00:55Z")
+        self.assertEqual(signal({"units": group}, 55, False), [])
+        group["finished_at"] = "2026-01-01T00:00:56Z"
+        self.assertIn("Integrity", signal({"units": group}, 56, False)[0])
+        self.assertEqual(signal({"units": group}, 56, True), [])
+        self.assertIn("60s", signal({"units": group}, 60, True)[0])
+        old = dict(vitest=["old"], python=[], playwright=[])
+        new = dict(old, vitest=["new"])
+        with patch.object(subprocess, "check_output", side_effect=[json.dumps(old), json.dumps(new)]):
+            self.assertIn("1 vitest", self.perf["growth"]("a"*40, "b"*40))
+
+    def test_slow_scoped_pr_still_publishes_a_valid_receipt(self):
+        plan = dict(profile="docs", revision="a"*40, base="b"*40, tests=[], changes=["docs/product/roadmap.md"])
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp, "output")
+            with (patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request", PROFILE="docs", BASELINE="12/1",
+                             KEEL_SCREENSHOT_MODE="canonical", GITHUB_OUTPUT=str(output),
+                             GITHUB_STEP_SUMMARY=str(Path(tmp, "summary"))),
+                  patch.object(sys, "argv", ["ci-impact.py", "run"]), patch.object(sys, "platform", "linux"),
+                  patch.object(os, "uname", **{"return_value.machine": "x86_64"}),
+                  patch.object(impact, "context", return_value=plan),
+                  patch.object(impact, "registered", return_value={"vitest": []}),
+                  patch.object(impact, "execute", return_value=0),
+                  patch.object(impact.time, "monotonic", side_effect=[0, 59.9995]),
+                  patch.object(sys, "stdout", new_callable=io.StringIO) as messages):
+                impact.main()
+                self.assertIn("::notice title=CI timing observation::docs", messages.getvalue())
+                receipt = ci.decode_receipt(output.read_text().strip().removeprefix("receipt=impact-v1."))
+                self.assertEqual(receipt["elapsed_ms"], 60_000)
+                impact.validate(receipt, plan, "12/1")
 
 
 class ReceiptTransportTests(unittest.TestCase):

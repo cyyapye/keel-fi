@@ -28,6 +28,12 @@ unaffected layers; screenshots and local checks do not prove a live deployment. 
 - [ ] `make verify`
 - [ ] Any narrower or additional checks are listed above
 
+## CI performance
+
+<!-- For new expensive cases, identify the distinct failure, cheapest faithful
+layer, measured cost and any duplicate work removed. Explain changes to the
+expected verification route or timing baseline. Otherwise state N/A. -->
+
 ## Recurring work budget
 
 <!-- Required for polling, retries, schedules, heartbeats, and their auth paths;

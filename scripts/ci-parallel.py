@@ -498,6 +498,21 @@ def main():
         lines.extend(f"| {group} | {r['id']} | {r['duration_seconds']:.1f} |" for r in evidence["results"])
     if scope and scope.get("historical_0089") is False:
         lines += ["", "Historical 0089 comparison omitted. Compact D1 regression and registered upgrades required."]
+    if (mode == "publish-pr" and os.environ.get("GITHUB_JOB") == "complete"
+            and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"):
+        # All four consumers still independently verify the receipt. Only
+        # one reports diagnostics, with no GitHub reads on the critical path.
+        try:
+            performance = runpy.run_path(str(ROOT / "scripts/ci-performance.py"))
+            signals = performance["native_signals"](groups, elapsed, scope is not None)
+        except (OSError, KeyError, ValueError, TypeError):
+            signals = []
+            print("::warning::CI timing observations unavailable.")
+        if signals:
+            lines += ["", "### Timing observations", "",
+                      "Single-run lower bounds. Confirm against completed PRs before changing coverage.",
+                      *[f"- {signal}" for signal in signals]]
+            print("::notice title=CI timing observation::" + signals[0])
     if not scope:
         # Lower bounds only. The completed run also includes provisioning,
         # cleanup, orchestration and independent consumers.

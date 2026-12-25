@@ -35,6 +35,62 @@ job. Report the merged revision separately, including delivery and protected
 smoke checks when required. A successful no-deployment decision leaves the
 served revision unchanged.
 
+### Reviewing CI regressions
+
+Use the [performance report](../../scripts/ci-performance.py) with authenticated
+GitHub CLI access. The report reads Actions metadata. It never dispatches work,
+replays checks or changes a budget.
+
+```sh
+python3 -I scripts/ci-performance.py --check
+python3 -I scripts/ci-performance.py --weekly --check
+```
+
+On ready PRs the scan summary counts newly registered cases separately from
+retirements. Explain expensive additions in the PR, including the failure they
+catch, their measured cost and why a cheaper layer would miss it. Review the
+scope decision in the scan log. Loss of a verified base or CLI seed produces a
+warning and still selects full verification. Use the
+[selector probes](#hosted-verification-by-change) to investigate changed routes.
+
+The complete PR check uses validated group windows for early observations. These
+windows exclude setup, final checks and teardown, so they can establish only a
+lower bound. The three largest overruns appear in the summary. An isolated slow
+runner does not block a merge. The existing verification deadlines and coverage
+checks remain mandatory.
+
+Review the latest ten merged PRs daily. Pass `--since <head>` with the last
+successfully reviewed head to skip an unchanged day. Once a week replace that
+review with `--weekly` for the last 100. Each PR contributes the last successful
+attempt on its final head completed by merge time, paired with Tugling on that
+head. A later rerun cannot replace it. The report separates additional attempts
+seen on those heads and shows queue delay for first attempts only. It excludes
+earlier work from the paired compute, so this is not total spend. Historical p99
+covers all 100 final heads across workflow versions. Report smaller samples
+without a p99. Keep post-merge delivery timings separate.
+
+| Signal                         | Investigate when the latest five runs of that type show                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| Full PR elapsed                | Median more than 5% above 108.5 seconds                                                                                   |
+| Full PR compute                | Median of at least 1,000 runner-seconds including Tugling                                                                 |
+| Full PR setup and verification | Median aggregate setup more than 10% above 243 runner-seconds or any native job step more than 10% above its fixed median |
+| Scoped PRs                     | Median of at least 60 seconds. Separate the affected profiles before attributing a cause                                  |
+
+The initial reference uses the 22 full checks from PRs #477 through #501.
+Compare individual steps only with the matching 18-host layout. The weekly
+review also flags fewer than 99 scoped results under 60 seconds. A change of
+host layout requires review. Baselines are checked in. Lower them after
+repeatable, equivalent improvements. Increasing them requires explicit approval.
+
+With `--check`, exit 2 requests investigation. Exit 1 means missing or invalid
+evidence. Never use a partial report as a clean result. Confirm a suspected
+regression on comparable revisions and inventory. Inspect
+[ranked cases](#per-case-timings-from-linux-job-logs), setup and the last job to
+finish. Compare cold and warm runs separately. Benchmark a focused repair with
+the same failure probes and complete coverage. A slower median alone cannot
+identify the responsible change or justify deleting a test. See the
+[review budget](recurring-work-budgets.md#ci-performance-reviews).
+
 ### Removing duplicate work
 
 The

@@ -55,15 +55,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "0877d4f062f965c4382af6dd4dd416dec12285c43ac5c76ec1b688d67a0e386c"
-PDF_PARTITION = "a692e7e647ed6a74029d53ad2b4b218622bed02099eeba2e9aa9845dd111bf3c"
+UPGRADE_PARTITION = "1d5d003bb7fe7a07fb87ac26f742e1917fa421113c07889a48b5e7c644fd7da7"
+PDF_PARTITION = "47520ab3a4d9cae99b875a08d799f07462adf9037411ef86f731d17f694be09f"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "8f1c41bc683da06fd98f6fbf967b1b5dad0811f81a982720e3788ede2ae7efac"
-SERVER_PARTITION = "c6098925e6fcd47637f82798bfb0e2995b3c8543daf083456551e05334138588"
-MOCK_PARTITION = "5f88c0d0553f541d72c32be19f37c49d129c600ce20295d02814192a3a855d27"
+APP_PARTITION = "43a5998572768b51c542fec4f72ada20a5b9027dc80e40b190ce3f9dbe66b584"
+SERVER_PARTITION = "dd4074608824d5d2aff039d7be42a7a6504c9567b7097c4657ea51fe56a83b83"
+MOCK_PARTITION = "84d0fb39cc2c40aae34aa39f2099ef3a5275eb8c78a5c116e83273d9986d561b"
 FEATURE_PARTITIONS = [
     "ff0508b15e6f821a0c8f5c45a19fe11aaef60ae1ba5aa34cfa93747c3cff2b08",
     "987bb65ec1409a68e2341fc8b456266083ee3887dc607ecb98f1856c30101eea",
@@ -108,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "ff7d6bf79fb3860d67cca578cbd5788b5ca7e3c5a43951e9be3551208bc38e63"
+PARTITION = "b1cbbbc9e6c66f90e358be17c233b28b58f49ed614070c88af0ede31da081adb"
 
 
 def require(condition, reason):
@@ -123,7 +123,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "13dc0eb238583e88ba3babe3aa4668293eba49d1285171c3fe85cbf7218c41e5"
+SEED_INPUT = "84b68159a649ac61f3c8fea48871c8541a50b79bdd889abc8e8c4113022925ac"
 SEED_DATABASE = "4e486c256e5eb23b34245fa566190775edf5e1593e0beac372b92cc045ac529a"
 
 
@@ -705,7 +705,10 @@ def select(env, *, schedule=False):
             return plan["profile"], scope_anchor(plan, baseline)
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError,
             RecursionError, subprocess.SubprocessError):
-        print("Full verification required by " + phase)
+        if phase != "event or changed files":
+            print(f"::warning title=Scoped CI unavailable::{plan['profile']} requires full verification. Check {phase}.")
+        else:
+            print("Full verification required by " + phase)
         return "full", ""
     return plan["profile"], baseline
 
@@ -963,6 +966,8 @@ def main():
         evidence["elapsed_ms"] = int((time.monotonic() - start) * 1000) + 1
         require(plan == context(os.environ), "checkout changed during verification")
         validate(evidence, plan, os.environ["BASELINE"])
+        if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and evidence["elapsed_ms"] >= 60_000:
+            print(f"::notice title=CI timing observation::{plan['profile']} verification alone reached the 60s PR target.")
         encoded = TRANSPORT["encode_receipt"](evidence)
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("receipt=impact-v1." + encoded, file=output)
