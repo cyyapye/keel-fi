@@ -60,10 +60,12 @@ position and lot reports can still refresh holdings without capturing history.
 
 Each admitted capture covers up to 500 holding reports and 10,000 broker lots in
 provider order, subject to the write reservation. Activity uses up to two
-provider pages of 250 transactions and retains at most 250 normalized events
-within the remaining allowance. Truncated lot reports disclose `capture_limit`.
-The owner API shows quantity, basis and date coverage on positions. Unsaved sale
-estimates require an exact match to the active snapshot and capture. See
+provider pages of 250 transactions. The first capture can store up to 250 new
+events. Subsequent captures can confirm unchanged observations at lower cost and
+fit more of the report. The window remains partial until every reported event
+fits in one capture. Truncated lot reports disclose `capture_limit`. The owner
+API shows quantity, basis and date coverage on positions. Unsaved sale estimates
+require an exact match to the active snapshot and capture. See
 [sale assumptions](../api/README.md#portfolio-and-sale-questions).
 
 Original bounded transaction pages and holdings responses stay private. The next
@@ -81,10 +83,49 @@ New captures store ordered pages of fifty in the existing append-only table. The
 reader also supports older single-lot rows. Once pages exist, keep this dual
 reader when reverting other changes or roll forward. No historical row is
 rewritten. A missing report shows as not yet synced. Imported historical
-observations remain after they age out of the provider window. This release does
-not provide a resumable deep-history importer, CSV/statement backfill editor,
-estimated lots, order tracking, cash reconciliation or a reserve-allocation
-planner.
+observations remain after they age out of the provider window.
+
+## Private operator imports
+
+Protected Preview supports an explicit continuation from its two retained pages,
+older account activity and a remaining-lots report for a missing position. No
+additional broker request is needed. Completion covers the reported dates only.
+CSV activity cannot certify earlier periods as complete.
+
+Run `node --import tsx scripts/brokerage-history.ts` with a private JSON object
+on stdin. Use the current Preview `gitSha`, `connectionId`, `parent` (current
+account readContextId) and `source`. The default validates the request locally.
+Do not place private selectors, account exports or reports inside a checkout.
+
+- For a retained continuation use `{"kind":"retained_activity"}` as the source.
+- For older USD activity supply `kind` of `activity_csv`, the exact `accountId`
+  and `--file` pointing to a single-account export. Accepted headers are
+  `Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount`
+  for supported Robinhood codes, or
+  `id,posted_on,type,symbol,description,quantity,price_usd,fees_usd,cash_delta_usd`.
+  Use stable IDs, signed cash deltas, ISO posting dates and one of buy, sell,
+  cash, fee, transfer or cancel. Native dates may be month/day/year. Keep all
+  identical fills together. New rows require previously unimported posting
+  dates. Unknown codes, malformed fields and conflicting IDs stop the import.
+  Split large reports on date boundaries with at most 250 new rows per request
+  and fewer when the current capture leaves less capacity.
+- For one broker-issued, long-only USD report supply `kind` of `lots_csv`,
+  `accountId`, `positionId`, `snapshotId` (current holdingsSnapshotId) and
+  `--file` with header
+  `lot_id,acquired_at,quantity,purchase_price_usd,adjusted_basis_usd`. Bind the
+  report to the exact position and snapshot before submitting. Leave unknown
+  prices, adjusted totals and acquisition timestamps blank. Use ISO timestamps
+  with timezone when supplied. Every quantity must be positive and exact at six
+  decimal places. A new broker capture supersedes this snapshot.
+
+CSV files are UTF-8, at most 1 MiB and 500 rows. After confirming the source,
+scope, backup headroom and remaining daily allowance, add `--apply` using the
+private Preview Cloudflare profile. This uploads any CSV to private storage and
+sends a five-minute command to the ingestion queue. A queue receipt only
+acknowledges submission. Check the new capture ending in the message ID, verify
+coverage and page through the account activity or position lots. On rejection or
+uncertain delivery inspect the current capture and private object before another
+attempt. Never blindly redrive a maintenance command.
 
 ## Verification
 

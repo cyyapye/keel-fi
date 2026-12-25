@@ -1,3 +1,4 @@
+import { prove } from "./test-support/prove";
 import { readSources } from "../apps/api/src/agent-api/portfolio";
 import { expect, it } from "vitest";
 import { build } from "esbuild";
@@ -54,7 +55,9 @@ const result = z.object({
   targets: z.array(InvestmentTransactionSchema),
   lots: InvestmentTaxLotsPageSchema,
 });
-it("bounds history discovery in the real sync path, retains lots and last successful activity through an outage, and admits a fixed virtual-day capacity atomically", async () => {
+it("bounds history discovery in the real sync path, retains lots and last successful activity through an outage, and admits a fixed virtual-day capacity atomically", async ({
+  task,
+}) => {
   const fixture = await createCostDatabase(await bundle);
   try {
     const sync = async (mode: string, database = fixture) => {
@@ -209,7 +212,19 @@ it("bounds history discovery in the real sync path, retains lots and last succes
         { method: "POST", body: JSON.stringify({ mode: "capacity" }) },
       );
       expect(response.status, await response.clone().text()).toBe(200);
-      const largest = result.parse(await response.json());
+      const payload: unknown = await response.json();
+      const largest = result.parse(payload);
+      prove(
+        { task },
+        "Adding a missing report can overflow a full cloned lot capture",
+        "The actual D1 parent and the parsed CSV must share one capacity check",
+        z.object({ fullReportRejected: z.boolean() }).parse(payload)
+          .fullReportRejected,
+        false,
+        (value) => {
+          expect(value).toBe(true);
+        },
+      );
       expect(largest.lotTotals).toEqual({
         reports: 121,
         total: 10000,
@@ -543,4 +558,170 @@ it("counts only active connections and retains unsettled reservations under comp
   } finally {
     await fixture.close();
   }
+});
+it("continues a capped report with protected evidence and binds older CSV activity and missing lots to their account", async ({
+  task,
+}) => {
+  const { parseBrokerageActivity } =
+    await import("../packages/connectors/src/brokerage-history");
+  const native =
+    "Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount\r\n";
+  const fill =
+    '03/01/2011,,,SYN,"Synthetic, USD",Buy,0.12345678,$10.00,($1.23)\r\n';
+  const parse = (text: string) =>
+    parseBrokerageActivity(new TextEncoder().encode(native + text));
+  const { entries } = parse(fill + fill);
+  expect(entries[0]!.identity).not.toEqual(entries[1]!.identity);
+  const reformatted = fill
+    .replace("Buy", "BUY")
+    .replace("0.12345678", "0.1234567800");
+  expect(parse(reformatted + reformatted).entries).toEqual(entries);
+  expect(parse(fill.replace("78,", "79,")).entries[0]!.identity).not.toEqual(
+    entries[0]!.identity,
+  );
+  expect(entries[0]!.financial).toMatchObject({
+    cashDeltaMinor: -123,
+    quantityMicros: 123457,
+    sourceQuantityDecimal: "0.12345678",
+    quantityPrecision: "rounded_to_millionths",
+  });
+  expect(() => parse(fill.replace("Buy", "Unknown"))).toThrow();
+  expect(() => parse(fill.replace("$1.23", "$1.231"))).toThrow();
+  const fixture = await createCostDatabase(await bundle);
+  try {
+    const sync = async (mode: string) => {
+      const response = await fixture.dispatchFetch(
+        "https://synthetic-history-sync.invalid",
+        { method: "POST", body: JSON.stringify({ mode }) },
+      );
+      expect(response.status, await response.clone().text()).toBe(200);
+      return response.json();
+    };
+    const value = z
+      .object({
+        initial: z.int(),
+        reported: z.int(),
+        cost: z.object({
+          rowsRead: z.int(),
+          rowsWritten: z.int(),
+          roundTrips: z.int(),
+        }),
+        bound: z.int(),
+      })
+      .passthrough()
+      .parse(await sync("backfill"));
+    prove(
+      { task },
+      "The second page is silently dropped",
+      "Real D1 heads and signed-in history pagination determine visibility",
+      value.reported,
+      value.initial,
+      (n) => {
+        expect(n).toBe(321);
+      },
+    );
+    expect(value).toMatchObject({
+      initial: 250,
+      total: 322,
+      coverage: "complete",
+      corrupt: true,
+      swapped: true,
+      overlap: true,
+      stale: true,
+      imported: "applied",
+      duplicate: "current",
+      conflict: true,
+      mismatch: true,
+      basis: 1000,
+    });
+    expect(value.cost.rowsWritten).toBeLessThanOrEqual(value.bound);
+    expect(value.cost.rowsRead).toBeLessThan(16000);
+    expect(value.cost.roundTrips).toBeLessThanOrEqual(7);
+    console.info(
+      JSON.stringify({ replayCost: value.cost, bound: value.bound }),
+    );
+    const next = result.parse(await sync("resume"));
+    expect(next.activity.context.coverage.status).toBe("complete");
+    expect(next.historyCost.rowsWritten).toBeLessThanOrEqual(
+      next.reservation.bound,
+    );
+    expect(
+      next.targets.find(
+        (t) => t.providerTransactionId === "synthetic-history-transaction-0",
+      ),
+    ).toMatchObject({ revision: 2, quantityMicros: 4000000 });
+  } finally {
+    await fixture.close();
+  }
+}, 45000);
+it("checks the deployed Preview revision and private document binding before uploading brokerage files", async ({
+  task,
+}) => {
+  const { previewHistoryTarget } = await import("./brokerage-history");
+  const sha = "a".repeat(40);
+  const target = async (
+    script = "keel-preview-api",
+    managed = false,
+    custom = false,
+    revision = sha,
+  ) => {
+    const read = (path: string) => {
+      switch (path) {
+        case "/workers/scripts/keel-preview-api/settings":
+          return {
+            bindings: [
+              { name: "DEPLOYED_GIT_SHA", type: "plain_text", text: revision },
+              { name: "ENVIRONMENT", type: "plain_text", text: "preview" },
+              {
+                name: "DOCUMENTS",
+                type: "r2_bucket",
+                bucket_name: "synthetic-private",
+              },
+              {
+                name: "INGESTION_QUEUE",
+                type: "queue",
+                queue_name: "keel-preview-ingestion",
+              },
+            ],
+          };
+        case "/queues":
+          return [
+            {
+              queue_name: "keel-preview-ingestion",
+              queue_id: "a".repeat(32),
+              consumers: [{ type: "worker", script }],
+            },
+          ];
+        case "/r2/buckets/synthetic-private/domains/managed":
+          return { enabled: managed };
+        case "/r2/buckets/synthetic-private/domains/custom":
+          return { domains: custom ? [{}] : [] };
+        case "/r2/buckets":
+          return { buckets: [{ name: "keel-preview-stale-documents" }] };
+        default:
+          throw new Error("Unexpected destination.");
+      }
+    };
+    return previewHistoryTarget(
+      (path) => Promise.resolve(read(path)),
+      sha,
+      true,
+    );
+  };
+  prove(
+    { task },
+    "A guessed bucket receives a private CSV",
+    "Synthetic Cloudflare settings test the CLI without uploading any bytes",
+    (await target()).bucket,
+    "keel-preview-stale-documents",
+    (b) => {
+      expect(b).toBe("synthetic-private");
+    },
+  );
+  await expect(target("another-service")).rejects.toThrow();
+  await expect(target(undefined, true)).rejects.toThrow();
+  await expect(target(undefined, false, true)).rejects.toThrow();
+  await expect(
+    target(undefined, false, false, "b".repeat(40)),
+  ).rejects.toThrow();
 });

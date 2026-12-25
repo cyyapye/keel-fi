@@ -199,55 +199,10 @@ export async function capturePlaidInvestmentHistory(input: {
     );
   }
   if (input.leaseExpired?.()) return;
-  if (transactions.length > transactionLimit) {
-    transactions = transactions.slice(0, transactionLimit);
-    status = "partial";
-  }
-  const keys = await Promise.all(
-    [
-      ...input.holdings.holdings.map((h) => ({
-        account: h.account_id,
-        security: h.security_id,
-      })),
-      ...transactions
-        .filter((t) => t.security_id !== null)
-        .map((t) => ({ account: t.account_id, security: t.security_id! })),
-    ].map(async (key) => {
-      const security = securities.get(key.security);
-      const accountKey = accounts.get(key.account);
-      if (!security || !accountKey)
-        throw new Error("Investment security scope unavailable.");
-      return {
-        accountKey,
-        positionKey: await plaidInvestmentsPositionKey(
-          input.env,
-          accountKey,
-          plaidInvestmentSecurityIdentity(security),
-        ),
-        providerAccount: key.account,
-        providerSecurity: key.security,
-      };
-    }),
-  );
-  const uniqueKeys = [
-    ...new Map(
-      keys.map((k) => [k.accountKey + ":" + k.positionKey, k]),
-    ).values(),
-  ];
-  const scope = await repository.scope(
-    input.accessSubject,
-    input.connectionId,
-    input.importId,
-    uniqueKeys,
-    [...accounts.values()],
-  );
-  const accountByKey = new Map(scope.accounts.map((a) => [a.key, a]));
-  const keyByProvider = new Map(
-    keys.map((k) => [k.providerAccount + ":" + k.providerSecurity, k]),
-  );
-  const positionByKey = new Map(
-    scope.positions.map((p) => [p.containerId + ":" + p.key, p]),
-  );
+  const { scope, accountByKey, keyByProvider, positionByKey, records } =
+    await scopedActivity(repository, input, accounts, securities, transactions);
+  const fitted = await repository.fitActivity(records, transactionLimit);
+  if (fitted.processed !== records.length) status = "partial";
   const captureId = await investmentHistoryHash([
     "investment-history-v1",
     input.runId,
@@ -339,41 +294,15 @@ export async function capturePlaidInvestmentHistory(input: {
       lotsUnavailableReason: unavailableReason,
     });
   }
-  const records: InvestmentHistoryCapture["transactions"] = await Promise.all(
-    transactions.map(async (raw) => {
-      const accountKey = accounts.get(raw.account_id)!;
-      const account = accountByKey.get(accountKey);
-      if (!account) throw new Error("Investment account is not accepted.");
-      const key = raw.security_id
-        ? keyByProvider.get(raw.account_id + ":" + raw.security_id)
-        : undefined;
-      const position = key
-        ? positionByKey.get(account.id + ":" + key.positionKey)
-        : null;
-      const security = raw.security_id ? securities.get(raw.security_id) : null;
-      const normalized = normalizePlaidInvestmentTransaction(raw);
-      const financial = {
-        ...normalized,
-        accountId: "container:" + account.id,
-        positionId: position?.id ?? null,
-        securityId: key?.positionKey ?? null,
-        securityName: security?.name ?? null,
-        ticker: security?.ticker_symbol ?? null,
-      };
-      return {
-        ...financial,
-        id: await investmentHistoryHash([
-          accountKey,
-          raw.investment_transaction_id,
-        ]),
-        evidenceId: captureId,
-        receivedAt: historyCapturedAt,
-        fingerprint: await investmentHistoryHash(financial),
-      };
-    }),
-  );
   const bytes = new TextEncoder().encode(
-    JSON.stringify({ version: 1, from, through, status, pages }),
+    JSON.stringify({
+      version: 1,
+      from,
+      through,
+      status,
+      pages,
+      accountMapHash: await accountMapHash(accounts),
+    }),
   );
   if (bytes.byteLength > 5 * 1024 * 1024)
     throw new Error("Investment activity evidence exceeds its bound.");
@@ -414,7 +343,12 @@ export async function capturePlaidInvestmentHistory(input: {
     evidence,
     contexts,
     positions,
-    transactions: records,
+    confirmations: fitted.confirmations,
+    transactions: fitted.changes.map((t) => ({
+      ...t,
+      evidenceId: captureId,
+      receivedAt: historyCapturedAt,
+    })),
   });
 }
 
@@ -553,4 +487,107 @@ async function retainedLots(input: {
     retrievedAt: ref.retrievedAt,
     lotReportSha256,
   };
+}
+
+export function accountMapHash(accounts: Map<string, string>) {
+  return investmentHistoryHash(
+    [...accounts.keys()].sort().map((id) => [id, accounts.get(id)]),
+  );
+}
+
+/** Retained pages use the live adapter's protected identities and normalization. */
+export async function scopedActivity(
+  repository: D1InvestmentHistoryRepository,
+  input: {
+    env: Env;
+    accessSubject: string;
+    connectionId: string;
+    importId: string;
+    holdings: PlaidInvestmentsHoldingsResponse;
+  },
+  accounts: Map<string, string>,
+  securities: Map<
+    string,
+    PlaidInvestmentsHoldingsResponse["securities"][number]
+  >,
+  transactions: PlaidInvestmentTransactionsResponse["investment_transactions"],
+) {
+  const keys = await Promise.all(
+    [
+      ...input.holdings.holdings.map((h) => ({
+        account: h.account_id,
+        security: h.security_id,
+      })),
+      ...transactions
+        .filter((t) => t.security_id !== null)
+        .map((t) => ({ account: t.account_id, security: t.security_id! })),
+    ].map(async (key) => {
+      const security = securities.get(key.security);
+      const accountKey = accounts.get(key.account);
+      if (!security || !accountKey)
+        throw new Error("Investment security scope unavailable.");
+      return {
+        accountKey,
+        positionKey: await plaidInvestmentsPositionKey(
+          input.env,
+          accountKey,
+          plaidInvestmentSecurityIdentity(security),
+        ),
+        providerAccount: key.account,
+        providerSecurity: key.security,
+      };
+    }),
+  );
+  const uniqueKeys = [
+    ...new Map(
+      keys.map((k) => [k.accountKey + ":" + k.positionKey, k]),
+    ).values(),
+  ];
+  const scope = await repository.scope(
+    input.accessSubject,
+    input.connectionId,
+    input.importId,
+    uniqueKeys,
+    [...accounts.values()],
+  );
+  const accountByKey = new Map(scope.accounts.map((a) => [a.key, a]));
+  const keyByProvider = new Map(
+    keys.map((k) => [k.providerAccount + ":" + k.providerSecurity, k]),
+  );
+  const positionByKey = new Map(
+    scope.positions.map((p) => [p.containerId + ":" + p.key, p]),
+  );
+  const records = await Promise.all(
+    transactions.map(async (raw) => {
+      const accountKey = accounts.get(raw.account_id)!;
+      const account = accountByKey.get(accountKey);
+      if (!account) throw new Error("Investment account is not accepted.");
+      const key = raw.security_id
+        ? keyByProvider.get(raw.account_id + ":" + raw.security_id)
+        : undefined;
+      const position = key
+        ? positionByKey.get(account.id + ":" + key.positionKey)
+        : null;
+      const security = raw.security_id ? securities.get(raw.security_id) : null;
+      const normalized = normalizePlaidInvestmentTransaction(raw);
+      const financial = {
+        ...normalized,
+        accountId: "container:" + account.id,
+        positionId: position?.id ?? null,
+        securityId: key?.positionKey ?? null,
+        securityName: security?.name ?? null,
+        ticker: security?.ticker_symbol ?? null,
+      };
+      return {
+        ...financial,
+        id: await investmentHistoryHash([
+          accountKey,
+          raw.investment_transaction_id,
+        ]),
+        fingerprint: await investmentHistoryHash(financial),
+      };
+    }),
+  );
+
+  return { scope, accountByKey, keyByProvider, positionByKey, records };
 }

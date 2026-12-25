@@ -167,7 +167,7 @@ type CsvRecord = {
 
 type CsvMode = "field_start" | "unquoted" | "quoted" | "after_quote";
 
-function parseCsvRecords(document: string): readonly CsvRecord[] {
+export function parseBoundedCsvRecords(document: string): readonly CsvRecord[] {
   const records: CsvRecord[] = [];
   let fields: string[] = [];
   let field = "";
@@ -758,7 +758,7 @@ function hasExactHeader(fields: readonly string[]): boolean {
 export async function parseAngelListInvestmentsCsv(
   contents: Uint8Array,
 ): Promise<AngelListInvestmentsCsvImport> {
-  const records = parseCsvRecords(decodeUtf8(contents));
+  const records = parseBoundedCsvRecords(decodeUtf8(contents));
   const preamble = records[0];
   const header = records[1];
 

@@ -497,7 +497,7 @@ export async function evidence(db: D1Database, hh: string, id: string) {
   const queries = [
     db
       .prepare(
-        "SELECT 'investment_history' sourceType,'Broker-reported investment activity and lots' label,i.source_document_id reference,NULL effectiveAt,c.captured_at capturedAt FROM investment_history_captures c JOIN holding_imports i ON i.id=c.import_id AND i.household_id=c.household_id WHERE c.id=? AND c.household_id=?",
+        "SELECT 'investment_history' sourceType,CASE json_extract(c.evidence_json,'$[0].source') WHEN 'activity_csv' THEN 'Brokerage activity CSV and retained history' WHEN 'lots_csv' THEN 'Brokerage remaining lots CSV and retained history' ELSE 'Broker-reported investment activity and lots' END label,CASE WHEN json_extract(c.evidence_json,'$[0].source') IN ('activity_csv','lots_csv') THEN NULL ELSE i.source_document_id END reference,NULL effectiveAt,COALESCE(json_extract(c.evidence_json,'$[0].appliedAt'),c.captured_at) capturedAt FROM investment_history_captures c JOIN holding_imports i ON i.id=c.import_id AND i.household_id=c.household_id WHERE c.id=? AND c.household_id=?",
       )
       .bind(id, hh),
     db

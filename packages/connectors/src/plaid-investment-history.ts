@@ -60,7 +60,7 @@ export const PlaidInvestmentTransactionsResponseSchema = z
 export type PlaidInvestmentTransactionsResponse = z.infer<
   typeof PlaidInvestmentTransactionsResponseSchema
 >;
-function quantityPrecision(value: number | string | null) {
+export function quantityPrecision(value: number | string | null) {
   if (value === null) return "unknown" as const;
   // Conversion enforces the exponent/integer limits before this helper is used.
   const text = String(value),

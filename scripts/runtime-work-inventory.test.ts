@@ -17,6 +17,7 @@ const roots = [
   "scripts/provider-portfolio-mac-agent.ts",
   "scripts/linux-agent-setup-session.ts",
   "scripts/ingestion-dlq-redrive.ts",
+  "scripts/brokerage-history.ts",
   "scripts/preview-deployment-storage.ts",
   "scripts/replay-preview-daily-prices.ts",
   "scripts/personal-price-sync.ts",
