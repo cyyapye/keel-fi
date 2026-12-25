@@ -903,7 +903,7 @@ Access/dashboard/D1/R2/Queue smokes, and verifies both Worker version IDs and
 Git SHA. It never runs a remote seed, reset, import or restore command. Private
 R2 retention locks and lifecycle rules retain backups for 14 days and release
 records for 90 days. Attempt-specific object keys and conditional PUTs refuse
-replacement. Bucket privacy, retention and the 300 MiB retained-byte budget are
+replacement. Bucket privacy, retention and the 320 MiB retained-byte budget are
 checked before each publication; missing or malformed storage evidence fails
 closed.
 

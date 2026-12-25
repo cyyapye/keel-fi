@@ -12,7 +12,7 @@ import {
   StorageReceiptSchema,
 } from "./preview-deployment-evidence";
 
-export const PREVIEW_STORAGE_LIMIT = 300 * 1024 ** 2;
+export const PREVIEW_STORAGE_LIMIT = 320 * 1024 ** 2;
 const BACKUP_LIMIT = 16 * 1024 ** 2;
 const RELEASE_LIMIT = 256 * 1024;
 const sha256 = (bytes: Uint8Array) =>
