@@ -1,3 +1,8 @@
+import {
+  maintainBrokerageHistory,
+  verifyLegacyPrefix,
+} from "../../apps/api/src/brokerage-history-maintenance";
+import { brokerageCsvKey } from "../../packages/connectors/src/brokerage-history";
 import { z } from "zod";
 import { D1HoldingImportRepository } from "../../packages/database/src/holding-imports";
 import { D1InvestmentConnectionsRepository } from "../../packages/database/src/investment-connections";
@@ -116,6 +121,8 @@ export default {
           "reassigned",
           "bounded",
           "capacity",
+          "backfill",
+          "resume",
         ]),
         retiredAccounts: z.union([z.literal(12), z.literal(120)]).default(12),
       })
@@ -186,6 +193,10 @@ export default {
                 })),
               }
             : holdings;
+    if (mode === "backfill" || mode === "resume" || mode === "capacity") {
+      currentHoldings.holdings = [...currentHoldings.holdings];
+      currentHoldings.holdings[1] = { ...holdings.holdings[1]!, tax_lots: [] };
+    }
     const meter = measureD1(bindings.DB),
       repository = new D1InvestmentConnectionsRepository(meter.database);
     const objects = new Map<string, Uint8Array>();
@@ -261,13 +272,24 @@ export default {
           item: holdings.item,
           request_id: "synthetic-history-page",
           total_investment_transactions:
-            mode === "bounded" ? 500 : mode === "correction" ? 29 : 30,
+            mode === "backfill" || mode === "resume"
+              ? 321
+              : mode === "bounded"
+                ? 500
+                : mode === "correction"
+                  ? 29
+                  : 30,
           investment_transactions: Array.from(
             {
               length: Math.min(
                 250,
-                (mode === "bounded" ? 500 : mode === "correction" ? 29 : 30) -
-                  query.offset,
+                (mode === "backfill" || mode === "resume"
+                  ? 321
+                  : mode === "bounded"
+                    ? 500
+                    : mode === "correction"
+                      ? 29
+                      : 30) - query.offset,
               ),
             },
             (_, offset) => {
@@ -284,8 +306,14 @@ export default {
                 name: "Synthetic purchase",
                 type: "buy" as const,
                 subtype: "buy",
-                quantity: mode === "correction" && index === 0 ? 4 : 1,
-                amount: mode === "correction" && index === 0 ? 400 : 100,
+                quantity:
+                  (mode === "correction" || mode === "resume") && index === 0
+                    ? 4
+                    : 1,
+                amount:
+                  (mode === "correction" || mode === "resume") && index === 0
+                    ? 400
+                    : 100,
                 price: 100,
                 fees: 0,
                 iso_currency_code: "USD",
@@ -481,6 +509,155 @@ export default {
       targetTransactions.push(...page!.items);
       next = page!.nextAfter;
     }
+    let fullReportRejected = false;
+    if (mode === "backfill" || mode === "capacity") {
+      const gitSha = "a".repeat(40),
+        preview = {
+          ...env,
+          ENVIRONMENT: "preview" as const,
+          DEPLOYED_GIT_SHA: gitSha,
+        };
+      const parent = activity!.context.readContextId,
+        accountId = activity!.context.accountId;
+      const command = {
+        type: "brokerage_history_maintenance",
+        gitSha,
+        requestedAt: new Date().toISOString(),
+        parent,
+        connectionId: connection.connectionId,
+        messageId: crypto.randomUUID(),
+        source: { kind: "retained_activity" },
+      };
+      const csv = async (source: Record<string, string>, text: string) => {
+        const messageId = crypto.randomUUID(),
+          content = new TextEncoder().encode(text);
+        const current = await history.transactions("hh_demo", { accountId });
+        const sha256 = [
+          ...new Uint8Array(await crypto.subtle.digest("SHA-256", content)),
+        ]
+          .map((n) => n.toString(16).padStart(2, "0"))
+          .join("");
+        objects.set(brokerageCsvKey(messageId), content);
+        return maintainBrokerageHistory(preview, {
+          ...command,
+          parent: current!.context.readContextId,
+          messageId,
+          source: { ...source, accountId, sha256 },
+        });
+      };
+      const missing = await bindings.DB.prepare(
+        "SELECT position_id positionId,snapshot_id snapshotId FROM investment_history_positions WHERE capture_id=? AND json_extract(lot_coverage_json,'$.reason')='not_provided' AND position_id IN (SELECT position_id FROM holding_position_snapshots WHERE quantity_micros=10000000) LIMIT 1",
+      )
+        .bind(parent)
+        .first<{ positionId: string; snapshotId: string }>();
+      const selector = { kind: "lots_csv", ...missing };
+      const report =
+        "lot_id,acquired_at,quantity,purchase_price_usd,adjusted_basis_usd\nsynthetic,,10,1,10";
+      if (mode === "capacity") {
+        fullReportRejected = await csv(selector, report).then(
+          () => false,
+          (error: unknown) =>
+            error instanceof Error &&
+            error.message.includes("exceeds its admitted workload"),
+        );
+      } else {
+        const evidence = objects.get("investment-history/" + parent + ".json")!;
+        await verifyLegacyPrefix(bindings.DB, parent!, targetTransactions);
+        const swapped = await verifyLegacyPrefix(
+          bindings.DB,
+          parent!,
+          targetTransactions.map((t, i) =>
+            i ? t : { ...t, accountId: "container:synthetic-swapped" },
+          ),
+        ).then(
+          () => false,
+          () => true,
+        );
+        const firstByte = evidence[0]!;
+        evidence[0] = firstByte ^ 1;
+        const rejected = () =>
+          maintainBrokerageHistory(preview, command).then(
+            () => false,
+            () => true,
+          );
+        const corrupt = await rejected();
+        evidence[0] = firstByte;
+        meter.reset();
+        await maintainBrokerageHistory(preview, command);
+        const cost = { ...meter.cost };
+        const stale = await rejected();
+        const updated = (await history.transactions("hh_demo", { accountId }))!
+          .context;
+        const bound = await bindings.DB.prepare(
+          "SELECT write_cost_bound FROM investment_history_captures WHERE id=?",
+        )
+          .bind(updated.readContextId)
+          .first<number>("write_cost_bound");
+        const activityFile =
+          "id,posted_on,type,symbol,description,quantity,price_usd,fees_usd,cash_delta_usd\nold,2011-03-01,buy,SYN,Older,1,10,0,-10\nrecent," +
+          updated.coverage.requestedFrom +
+          ",sell,SYN,Overlap,1,10,0,10";
+        const imported = await csv({ kind: "activity_csv" }, activityFile);
+        const duplicate = await csv({ kind: "activity_csv" }, activityFile);
+        const overlap = await csv(
+          { kind: "activity_csv" },
+          activityFile.replace("old,", "unrelated-id,"),
+        ).then(
+          () => false,
+          () => true,
+        );
+        const conflict = await csv(
+          { kind: "activity_csv" },
+          activityFile.replace(",-10", ",-12"),
+        ).then(
+          () => false,
+          () => true,
+        );
+        const mismatch = await csv(
+          selector,
+          report.replace(",,10,", ",,9,"),
+        ).then(
+          () => false,
+          () => true,
+        );
+        await csv(selector, report);
+        const added = await history.taxLots("hh_demo", {
+          positionId: missing!.positionId,
+        });
+        const final = await history.transactions("hh_demo", { accountId });
+        const all = [...final!.items];
+        let cursor = final!.nextAfter;
+        while (cursor) {
+          const page = await history.transactions("hh_demo", {
+            accountId,
+            after: cursor,
+          });
+          all.push(...page!.items);
+          cursor = page!.nextAfter;
+        }
+        return Response.json({
+          initial: targetTransactions.length,
+          reported: new Set(
+            all
+              .filter((t) => t.presence === "reported")
+              .map((t) => t.providerTransactionId),
+          ).size,
+          total: all.length,
+          coverage: final!.context.coverage.status,
+          corrupt,
+          swapped,
+          overlap,
+          stale,
+          imported,
+          duplicate,
+          conflict,
+          mismatch,
+          cost,
+          bound,
+          basis: added!.items[0]?.costBasisMinor,
+        });
+      }
+    }
     const lots = await history.taxLots("hh_demo", {
       positionId: row.positionId,
     });
@@ -507,6 +684,7 @@ export default {
       syncCost,
       historyCost,
       lotTotals,
+      fullReportRejected,
       rawPagesPreserved:
         JSON.stringify(evidenceEnvelope.pages) === JSON.stringify(rawPages),
       reservation,

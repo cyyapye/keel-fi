@@ -170,3 +170,5 @@ export function assertShortLivedDocumentUrl(expiresInSeconds: number): void {
     throw new Error("Document URLs must expire within five minutes.");
   }
 }
+
+export * from "./brokerage-history";

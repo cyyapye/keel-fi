@@ -152,7 +152,17 @@ export type InvestmentHistoryScope = {
   accounts: AccountScope[];
   positions: PositionScope[];
 };
+type Confirmation = { container: string; key: string; observation: string };
 export type InvestmentHistoryCapture = {
+  confirmations?: Confirmation[];
+  maintenance?: {
+    parent: string;
+    day: string;
+    clonedWrites: number;
+    clonedLots: number;
+    owner: string;
+    expires: string;
+  };
   id: string;
   connectionId: string;
   importId: string;
@@ -165,6 +175,9 @@ export type InvestmentHistoryCapture = {
     byteSize: number;
     objectKey: string;
     lotReportSha256?: string;
+    source?: "retained_activity" | "activity_csv" | "lots_csv";
+    parent?: string;
+    appliedAt?: string;
   }[];
   contexts: InvestmentHistoryContext[];
   positions: {
@@ -385,15 +398,15 @@ export class D1InvestmentHistoryRepository {
         .prepare(
           `SELECT p.id,o.container_id containerId,o.protected_position_key key,s.id snapshotId,
         s.quantity_micros quantityMicros,NULL priceAsOf,
-        CASE WHEN accepted.id IS NOT NULL THEN ? ELSE NULL END acceptedImportId
+        CASE WHEN r.id IS NOT NULL THEN ? ELSE NULL END acceptedImportId
         FROM json_each(?) requested
-        JOIN ownership_containers a ON a.connection_id=? AND a.protected_account_key=json_extract(requested.value,'$.accountKey') AND a.household_id=?
-        JOIN holding_position_ownerships o ON o.container_id=a.id AND o.protected_position_key=json_extract(requested.value,'$.positionKey') AND o.household_id=?
-        JOIN holding_positions p ON p.id=o.position_id AND p.household_id=?
-        JOIN holding_import_application_heads head ON head.position_id=p.id
-        JOIN holding_position_snapshots s ON s.id=head.snapshot_id AND s.household_id=?
-        LEFT JOIN holding_import_rows r ON r.import_id=? AND r.position_fingerprint=o.protected_position_key
-        LEFT JOIN holding_import_applications accepted ON accepted.import_row_id=r.id AND accepted.position_id=p.id
+        CROSS JOIN ownership_containers a ON a.connection_id=? AND a.protected_account_key=json_extract(requested.value,'$.accountKey') AND a.household_id=?
+        CROSS JOIN holding_position_ownerships o ON o.container_id=a.id AND o.protected_position_key=json_extract(requested.value,'$.positionKey') AND o.household_id=?
+        CROSS JOIN holding_positions p ON p.id=o.position_id AND p.household_id=?
+        CROSS JOIN holding_import_application_heads head ON head.position_id=p.id
+        CROSS JOIN holding_position_snapshots s ON s.id=head.snapshot_id AND s.household_id=?
+        CROSS JOIN holding_import_applications accepted ON accepted.id=head.application_id AND accepted.position_id=p.id
+        LEFT JOIN holding_import_rows r ON r.id=accepted.import_row_id AND r.import_id=? AND r.position_fingerprint=o.protected_position_key
         WHERE NOT EXISTS(SELECT 1 FROM holding_position_ownerships newer WHERE newer.position_id=p.id AND newer.version>o.version)`,
         )
         .bind(
@@ -432,12 +445,71 @@ export class D1InvestmentHistoryRepository {
     return { householdId, accounts, positions };
   }
 
-  async record(scope: InvestmentHistoryScope, input: InvestmentHistoryCapture) {
+  // An unchanged row only needs a new last-seen pointer. Compare the exact
+  // observation again inside the write batch, before using the smaller price.
+  async fitActivity<
+    T extends { id: string; accountId: string; fingerprint: string },
+  >(rows: T[], units: number, csv = false) {
     if (
-      input.transactions.length > 500 ||
+      rows.length > 500 ||
+      !Number.isInteger(units) ||
+      units < 0 ||
+      units > 250
+    )
+      throw new Error("Invalid activity budget.");
+    const confirmations: Confirmation[] = [];
+    const changes: T[] = [];
+    const wanted = rows.map((t) => ({
+      container: t.accountId.replace(/^container:/u, ""),
+      key: t.id,
+    }));
+    if (new Set(wanted.map((t) => t.key)).size !== rows.length)
+      throw new Error("Repeated transaction key.");
+    const prior = new Map<
+      string,
+      { observation: string; fingerprint: string }
+    >();
+    if (rows.length > units || csv) {
+      for (const chunk of batches(wanted, 250)) {
+        const result = await this.db
+          .prepare(
+            `SELECT h.transaction_key k,h.observation_id observation,o.fingerprint
+          FROM json_each(?) j CROSS JOIN investment_transaction_heads h
+          ON h.container_id=json_extract(j.value,'$.container') AND h.transaction_key=json_extract(j.value,'$.key')
+          CROSS JOIN investment_transaction_observations o ON o.id=h.observation_id`,
+          )
+          .bind(JSON.stringify(chunk))
+          .all<{ k: string; observation: string; fingerprint: string }>();
+        for (const t of result.results) prior.set(t.k, t);
+      }
+    }
+    let left = units * 20,
+      processed = 0;
+    for (const [i, row] of rows.entries()) {
+      const old = prior.get(row.id);
+      const same = old?.fingerprint === row.fingerprint;
+      if (csv && old && !same) throw new Error("Conflicting CSV activity.");
+      const cost = same ? (csv ? 0 : 4) : 20;
+      if (cost > left) break;
+      left -= cost;
+      processed++;
+      if (!same) changes.push(row);
+      else if (!csv)
+        confirmations.push({ ...wanted[i]!, observation: old.observation });
+    }
+    return { changes, confirmations, processed };
+  }
+
+  async record(scope: InvestmentHistoryScope, input: InvestmentHistoryCapture) {
+    const confirmations = input.confirmations ?? [];
+    const maintenance = input.maintenance;
+    if (
+      input.transactions.length + confirmations.length > 500 ||
       input.positions.length > 500 ||
-      input.positions.reduce((n, p) => n + p.lots.length, 0) >
-        MAX_CAPTURE_LOTS ||
+      input.positions.reduce(
+        (n, p) => n + p.lots.length,
+        maintenance?.clonedLots ?? 0,
+      ) > MAX_CAPTURE_LOTS ||
       input.contexts.length > 100
     )
       throw new Error(
@@ -449,16 +521,72 @@ export class D1InvestmentHistoryRepository {
     );
     // Close the interval between the final deadline check and D1 commit.
     // A reclaimed run cannot create the parent for the account head batch.
+
+    const cost =
+      14 +
+      input.contexts.length * 6 +
+      input.positions.length * 4 +
+      input.positions.reduce((n, p) => n + pageCount(p.lots.length) * 3, 0) +
+      input.transactions.length * 20 +
+      confirmations.length * 4 +
+      (maintenance?.clonedWrites ?? 0);
+    if (
+      confirmations.some((t) => !allowed.has(t.container)) ||
+      (maintenance &&
+        (!contexts.length ||
+          input.admissionRunId ||
+          cost > 6000 ||
+          !input.id.startsWith("ops-" + maintenance.day + "T")))
+    )
+      throw new Error("Invalid history claim.");
+    // A failed guard violates the non-null capture key and aborts this batch.
+    // Check the exact heads before charging the smaller confirmation rate.
     const statement = this.db
       .prepare(
-        `INSERT OR IGNORE INTO investment_history_captures
-      SELECT ?,?,?,?,?,?,?,'investment-history-v1',COALESCE((SELECT MAX(sequence) FROM investment_history_captures),0)+1,?,?
+        `INSERT INTO investment_history_captures
+      SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM json_each(?) j LEFT JOIN investment_transaction_heads h
+        ON h.container_id=json_extract(j.value,'$.container') AND h.transaction_key=json_extract(j.value,'$.key')
+        WHERE h.observation_id IS NOT json_extract(j.value,'$.observation'))
+      AND (? IS NULL OR (date('now')=? AND strftime('%Y-%m-%dT%H:%M:%fZ','now')<?
+        AND (SELECT COUNT(*)<3 AND COALESCE(SUM(write_cost_bound),0)+?<=6000
+          FROM investment_history_captures WHERE id>=? AND id<?)
+        AND EXISTS(SELECT 1 FROM investment_history_captures p
+          JOIN households hh ON hh.id=p.household_id JOIN users u ON u.id=hh.owner_user_id
+          JOIN investment_connection_versions v ON v.id=(SELECT id FROM investment_connection_versions
+            WHERE connection_id=p.connection_id ORDER BY version DESC LIMIT 1)
+          WHERE p.id=? AND p.household_id=? AND p.connection_id=? AND p.import_id=?
+          AND v.lifecycle_state='active' AND v.household_id=hh.id AND u.access_subject=?
+          AND p.provider_updated_at=? AND p.captured_at=?
+          AND p.id=(SELECT id FROM investment_history_captures WHERE connection_id=p.connection_id
+            ORDER BY captured_at DESC,id DESC LIMIT 1)
+          AND NOT EXISTS(SELECT 1 FROM investment_history_accounts a
+            LEFT JOIN investment_history_account_heads h ON h.container_id=a.container_id
+            WHERE a.capture_id=p.id AND h.capture_id IS NOT p.id)
+          AND NOT EXISTS(SELECT 1 FROM investment_history_positions a
+            LEFT JOIN holding_import_application_heads h ON h.position_id=a.position_id
+            WHERE a.capture_id=p.id AND (h.snapshot_id IS NOT a.snapshot_id OR a.container_id IS NOT
+              (SELECT o.container_id FROM holding_position_ownerships o WHERE o.position_id=a.position_id ORDER BY o.version DESC LIMIT 1)))))) THEN ? END,
+        ?,?,?,?,?,?,'investment-history-v1',COALESCE((SELECT MAX(sequence) FROM investment_history_captures),0)+1,?,?
       WHERE ? IS NULL OR EXISTS (
         SELECT 1 FROM connector_sync_runs
         WHERE id = ? AND household_id = ? AND status = 'running'
-      )`,
+      ) ON CONFLICT(id) DO NOTHING`,
       )
       .bind(
+        JSON.stringify(confirmations),
+        maintenance?.parent ?? null,
+        maintenance?.day ?? null,
+        maintenance?.expires ?? null,
+        cost,
+        "ops-" + maintenance?.day + "T",
+        "ops-" + maintenance?.day + "U",
+        maintenance?.parent ?? null,
+        scope.householdId,
+        input.connectionId,
+        input.importId,
+        maintenance?.owner ?? null,
+        input.providerUpdatedAt,
+        input.capturedAt,
         input.id,
         scope.householdId,
         input.connectionId,
@@ -467,15 +595,7 @@ export class D1InvestmentHistoryRepository {
         input.providerUpdatedAt,
         JSON.stringify(input.evidence),
         input.admissionRunId ?? null,
-        14 +
-          input.contexts.length * 6 +
-          input.positions.length * 4 +
-          input.positions.reduce(
-            (count, p) => count + pageCount(p.lots.length),
-            0,
-          ) *
-            3 +
-          input.transactions.length * 20,
+        cost,
         input.admissionRunId ?? null,
         input.admissionRunId ?? null,
         scope.householdId,
@@ -657,6 +777,44 @@ export class D1InvestmentHistoryRepository {
           .bind(input.id, JSON.stringify(chunk)),
       );
 
+    if (maintenance) {
+      const omit = input.positions[0]?.id ?? "";
+      if (input.positions.length > 1)
+        throw new Error("One lot report per maintenance operation.");
+      const complete = contexts.every((c) => c.coverage.status === "complete");
+      statements.push(
+        this.db
+          .prepare(
+            `INSERT INTO investment_history_positions
+          SELECT ?,position_id,container_id,snapshot_id,
+          CASE WHEN ? THEN json_set(reconciliation_json,'$.status','insufficient_timing','$.reason',
+          'The broker does not supply a comparable quantity-effective date, so inclusion is not established.')
+          ELSE reconciliation_json END, lot_coverage_json
+          FROM investment_history_positions WHERE capture_id=? AND position_id<>?`,
+          )
+          .bind(input.id, complete ? 1 : 0, maintenance.parent, omit),
+        this.db
+          .prepare(
+            `INSERT INTO investment_tax_lots
+          SELECT ?,position_id,basis_rank,acquisition_rank,record_json
+          FROM investment_tax_lots WHERE capture_id=? AND position_id<>?`,
+          )
+          .bind(input.id, maintenance.parent, omit),
+      );
+    }
+    for (const group of batches(confirmations, 200)) {
+      statements.push(
+        this.db
+          .prepare(
+            `UPDATE investment_transaction_heads AS t
+        SET last_seen_capture_id=? FROM json_each(?) j
+        WHERE t.container_id=json_extract(j.value,'$.container') AND t.transaction_key=json_extract(j.value,'$.key')
+        AND t.observation_id=json_extract(j.value,'$.observation')
+        AND EXISTS(SELECT 1 FROM investment_history_account_heads a WHERE a.container_id=t.container_id AND a.capture_id=?)`,
+          )
+          .bind(input.id, JSON.stringify(group), input.id),
+      );
+    }
     for (const chunk of batches(input.transactions)) {
       const records = chunk.map((t) => {
         const account = t.accountId.replace(/^container:/u, "");

@@ -1,3 +1,4 @@
+import { maintainBrokerageHistory } from "./brokerage-history-maintenance";
 import {
   OfficialCloseSchema,
   recordOfficialClose,
@@ -18,6 +19,7 @@ import {
   MAX_COMPANY_WEB_DISCOVERY_CANDIDATES,
   MAX_OFFICIAL_COMPANY_RESPONSE_BYTES,
   normalizeContentType,
+  BrokerageHistoryJob,
   PortfolioWatchSourceJobMessageSchema,
   PlaidHoldingsWebhookJobMessageSchema,
   PlaidInvestmentsScheduledSyncJobMessageSchema,
@@ -869,6 +871,24 @@ export async function handlePortfolioWatchQueue(
   env: Env,
 ): Promise<void> {
   for (const queued of batch.messages) {
+    const maintenance = BrokerageHistoryJob.safeParse(queued.body);
+    if (maintenance.success) {
+      try {
+        const result = await maintainBrokerageHistory(env, maintenance.data);
+        console.info(
+          JSON.stringify({ event: "brokerage_history_maintenance", result }),
+        );
+      } catch {
+        console.error(
+          JSON.stringify({
+            event: "brokerage_history_maintenance",
+            result: "rejected",
+          }),
+        );
+      }
+      queued.ack();
+      continue;
+    }
     const priceRefresh = PersonalPriceMessage.safeParse(queued.body);
     if (priceRefresh.success) {
       await handlePersonalPriceMessage(env, priceRefresh.data);

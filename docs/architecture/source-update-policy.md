@@ -920,3 +920,21 @@ dates as execution/settlement evidence. Read endpoints only return stored
 projections. Deep-history and retained-payload backfills need an explicit
 bounded ingestion operation; they never run while a GET or MCP tool is
 answering.
+
+The investment-history-v1 maintenance policy accepts history evidence only for
+the current owner, active connection, accepted snapshot and latest successful
+history context. A continuation verifies the original holdings and activity
+bytes, item, accounts, pages and window. The ordered account mapping must match
+its digest. Older pages require exact saved transaction keys and containers for
+the prior prefix with at least one confirmed row per account represented in
+activity. A private operator can bind a broker CSV to one account or a missing
+lot report to one exact accepted position. The operator is responsible for
+verifying the file's origin and selectors. Only activity before the reported
+window is eligible. Days with retained provider activity block overlap. Imported
+events remain account-only. Corrections to an existing CSV ID require review
+outside this importer. A lot report must cover the entire positive position
+quantity exactly and cannot replace a reported or invalid lot set. Neither path
+revises accepted holdings, assigns basis by inference, updates the provider
+clock or changes a planning choice. The new immutable capture records evidence
+digests, source, parent and processing time. See
+[operator imports](../product/investment-history.md#private-operator-imports).
