@@ -1,3 +1,4 @@
+import { positions as readOwnerPositions } from "../apps/api/src/agent-api/resources";
 import { build } from "esbuild";
 import { expect, it } from "vitest";
 import { z } from "zod";
@@ -84,6 +85,28 @@ it("automatically reconciles 120 historical private investments with bounded D1 
       ),
     ).toBe(true);
     expect(measured.cost.rowsWritten).toBe(0);
+    const ownerRows = async () => {
+      const retained = new Set<string>();
+      let after: string | undefined;
+      do {
+        measured.reset();
+        const page = await readOwnerPositions(
+          measured.database,
+          "hh_demo",
+          after,
+        );
+        expect(measured.cost.roundTrips).toBe(1);
+        expect(measured.cost.rowsRead).toBeLessThan(1300);
+        expect(measured.cost.rowsWritten).toBe(0);
+        for (const item of page.items) {
+          expect(["superseded", "closed"]).toContain(item.ownership);
+          if (item.ownership === "superseded") retained.add(item.id);
+        }
+        after = page.nextAfter ?? undefined;
+      } while (after);
+      expect(retained.size).toBe(120);
+    };
+    await ownerRows();
     const repository = new D1ExposureRepository(measured.database);
     measured.reset();
     await repository.reconcileRetainedPositionContinuity(COST_SUBJECT);
@@ -101,6 +124,7 @@ it("automatically reconciles 120 historical private investments with bounded D1 
     expect(historyCost.rowsRead).toBeLessThanOrEqual(retryCost.rowsRead + 240);
     console.info(JSON.stringify({ historicalPrivateHistory: historyCost }));
     await setup("unrelated");
+    await ownerRows();
     measured.reset();
     await repository.reconcileRetainedPositionContinuity(COST_SUBJECT);
     expect(measured.cost.roundTrips).toBe(2);

@@ -17,6 +17,9 @@ import {
   citation,
 } from "./resources";
 import { z } from "zod";
+import { wealthRange, wealthHistory } from "@keel/domain/wealth-history";
+import { saleInput, saleOutput } from "@keel/domain/sale-preview";
+import { portfolioPerformance, sourcePage } from "./portfolio";
 import {
   InvestmentTransactionsPageSchema,
   InvestmentTaxLotsPageSchema,
@@ -207,6 +210,11 @@ export function openApi() {
       schemas: Object.fromEntries(
         Object.entries({
           Outlook: outlook,
+          WealthHistory: wealthHistory,
+          PortfolioPerformance: portfolioPerformance,
+          InvestmentSources: sourcePage,
+          SaleInput: saleInput,
+          SalePreview: saleOutput,
           Preview: previewInput,
           Marks: marksPage,
           Goal: goalResource,
@@ -234,6 +242,60 @@ export function openApi() {
       ),
     },
     paths: {
+      "/wealth-history": {
+        get: readOperation(
+          "getWealthHistory",
+          "Read sampled recorded assets and net worth in USD cents. Check dates and missing debt or asset reasons. Never infer investment returns from net worth.",
+          "WealthHistory",
+          [
+            {
+              in: "query",
+              name: "range",
+              required: true,
+              schema: { type: "string", enum: wealthRange.options },
+            },
+          ],
+        ),
+      },
+      "/portfolio-performance": {
+        get: readOperation(
+          "getPortfolioPerformance",
+          "Read open holdings and strict returns, private after-carry return, TVPI and DPI. Use USD cents and ratios in ppm. Report eligible counts, estimates, at-cost values and unknown carry. Returns are cumulative. Investment capital is not tax basis.",
+          "PortfolioPerformance",
+          [],
+        ),
+      },
+      "/investment-sources": {
+        get: readOperation(
+          "listInvestmentSources",
+          "Read investment source freshness, latest linked sync failures and history capture gaps. Match connectionId to positions. A linked import need not be accepted. Null means unknown. Check lotReport on every positions page.",
+          "InvestmentSources",
+          [cursor],
+        ),
+      },
+      "/sales/preview": {
+        post: {
+          ...readOperation(
+            "previewSale",
+            "Preview an unsaved hypothetical USD sale from complete reported lots. Pin position snapshot and read context. Check reason, dates, truncated selections and assumptions. Gross gains by holding period exclude taxes and fees. No order, election or plan change.",
+            "SalePreview",
+            [],
+          ),
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: ref("SaleInput") } },
+          },
+          responses: {
+            ...readOperation(
+              "previewSale",
+              "Hypothetical sale",
+              "SalePreview",
+              [],
+            ).responses,
+            "413": response("Error", "Preview exceeds 8 KiB"),
+          },
+        },
+      },
       "/investment-transactions": {
         get: readOperation(
           "listInvestmentTransactions",
@@ -349,7 +411,7 @@ export function openApi() {
       "/positions": {
         get: readOperation(
           "listPositions",
-          "List recorded positions, quantities and cost bases, including closed positions",
+          "List positions, quantities, cost bases and portfolio-wide lot coverage, including excluded records",
           "PositionPage",
           [cursor],
         ),

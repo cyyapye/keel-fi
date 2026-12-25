@@ -53,12 +53,15 @@ credentials, and browser management endpoints remain unavailable there.
 | Cash & debts          | None or read                               |
 | Evidence              | None or read                               |
 
-Full outlooks, unsaved previews and complete baselines require read access to
-all four areas. Mark evidence requires holdings and evidence access. A caller
-cannot recover an excluded area through an aggregate. Goal writes reuse the
-existing validation, stable idempotency key and revision preconditions, and
-record the grant ID as the actor. Accepted financial records, source acceptance
-and administration are outside these grants.
+Full outlooks, outlook previews, wealth history and complete baselines require
+read access to all four areas. Portfolio performance, lot reports and unsaved
+sale previews require holdings read access. Investment source status and
+transaction history require holdings and cash read access. Mark evidence
+requires holdings and evidence access. A caller cannot recover an excluded area
+through an aggregate. Goal writes reuse the existing validation, stable
+idempotency key and revision preconditions, and record the grant ID as the
+actor. Accepted financial records, source acceptance and administration are
+outside these grants.
 
 ## Key rotation
 

@@ -1,4 +1,11 @@
 import { expect, it } from "vitest";
+import {
+  saleOutput,
+  saleInput,
+  previewSale,
+} from "../packages/domain/src/sale-preview";
+import { positionDetail } from "../apps/api/src/agent-api/resources";
+import { sourcePage } from "../apps/api/src/agent-api/portfolio";
 import { build } from "esbuild";
 import { z } from "zod";
 import { createCostDatabase, measureD1 } from "./test-support/d1-cost";
@@ -158,6 +165,138 @@ it("keeps corrected investment activity and reported lots scoped, paginated, rea
     expect(
       new Set([...lots.items, ...lotNext.items].map((l) => l.id)).size,
     ).toBe(100);
+    const sourceRead = async () => {
+      const response = await get("investment-sources", {}, sourcePage);
+      const sources = sourcePage.parse(response.data).items;
+      expect(
+        sources.find(
+          (s) => s.connectionId === "synthetic_public_migration_hh_demo",
+        ),
+      ).toMatchObject({ historyProviderUpdatedAt: "2026-09-01T00:00:00Z" });
+      expect(
+        sources.some(
+          (s) => s.connectionId === "synthetic_history_foreign_connection",
+        ),
+      ).toBe(false);
+      return response.cost;
+    };
+    const sourceCost = await sourceRead();
+    const target = positionDetail.parse(
+      (await get("positions/" + identities.positions[3]!, {}, positionDetail))
+        .data,
+    );
+    expect(target.lotReport).toMatchObject({
+      readContextId: revision,
+      coverage: { lotCount: 2, status: "complete", allDatesKnown: true },
+    });
+    const scenario = {
+      positionId: target.id,
+      snapshotId: target.latestSnapshotId,
+      readContextId: revision,
+      priceMicros: 150000000,
+      quantityMicros: 1372839,
+      saleDate: "2027-08-10",
+      sort: "oldest",
+    };
+    const pinned = saleInput.parse(scenario);
+    const verified = InvestmentTaxLotsPageSchema.parse(
+      (
+        await get(
+          "tax-lots",
+          { positionId: target.id, readContextId: revision },
+          InvestmentTaxLotsPageSchema,
+        )
+      ).data,
+    );
+    expect(
+      previewSale(pinned, verified, { ...target, costBasisMinor: null }),
+    ).toMatchObject({ estimate: null, reason: "unknown_basis" });
+    expect(
+      previewSale(pinned, verified, {
+        ...target,
+        costBasisMinor: target.costBasisMinor! + 1,
+      }),
+    ).toMatchObject({ estimate: null, reason: "basis_mismatch" });
+    expect(
+      previewSale(
+        pinned,
+        {
+          ...verified,
+          items: verified.items.map((lot) => ({ ...lot, acquiredAt: null })),
+        },
+        target,
+      ),
+    ).toMatchObject({ estimate: null, reason: "missing_date" });
+    const sell = async (change: object, status = 200) => {
+      meter.reset();
+      const response = await app.request(
+        origin + "/api/v1/sales/preview",
+        {
+          headers,
+          method: "POST",
+          body: JSON.stringify({ ...scenario, ...change }),
+        },
+        env,
+      );
+      const data: unknown = await response.json();
+      expect(response.status, JSON.stringify(data)).toBe(status);
+      expect(meter.cost.rowsWritten).toBe(0);
+      expect(meter.cost.roundTrips).toBeLessThanOrEqual(4);
+      expect(meter.cost.rowsRead).toBeLessThan(160);
+      if (status === 200) return saleOutput.parse(data);
+      return null;
+    };
+    expect(await sell({})).toMatchObject({
+      saved: false,
+      estimate: {
+        proceedsMinor: 20593,
+        basisMinor: 12728,
+        gainMinor: 7865,
+        shortTerm: { gainMinor: 3865 },
+        longTerm: { gainMinor: 4000 },
+      },
+    });
+    expect(await sell({ sort: "highest_basis" })).toMatchObject({
+      estimate: { basisMinor: 15139, gainMinor: 5454 },
+    });
+    expect(await sell({ quantityMicros: 2345679 })).toMatchObject({
+      estimate: null,
+      reason: "invalid_quantity",
+    });
+    expect(
+      await sell({ positionId, snapshotId: lots.context.holdingsSnapshotId }),
+    ).toMatchObject({ estimate: null, reason: "incomplete_lots" });
+    await sell({ positionId: identities.foreignPosition }, 404);
+    await sell({ snapshotId: "different" }, 409);
+    await sell({ priceMicros: 1.5 }, 400);
+    const trade = await app.request(
+      origin + "/mcp",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "previewSale", arguments: { body: scenario } },
+        }),
+      },
+      env,
+    );
+    const payload = z
+      .object({
+        result: z.object({
+          isError: z.literal(false),
+          content: z.array(z.object({ text: z.string() })),
+        }),
+      })
+      .parse(await trade.json());
+    expect(
+      z
+        .object({ data: saleOutput })
+        .parse(JSON.parse(payload.result.content[0]!.text)).data.estimate
+        ?.gainMinor,
+    ).toBe(7865);
     const empty = InvestmentTransactionsPageSchema.parse(
       (
         await get(
@@ -221,6 +360,8 @@ it("keeps corrected investment activity and reported lots scoped, paginated, rea
       fixture.database.prepare("DELETE FROM investment_tax_lots").run(),
     ).rejects.toThrow(/immutable/);
     await setup({ action: "history", from: 13, through: 24 });
+    await sell({}, 409);
+    expect(await sourceRead()).toBeLessThanOrEqual(sourceCost + 2);
     const stale = await app.request(
       origin +
         "/api/v1/tax-lots?" +

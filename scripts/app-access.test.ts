@@ -812,7 +812,18 @@ it("requires rotation opt-in, attributes goal writes and isolates a foreign hous
       /paper gain.*neither.*distribution.*return/i,
     );
     expect(positionGuidance).toMatch(/no order management/i);
+    expect(narrow.catalogue.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["getPortfolioPerformance", "previewSale"]),
+    );
+    expect(
+      narrow.catalogue.some((t) =>
+        ["listInvestmentSources", "getWealthHistory"].includes(t.name),
+      ),
+    ).toBe(false);
     const read = await discover(reader.key);
+    expect(read.catalogue.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["listInvestmentSources", "getWealthHistory"]),
+    );
     expect(read.instructions).toMatch(
       /read only.*cite only results.*baseline\.id.*debtEvidence.*both baseline IDs/i,
     );

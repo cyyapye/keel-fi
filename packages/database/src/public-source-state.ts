@@ -127,6 +127,27 @@ const PUBLIC_REPORT_SOURCE_POSITIONS_SQL = `WITH RECURSIVE scope AS MATERIALIZED
   report_scope AS (SELECT ? import_id),
   seeds AS (${REPORT_CURRENT_SEEDS_SQL} ${REPORT_SOURCE_SEEDS_SQL}),${REPORT_INVENTORY_DETAILS_SQL},${SOURCE_COMPONENT_SQL} SELECT ${SOURCE_FIELDS_SQL},CASE WHEN row_number() OVER(ORDER BY p.id)=1 THEN (SELECT inventory_json FROM inventory_details) END inventory_json ${SOURCE_JOINS_SQL} ORDER BY p.id`;
 
+// Restrict the identity graph to the requested page and its connected
+// components. Same, Separate and Ignore must agree with Holdings across pages.
+export async function publicPositionPageState(
+  db: D1Database,
+  household: string,
+  ids: string[],
+) {
+  const { results } = await db
+    .prepare(
+      `WITH RECURSIVE scope AS MATERIALIZED (SELECT id household_id FROM households WHERE id=?),
+ seeds AS (SELECT value position_id FROM json_each(?)),${SOURCE_COMPONENT_SQL}
+ SELECT ${SOURCE_FIELDS_SQL} ${SOURCE_JOINS_SQL}`,
+    )
+    .bind(household, JSON.stringify(ids))
+    .all<PublicSourcePosition>();
+  return buildPublicSourceState(
+    results.filter((p) => p.id !== null),
+    0,
+  );
+}
+
 export type PublicSourceState = {
   inventoryDetails?: string | null;
   version: number;

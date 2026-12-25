@@ -52,15 +52,33 @@ Button contracts are reused without a shared-library API change.
   reads cannot silently mix source revisions. A newer accepted holding snapshot
   invalidates an older lot comparison.
 
-The first capture is bounded: two provider pages of 250 transactions, at most
-250 normalized transactions subject to the daily write reservation, and the
-first 120 holdings with at most 120 reported lots across them. Original bounded
-transaction pages and the original holdings response remain private evidence.
-Excess coverage is partial; positions outside a captured lot report show not yet
-synced. Imported historical observations remain after they age out of the
-provider window. This release does not provide a resumable deep-history
-importer, CSV/statement backfill editor, estimated lots, order tracking, cash
-reconciliation or a reserve-allocation planner.
+Each admitted capture covers up to 500 holding reports and 10,000 broker lots in
+provider order, subject to the write reservation. Activity uses up to two
+provider pages of 250 transactions and retains at most 250 normalized events
+within the remaining allowance. Truncated lot reports disclose `capture_limit`.
+The owner API shows quantity, basis and date coverage on positions. Unsaved sale
+estimates require an exact match to the active snapshot and capture. See
+[sale assumptions](../api/README.md#portfolio-and-sale-questions).
+
+Original bounded transaction pages and holdings responses stay private. The next
+admitted sync can recover previously omitted lots. If an unchanged, reused
+import supplies no lots, Keel may read its verified original. This requires
+matching owner, connection, import, provider watermark, item, institution,
+persistent account and security identities, quantities, currencies and basis.
+The immediately preceding linked run must have captured the same lot report,
+verified by digest or by the original retrieval for older captures. A missing,
+damaged or different original supplies no lots. A fresh report with any lots
+wins in full. `retainedReportAt` distinguishes the original from the new
+capture.
+
+New captures store ordered pages of fifty in the existing append-only table. The
+reader also supports older single-lot rows. Once pages exist, keep this dual
+reader when reverting other changes or roll forward. No historical row is
+rewritten. A missing report shows as not yet synced. Imported historical
+observations remain after they age out of the provider window. This release does
+not provide a resumable deep-history importer, CSV/statement backfill editor,
+estimated lots, order tracking, cash reconciliation or a reserve-allocation
+planner.
 
 ## Verification
 

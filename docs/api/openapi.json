@@ -622,6 +622,935 @@
         ],
         "additionalProperties": false
       },
+      "WealthHistory": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": ["1D", "1W", "1M", "3M", "YTD", "All"]
+          },
+          "through": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "points": {
+            "maxItems": 181,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "recordedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "assetsRecordedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "assetsMinor": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    { "type": "null" }
+                  ]
+                },
+                "netMinor": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    { "type": "null" }
+                  ]
+                },
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "no_accepted_baseline",
+                      "ambiguous_baseline_date",
+                      "incomplete_asset_values",
+                      "overlapping_positions",
+                      "no_reviewed_debt",
+                      "unknown_debt_balance",
+                      "debt_history_limit"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "recordedAt",
+                "assetsRecordedAt",
+                "assetsMinor",
+                "netMinor",
+                "reasons"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["range", "through", "start", "points"],
+        "additionalProperties": false
+      },
+      "PortfolioPerformance": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "currency": { "type": "string", "const": "USD" },
+          "evaluatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "costBasis": {
+            "type": "object",
+            "properties": {
+              "eligibleCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "estimatedCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "basisMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["eligibleCount", "estimatedCount", "basisMinor"],
+            "additionalProperties": false,
+            "description": "Supported investment capital including estimates. Not tax basis."
+          },
+          "holdingReturn": {
+            "type": "object",
+            "properties": {
+              "eligibleCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "estimatedCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "basisMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "totalCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "valueMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "distributionsMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "gainMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "returnPpm": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              }
+            },
+            "required": [
+              "eligibleCount",
+              "estimatedCount",
+              "basisMinor",
+              "totalCount",
+              "valueMinor",
+              "distributionsMinor",
+              "gainMinor",
+              "returnPpm"
+            ],
+            "additionalProperties": false
+          },
+          "strictReturn": {
+            "type": "object",
+            "properties": {
+              "eligibleCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "estimatedCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "basisMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "totalCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "valueMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "distributionsMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "gainMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "returnPpm": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              }
+            },
+            "required": [
+              "eligibleCount",
+              "estimatedCount",
+              "basisMinor",
+              "totalCount",
+              "valueMinor",
+              "distributionsMinor",
+              "gainMinor",
+              "returnPpm"
+            ],
+            "additionalProperties": false
+          },
+          "privateAfterCarryReturn": {
+            "type": "object",
+            "properties": {
+              "eligibleCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "estimatedCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "basisMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "totalCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "valueMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "distributionsMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "gainMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "returnPpm": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              }
+            },
+            "required": [
+              "eligibleCount",
+              "estimatedCount",
+              "basisMinor",
+              "totalCount",
+              "valueMinor",
+              "distributionsMinor",
+              "gainMinor",
+              "returnPpm"
+            ],
+            "additionalProperties": false
+          },
+          "privateTvpi": {
+            "type": "object",
+            "properties": {
+              "totalCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "valueMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "distributionsMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "estimatedCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "eligibleCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "paidInMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "multiplePpm": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "atCostCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "fundedAmountCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "unknownCarryCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "totalCount",
+              "valueMinor",
+              "distributionsMinor",
+              "estimatedCount",
+              "eligibleCount",
+              "paidInMinor",
+              "multiplePpm",
+              "atCostCount",
+              "fundedAmountCount",
+              "unknownCarryCount"
+            ],
+            "additionalProperties": false
+          },
+          "privateDpi": {
+            "type": "object",
+            "properties": {
+              "totalCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "valueMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "distributionsMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "estimatedCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "eligibleCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "paidInMinor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "multiplePpm": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              }
+            },
+            "required": [
+              "totalCount",
+              "valueMinor",
+              "distributionsMinor",
+              "estimatedCount",
+              "eligibleCount",
+              "paidInMinor",
+              "multiplePpm"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "currency",
+          "evaluatedAt",
+          "costBasis",
+          "holdingReturn",
+          "strictReturn",
+          "privateAfterCarryReturn",
+          "privateTvpi",
+          "privateDpi"
+        ],
+        "additionalProperties": false
+      },
+      "InvestmentSources": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "connectionId": { "type": "string" },
+                "adapter": { "type": "string" },
+                "label": { "type": ["string", "null"] },
+                "lifecycle": { "type": ["string", "null"] },
+                "lastImportAt": { "type": ["string", "null"] },
+                "latestLinkedAttemptAt": { "type": ["string", "null"] },
+                "syncStatus": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": ["queued", "running", "succeeded", "failed"]
+                    },
+                    { "type": "null" }
+                  ]
+                },
+                "finishedAt": { "type": ["string", "null"] },
+                "failureCode": { "type": ["string", "null"] },
+                "historyCapturedAt": { "type": ["string", "null"] },
+                "activityAttemptStatus": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": ["succeeded", "failed", "not_synced"]
+                    },
+                    { "type": "null" }
+                  ]
+                },
+                "activityWindowStatus": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "complete",
+                        "partial",
+                        "unavailable",
+                        "failed",
+                        "not_synced"
+                      ]
+                    },
+                    { "type": "null" }
+                  ]
+                },
+                "historyProviderUpdatedAt": { "type": ["string", "null"] },
+                "historyForLatestAttempt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "captured",
+                        "admitted_without_capture",
+                        "not_admitted"
+                      ]
+                    },
+                    { "type": "null" }
+                  ]
+                }
+              },
+              "required": [
+                "connectionId",
+                "adapter",
+                "label",
+                "lifecycle",
+                "lastImportAt",
+                "latestLinkedAttemptAt",
+                "syncStatus",
+                "finishedAt",
+                "failureCode",
+                "historyCapturedAt",
+                "activityAttemptStatus",
+                "activityWindowStatus",
+                "historyProviderUpdatedAt",
+                "historyForLatestAttempt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextAfter": { "type": ["string", "null"] }
+        },
+        "required": ["items", "nextAfter"],
+        "additionalProperties": false
+      },
+      "SaleInput": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "positionId": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "snapshotId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Use latestSnapshotId from a recorded position."
+          },
+          "readContextId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Pin the same position’s lotReport.readContextId. Restart on 409."
+          },
+          "quantityMicros": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Millionths of a unit."
+          },
+          "priceMicros": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Assumed USD per unit in millionths of a dollar."
+          },
+          "saleDate": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "sort": { "type": "string", "enum": ["oldest", "highest_basis"] }
+        },
+        "required": [
+          "positionId",
+          "snapshotId",
+          "readContextId",
+          "quantityMicros",
+          "priceMicros",
+          "saleDate",
+          "sort"
+        ],
+        "additionalProperties": false
+      },
+      "SalePreview": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "scenario": {
+            "type": "object",
+            "properties": {
+              "positionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "snapshotId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "description": "Use latestSnapshotId from a recorded position."
+              },
+              "readContextId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "description": "Pin the same position’s lotReport.readContextId. Restart on 409."
+              },
+              "quantityMicros": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Millionths of a unit."
+              },
+              "priceMicros": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Assumed USD per unit in millionths of a dollar."
+              },
+              "saleDate": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "sort": { "type": "string", "enum": ["oldest", "highest_basis"] }
+            },
+            "required": [
+              "positionId",
+              "snapshotId",
+              "readContextId",
+              "quantityMicros",
+              "priceMicros",
+              "saleDate",
+              "sort"
+            ],
+            "additionalProperties": false
+          },
+          "currency": { "type": "string", "const": "USD" },
+          "saved": { "type": "boolean", "const": false },
+          "taxTreatment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["taxable", "tax_deferred", "tax_exempt", "unknown"]
+              },
+              { "type": "null" }
+            ]
+          },
+          "capturedAt": { "type": ["string", "null"] },
+          "providerUpdatedAt": { "type": ["string", "null"] },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["complete", "partial", "unavailable", "not_synced"]
+              },
+              "reportedQuantityMicros": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "coveredQuantityMicros": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "knownBasisMinor": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "allBasisKnown": { "type": "boolean" },
+              "lotCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "allDatesKnown": { "type": "boolean" },
+              "retainedReportAt": {
+                "description": "Lot source retrieval date on a verified replay of the same accepted report.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "not_provided",
+                  "invalid_evidence",
+                  "capture_limit",
+                  "quantity_mismatch",
+                  "unknown_basis",
+                  "unsupported_lot_type"
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "reportedQuantityMicros",
+              "coveredQuantityMicros",
+              "knownBasisMinor",
+              "allBasisKnown"
+            ],
+            "additionalProperties": false
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "incomplete_lots",
+                  "unknown_basis",
+                  "basis_mismatch",
+                  "invalid_quantity",
+                  "missing_date",
+                  "invalid_date",
+                  "unsupported_lot",
+                  "amount_out_of_range"
+                ]
+              },
+              { "type": "null" }
+            ]
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "quantityMicros": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "proceedsMinor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "basisMinor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "gainMinor": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "shortTerm": {
+                    "type": "object",
+                    "properties": {
+                      "quantityMicros": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "proceedsMinor": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "basisMinor": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "gainMinor": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "quantityMicros",
+                      "proceedsMinor",
+                      "basisMinor",
+                      "gainMinor"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "longTerm": {
+                    "type": "object",
+                    "properties": {
+                      "quantityMicros": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "proceedsMinor": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "basisMinor": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "gainMinor": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "quantityMicros",
+                      "proceedsMinor",
+                      "basisMinor",
+                      "gainMinor"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "selectedLotCount": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "selections": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "quantityMicros": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "proceedsMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "basisMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "gainMinor": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "lotId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512
+                        },
+                        "acquiredOn": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "term": { "type": "string", "enum": ["short", "long"] }
+                      },
+                      "required": [
+                        "quantityMicros",
+                        "proceedsMinor",
+                        "basisMinor",
+                        "gainMinor",
+                        "lotId",
+                        "acquiredOn",
+                        "term"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "selectionsTruncated": { "type": "boolean" }
+                },
+                "required": [
+                  "quantityMicros",
+                  "proceedsMinor",
+                  "basisMinor",
+                  "gainMinor",
+                  "shortTerm",
+                  "longTerm",
+                  "selectedLotCount",
+                  "selections",
+                  "selectionsTruncated"
+                ],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "assumptions": {
+            "type": "string",
+            "const": "Gross USD cents before fees and taxes. Holding periods compare reported acquisition dates to the sale date, without special tax adjustments. No trade or lot election."
+          }
+        },
+        "required": [
+          "scenario",
+          "currency",
+          "saved",
+          "taxTreatment",
+          "capturedAt",
+          "providerUpdatedAt",
+          "coverage",
+          "reason",
+          "estimate",
+          "assumptions"
+        ],
+        "additionalProperties": false
+      },
       "Preview": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1209,7 +2138,130 @@
                 "accountId": { "type": ["string", "null"] },
                 "ownership": {
                   "type": "string",
-                  "enum": ["closed", "recorded"]
+                  "enum": ["closed", "recorded", "superseded", "unresolved"],
+                  "description": "Only recorded positions count. Superseded includes linked and ignored records. Unresolved source records are retained for review."
+                },
+                "connectionId": { "type": ["string", "null"] },
+                "taxTreatment": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "taxable",
+                        "tax_deferred",
+                        "tax_exempt",
+                        "unknown"
+                      ]
+                    },
+                    { "type": "null" }
+                  ],
+                  "description": "Recorded brokerage account treatment. Confirm applicability before interpreting gains."
+                },
+                "lotReport": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "readContextId": { "type": ["string", "null"] },
+                        "capturedAt": { "type": ["string", "null"] },
+                        "providerUpdatedAt": { "type": ["string", "null"] },
+                        "coverage": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "complete",
+                                "partial",
+                                "unavailable",
+                                "not_synced"
+                              ]
+                            },
+                            "reportedQuantityMicros": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                { "type": "null" }
+                              ]
+                            },
+                            "coveredQuantityMicros": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                { "type": "null" }
+                              ]
+                            },
+                            "knownBasisMinor": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                { "type": "null" }
+                              ]
+                            },
+                            "allBasisKnown": { "type": "boolean" },
+                            "lotCount": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "allDatesKnown": { "type": "boolean" },
+                            "retainedReportAt": {
+                              "description": "Lot source retrieval date on a verified replay of the same accepted report.",
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "not_provided",
+                                "invalid_evidence",
+                                "capture_limit",
+                                "quantity_mismatch",
+                                "unknown_basis",
+                                "unsupported_lot_type"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "reportedQuantityMicros",
+                            "coveredQuantityMicros",
+                            "knownBasisMinor",
+                            "allBasisKnown"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "readContextId",
+                        "capturedAt",
+                        "providerUpdatedAt",
+                        "coverage"
+                      ],
+                      "additionalProperties": false
+                    },
+                    { "type": "null" }
+                  ],
+                  "description": "Latest matching brokerage snapshot. Null for closed, excluded, cash or unsupported positions. Quantity coverage alone cannot establish basis or dates."
                 },
                 "latestSnapshotId": { "type": ["string", "null"] },
                 "reportedValueMinor": {
@@ -1261,6 +2313,9 @@
                 "currency",
                 "accountId",
                 "ownership",
+                "connectionId",
+                "taxTreatment",
+                "lotReport",
                 "latestSnapshotId",
                 "reportedValueMinor",
                 "ticker",
@@ -1289,7 +2344,128 @@
           "owner": { "type": "string" },
           "currency": { "type": "string" },
           "accountId": { "type": ["string", "null"] },
-          "ownership": { "type": "string", "enum": ["closed", "recorded"] },
+          "ownership": {
+            "type": "string",
+            "enum": ["closed", "recorded", "superseded", "unresolved"],
+            "description": "Only recorded positions count. Superseded includes linked and ignored records. Unresolved source records are retained for review."
+          },
+          "connectionId": { "type": ["string", "null"] },
+          "taxTreatment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["taxable", "tax_deferred", "tax_exempt", "unknown"]
+              },
+              { "type": "null" }
+            ],
+            "description": "Recorded brokerage account treatment. Confirm applicability before interpreting gains."
+          },
+          "lotReport": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "readContextId": { "type": ["string", "null"] },
+                  "capturedAt": { "type": ["string", "null"] },
+                  "providerUpdatedAt": { "type": ["string", "null"] },
+                  "coverage": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "complete",
+                          "partial",
+                          "unavailable",
+                          "not_synced"
+                        ]
+                      },
+                      "reportedQuantityMicros": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          { "type": "null" }
+                        ]
+                      },
+                      "coveredQuantityMicros": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          { "type": "null" }
+                        ]
+                      },
+                      "knownBasisMinor": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          { "type": "null" }
+                        ]
+                      },
+                      "allBasisKnown": { "type": "boolean" },
+                      "lotCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "allDatesKnown": { "type": "boolean" },
+                      "retainedReportAt": {
+                        "description": "Lot source retrieval date on a verified replay of the same accepted report.",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "not_provided",
+                          "invalid_evidence",
+                          "capture_limit",
+                          "quantity_mismatch",
+                          "unknown_basis",
+                          "unsupported_lot_type"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "reportedQuantityMicros",
+                      "coveredQuantityMicros",
+                      "knownBasisMinor",
+                      "allBasisKnown"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "readContextId",
+                  "capturedAt",
+                  "providerUpdatedAt",
+                  "coverage"
+                ],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ],
+            "description": "Latest matching brokerage snapshot. Null for closed, excluded, cash or unsupported positions. Quantity coverage alone cannot establish basis or dates."
+          },
           "latestSnapshotId": { "type": ["string", "null"] },
           "reportedValueMinor": {
             "anyOf": [
@@ -1450,6 +2626,9 @@
           "currency",
           "accountId",
           "ownership",
+          "connectionId",
+          "taxTreatment",
+          "lotReport",
           "latestSnapshotId",
           "reportedValueMinor",
           "ticker",
@@ -2443,6 +3622,26 @@
                 ]
               },
               "allBasisKnown": { "type": "boolean" },
+              "lotCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "allDatesKnown": { "type": "boolean" },
+              "retainedReportAt": {
+                "description": "Lot source retrieval date on a verified replay of the same accepted report.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                ]
+              },
               "reason": {
                 "type": "string",
                 "enum": [
@@ -2897,6 +4096,301 @@
     }
   },
   "paths": {
+    "/wealth-history": {
+      "get": {
+        "operationId": "getWealthHistory",
+        "summary": "Read sampled recorded assets and net worth in USD cents. Check dates and missing debt or asset reasons. Never infer investment returns from net worth.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["1D", "1W", "1M", "3M", "YTD", "All"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read sampled recorded assets and net worth in USD cents. Check dates and missing debt or asset reasons. Never infer investment returns from net worth.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WealthHistory" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid arguments",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication at the Worker",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "No matching household grant",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or outside the household",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "409": {
+            "description": "History changed; restart with a new readContextId",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "Financial data could not be read",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/portfolio-performance": {
+      "get": {
+        "operationId": "getPortfolioPerformance",
+        "summary": "Read open holdings and strict returns, private after-carry return, TVPI and DPI. Use USD cents and ratios in ppm. Report eligible counts, estimates, at-cost values and unknown carry. Returns are cumulative. Investment capital is not tax basis.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Read open holdings and strict returns, private after-carry return, TVPI and DPI. Use USD cents and ratios in ppm. Report eligible counts, estimates, at-cost values and unknown carry. Returns are cumulative. Investment capital is not tax basis.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioPerformance"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid arguments",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication at the Worker",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "No matching household grant",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or outside the household",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "409": {
+            "description": "History changed; restart with a new readContextId",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "Financial data could not be read",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/investment-sources": {
+      "get": {
+        "operationId": "listInvestmentSources",
+        "summary": "Read investment source freshness, latest linked sync failures and history capture gaps. Match connectionId to positions. A linked import need not be accepted. Null means unknown. Check lotReport on every positions page.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "schema": { "type": "string" },
+            "description": "Copy nextAfter from the previous response, including when a filtered page is empty."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read investment source freshness, latest linked sync failures and history capture gaps. Match connectionId to positions. A linked import need not be accepted. Null means unknown. Check lotReport on every positions page.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InvestmentSources" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid arguments",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication at the Worker",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "No matching household grant",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or outside the household",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "409": {
+            "description": "History changed; restart with a new readContextId",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "Financial data could not be read",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sales/preview": {
+      "post": {
+        "operationId": "previewSale",
+        "summary": "Preview an unsaved hypothetical USD sale from complete reported lots. Pin position snapshot and read context. Check reason, dates, truncated selections and assumptions. Gross gains by holding period exclude taxes and fees. No order, election or plan change.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Hypothetical sale",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SalePreview" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid arguments",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication at the Worker",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "No matching household grant",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or outside the household",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "409": {
+            "description": "History changed; restart with a new readContextId",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "413": {
+            "description": "Preview exceeds 8 KiB",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "Financial data could not be read",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SaleInput" }
+            }
+          }
+        }
+      }
+    },
     "/investment-transactions": {
       "get": {
         "operationId": "listInvestmentTransactions",
@@ -3779,7 +5273,7 @@
     "/positions": {
       "get": {
         "operationId": "listPositions",
-        "summary": "List recorded positions, quantities and cost bases, including closed positions",
+        "summary": "List positions, quantities, cost bases and portfolio-wide lot coverage, including excluded records",
         "parameters": [
           {
             "in": "query",
@@ -3790,7 +5284,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List recorded positions, quantities and cost bases, including closed positions",
+            "description": "List positions, quantities, cost bases and portfolio-wide lot coverage, including excluded records",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/PositionPage" }

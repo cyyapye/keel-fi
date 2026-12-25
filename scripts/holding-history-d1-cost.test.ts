@@ -1,3 +1,4 @@
+import { readPerformance } from "../apps/api/src/agent-api/portfolio";
 import { expect, it } from "vitest";
 import { D1AlphaRepository } from "../packages/database/src/index";
 import { D1InvestmentPositionViewRepository } from "../packages/database/src/position-read-model";
@@ -32,6 +33,10 @@ it("keeps latest holding reads bounded with 120 older captures for each of 120 p
     const fingerprint = (rowNumber: string) =>
       `printf('%064x', 8000000 + history.value * 1000 + ${rowNumber})`;
     const statements: D1PreparedStatement[] = [];
+    const ties: D1PreparedStatement[] = [];
+    const tiedHistory = JSON.stringify(
+      Array.from({ length: 24 }, (_, i) => i + 120),
+    );
     const clone = async (
       table: string,
       scope: string,
@@ -42,14 +47,12 @@ it("keeps latest holding reads bounded with 120 older captures for each of 120 p
           .prepare(`PRAGMA table_info(${table})`)
           .all<{ name: string }>()
       ).results.map((row) => row.name);
-      statements.push(
-        fixture.database
-          .prepare(
-            `INSERT INTO ${table} (${columns.join(", ")}) SELECT ${columns.map((column) => overrides[column] ?? (column === "id" ? prefix("id") : `original.${column}`)).join(", ")}
+      const query = fixture.database.prepare(
+        `INSERT INTO ${table} (${columns.join(", ")}) SELECT ${columns.map((column) => overrides[column] ?? (column === "id" ? prefix("id") : `original.${column}`)).join(", ")}
          FROM ${table} original CROSS JOIN json_each(?) history WHERE ${scope}`,
-          )
-          .bind(history, importId),
       );
+      statements.push(query.bind(history, importId));
+      ties.push(query.bind(tiedHistory, importId));
     };
     await clone(
       "source_documents",
@@ -116,7 +119,10 @@ it("keeps latest holding reads bounded with 120 older captures for each of 120 p
       decision_id: prefix("decision_id"),
       snapshot_id: prefix("snapshot_id"),
       outcome: "'appended_snapshot'",
-      applied_at: historicalTime,
+      applied_at:
+        "CASE WHEN history.value>=120 THEN original.applied_at ELSE " +
+        historicalTime +
+        " END",
     });
     await fixture.database.batch(statements);
     expect(
@@ -156,6 +162,44 @@ it("keeps latest holding reads bounded with 120 older captures for each of 120 p
       }),
     );
     expect(measured.cost.rowsRead).toBeLessThanOrEqual(positionReads + 2_000);
+    measured.reset();
+    measured.queries.clear();
+    const first = await readPerformance(measured.database, "hh_demo");
+    const firstCost = { ...measured.cost };
+    // Add identical applied and observed timestamps at the head of every position.
+    await fixture.database.batch(ties);
+    measured.reset();
+    const latest = await readPerformance(measured.database, "hh_demo");
+    expect(latest).toEqual({ ...first, evaluatedAt: latest.evaluatedAt });
+    expect(measured.cost.rowsRead).toBeLessThanOrEqual(
+      firstCost.rowsRead + 120,
+    );
+    expect(measured.cost.roundTrips).toBeLessThanOrEqual(9);
+    expect(measured.cost.rowsWritten).toBe(0);
+    const positionsSql = [...measured.queries].filter((sql) =>
+      sql.includes("AS linked_value_json"),
+    );
+    expect(positionsSql.length).toBeGreaterThan(0);
+    for (const sql of positionsSql) {
+      const plan = await fixture.database
+        .prepare("EXPLAIN QUERY PLAN " + sql)
+        .bind("hh_demo")
+        .all<{ detail: string }>();
+      expect(
+        plan.results
+          .map((r) => r.detail)
+          .filter((detail) =>
+            /USE TEMP B-TREE FOR (?:LAST .* TERMS|RIGHT PART) OF ORDER BY/u.test(
+              detail,
+            ),
+          ),
+      ).toEqual([]);
+    }
+    console.info(
+      JSON.stringify({
+        performanceHistory: { before: firstCost, after: measured.cost },
+      }),
+    );
   } finally {
     await fixture.close();
   }

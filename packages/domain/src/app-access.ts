@@ -127,7 +127,8 @@ export function ownerOperationScopes(
   if (method === "POST" && path === "/api/v1/key/rotate") return [];
   if (method === "GET" && path === "/api/v1/openapi.json") return [];
   if (
-    (method === "GET" && path === "/api/v1/outlook") ||
+    (method === "GET" &&
+      ["/api/v1/outlook", "/api/v1/wealth-history"].includes(path)) ||
     (method === "POST" && path === "/api/v1/outlook/preview") ||
     (method === "GET" && /^\/api\/v1\/baselines\/[^/]+$/.test(path))
   )
@@ -144,7 +145,16 @@ export function ownerOperationScopes(
   }
   if (method === "GET" && /^\/api\/v1\/positions(?:\/[^/]+)?$/.test(path))
     return ["holdings:read"];
-  if (method === "GET" && path === "/api/v1/investment-transactions")
+  if (method === "POST" && path === "/api/v1/sales/preview")
+    return ["holdings:read"];
+  if (method === "GET" && path === "/api/v1/portfolio-performance")
+    return ["holdings:read"];
+  if (
+    method === "GET" &&
+    ["/api/v1/investment-transactions", "/api/v1/investment-sources"].includes(
+      path,
+    )
+  )
     return ["holdings:read", "cash:read"];
   if (
     method === "GET" &&

@@ -44,6 +44,8 @@ const scopes = async (db: D1Database) => {
         throw new Error(
           "Synthetic history fixture needs 120 accepted securities per household.",
         );
+      const order = new Map(keys.map((k, index) => [k.positionKey, index]));
+      scope.positions.sort((a, b) => order.get(a.key)! - order.get(b.key)!);
       return { scope, connectionId: connectionId!, importId: row!.import_id };
     }),
   );
@@ -98,6 +100,7 @@ async function append(
                 ? "2026-08-09T23:00:00Z"
                 : `2026-08-${String(10 + (lot % 2)).padStart(2, "0")}T00:00:00Z`,
           acquisitionPrecision: "provider_supplied_unknown",
+          quantityPrecision: "exact_millionths",
           quantityMicros: 1_000_000,
           purchasePriceMicros: 100_000_000,
           costBasisMinor: 10000 + lot,
@@ -107,6 +110,28 @@ async function append(
           evidenceId: id,
         }),
       );
+      if (index === 3) {
+        const example = lots[0]!;
+        lots.splice(
+          0,
+          1,
+          {
+            ...example,
+            acquiredAt: "2025-08-09T00:00:00Z",
+            quantityMicros: 400000,
+            costBasisMinor: 2000,
+            basisPerUnitMicros: 50000000,
+          },
+          {
+            ...example,
+            id: id + ":" + p.id + ":1",
+            acquiredAt: "2026-08-10T00:00:00Z",
+            quantityMicros: 1945678,
+            costBasisMinor: 21456,
+            basisPerUnitMicros: 110275184,
+          },
+        );
+      }
       return {
         id: p.id,
         containerId: p.containerId,

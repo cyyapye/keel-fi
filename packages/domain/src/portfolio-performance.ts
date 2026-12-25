@@ -40,6 +40,7 @@ export type PortfolioPerformance = {
   };
   holdingReturn: PortfolioReturn;
   strictReturn: PortfolioReturn;
+  privateAfterCarryReturn: PortfolioReturn;
   privateTvpi: PortfolioMultiple & {
     atCostCount: number;
     fundedAmountCount: number;
@@ -119,10 +120,9 @@ function investmentReturn(
  * Iterate legal positions once; exposure mappings must not multiply capital.
  * No extra reads: both inputs come from the existing holdings projection.
  */
-export function calculatePortfolioPerformance(
-  holdings: InvestmentHoldingsView,
-  currency: string,
-): PortfolioPerformance {
+export function calculatePortfolioPerformance<
+  T extends Pick<InvestmentHoldingsView, "positionView" | "exposureView">,
+>(holdings: T, currency: string): PortfolioPerformance {
   const records = new Map(
     holdings.positionView.connections.flatMap((connection) =>
       connection.containers.flatMap((container) =>
@@ -133,6 +133,7 @@ export function calculatePortfolioPerformance(
   const costBasis = { eligibleCount: 0, estimatedCount: 0, basisMinor: 0 };
   let totalCount = 0;
   const strict = emptyReturnTotals();
+  const afterCarryTotals = emptyReturnTotals();
   const combined = emptyReturnTotals();
   const privateTvpi = {
     ...emptyMultiple(),
@@ -343,7 +344,9 @@ export function calculatePortfolioPerformance(
       const received = integer(
         BigInt(performance.totalValueMinor) - BigInt(valueMinor),
       );
-      for (const totals of privatePosition ? [strict] : [strict, combined]) {
+      for (const totals of privatePosition
+        ? [strict, afterCarryTotals]
+        : [strict, combined]) {
         totals.eligibleCount++;
         totals.estimatedCount +=
           estimated || performance.costBasisSource === "reviewed_spv_estimate"
@@ -378,6 +381,10 @@ export function calculatePortfolioPerformance(
     costBasis,
     holdingReturn: investmentReturn(combined, totalCount),
     strictReturn: investmentReturn(strict, totalCount),
+    privateAfterCarryReturn: investmentReturn(
+      afterCarryTotals,
+      privateTvpi.totalCount,
+    ),
     privateTvpi,
     privateDpi,
   };

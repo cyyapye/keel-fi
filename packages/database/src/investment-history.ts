@@ -13,6 +13,110 @@ import {
   type InvestmentTransaction,
 } from "@keel/domain/investment-history";
 
+// One indexed row serves a page in either order. Earlier captures have one
+// lot per row and no page marker. Their original ranks and cursors stay valid.
+export const LOT_PAGE_SIZE = 50;
+export const MAX_CAPTURE_LOTS = 10_000;
+// Keep scope and fixed fields out of each packed record. A provider lot
+// identifier may be null. The internal ID is stable across both index orders.
+const packedLot = z.tuple([
+  z.union([z.string(), z.int().nonnegative()]),
+  InvestmentTaxLotSchema.shape.providerLotId,
+  InvestmentTaxLotSchema.shape.acquiredAt,
+  InvestmentTaxLotSchema.shape.quantityMicros,
+  InvestmentTaxLotSchema.shape.sourceQuantityDecimal.nullable(),
+  InvestmentTaxLotSchema.shape.quantityPrecision.nullable(),
+  InvestmentTaxLotSchema.shape.purchasePriceMicros,
+  InvestmentTaxLotSchema.shape.costBasisMinor,
+  InvestmentTaxLotSchema.shape.basisPerUnitMicros,
+  InvestmentTaxLotSchema.shape.positionType,
+]);
+const packedPage = z.array(packedLot).max(LOT_PAGE_SIZE);
+function packLot(l: InvestmentTaxLot) {
+  const prefix = l.evidenceId + ":" + l.positionId + ":";
+  const suffix = l.id.slice(prefix.length);
+  return [
+    l.id.startsWith(prefix) && /^(0|[1-9][0-9]{0,4})$/.test(suffix)
+      ? Number(suffix)
+      : l.id,
+    l.providerLotId,
+    l.acquiredAt,
+    l.quantityMicros,
+    l.sourceQuantityDecimal ?? null,
+    l.quantityPrecision ?? null,
+    l.purchasePriceMicros,
+    l.costBasisMinor,
+    l.basisPerUnitMicros,
+    l.positionType,
+  ];
+}
+function unpackLot(
+  value: z.infer<typeof packedLot>,
+  context: InvestmentHistoryContext,
+) {
+  const [
+    key,
+    providerLotId,
+    acquiredAt,
+    quantityMicros,
+    decimal,
+    precision,
+    purchasePriceMicros,
+    costBasisMinor,
+    basisPerUnitMicros,
+    positionType,
+  ] = value;
+  const { positionId, accountId, readContextId: evidenceId } = context;
+  if (!positionId || !evidenceId) throw new Error("Missing lot scope.");
+  return InvestmentTaxLotSchema.parse({
+    id:
+      typeof key === "string" ? key : evidenceId + ":" + positionId + ":" + key,
+    positionId,
+    accountId,
+    evidenceId,
+    providerLotId,
+    acquiredAt,
+    quantityMicros,
+    ...(decimal === null ? {} : { sourceQuantityDecimal: decimal }),
+    ...(precision === null ? {} : { quantityPrecision: precision }),
+    purchasePriceMicros,
+    costBasisMinor,
+    basisPerUnitMicros,
+    positionType,
+    acquisitionPrecision: "provider_supplied_unknown",
+    currency: "USD",
+    origin: "broker_reported",
+  });
+}
+const pageStorage = z.object({
+  lotPages: z
+    .int()
+    .nonnegative()
+    .max(MAX_CAPTURE_LOTS / LOT_PAGE_SIZE)
+    .optional(),
+});
+function pageCount(count: number) {
+  return Math.ceil(count / LOT_PAGE_SIZE);
+}
+export function historyReservation(
+  accounts: number,
+  counts: number[],
+  budget = 4000,
+) {
+  const fixed = 14 + accounts * 6 + counts.length * 4;
+  let rows = Math.floor((budget - fixed) / 3);
+  let available = MAX_CAPTURE_LOTS;
+  const limits = counts.map((count) => {
+    const n = Math.min(count, available, rows * LOT_PAGE_SIZE);
+    rows -= pageCount(n);
+    available -= n;
+    return n;
+  });
+  return {
+    limits,
+    baseWriteCost: fixed + limits.reduce((n, k) => n + pageCount(k) * 3, 0),
+  };
+}
 export class InvestmentHistoryReadError extends Error {
   constructor(
     public readonly status: 400 | 409,
@@ -60,6 +164,7 @@ export type InvestmentHistoryCapture = {
     sha256: string;
     byteSize: number;
     objectKey: string;
+    lotReportSha256?: string;
   }[];
   contexts: InvestmentHistoryContext[];
   positions: {
@@ -69,6 +174,7 @@ export type InvestmentHistoryCapture = {
     quantityMicros: number | null;
     lots: InvestmentTaxLot[];
     lotsAvailable: boolean;
+    retainedReportAt?: string;
     lotsComplete?: boolean;
     lotsUnavailableReason?: "not_provided" | "invalid_evidence";
   }[];
@@ -292,7 +398,8 @@ export class D1InvestmentHistoryRepository {
     if (
       input.transactions.length > 500 ||
       input.positions.length > 500 ||
-      input.positions.reduce((n, p) => n + p.lots.length, 0) > 500 ||
+      input.positions.reduce((n, p) => n + p.lots.length, 0) >
+        MAX_CAPTURE_LOTS ||
       input.contexts.length > 100
     )
       throw new Error(
@@ -319,7 +426,11 @@ export class D1InvestmentHistoryRepository {
         14 +
           input.contexts.length * 6 +
           input.positions.length * 4 +
-          input.positions.reduce((count, p) => count + p.lots.length, 0) * 3 +
+          input.positions.reduce(
+            (count, p) => count + pageCount(p.lots.length),
+            0,
+          ) *
+            3 +
           input.transactions.length * 20,
       );
     const statements = [statement];
@@ -368,16 +479,15 @@ export class D1InvestmentHistoryRepository {
         ),
     );
 
+    const accepted = new Map(scope.positions.map((p) => [p.id, p]));
     const positions = input.positions.map((p) => {
+      const owned = accepted.get(p.id);
       if (
         !allowed.has(p.containerId) ||
-        !scope.positions.some(
-          (owned) =>
-            owned.id === p.id &&
-            owned.containerId === p.containerId &&
-            owned.snapshotId === p.snapshotId &&
-            owned.acceptedImportId === input.importId,
-        )
+        !owned ||
+        owned.containerId !== p.containerId ||
+        owned.snapshotId !== p.snapshotId ||
+        owned.acceptedImportId !== input.importId
       )
         throw new Error("History position is not accepted in this report.");
       const context = InvestmentHistoryContextSchema.parse({
@@ -446,7 +556,15 @@ export class D1InvestmentHistoryRepository {
                 ...p.reconciliation,
                 context: undefined,
               }),
-              coverage: JSON.stringify(p.coverage),
+              coverage: JSON.stringify({
+                ...p.coverage,
+                retainedReportAt: p.retainedReportAt,
+                lotPages: pageCount(p.lots.length),
+                lotCount: p.lots.length,
+                allDatesKnown:
+                  p.lots.length > 0 &&
+                  p.lots.every((l) => l.acquiredAt !== null),
+              }),
             })),
           ),
         ),
@@ -470,14 +588,19 @@ export class D1InvestmentHistoryRepository {
           BigInt(a.costBasisMinor) * BigInt(b.quantityMicros);
         return diff < 0n ? -1 : diff > 0n ? 1 : a.id.localeCompare(b.id);
       });
-      return byBasis.map((lot, rank) => ({
+      return batches(byBasis, LOT_PAGE_SIZE).map((basis, rank) => ({
         positionId: p.id,
         rank,
-        oldest: oldest.findIndex((l) => l.id === lot.id),
-        record: JSON.stringify(lot),
+        oldest: rank,
+        record: JSON.stringify({
+          basis: basis.map(packLot),
+          oldest: oldest
+            .slice(rank * LOT_PAGE_SIZE, (rank + 1) * LOT_PAGE_SIZE)
+            .map(packLot),
+        }),
       }));
     });
-    for (const chunk of batches(lots))
+    for (const chunk of batches(lots, 8))
       statements.push(
         this.db
           .prepare(
@@ -675,9 +798,13 @@ export class D1InvestmentHistoryRepository {
       WHERE t.container_id=?${position ? " AND t.position_id=?" : ""}${type ? " AND t.transaction_type=?" : ""}${from ? " AND t.posted_on>=?" : ""}${through ? " AND t.posted_on<=?" : ""}${after ? " AND (t.posted_on,t.transaction_key)<(?,?)" : ""}
       ORDER BY t.posted_on DESC,t.transaction_key DESC LIMIT 51`);
   }
-  private lotPageQuery(oldest: boolean) {
+  private lotPageQuery(oldest: boolean, packed: boolean) {
+    if (packed)
+      return this.db.prepare(
+        `SELECT json_extract(record_json,'$.${oldest ? "oldest" : "basis"}') record_json,basis_rank rank FROM investment_tax_lots WHERE capture_id=? AND position_id=? AND basis_rank>? ORDER BY basis_rank LIMIT ?`,
+      );
     return this.db.prepare(
-      `SELECT record_json,${oldest ? "acquisition_rank" : "basis_rank"} rank FROM investment_tax_lots WHERE capture_id=? AND position_id=? AND ${oldest ? "acquisition_rank" : "basis_rank"}>? ORDER BY ${oldest ? "acquisition_rank" : "basis_rank"} LIMIT 51`,
+      `SELECT record_json,${oldest ? "acquisition_rank" : "basis_rank"} rank FROM investment_tax_lots WHERE capture_id=? AND position_id=? AND ${oldest ? "acquisition_rank" : "basis_rank"}>? ORDER BY ${oldest ? "acquisition_rank" : "basis_rank"} LIMIT ?`,
     );
   }
   async transactions(household: string, q: InvestmentHistoryQuery) {
@@ -755,6 +882,19 @@ export class D1InvestmentHistoryRepository {
     });
   }
   async taxLots(household: string, q: InvestmentHistoryQuery) {
+    return this.readLots(household, q, false);
+  }
+  async lotsForPreview(
+    household: string,
+    q: Pick<InvestmentHistoryQuery, "positionId" | "readContextId" | "sort">,
+  ) {
+    return this.readLots(household, q, true);
+  }
+  private async readLots(
+    household: string,
+    q: InvestmentHistoryQuery,
+    all: boolean,
+  ) {
     const scope = await this.readScope(household, q);
     if (!scope) return null;
     if (!scope.positionId)
@@ -762,6 +902,8 @@ export class D1InvestmentHistoryRepository {
         400,
         "Tax lots require a positionId.",
       );
+    const metadata: unknown = scope.lots ? JSON.parse(scope.lots) : {};
+    const pages = pageStorage.parse(metadata).lotPages;
     const cursor = this.cursor(q, scope.context, "lots");
     const parsed = z.number().int().nonnegative().safe().safeParse(cursor.key);
     if (cursor.key !== null && !parsed.success)
@@ -772,10 +914,17 @@ export class D1InvestmentHistoryRepository {
           "SELECT capture_id FROM investment_history_account_heads WHERE container_id=?",
         )
         .bind(scope.containerId),
-      this.lotPageQuery(q.sort === "oldest").bind(
+      this.lotPageQuery(q.sort === "oldest", pages !== undefined).bind(
         scope.captureId,
         scope.positionId,
         cursor.key === null ? -1 : parsed.data!,
+        pages === undefined
+          ? all
+            ? 501
+            : 51
+          : all
+            ? MAX_CAPTURE_LOTS / LOT_PAGE_SIZE
+            : 1,
       ),
     ]);
     if ((head!.results[0]?.capture_id ?? null) !== scope.captureId)
@@ -784,33 +933,36 @@ export class D1InvestmentHistoryRepository {
         "History changed. Restart the read.",
       );
     const matching = scope.historySnapshotId === scope.snapshotId;
-    return InvestmentTaxLotsPageSchema.parse({
+    const records = matching ? rows!.results : [];
+    const items = records.slice(0, all ? undefined : 50).flatMap((row) => {
+      const value: unknown = JSON.parse(z.string().parse(row.record_json));
+      return pages === undefined
+        ? [InvestmentTaxLotSchema.parse(value)]
+        : packedPage.parse(value).map((l) => unpackLot(l, scope.context));
+    });
+    const rank = records.at(-1)?.rank;
+    const more =
+      pages === undefined
+        ? records.length > 50
+        : typeof rank === "number" && rank + 1 < pages;
+    const page = {
       context: scope.context,
       coverage:
         scope.lots && matching
-          ? InvestmentTaxLotsPageSchema.shape.coverage.parse(
-              JSON.parse(scope.lots),
-            )
+          ? InvestmentTaxLotsPageSchema.shape.coverage.parse(metadata)
           : {
-              status: "not_synced",
+              status: "not_synced" as const,
               reportedQuantityMicros: null,
               coveredQuantityMicros: null,
               knownBasisMinor: null,
               allBasisKnown: false,
             },
-      items: matching
-        ? rows!.results
-            .slice(0, 50)
-            .map((r) =>
-              InvestmentTaxLotSchema.parse(
-                JSON.parse(z.string().parse(r.record_json)),
-              ),
-            )
-        : [],
+      items,
       nextAfter:
-        matching && rows!.results.length > 50
-          ? cursor.encode(rows!.results[49]!.rank)
+        !all && more
+          ? cursor.encode(pages === undefined ? records[49]!.rank : rank)
           : null,
-    });
+    };
+    return all ? page : InvestmentTaxLotsPageSchema.parse(page);
   }
 }

@@ -103,10 +103,13 @@ This is positions-only reconciliation. The admitted holdings sync separately
 captures bounded investment activity and broker-reported lots, with their own
 stable transaction IDs, coverage, corrections and retained evidence. It does not
 activate paid `/investments/refresh`, infer realized performance or reconstruct
-remaining lots. History capture uses only accounts in the current verified
-provider response, including reported empty accounts. Older account containers
-retain their prior history and do not consume the new report's account-write
-reservation. See [investment history](../product/investment-history.md).
+remaining lots. An admitted sync for an unchanged accepted import can recover
+broker lots from the same verified original when the current response supplies
+none. This creates a new history capture and preserves the accepted holdings.
+History capture uses only accounts in the current verified provider response,
+including reported empty accounts. Older account containers retain their prior
+history and do not consume the new report's account-write reservation. See
+[investment history](../product/investment-history.md).
 
 The source comparison offers three direct choices using recorded facts: confirm
 the same holding, add a separate holding, or ignore this reported position. It

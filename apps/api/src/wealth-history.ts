@@ -36,9 +36,15 @@ const samplesSql = `
     ORDER BY latest.created_at DESC,latest.rowid DESC LIMIT 1)
   ORDER BY tick.key`;
 
+const ownerSql = `
+    SELECT h.id household,h.base_currency currency,
+      (SELECT b.created_at FROM portfolio_baselines b WHERE b.household_id=h.id
+       AND b.created_at<=? ORDER BY b.created_at,b.rowid LIMIT 1) first
+    FROM users u JOIN households h ON h.owner_user_id=u.id`;
+
 export async function readWealthHistory(
   db: D1Database,
-  subject: string,
+  subject: string | { householdId: string },
   range: WealthRange,
   now: Date,
 ) {
@@ -50,17 +56,18 @@ export async function readWealthHistory(
       first: z.iso.datetime().nullable(),
     })
     .parse(
-      await db
-        .prepare(
-          `
-    SELECT h.id household,h.base_currency currency,
-      (SELECT b.created_at FROM portfolio_baselines b WHERE b.household_id=h.id
-       AND b.created_at<=? ORDER BY b.created_at,b.rowid LIMIT 1) first
-    FROM users u JOIN households h ON h.owner_user_id=u.id
-    WHERE u.access_subject=? ORDER BY h.created_at LIMIT 1`,
-        )
-        .bind(through, subject)
-        .first(),
+      await (
+        typeof subject === "string"
+          ? db
+              .prepare(
+                ownerSql +
+                  " WHERE u.access_subject=? ORDER BY h.created_at LIMIT 1",
+              )
+              .bind(through, subject)
+          : db
+              .prepare(ownerSql + " WHERE h.id=?")
+              .bind(through, subject.householdId)
+      ).first(),
     );
   if (!owner.first)
     return wealthHistory.parse({ range, through, start: null, points: [] });

@@ -1,3 +1,4 @@
+import { readSources } from "../apps/api/src/agent-api/portfolio";
 import { expect, it } from "vitest";
 import { build } from "esbuild";
 import { createCostDatabase } from "./test-support/d1-cost";
@@ -30,6 +31,7 @@ const result = z.object({
     rowsWritten: z.number(),
     roundTrips: z.number(),
   }),
+  lotTotals: z.object({ reports: z.int(), total: z.int(), complete: z.int() }),
   rawPagesPreserved: z.boolean(),
   historyCost: z.object({ rowsRead: z.number(), rowsWritten: z.number() }),
   reservation: z.object({ reserved: z.number(), bound: z.number() }),
@@ -49,8 +51,8 @@ const result = z.object({
 it("bounds history discovery in the real sync path, retains lots and last successful activity through an outage, and admits a fixed virtual-day capacity atomically", async () => {
   const fixture = await createCostDatabase(await bundle);
   try {
-    const sync = async (mode: string) => {
-      const response = await fixture.dispatchFetch(
+    const sync = async (mode: string, database = fixture) => {
+      const response = await database.dispatchFetch(
         "https://synthetic-history-sync.invalid",
         { method: "POST", body: JSON.stringify({ mode }) },
       );
@@ -74,6 +76,18 @@ it("bounds history discovery in the real sync path, retains lots and last succes
       initial.activity.context.coverage.lastSuccessfulSyncAt,
     );
     expect(failed.quantity).toBe(initial.quantity);
+    expect(failed.lots.coverage).toMatchObject({
+      status: "complete",
+      retainedReportAt: expect.any(String),
+    });
+    const diagnostics = await readSources(fixture.database, "hh_demo");
+    expect(diagnostics.items).toContainEqual(
+      expect.objectContaining({
+        adapter: "plaid-investments",
+        activityAttemptStatus: "failed",
+        historyCapturedAt: expect.any(String),
+      }),
+    );
     const corrected = await sync("correction");
     expect(
       corrected.targets.find((t) => t.providerTransactionId.endsWith("-0")),
@@ -109,6 +123,29 @@ it("bounds history discovery in the real sync path, retains lots and last succes
         failed.historyCost.rowsWritten +
         corrected.historyCost.rowsWritten,
     ).toBeLessThanOrEqual(4000);
+    const amended = await createCostDatabase(await bundle);
+    try {
+      const original = await sync("success", amended);
+      const updated = await sync("lot-correction", amended);
+      expect(updated.lots.context.holdingsSnapshotId).toBe(
+        original.lots.context.holdingsSnapshotId,
+      );
+      expect(updated.lots.items[0]!.acquiredAt).toBe("2026-02-01T00:00:00Z");
+      const missing = await sync("outage", amended);
+      expect(missing.lots.coverage.status).toBe("unavailable");
+      expect(missing.lots.items).toEqual([]);
+    } finally {
+      await amended.close();
+    }
+    const swapped = await createCostDatabase(await bundle);
+    try {
+      await sync("success", swapped);
+      const reassigned = await sync("reassigned", swapped);
+      expect(reassigned.lots.coverage.status).toBe("unavailable");
+      expect(reassigned.lots.items).toEqual([]);
+    } finally {
+      await swapped.close();
+    }
     const accountLookupReads: number[] = [];
     for (const retiredAccounts of [12, 120]) {
       const bounded = await createCostDatabase(await bundle);
@@ -125,6 +162,11 @@ it("bounds history discovery in the real sync path, retains lots and last succes
         expect(maximum.transactionRequests).toBe(2);
         expect(maximum.rawPagesPreserved).toBe(true);
         expect(maximum.recordedAccountCount).toBe(2);
+        expect(maximum.lotTotals).toEqual({
+          reports: 121,
+          total: 319,
+          complete: 120,
+        });
         expect(maximum.retiredAccountHistoryCount).toBe(0);
         expect(maximum.emptyAccountHistoryCaptured).toBe(true);
         expect(maximum.accountLookupCost.calls).toBe(1);
@@ -153,6 +195,69 @@ it("bounds history discovery in the real sync path, retains lots and last succes
     expect(accountLookupReads[1]!).toBeLessThanOrEqual(
       accountLookupReads[0]! + 2,
     );
+    const capacity = await createCostDatabase(await bundle);
+    try {
+      const response = await capacity.dispatchFetch(
+        "https://synthetic-history-sync.invalid",
+        { method: "POST", body: JSON.stringify({ mode: "capacity" }) },
+      );
+      expect(response.status, await response.clone().text()).toBe(200);
+      const largest = result.parse(await response.json());
+      expect(largest.lotTotals).toEqual({
+        reports: 121,
+        total: 10000,
+        complete: 1,
+      });
+      expect(largest.historyCost.rowsWritten).toBeLessThanOrEqual(
+        largest.reservation.bound,
+      );
+      const large = await capacity.database
+        .prepare(
+          "SELECT position_id id FROM investment_history_positions WHERE json_extract(lot_coverage_json,'$.lotCount')=10000",
+        )
+        .first<{ id: string }>();
+      const report = await new D1InvestmentHistoryRepository(
+        capacity.database,
+      ).lotsForPreview("hh_demo", {
+        positionId: large!.id,
+        sort: "highest_basis",
+      });
+      expect(report!.items).toHaveLength(10000);
+      expect(report!.coverage.knownBasisMinor).toBe(100000);
+      console.info(
+        JSON.stringify({
+          largeLotSync: largest.historyCost,
+          reservation: largest.reservation,
+        }),
+      );
+    } finally {
+      await capacity.close();
+    }
+    // Equal start times use the same descending run ID as the sync scheduler.
+    await fixture.database.batch([
+      fixture.database
+        .prepare(
+          `INSERT INTO connector_sync_runs(id,household_id,connector_account_id,status,started_at,finished_at,discovered_count,proposed_count,error_code)
+      SELECT 'zz-last-synthetic-run',r.household_id,r.connector_account_id,'failed',r.started_at,r.started_at,0,0,'unexpected_failure'
+      FROM connector_sync_investment_connections s JOIN connector_sync_runs r ON r.id=s.sync_run_id
+      WHERE s.connection_id=? ORDER BY r.started_at DESC,r.id DESC LIMIT 1`,
+        )
+        .bind(initial.connectionId),
+      fixture.database
+        .prepare(
+          `INSERT INTO connector_sync_investment_connections(id,household_id,sync_run_id,connection_id,created_at,immutable)
+      SELECT 'synthetic-linked-run',household_id,id,?,started_at,1 FROM connector_sync_runs WHERE id='zz-last-synthetic-run'`,
+        )
+        .bind(initial.connectionId),
+    ]);
+    const tiedSources = await readSources(fixture.database, "hh_demo");
+    expect(
+      tiedSources.items.find((s) => s.connectionId === initial.connectionId),
+    ).toMatchObject({
+      syncStatus: "failed",
+      failureCode: "unexpected_failure",
+      historyForLatestAttempt: "not_admitted",
+    });
     const repo = new D1InvestmentHistoryRepository(fixture.database);
     const account = await fixture.database
       .prepare(
