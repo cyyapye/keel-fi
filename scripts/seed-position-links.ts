@@ -75,8 +75,7 @@ export const LINK_DEMO_CASES = [
     date: "2025-06-10",
   },
 ] as const;
-export async function seedPositionLinks(
-  db: D1Database,
+export function* positionLinkInputs(
   revision = 1,
   purchasePractice = false,
   demoCases: readonly LinkDemoCase[] = LINK_DEMO_CASES,
@@ -160,6 +159,21 @@ export async function seedPositionLinks(
         })),
       },
     };
+    yield input;
+  }
+}
+
+export async function seedPositionLinks(
+  db: D1Database,
+  revision = 1,
+  purchasePractice = false,
+  demoCases: readonly LinkDemoCase[] = LINK_DEMO_CASES,
+) {
+  for (const input of positionLinkInputs(
+    revision,
+    purchasePractice,
+    demoCases,
+  )) {
     const imports = new D1HoldingImportRepository(db);
     const staged = await imports.stageHoldingImport(LINK_DEMO_SUBJECT, input);
     if (staged.preview.status !== "applied")
