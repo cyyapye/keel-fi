@@ -1,3 +1,4 @@
+import { prove } from "../../../scripts/test-support/prove";
 import { readFileSync } from "node:fs";
 import { expect, it, onTestFinished, vi } from "vitest";
 import {
@@ -1262,4 +1263,47 @@ it("preserves distributions across valuation saves and preserves quantity proven
   expect(valuation.details.distributionReview).toEqual(
     distributions.details.distributionReview,
   );
+});
+
+it("recovers a followed price on replay after its source application committed", async ({
+  task,
+}) => {
+  await setUpRepository();
+  await reviewQuote();
+  const prior = await link(0);
+  vi.setSystemTime(new Date(Date.now() + 1000));
+  const id = await seedCostHoldings(db.asD1(), COST_SUBJECT, 2, false, {
+    stageOnly: true,
+    sharePrices: prices(250_000_000, "2026-09-12"),
+  });
+  const { D1AlphaRepository } = await import("./index");
+  const imports = new D1AlphaRepository(db.asD1());
+  const reconcile = () => imports.reconcileHoldingImport(COST_SUBJECT, id);
+  const failure = new Error("Synthetic proxy interruption");
+  const outage = vi
+    .spyOn(D1PriceProxyRepository.prototype, "refresh")
+    .mockRejectedValue(failure);
+  try {
+    await expect(reconcile()).rejects.toThrow(failure);
+  } finally {
+    outage.mockRestore();
+  }
+  expect(current(0)?.id).toBe(prior.id);
+  const replay = await reconcile();
+  expect(replay.summary.autoAppliedCount).toBe(120);
+  await readPositions();
+  prove(
+    { task },
+    "A followed share price stays stale after a retry",
+    "The stored proxy and source snapshot determine the selected value",
+    value(0),
+    1_688_000,
+    (amount) => {
+      expect(amount).toBe(2_110_000);
+    },
+  );
+  const saved = current(0)!;
+  expect(saved.details.lots).toEqual(prior.details.lots);
+  await reconcile();
+  expect(current(0)?.id).toBe(saved.id);
 });

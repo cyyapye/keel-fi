@@ -55,15 +55,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "24a7a45b086bce34b21d21dae5140edd063b7a93f12236aea75dfe451a31a39a"
-PDF_PARTITION = "efa034e263d451f6471bc9358881817317d9758af2a41a03af7abbe3a6513ace"
+UPGRADE_PARTITION = "d7fdb8c6cec5d14f8b666020bee3fdd3ff49181ae5becbb1508da02a89e5433d"
+PDF_PARTITION = "ff8b21e0294ac6f931d4c24dcaf7c726b814f031e1a1ef62d25628beea39a10d"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "8cbc644d68a458f1b087c786b629a88ce4c2966193aeeec1fe17255629615699"
-SERVER_PARTITION = "676bacccb139ff79e549aa6c59303b862a6c1c96bc8ca68307594c508f3cfb44"
-MOCK_PARTITION = "9c8ea8c0669f5fb440d7ad1de96682edecb6cd0cde6f706aa5077b7a698004d9"
+APP_PARTITION = "6a499918e5c1e509ec26ad29c9086d1a9db3a017c19a35200734cd31e76db836"
+SERVER_PARTITION = "6d69c2403256f35f1552a3b333365e75c109f8cab9a086e09a5513ca0ed707a0"
+MOCK_PARTITION = "962b1c29457518237ac7450ad3d39186e316721068953246b1c68ed275a51dfe"
 FEATURE_PARTITIONS = [
     "ff0508b15e6f821a0c8f5c45a19fe11aaef60ae1ba5aa34cfa93747c3cff2b08",
     "987bb65ec1409a68e2341fc8b456266083ee3887dc607ecb98f1856c30101eea",
@@ -108,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "2e85897fcb286020824e5906a62647702a8014c7160c847d8f98396df2b35558"
+PARTITION = "3e1b618fdd3ef9ba6b9fb2cccef64373c409d517fddb354c957536a36a18ed73"
 
 
 def require(condition, reason):

@@ -1,3 +1,4 @@
+import { prove } from "../../../scripts/test-support/prove";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   legalDocumentTestDatabase,
@@ -364,3 +365,66 @@ it("refreshes legacy receipts without changing their accepted JSON serialization
   expect(current().details.valuation!.records[0]!.totalMinor).toBe(4_300_000);
   expect(current().details.lots).toEqual(legacy.details.lots);
 });
+
+it.for(["full acceptance", "partial acceptance", "exposure failure"] as const)(
+  "recovers the selected GP total after %s",
+  async (mode, { task }) => {
+    const { D1AlphaRepository } = await import("./index");
+    const { positionLinkInputs } =
+      await import("../../../scripts/seed-position-links");
+    const prior = await select();
+    vi.setSystemTime(new Date("2026-09-20T13:02:00.000Z"));
+    const input = [...positionLinkInputs(2)].find(
+      (item) => item.provider === "tokenfolio",
+    )!;
+    if (mode === "partial acceptance") {
+      input.rows.push({ ...input.rows[1]!, rowNumber: 4 });
+      input.canonicalScope.rows.push({
+        ...input.canonicalScope.rows[1]!,
+        sourceRowNumber: 4,
+      });
+    }
+    const imports = new D1AlphaRepository(db.asD1());
+    const stage = await imports.stageHoldingImport(LINK_DEMO_SUBJECT, input);
+    const reconcile = () =>
+      imports.reconcileHoldingImport(LINK_DEMO_SUBJECT, stage.preview.id);
+    const failure = new Error("Synthetic interrupted projection");
+    if (mode === "exposure failure") {
+      const { D1ExposureRepository } = await import("./exposures");
+      vi.spyOn(
+        D1ExposureRepository.prototype,
+        "reconcileAcceptedImportExposures",
+      ).mockRejectedValueOnce(failure);
+    } else {
+      const outage = vi
+        .spyOn(D1GpReportedTotalRepository.prototype, "refresh")
+        .mockRejectedValue(failure);
+      try {
+        await expect(reconcile()).rejects.toThrow(failure);
+      } finally {
+        outage.mockRestore();
+      }
+      expect(current()).toEqual(prior);
+    }
+    const result = await reconcile();
+    expect(result.summary.quarantinedCount).toBe(
+      mode === "partial acceptance" ? 2 : 0,
+    );
+    const saved = current();
+    prove(
+      { task },
+      `Recovery leaves the selected GP total stale after ${mode}`,
+      "Read the persisted receipt on the first successful response",
+      saved.details.valuation!.records[0]!.totalMinor,
+      4_200_000,
+      (value) => {
+        expect(value).toBe(4_300_000);
+      },
+    );
+    expect(saved.details.valuation!.reportedTotalRefresh?.priorReceiptId).toBe(
+      prior.id,
+    );
+    await reconcile();
+    expect(current()).toEqual(saved);
+  },
+);

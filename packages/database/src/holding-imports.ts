@@ -1196,15 +1196,18 @@ export class D1HoldingImportRepository {
         .filter((row) => row.decisionSource === null)
         .map((row) => row.id),
     );
-    if (unresolvedIds.size === 0) {
-      // Recover projection work if an earlier request stopped after acceptance.
-      await new D1ExposureRepository(this.db).reconcileAcceptedImportExposures(
+    const identity = await this.findIdentity(accessSubject);
+    // A previous batch may have committed before any of the derived writes.
+    const recover = async () =>
+      this.refreshImportProjections(
         accessSubject,
         importId,
+        await this.importProjectionSource(identity.household_id, importId),
       );
+    if (unresolvedIds.size === 0) {
+      await recover();
       return preview;
     }
-    const identity = await this.findIdentity(accessSubject);
     const [rows, positions] = await Promise.all([
       all<{
         id: string;
@@ -1430,10 +1433,11 @@ export class D1HoldingImportRepository {
           )
         )
           throw error;
-        await new D1ExposureRepository(
-          this.db,
-        ).reconcileAcceptedImportExposures(accessSubject, importId);
+        await recover();
       }
+    } else if (preview.summary.autoAppliedCount > 0) {
+      // Only exceptions remain. Recover the accepted subset without deciding them.
+      await recover();
     }
     return this.getHoldingImport(accessSubject, importId);
   }
@@ -3265,14 +3269,7 @@ export class D1HoldingImportRepository {
     };
   }
 
-  public async applyHoldingImport(
-    accessSubject: string,
-    importId: string,
-    rawInput: HoldingImportApplyInput,
-    decisionContext: DecisionContext = MANUAL_DECISION_CONTEXT,
-  ): Promise<HoldingImportApplyResult> {
-    const input = HoldingImportApplyInputSchema.parse(rawInput);
-    const identity = await this.findIdentity(accessSubject);
+  private async importProjectionSource(householdId: string, importId: string) {
     const importProvider = await this.db
       .prepare(
         `SELECT provider, EXISTS(SELECT 1 FROM holding_import_rows price_row
@@ -3281,12 +3278,46 @@ export class D1HoldingImportRepository {
          FROM holding_imports
          WHERE id = ? AND household_id = ?`,
       )
-      .bind(importId, identity.household_id)
+      .bind(importId, householdId)
       .first<{ provider: string; has_share_prices: number }>();
     if (importProvider === null) {
       throw new Error("Holding import not found.");
     }
     const provider = HoldingImportProviderSchema.parse(importProvider.provider);
+    return { provider, hasSharePrices: importProvider.has_share_prices !== 0 };
+  }
+
+  private async refreshImportProjections(
+    accessSubject: string,
+    importId: string,
+    source: {
+      provider: HoldingImportPreview["provider"];
+      hasSharePrices: boolean;
+    },
+  ) {
+    await new D1ExposureRepository(this.db).reconcileAcceptedImportExposures(
+      accessSubject,
+      importId,
+    );
+    if (source.hasSharePrices)
+      await new D1PriceProxyRepository(this.db).refresh(accessSubject);
+    if (PrivateHoldingImportProviderSchema.safeParse(source.provider).success)
+      await new D1GpReportedTotalRepository(this.db).refresh(accessSubject);
+  }
+
+  public async applyHoldingImport(
+    accessSubject: string,
+    importId: string,
+    rawInput: HoldingImportApplyInput,
+    decisionContext: DecisionContext = MANUAL_DECISION_CONTEXT,
+  ): Promise<HoldingImportApplyResult> {
+    const input = HoldingImportApplyInputSchema.parse(rawInput);
+    const identity = await this.findIdentity(accessSubject);
+    const source = await this.importProjectionSource(
+      identity.household_id,
+      importId,
+    );
+    const { provider } = source;
     const rows = await all<ApplyImportRow>(
       this.db
         .prepare(
@@ -3379,14 +3410,7 @@ export class D1HoldingImportRepository {
       if (!exactRetry) {
         throw new Error("Holding import was already reviewed differently.");
       }
-      await new D1ExposureRepository(this.db).reconcileAcceptedImportExposures(
-        accessSubject,
-        importId,
-      );
-      if (importProvider.has_share_prices)
-        await new D1PriceProxyRepository(this.db).refresh(accessSubject);
-      if (PrivateHoldingImportProviderSchema.safeParse(provider).success)
-        await new D1GpReportedTotalRepository(this.db).refresh(accessSubject);
+      await this.refreshImportProjections(accessSubject, importId, source);
       return this.getApplyResult(
         identity.household_id,
         importId,
@@ -3749,14 +3773,7 @@ export class D1HoldingImportRepository {
       ...(decisionContext.afterApplications?.(applications, createdAt) ?? []),
     );
     await this.db.batch(statements);
-    await new D1ExposureRepository(this.db).reconcileAcceptedImportExposures(
-      accessSubject,
-      importId,
-    );
-    if (importProvider.has_share_prices)
-      await new D1PriceProxyRepository(this.db).refresh(accessSubject);
-    if (PrivateHoldingImportProviderSchema.safeParse(provider).success)
-      await new D1GpReportedTotalRepository(this.db).refresh(accessSubject);
+    await this.refreshImportProjections(accessSubject, importId, source);
     return this.getApplyResult(
       identity.household_id,
       importId,

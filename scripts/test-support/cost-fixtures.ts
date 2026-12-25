@@ -14,6 +14,7 @@ export async function seedCostHoldings(
   revision = 1,
   legacy = false,
   observations: {
+    stageOnly?: boolean;
     positionCount?: number;
     instrument?: string;
     status?: "Live" | "Realized";
@@ -133,6 +134,7 @@ export async function seedCostHoldings(
     input.canonicalScope.connection.protectedSourceKey = "8".repeat(64);
   const repository = new D1HoldingImportRepository(db);
   const staged = await repository.stageHoldingImport(subject, input);
+  if (observations.stageOnly) return staged.preview.id;
   await repository.applyHoldingImport(subject, staged.preview.id, {
     currency: "USD",
     decisions: staged.preview.rows.map((row) => ({
