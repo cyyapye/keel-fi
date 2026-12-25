@@ -23,12 +23,12 @@ COPY packages/ui/package.json ./packages/ui/package.json
 # differs. Never rewrite the workspace lockfile or run a downloaded fallback.
 RUN node /opt/package/bin/pnpm.mjs --pm-on-fail=warn install --frozen-lockfile
 
-# Compose runs the installed tools directly. Keep global package managers and
+# Compose runs the installed tools directly. Keep global Node package managers and
 # the installation store out of the long-running development services.
-FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libatomic1 libstdc++6 \
-    && rm -rf /var/lib/apt/lists/*
+# Node and workerd require glibc. Wolfi backported the fix for CVE-2026-5450
+# in 2.43-r7. Keep the package database intact for the daily image scan.
+FROM cgr.dev/chainguard/wolfi-base@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc
+RUN apk add --no-cache 'glibc>=2.43-r7' libatomic=16.2.0-r5 libstdc++=16.2.0-r5
 COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
 WORKDIR /workspace
 COPY --from=dependencies /workspace ./
