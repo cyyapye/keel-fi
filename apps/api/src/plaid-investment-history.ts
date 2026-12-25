@@ -30,6 +30,7 @@ import type { Env } from "./types";
 
 /** Completes one already-admitted holdings sync. No new timer, queue or retry owner. */
 export async function capturePlaidInvestmentHistory(input: {
+  leaseExpired?: () => boolean;
   env: Env;
   client: PlaidInvestmentsClient;
   accessSubject: string;
@@ -112,6 +113,7 @@ export async function capturePlaidInvestmentHistory(input: {
     let total: number | null = null;
     const seen = new Set<string>();
     for (let page = 0; page < 2; page++) {
+      if (input.leaseExpired?.()) return;
       const response = await input.client.getInvestmentTransactions(
         input.accessToken,
         { from, through, offset: page * 250, count: 250 },
@@ -169,6 +171,7 @@ export async function capturePlaidInvestmentHistory(input: {
         throw new Error("Incomplete investment transaction page.");
       status = "partial";
     }
+    if (input.leaseExpired?.()) return;
     const after = await input.client.getInvestmentStatus(input.accessToken);
     if (
       after.parsed.status?.investments?.last_successful_update !==
@@ -195,6 +198,7 @@ export async function capturePlaidInvestmentHistory(input: {
       ]),
     );
   }
+  if (input.leaseExpired?.()) return;
   if (transactions.length > transactionLimit) {
     transactions = transactions.slice(0, transactionLimit);
     status = "partial";
@@ -374,11 +378,6 @@ export async function capturePlaidInvestmentHistory(input: {
   if (bytes.byteLength > 5 * 1024 * 1024)
     throw new Error("Investment activity evidence exceeds its bound.");
   const key = "investment-history/" + captureId + ".json";
-  // Conditional creation retains original bytes on an identical completion retry.
-  await input.env.DOCUMENTS.put(key, bytes, {
-    onlyIf: { etagDoesNotMatch: "*" },
-    httpMetadata: { contentType: "application/json" },
-  });
   const sha256 = [
     ...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
   ]
@@ -394,6 +393,17 @@ export async function capturePlaidInvestmentHistory(input: {
         replay?.lotReportSha256 ?? (await lotDigest(input.holdings)),
     },
   ];
+  // The key includes the run id. Only a successful conditional creation
+  // belongs to this attempt, and only until recording has been attempted.
+  if (input.leaseExpired?.()) return;
+  const created = await input.env.DOCUMENTS.put(key, bytes, {
+    onlyIf: { etagDoesNotMatch: "*" },
+    httpMetadata: { contentType: "application/json" },
+  });
+  if (input.leaseExpired?.()) {
+    if (created) await input.env.DOCUMENTS.delete(key);
+    return;
+  }
   await repository.record(scope, {
     id: captureId,
     connectionId: input.connectionId,

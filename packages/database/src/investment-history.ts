@@ -447,10 +447,16 @@ export class D1InvestmentHistoryRepository {
     const contexts = input.contexts.map((context) =>
       InvestmentHistoryContextSchema.parse(context),
     );
+    // Close the interval between the final deadline check and D1 commit.
+    // A reclaimed run cannot create the parent for the account head batch.
     const statement = this.db
       .prepare(
         `INSERT OR IGNORE INTO investment_history_captures
-      VALUES(?,?,?,?,?,?,?,'investment-history-v1',COALESCE((SELECT MAX(sequence) FROM investment_history_captures),0)+1,?,?)`,
+      SELECT ?,?,?,?,?,?,?,'investment-history-v1',COALESCE((SELECT MAX(sequence) FROM investment_history_captures),0)+1,?,?
+      WHERE ? IS NULL OR EXISTS (
+        SELECT 1 FROM connector_sync_runs
+        WHERE id = ? AND household_id = ? AND status = 'running'
+      )`,
       )
       .bind(
         input.id,
@@ -470,6 +476,9 @@ export class D1InvestmentHistoryRepository {
           ) *
             3 +
           input.transactions.length * 20,
+        input.admissionRunId ?? null,
+        input.admissionRunId ?? null,
+        scope.householdId,
       );
     const statements = [statement];
     const contextsByAccount = new Map(
