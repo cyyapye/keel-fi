@@ -53,9 +53,9 @@ class MeasuredStatement {
       results: this.owner.statement(this.sql).all(...this.bindings) as T[],
     });
   }
-  public execute(): { success: true } {
-    this.owner.statement(this.sql).run(...this.bindings);
-    return { success: true };
+  public execute() {
+    const result = this.owner.statement(this.sql).run(...this.bindings);
+    return { success: true, meta: { changes: Number(result.changes) } };
   }
 }
 
@@ -76,7 +76,7 @@ class MeasuredDatabase {
   public prepare(sql: string): MeasuredStatement {
     return new MeasuredStatement(this, sql);
   }
-  public batch(statements: MeasuredStatement[]): Promise<{ success: true }[]> {
+  public batch(statements: MeasuredStatement[]) {
     this.roundTrips++;
     this.sqlite.exec("BEGIN");
     try {
