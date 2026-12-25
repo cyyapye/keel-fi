@@ -2103,6 +2103,19 @@ class ImpactTests(unittest.TestCase):
             plan["browser_shards"](fixture, dict(list(lanes.items())[:-1]))
 
     def test_eligibility_requires_a_successful_full_base_and_exact_diff(self):
+        def check_selection(expected, warning=None):
+            # Actions interprets even synthetic fallback messages as live annotations.
+            with patch.object(sys, "stdout", new_callable=io.StringIO) as output:
+                profile, anchor = impact.select({}, schedule=True)
+            self.assertEqual(profile, expected)
+            warnings = [line for line in output.getvalue().splitlines() if line.startswith("::warning")]
+            if warning is None:
+                self.assertEqual(warnings, [])
+            else:
+                self.assertEqual(len(warnings), 1)
+                self.assertIn(warning, warnings[0])
+            return anchor
+
         base = "a" * 40
         run = dict(id=77, run_attempt=2, head_sha=base, head_branch="main", event="push",
                    path=".github/workflows/post-merge.yml", conclusion="success")
@@ -2123,9 +2136,8 @@ class ImpactTests(unittest.TestCase):
             plan = dict(profile="docs", base=base, run="900", attempt="1", changes=["docs/product/roadmap.md"])
             with (patch.object(impact, "api", side_effect=[{"workflow_runs": [run]}, listing, {"workflow_runs": []}]),
                   patch.object(impact, "context", return_value=plan)):
-                profile, anchor = impact.select({}, schedule=True)
-                self.assertEqual(profile, expected)
-                if profile == "docs":
+                anchor = check_selection(expected, "verified main history" if expected == "full" else None)
+                if expected == "docs":
                     self.assertEqual(impact.checked_anchor(plan, anchor), "77/2")
                     for changed in (dict(plan, attempt="2"), dict(plan, changes=[]), dict(plan, profile="tests")):
                         with self.assertRaises(ValueError):
@@ -2134,8 +2146,11 @@ class ImpactTests(unittest.TestCase):
                         impact.checked_anchor(plan, anchor.replace("77/2", "77/3"))
                 else:
                     self.assertEqual(anchor, "")
-        for pin, status, profile in ((None, "success", "full"), ("a" * 64, "skipped", "full"),
-                                     ("a" * 64, "success", "api")):
+        for pin, status, profile, warning in (
+            (None, "success", "full", "CLI seed reference"),
+            ("a" * 64, "skipped", "full", "verified main history"),
+            ("a" * 64, "success", "api", None),
+        ):
             replay = dict(job, name="Exact merged commit / Canonical migration replay",
                           steps=[dict(name="Execute the pinned native group", conclusion=status)])
             jobs = [scan, native, deploy, replay]
@@ -2143,7 +2158,7 @@ class ImpactTests(unittest.TestCase):
                                                          {"workflow_runs": []}]),
                   patch.object(impact, "context", return_value=dict(profile="api", base=base)),
                   patch.object(impact, "seed_reference", return_value=pin)):
-                self.assertEqual(impact.select({}, schedule=True)[0], profile)
+                check_selection(profile, warning)
         doc = "docs/engineering/ci-performance.md"
         test = "packages/domain/src/position-value.test.ts"
         original = dict(vitest=[test + " :: values"], playwright=[], exclusions=[])
