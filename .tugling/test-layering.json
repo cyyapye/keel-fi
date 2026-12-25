@@ -2681,7 +2681,7 @@
       ],
       "unitCases": [
         "scripts/portfolio-watch-activity.test.ts :: saved Portfolio Watch activity > keeps 120-company reads bounded as same-date history grows",
-        "scripts/portfolio-watch-activity.test.ts :: saved Portfolio Watch activity > shares a 40-check budget across companies even with 6000 eligible pages"
+        "scripts/portfolio-watch-activity.test.ts :: saved Portfolio Watch activity > shares a 30-check budget across companies even with 6000 eligible pages"
       ],
       "browserCases": [
         "e2e/portfolio-watch.visual.spec.ts :: chromium :: bounds the company list and recovers an activity read failure",

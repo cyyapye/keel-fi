@@ -396,7 +396,7 @@ export default {
         { rowsRead: 0, rowsWritten: 0 },
       );
     const reservation = await bindings.DB.prepare(
-      "SELECT reserved_writes reserved,transaction_limit allowed,write_cost_bound bound FROM investment_history_admissions a JOIN investment_history_captures c ON c.admission_run_id=a.run_id ORDER BY c.sequence DESC LIMIT 1",
+      "SELECT reserved_writes+COALESCE(extra_reserved_writes,0) reserved,transaction_limit allowed,write_cost_bound bound FROM investment_history_admissions a JOIN investment_history_captures c ON c.admission_run_id=a.run_id ORDER BY c.sequence DESC LIMIT 1",
     ).first();
     if (!reservation)
       return Response.json(

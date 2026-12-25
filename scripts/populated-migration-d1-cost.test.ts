@@ -154,6 +154,22 @@ const triggerUpgrades = [
     tables: 167,
     schemaObjects: 841,
   },
+  {
+    id: "history-and-watch-budgets-v1",
+    frontier: "0102_latest_provider_import.sql",
+    oldFixture: "0102-budget",
+    newFixture: "0103",
+    migration: "0103_history_and_watch_budgets.sql",
+    statements: 6,
+    changedNames: [
+      "investment_history_admissions",
+      "investment_history_admission_limit",
+      "investment_history_capture_scope",
+      "portfolio_watch_checks_day_idx",
+    ],
+    tables: 167,
+    schemaObjects: 842,
+  },
 ] as const;
 
 // Exercise the real repository on the two populated databases after preservation
@@ -952,11 +968,18 @@ describe("populated OLD-schema D1 migration safety", () => {
           ),
         );
         expect(pending).toHaveLength(upgrade.statements);
+        const budgetUpgrade = review.id === "history-and-watch-budgets-v1";
         const sourceUpgrade = review.id === "daily-close-source-v1";
         const proxyUpgrade = review.id === "market-proxy-basis-v1";
         expect(
           pending.every(
             (sql) =>
+              (budgetUpgrade &&
+                sql
+                  .replace(/--[^\n]*/gu, "")
+                  .trim()
+                  .replace(/;$/u, "") ===
+                  "ALTER TABLE investment_history_admissions ADD COLUMN extra_reserved_writes INTEGER") ||
               (sourceUpgrade &&
                 sql.replace(/--[^\n]*/gu, "").trim() ===
                   "ALTER TABLE exposure_market_observations ADD COLUMN source_url TEXT;") ||
@@ -997,12 +1020,19 @@ describe("populated OLD-schema D1 migration safety", () => {
         ).toBeNull();
         if (review.id === "latest-provider-import-v1") {
           expect(terminal.tables).toEqual(fixture.tables);
-        } else if (sourceUpgrade) {
-          const name = "exposure_market_observations";
+        } else if (sourceUpgrade || budgetUpgrade) {
+          const name = budgetUpgrade
+            ? "investment_history_admissions"
+            : "exposure_market_observations";
           const before = fixture.tables.find((t) => t.name === name)!;
           const after = terminal.tables.find((t) => t.name === name)!;
-          expect(before.rows.length).toBeGreaterThanOrEqual(240 * history);
-          expect(after.columns).toEqual([...before.columns, "source_url"]);
+          expect(before.rows.length).toBeGreaterThanOrEqual(
+            (budgetUpgrade ? 20 : 240) * history,
+          );
+          expect(after.columns).toEqual([
+            ...before.columns,
+            budgetUpgrade ? "extra_reserved_writes" : "source_url",
+          ]);
           expect(after.rows).toEqual(before.rows.map((row) => [...row, null]));
           expect(terminal.tables.filter((t) => t.name !== name)).toEqual(
             fixture.tables.filter((t) => t.name !== name),
@@ -1111,8 +1141,16 @@ describe("populated OLD-schema D1 migration safety", () => {
           const [preservation, terminalPreservation] =
             await preserveMigrationFixtures(runtime.database, [
               {
-                fixture:
-                  review.id === "price-metadata-continuation-v1"
+                fixture: budgetUpgrade
+                  ? {
+                      ...fixture,
+                      // The terminal proof covers the two replaced guards and the
+                      // extended table. The OLD proof still hashes every original cell.
+                      objects: fixture.objects.filter(
+                        (object) => !changedNames.has(object.name),
+                      ),
+                    }
+                  : review.id === "price-metadata-continuation-v1"
                     ? {
                         ...fixture,
                         // Its exact covering replacement is included in the complete
@@ -1299,7 +1337,7 @@ describe("populated OLD-schema D1 migration safety", () => {
                 ? "index-only-no-parent-rebuild"
                 : review.id === "observed-daily-closes-v1"
                   ? "indexed-new-tables-no-parent-rebuild"
-                  : proxyUpgrade || sourceUpgrade
+                  : proxyUpgrade || sourceUpgrade || budgetUpgrade
                     ? "nullable-column-and-trigger-no-table-dml"
                     : review.id === "price-metadata-continuation-v1"
                       ? "indexed-current-head-backfill-no-parent-rebuild"
@@ -1346,14 +1384,14 @@ describe("populated OLD-schema D1 migration safety", () => {
     test(`certifies the unchanged applied-schema baseline with no pending SQL at ${history} captures`, async () => {
       if (
         registry.baseline.fixture !== "public-holding-history-v1" ||
-        registry.baseline.frontier !== "0102_latest_provider_import.sql" ||
-        registry.cases.length !== 13 ||
+        registry.baseline.frontier !== "0103_history_and_watch_budgets.sql" ||
+        registry.cases.length !== 14 ||
         registry.cases[0]?.id !== "distribution-reviews-v1"
       )
         throw new Error(
           "New frontier needs an implemented baseline and OLD-schema upgrade runner, not a metadata-only approval",
         );
-      const fixture = await populatedMigrationFixture(history, "0102");
+      const fixture = await populatedMigrationFixture(history, "0103");
       const runtime = await openOldSchema(fixture);
       let scenario: MigrationSafetyBaselineScenario;
       try {
@@ -1467,7 +1505,7 @@ describe("populated OLD-schema D1 migration safety", () => {
         );
         expect(preservation).toEqual({
           tablesPreserved: 167,
-          schemaObjectsPreserved: 841,
+          schemaObjectsPreserved: 842,
           foreignKeyViolations: 0,
         });
         scenario = MigrationSafetyBaselineScenarioSchema.parse({

@@ -273,7 +273,7 @@ describe("saved Portfolio Watch activity", () => {
   );
 
   it.concurrent(
-    "shares a 40-check budget across companies even with 6000 eligible pages",
+    "shares a 30-check budget across companies even with 6000 eligible pages",
     async () => {
       const f = await setup();
       try {
@@ -281,8 +281,8 @@ describe("saved Portfolio Watch activity", () => {
         f.measured.reset();
         const scheduled = await f.repository.listDueSourceJobs(start, 40);
         const manual = await f.repository.prepareScan("hh_demo");
-        expect(scheduled).toHaveLength(40);
-        expect(manual.jobs).toHaveLength(40);
+        expect(scheduled).toHaveLength(30);
+        expect(manual.jobs).toHaveLength(30);
         expect(f.measured.cost.roundTrips).toBe(2);
         expect(f.measured.cost.rowsWritten).toBe(0);
         expect(f.measured.cost.rowsRead).toBeLessThanOrEqual(80_000);
@@ -292,7 +292,7 @@ describe("saved Portfolio Watch activity", () => {
           const plan = (
             await f.database
               .prepare(`EXPLAIN QUERY PLAN ${sql}`)
-              .bind(manualQuery ? "hh_demo" : start, 40)
+              .bind(manualQuery ? "hh_demo" : start, 30)
               .all<{ detail: string }>()
           ).results
             .map((row) => row.detail)
@@ -310,7 +310,7 @@ describe("saved Portfolio Watch activity", () => {
               .bind(JSON.stringify(jobs.map((job) => job.sourceId)))
               .all()
           ).results;
-          expect(companies).toHaveLength(40);
+          expect(companies).toHaveLength(30);
         }
         const flooded = (
           await f.database
@@ -325,6 +325,24 @@ describe("saved Portfolio Watch activity", () => {
         expect(await f.activity.admit(flooded, "manual", start)).toHaveLength(
           2,
         );
+        // The earlier two checks count even when manual and scheduled dispatch race.
+        const batches = await Promise.all([
+          f.activity.admit(manual.jobs, "manual", start),
+          f.activity.admit(scheduled, "scheduled", start),
+        ]);
+        expect(batches.flat()).toHaveLength(28);
+        f.measured.reset();
+        expect(await f.activity.admit(manual.jobs, "manual", start)).toEqual(
+          [],
+        );
+        expect(f.measured.cost.rowsWritten).toBe(0);
+        expect(
+          await f.activity.admit(
+            scheduled,
+            "scheduled",
+            new Date(Date.parse(start) + 86_400_000).toISOString(),
+          ),
+        ).toHaveLength(30);
         console.info(JSON.stringify({ watchFairSelection: selectionCost }));
         await f.database
           .prepare(
@@ -478,7 +496,7 @@ describe("saved Portfolio Watch activity", () => {
           f.env,
         );
         expect(submitted.status).toBe(202);
-        expect(await submitted.json()).toMatchObject({ queuedCount: 40 });
+        expect(await submitted.json()).toMatchObject({ queuedCount: 30 });
         expect(f.measured.cost.roundTrips).toBe(5);
         expect(f.measured.cost.rowsRead).toBeLessThanOrEqual(10_000);
         expect(f.measured.cost.rowsWritten).toBeLessThanOrEqual(1_000);
@@ -486,12 +504,12 @@ describe("saved Portfolio Watch activity", () => {
           f.sendBatch.mock.calls[0]?.[0] ?? [],
           (message) => PortfolioWatchSourceJobMessageSchema.parse(message.body),
         );
-        expect(sent).toHaveLength(40);
-        expect(new Set(sent.map((message) => message.messageId)).size).toBe(40);
+        expect(sent).toHaveLength(30);
+        expect(new Set(sent.map((message) => message.messageId)).size).toBe(30);
         const manual = await f.activity.read("synthetic-access-subject");
         expect(manual.runs[0]).toMatchObject({
           trigger: "manual",
-          totalCount: 40,
+          totalCount: 30,
           status: "queued",
         });
         expect(new Set(sent.map((message) => message.runId))).toEqual(
@@ -1012,7 +1030,7 @@ describe("saved Portfolio Watch activity", () => {
           jobs[0]!.runId,
           finish,
         );
-        expect(progress.sources).toHaveLength(40);
+        expect(progress.sources).toHaveLength(30);
         expect(f.measured.cost.roundTrips).toBe(3);
         expect(f.measured.cost.rowsRead).toBeLessThan(3_000);
         expect(f.measured.cost.rowsWritten).toBe(0);

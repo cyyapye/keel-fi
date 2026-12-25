@@ -29,7 +29,7 @@ import {
 const now = new Date("2026-09-01T12:00:00.000Z");
 const gitSha = "a".repeat(40);
 const pending: string[] = [];
-const futureMigration = "0103_unmeasured.sql";
+const futureMigration = "0104_unmeasured.sql";
 const immutableFrontier = "0089_manual_holdings.sql";
 const distributionFrontier = "0090_distribution_reviews.sql";
 const sourceFrontier = "0091_public_source_reviews.sql";
@@ -43,7 +43,8 @@ const closeFrontier = "0098_exposure_closing_prices.sql";
 const proxyFrontier = "0099_market_proxy_basis.sql";
 const observedFrontier = "0100_observed_daily_closes.sql";
 const provenanceFrontier = "0101_daily_close_source.sql";
-const frontier = "0102_latest_provider_import.sql";
+const providerFrontier = "0102_latest_provider_import.sql";
+const frontier = "0103_history_and_watch_budgets.sql";
 const temporaryRoots: string[] = [];
 function isolatedRegistry() {
   const root = mkdtempSync(join(tmpdir(), "keel-migration-contract-"));
@@ -111,7 +112,7 @@ function receipt(): MigrationSafetyReceipt {
     generatedAt: now.toISOString(),
     baseline: {
       kind: "baseline",
-      id: "latest-provider-import-schema-v1",
+      id: "history-and-watch-budgets-schema-v1",
       frontier,
       pending: [],
       scenarios: [
@@ -124,9 +125,12 @@ function receipt(): MigrationSafetyReceipt {
             ...tableRows(24),
             provider_portfolio_agents: 4,
             provider_portfolio_runs: 720,
+            portfolio_watch_checks: 960,
+            investment_history_admissions: 480,
+            investment_history_captures: 240,
           },
           tablesPreserved: 167,
-          schemaObjectsPreserved: 841,
+          schemaObjectsPreserved: 842,
           foreignKeyViolations: 0,
           immutableProbes: 3,
           validation: "applied-schema-preservation",
@@ -154,10 +158,16 @@ function receipt(): MigrationSafetyReceipt {
         history,
         fixtureHash: (history === 12 ? "c" : "d").repeat(64),
         tableRows:
+          review.id === "history-and-watch-budgets-v1" ||
           review.id === "latest-provider-import-v1" ||
           review.id === "daily-close-source-v1"
             ? {
                 ...tableRows(history as 12 | 24),
+                ...(review.id === "history-and-watch-budgets-v1" && {
+                  investment_history_admissions: 20 * history,
+                  investment_history_captures: 10 * history,
+                  portfolio_watch_checks: 40 * history,
+                }),
                 ...(review.id === "latest-provider-import-v1" && {
                   provider_portfolio_agents: 4,
                   provider_portfolio_runs: 20 * history + 240,
@@ -204,7 +214,8 @@ function receipt(): MigrationSafetyReceipt {
                     ),
         tablesPreserved:
           review.id === "daily-close-source-v1" ||
-          review.id === "latest-provider-import-v1"
+          review.id === "latest-provider-import-v1" ||
+          review.id === "history-and-watch-budgets-v1"
             ? 167
             : review.id === "market-proxy-basis-v1" ||
                 review.id === "observed-daily-closes-v1"
@@ -236,7 +247,8 @@ function receipt(): MigrationSafetyReceipt {
           review.id === "latest-provider-import-v1"
             ? "index-only-no-parent-rebuild"
             : review.id === "market-proxy-basis-v1" ||
-                review.id === "daily-close-source-v1"
+                review.id === "daily-close-source-v1" ||
+                review.id === "history-and-watch-budgets-v1"
               ? "nullable-column-and-trigger-no-table-dml"
               : review.id === "public-source-reviews-v1" ||
                   review.id === "public-inventory-v1" ||
@@ -378,12 +390,17 @@ describe("populated D1 migration evidence", () => {
       {
         id: "latest-provider-import-v1",
         frontier: provenanceFrontier,
+        migrations: [{ name: providerFrontier }],
+      },
+      {
+        id: "history-and-watch-budgets-v1",
+        frontier: providerFrontier,
         migrations: [{ name: frontier }],
       },
     ]);
     expect(registry.baseline).toMatchObject({
       kind: "baseline",
-      id: "latest-provider-import-schema-v1",
+      id: "history-and-watch-budgets-schema-v1",
       frontier,
       pending: [],
     });
@@ -462,7 +479,7 @@ describe("populated D1 migration evidence", () => {
     const admitted = admit(evidence);
     expect(admitted).toMatchObject({
       kind: "baseline",
-      caseId: "latest-provider-import-schema-v1",
+      caseId: "history-and-watch-budgets-schema-v1",
       migrationCost: null,
       footprint: { households: 2, holding_position_snapshots: 6241 },
     });
@@ -482,17 +499,20 @@ describe("populated D1 migration evidence", () => {
     ).toMatchObject({ rowsRead: 10, rowsWritten: 4 });
     expect(
       admit(evidence, {
-        frontier: provenanceFrontier,
+        frontier: providerFrontier,
         pending: [frontier],
         gitSha,
       }),
     ).toMatchObject({
       kind: "upgrade",
-      caseId: "latest-provider-import-v1",
+      caseId: "history-and-watch-budgets-v1",
       migrationCost: { rowsRead: 10, rowsWritten: 4 },
     });
     const sparse = receipt();
-    sparse.cases.at(-1)!.scenarios[1].tableRows.provider_portfolio_runs = 480;
+    sparse.cases.at(-1)!.scenarios[1].tableRows.portfolio_watch_checks = 240;
+    expect(() => admit(sparse)).toThrow("Daily budgets need prior admissions");
+    sparse.cases.at(-1)!.scenarios[1].tableRows.portfolio_watch_checks = 960;
+    sparse.cases.at(-2)!.scenarios[1].tableRows.provider_portfolio_runs = 480;
     expect(() => admit(sparse)).toThrow("populated capture history");
     // An older target has several pending migrations; no individual case claims that complete sequence.
     expect(() =>
@@ -511,6 +531,7 @@ describe("populated D1 migration evidence", () => {
           proxyFrontier,
           observedFrontier,
           provenanceFrontier,
+          providerFrontier,
           frontier,
         ],
         gitSha,
@@ -567,6 +588,7 @@ describe("populated D1 migration evidence", () => {
           proxyFrontier,
           observedFrontier,
           provenanceFrontier,
+          providerFrontier,
           frontier,
         ],
         gitSha,

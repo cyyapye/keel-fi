@@ -44,7 +44,7 @@ const portfolioWatchCostSchema = z
     replay: phaseSchema,
     outage: phaseSchema,
     idle: phaseSchema,
-    extractedEventCounts: z.array(counter).length(40),
+    extractedEventCounts: z.array(counter).length(30),
   })
   .strict();
 
@@ -84,7 +84,7 @@ const setupResultSchema = z.discriminatedUnion("operation", [
   z
     .object({
       operation: z.literal("complete-watch-run"),
-      succeeded: z.literal(40),
+      succeeded: z.literal(30),
     })
     .strict(),
   z

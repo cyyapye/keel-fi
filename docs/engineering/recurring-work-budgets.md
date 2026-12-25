@@ -877,31 +877,34 @@ authorization.
 
 ### Public-source queue
 
-Daily source admission and an explicit scan each cap at 40 jobs. A job may
-register 40 candidate URLs and persist 40 observations, but cannot enqueue child
-jobs. Discovery enters the indexed due queue. Healthy sources retain seven-day
-checks; failures are eligible after an hour and picked up by the next daily
-schedule. A larger backlog therefore affects freshness: 120 immediately due
-sources need at least three daily batches, and new discoveries can add backlog.
+Scheduled and manual scans share 30 checks per UTC day across the database. Both
+inserts in the admission batch select from the same eligible sources and count
+prior checks by the requested-time index. Failed, expired and unfinished checks
+still count. A full day admits no new run or queue messages. A job may register
+40 candidate URLs and persist 40 observations, but cannot enqueue child jobs.
+Discovery enters the indexed due queue. Healthy sources retain seven-day checks;
+failures are eligible after an hour and picked up by the next daily schedule. A
+larger backlog therefore affects freshness: 120 immediately due sources need at
+least four daily batches, and new discoveries can add backlog.
 
 The real scheduler/processor/D1 test includes 120 targets. A maximum discovery
-day of 40 jobs produces 1,600 observations plus discovered sources. Measured
-totals: about 58,000 reads and 46,000 index-inclusive writes, 564 D1 round
-trips, 40 queue messages, 40 object writes and 40 source fetches. Including the
-two DNS resolvers with parallel A/AAAA, the external request bound is 200. Each
-DNS request has a five-second deadline; the source request has a ten-second
-deadline and a 1 MiB response limit. URLs and public-address checks remain
-fail-closed.
+day of 30 jobs produces 1,200 observations plus discovered sources. The
+synthetic day measured 44,224 reads and 34,443 index-inclusive writes, 424 D1
+round trips, 30 queue messages, 30 object writes and 30 source fetches.
+Including the two DNS resolvers with parallel A/AAAA, the external request bound
+is 150. Each DNS request has a five-second deadline; the source request has a
+ten-second deadline and a 1 MiB response limit. URLs and public-address checks
+remain fail-closed.
 
-A duplicate tracked delivery writes no database rows, observations, or objects;
-the 40-job replay measures 120 reads and 80 D1 round trips. A later newly
+A duplicate tracked delivery writes no database rows, observations, or objects.
+The 30-job replay measures 90 reads and 60 D1 round trips. A later newly
 admitted check still records its own attempt. Four complete legacy outage
 attempts per job (the configured three retries plus the first attempt) measured
-1,920 reads and 1,600 writes, with at most 800 external requests. An empty day
+1,440 reads and 1,200 writes, with at most 600 external requests. An empty day
 makes one indexed scheduler read, at most ten scanned rows, zero writes, and no
-queue call. Ceilings: busy day 150,000 reads / 50,000 writes; failure day 20,000
-reads / 8,000 writes. The test asserts the queue retry config and rejects
-recursive sends.
+queue call. The busy-day ceilings are 150,000 reads and 38,000 writes. A failure
+day allows 20,000 reads and 8,000 writes. The test asserts the queue retry
+config and rejects recursive sends.
 
 Manual and scheduled source selection now spread the batch across companies,
 with at most two checks per company enforced again during atomic admission. The
@@ -925,11 +928,14 @@ Alpha query and a primary-key join, without another repository round trip.
 ### Portfolio Watch progress
 
 The owner is one foreground Portfolio Watch page observing one admitted run.
-Manual and daily producers share atomic admission: at most forty checks per run,
-one active check per source, a two-minute claim lease, four processing attempts,
-and a fifteen-minute run deadline. Uncertain queue dispatch remains visible as
-pending until completion or timeout. No heartbeat, additional cron, source-fetch
-cadence change, or GET-side reconciliation is introduced.
+Manual and scheduled scans share at most 30 checks per UTC day. At the daily
+limit a manual scan queues zero checks. The response does not distinguish that
+case from a scan with no eligible sources. Capacity resets at midnight UTC.
+Atomic admission permits one active check per source. A check has a two-minute
+claim lease and four processing attempts. The run deadline is fifteen minutes.
+Uncertain queue dispatch remains visible as pending until completion or timeout.
+No heartbeat, additional cron, source-fetch cadence change, or GET-side
+reconciliation is introduced.
 
 The freshness target is completion detection within ten seconds plus request
 latency while visible and healthy. One initial activity read plus ten-second
@@ -947,7 +953,7 @@ verification on every request. `GET /api/watch/activity` takes five D1 round
 trips and zero writes. Its 120-company holdout stays below 5,000 rows read as
 history exceeds 19,000 checks across two households, including repeated
 timestamps and both ordering keys. Filling all fifty source slots for every
-company creates a 6,000-source holdout: the full page reads 22,926 rows against
+company creates a 6,000-source holdout: the full page reads 22,326 rows against
 a 30,000-row ceiling. This full coverage read happens on entry, explicit
 actions, and completion. Company search is a user-initiated activity read with a
 250-millisecond debounce, a 200-character limit, cancellation of obsolete reads,
@@ -958,13 +964,14 @@ against the 120-company, 6,000-source history holdout within the unchanged
 30,000-row cap.
 
 Recurring requests use `GET /api/watch/activity/progress?runId=…`, which reads
-only the selected run's forty sources and twenty recent runs. It takes three D1
-round trips, zero writes and at most 3,000 rows read, even with 6,000 sources
-and the history holdout. One full active day reserves 450,000 reads, 450 D1
-round trips, zero writes and 200 proxy/API invocations, including up to three
-full coverage reads and 89 progress polls. The measured active case uses 263,611
-rows and 180 invocations; completion is detected within ten seconds. The
-existing Alpha projection is refreshed once on completion, within the existing
+the selected run's sources and twenty recent runs. New runs have at most 30
+checks. Older runs with up to 40 remain readable. It takes three D1 round trips,
+zero writes and at most 3,000 rows read, even with 6,000 sources and the history
+holdout. One full active day reserves 450,000 reads, 450 D1 round trips, zero
+writes and 200 proxy/API invocations, including up to three full coverage reads
+and 89 progress polls. The measured active case uses 204,251 rows and 180
+invocations; completion is detected within ten seconds. The existing Alpha
+projection is refreshed once on completion, within the existing
 foreground-session allowance. Source fetches, DNS, queue deliveries and R2
 writes remain in the public-source workload above and do not multiply with
 browser polls.
@@ -1000,8 +1007,8 @@ all existing scheduling, document limits and independent daily ceilings remain.
 For one deployment, three agents, one bounded foreground session, three explicit
 setup sessions, the daily source batch and three 120-position accepted captures,
 reserve 480,000 D1 reads for agents/source work plus captures (150,000 +
-150,000 + 3 × 60,000, before UI/other reads), and at most 76,000 writes (2,000 +
-50,000 + 3 × 8,000). The cash allowance below adds 500,000 reads and 800 writes
+150,000 + 3 × 60,000, before UI/other reads), and at most 64,000 writes (2,000 +
+38,000 + 3 × 8,000). The cash allowance below adds 500,000 reads and 800 writes
 across two cash-enabled deployments. Portfolio Watch progress adds the
 450,000-read foreground reserve above. Reserve at least 20,000 writes and 3
 million reads for other useful work, historical-growth allowance and operations.
@@ -1371,7 +1378,7 @@ activate draft account quota admission.
 The existing certified holdings sync owns this enrichment; no scheduler,
 polling, retry, credential, webhook or cooldown changes. Before the extra
 provider call, D1 atomically admits at most three enrichment attempts per UTC
-day and reserves from a **4,000 index-inclusive additional-write** daily
+day and reserves from a **12,000 index-inclusive additional-write** daily
 envelope. A capture settles its reservation in the same atomic batch as its
 immutable evidence and projections. An absent completion retains the full
 reservation; duplicate run IDs cannot reclaim capacity. Rejected admission makes
@@ -1382,9 +1389,12 @@ footprint.
 Admission divides remaining writes equally among the requesting connection and
 other active, linked Plaid investment connections without an admission today, up
 to the remaining attempt count. With two such connections the first can reserve
-at most 2,000 writes. With three the first can reserve at most 1,333. This is
-one database-wide budget across households. The first three distinct requests
-can take turns when more than three sources are active. A repeat waits while any
+at most 6,000 writes. With three the first can reserve at most 4,000. A single
+capture always has a 6,000-write ceiling. The first 4,000 writes use the
+original reservation column. A nullable supplement reserves up to 2,000 more.
+Both the daily limit and capture guards include the supplement. This is one
+database-wide budget across households. The first three distinct requests can
+take turns when more than three sources are active. A repeat waits while any
 active peer has yet to take a turn. Admission checks the owner, current account
 and lifecycle, latest link and specific sync run in the same statement. No extra
 provider check or scheduled retry is needed.
@@ -1425,8 +1435,8 @@ lookup drives the connection/account-key index from the bounded reported-key
 list, including an empty reported account. With 12 and 120 older containers, the
 real-D1 holdout reads four rows in one account-lookup statement, writes zero,
 and has unchanged indexed plans. The two-page 500-transaction response with 121
-holding reports and 319 lots measures 2,587 additional writes / 9,679 reads in
-both cases, below its 3,999-write reservation and settled bound. The older
+holding reports and 319 lots measures 3,621 additional writes / 10,529 reads in
+both cases, below its 5,879-write reservation and settled bound. The older
 containers retain their existing history. These are synthetic workload
 measurements.
 
@@ -1442,22 +1452,24 @@ twelve admissions against the fixed daily limit. Values describe the synthetic
 fixture, not a target database measurement.
 
 With two active synthetic connections, both sync orders retain all 319 and 120
-lots. The larger sync reserves 1,999 writes when first and 2,519 when second
-after the smaller capture settles at 1,464. History used 2,675 writes and about
-17,300 reads in the first order, 2,961 writes and about 17,500 reads in reverse,
-excluding the deliberately rejected repeat. Three racing claims across two
-households take three statements and twelve writes. An oversized claim reads 25
-rows and writes zero at both 12 and 120 lifecycle versions. The schedule index
-filters eligible accounts and indexed latest-version lookups stop after finding
-two distinct waiting peers.
+lots. Each gets room for 250 transactions. The larger sync reserves 5,879 writes
+and the smaller reserves 5,864 before settling at 1,464. Both orders use 4,809
+history writes and about 19,000 reads, excluding the rejected repeat. Two open
+6,000-write reservations block a third attempt until a capture settles or the
+UTC day changes. Three racing claims across two households take three statements
+and twelve writes. An oversized claim reads 25 rows and writes zero at both 12
+and 120 lifecycle versions. The schedule index filters eligible accounts and
+indexed latest-version lookups stop after finding two distinct waiting peers.
 
-The declared combined useful-work envelope above becomes at most 80,000 writes
-(76,000 plus this 4,000) before the retained 20,000-write allowance for other
-work and operations. New provider requests are at most nine and object writes at
-most three per day. History-only idle work is zero. An outage is bounded by the
-same admission and makes no retry. Larger operating populations, capture volume
-or a different footprint need a new combined review; do not raise limits to
-activate them.
+The combined daily allocation is 76,800 writes. It covers the 64,000 above, 800
+for cash and 12,000 for history. Of the 23,200 left under the 100,000-write Free
+limit, even allowing 2,400 for two large price imports and 160 for issuer
+lookups leaves 20,640 for other work and operations. These are workload budgets.
+Account-wide enforcement remains separate. New provider requests are at most
+nine and object writes at most three per day. History-only idle work is zero. An
+outage is bounded by the same admission and makes no retry. Larger operating
+populations, capture volume or a different footprint need a new combined review;
+do not raise limits to activate them.
 
 HTTP/MCP collection pages remain projection-only, at most fifty rows, two
 repository round trips and zero writes. The 120-item holdout with a separate

@@ -31,6 +31,18 @@ migration proof.
 The applied-schema baseline uses 24 captures, which retains the complete record
 families and conservative per-table envelope of the former two-baseline proof.
 
+The 0103 upgrade adds a nullable supplement to history reservations and replaces
+the admission and capture guards. Existing reservations retain their original
+charge with a null supplement. No parent table is rebuilt. The Watch index
+bounds the UTC-day count for both manual and scheduled jobs. The populated 0102
+fixtures include both households, 240 then 480 admissions, settled and open
+claims, legacy fractional limits and 480 then 960 Watch checks. The six
+statements cost 4,329 reads and 484 writes, then 5,297 reads and 964 writes,
+under limits of 6,000 reads and 1,050 writes. The runner compares every original
+column, validates the nullable extension, and checks the complete terminal
+schema of 167 tables and 842 objects. Roll forward with a compatible writer
+after applying 0103. Earlier positional inserts omit the extra column.
+
 The 0102 upgrade builds a partial index on completed provider runs. The
 populated 0101 fixture has 120 then 240 runs per main agent and 120 per
 unrelated agent. It includes tied finish times, a later request that finished

@@ -769,7 +769,7 @@ async function inspectSourceJob(
 
   await repository.registerCandidates(source.id, candidates, checkedAt);
   // Discovery persists due work. The daily scheduler admits it under the same
-  // 40-job budget; recursive enqueueing would multiply a day's batch by 40.
+  // 30-check daily budget. Candidate links never enqueue recursive work.
 
   if (lifecycle.nextStatus !== "active") {
     return { state: "failed", errorCode: "source_identity_unconfirmed" };

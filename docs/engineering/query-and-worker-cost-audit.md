@@ -43,17 +43,16 @@ latest-snapshot index, and the coverage index gains its complete ordering.
 | Sources navigation              | Remove dashboard/holdings prefetch unrelated to the open screen                                                                                                     | Browser request assertion: Sources does not fetch `/api/alpha`                                                                     |
 | Agent login setup               | Dedicated authenticated `/api/session` projection instead of the full dashboard                                                                                     | Actual setup client through proxy, authentication and D1; success, unprovisioned and outage cases                                  |
 | Source monitoring               | Use existing ingestion triggers for homepage registration; set-based discovery and observations; no recursive queue fanout                                          | 120 targets, 40 discoveries and 40 observations; replay, full busy day and failure day                                             |
-| Source admission                | At most 40 jobs per daily schedule or explicit scan, oldest work first                                                                                              | Daily scheduler through actual job processing and D1 counters; no empty queue write                                                |
+| Source admission                | At most 30 checks per UTC day shared across scheduled and explicit scans, oldest work first                                                                         | Daily scheduler through actual job processing and D1 counters; no empty queue write                                                |
 | Retained-source maintenance     | Five objects / 25 MiB per invocation; aggregate evidence writes across the batch                                                                                    | 120-document backlog; five object reads and one call per evidence kind                                                             |
 | DNS checks                      | Two resolvers, parallel A/AAAA, five-second deadline per resolver request                                                                                           | Fallback, private-address rejection and bounded source-request tests                                                               |
 | Index writes                    | Remove seven exact duplicates of UNIQUE indexes; add only indexes demonstrated by query plans                                                                       | Uniqueness preserved; real D1 write counters include index maintenance                                                             |
 
 Healthy public sources retain their seven-day check interval. Discovery and
-failed-source work enter the daily admission queue. At 40 jobs/day a backlog of
-120 immediately due sources needs at least three scheduling days. Further source
-expansion requires a revised freshness and account budget. Manual scans are
-explicit useful work and spend another bounded batch; repeatedly requesting them
-is outside the idle-day envelope.
+failed-source work enter the daily admission queue. At 30 checks per UTC day a
+backlog of 120 immediately due sources needs at least four scheduling days.
+Manual scans spend the same allowance. Further expansion requires a revised
+freshness and account budget.
 
 Retained-source maintenance defers failed objects for 24 hours in an
 ownership-scoped retry record. Five unreadable documents cannot occupy every

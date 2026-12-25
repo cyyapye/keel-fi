@@ -1787,18 +1787,18 @@ exceeded its unchanged 120-second deadline, the Sydecar popup-ownership case
 passed only on retry, and the event-review snapshot differed at the Save button.
 It is not a performance or readiness pass.
 
-The source-day fixture now executes the same production scheduler and source
-jobs beside real D1, avoiding repeated Node/workerd bridge calls. It retains all
-24 hourly admissions, 40 sources with 40 extracted events each, duplicate
-replay, four outage attempts per source, the following idle day, real billing
-counters and every former assertion. The response is strictly validated and its
-native case identity and 120-second deadline are unchanged. A matched local run
-reduced this case from 17.508 to 1.055 seconds. Discovery still used 564 round
-trips, 967 statements and 45,883 writes; replay remained 80/80/0 and outage
-480/960/1,600. Discovery reads were 58,625 and 58,627 across independently
-generated UUIDs; the unchanged 150,000-row limit applies. The isolated Linux
-case passed in 6.406 seconds. These are focused measurements, not complete CI
-savings.
+At the time of the comparison, the source-day fixture executed the production
+scheduler and source jobs beside real D1, avoiding repeated Node/workerd bridge
+calls. It retained all 24 hourly admissions, 40 sources with 40 extracted events
+each, duplicate replay, four outage attempts per source, the following idle day,
+real billing counters and every former assertion. The response is strictly
+validated and its native case identity and 120-second deadline are unchanged. A
+matched local run reduced this case from 17.508 to 1.055 seconds. Discovery
+still used 564 round trips, 967 statements and 45,883 writes; replay remained
+80/80/0 and outage 480/960/1,600. Discovery reads were 58,625 and 58,627 across
+independently generated UUIDs; the unchanged 150,000-row limit applies. The
+isolated Linux case passed in 6.406 seconds. These are focused measurements, not
+complete CI savings.
 
 The saved event-review screenshot includes the secondary Save button's hover
 state. The test now explicitly hovers that button and checks `:hover` before
@@ -2078,10 +2078,14 @@ before publication. Readers verify current inputs, ownership, permissions, file
 hashes and bounds through the acquired descriptors. A declared invalid store
 fails without regeneration. Each encoded history retains its 32 MiB limit;
 aggregate payload is bounded at 64 MiB. Selected fixtures retain their 32 MiB
-inflation limit and complete schema validation. The public-source owner keeps
-only its requested frontier after reading. The owned unit context removes the
-store on completion, failure and handled cancellation. Stores never come from a
-prior workflow artifact.
+inflation limit and complete schema validation. For the populated 0102 budget
+case and 0103 baseline, the total logical snapshot including already verified
+0092 tables has a further 512 KiB allowance for the two households' admission,
+capture and Watch ledgers. The compressed store, individual inflation, upload
+and deadline limits stay unchanged. The public-source owner keeps only its
+requested frontier after reading. The owned unit context removes the store on
+completion, failure and handled cancellation. Stores never come from a prior
+workflow artifact.
 
 Five alternating macOS pairs executed the complete 17 migration and four
 public-source cases, including fresh preparation and cleanup. Every case and

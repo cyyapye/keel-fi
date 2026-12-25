@@ -52,11 +52,11 @@ Button contracts are reused without a shared-library API change.
   reads cannot silently mix source revisions. A newer accepted holding snapshot
   invalidates an older lot comparison.
 
-Active brokerages share a daily history budget of 4,000 writes and three
-attempts, resetting at midnight UTC. A first sync leaves room for other active
-brokerages. Repeat history requests wait until all have had a turn. An attempt
-that cannot fit its account, position and lot reports can still refresh holdings
-without capturing history.
+Active brokerages share a daily history budget of 12,000 writes and three
+attempts, resetting at midnight UTC. Each capture can reserve up to 6,000
+writes. A first sync leaves room for other active brokerages. Repeat history
+requests wait until all have had a turn. An attempt that cannot fit its account,
+position and lot reports can still refresh holdings without capturing history.
 
 Each admitted capture covers up to 500 holding reports and 10,000 broker lots in
 provider order, subject to the write reservation. Activity uses up to two
