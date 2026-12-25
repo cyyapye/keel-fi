@@ -104,23 +104,21 @@ class TestStatement {
   public constructor(
     private readonly prepare: FixtureDatabase["statement"],
     public readonly sql: string,
+    private readonly owner: LegalDocumentTestD1,
     public readonly values: SQLInputValue[] = [],
   ) {}
   public bind(...values: SQLInputValue[]) {
-    return new TestStatement(this.prepare, this.sql, values);
+    return new TestStatement(this.prepare, this.sql, this.owner, values);
   }
-  public first<T>(column?: string): Promise<T | null> {
+  public async first<T>(column?: string): Promise<T | null> {
     const row = this.prepare(this.sql).get(...this.values);
-    return Promise.resolve(
-      row === undefined
-        ? null
-        : ((column === undefined ? row : row[column]) as T),
-    );
+    if (this.owner.afterFirst) await this.owner.afterFirst(row !== undefined);
+    if (row === undefined) return null;
+    return (column === undefined ? row : row[column]) as T;
   }
-  public all<T>() {
-    return Promise.resolve({
-      results: this.prepare(this.sql).all(...this.values) as T[],
-    });
+  public async all<T>() {
+    if (this.owner.beforeAll) await this.owner.beforeAll(this.sql);
+    return { results: this.prepare(this.sql).all(...this.values) as T[] };
   }
   public run() {
     return Promise.resolve(this.execute());
@@ -134,6 +132,8 @@ export class LegalDocumentTestD1 {
   public readonly queries: string[] = [];
   public readonly statements: TestStatement[] = [];
   public beforeBatch: (() => void) | null = null;
+  public beforeAll: ((sql: string) => Promise<void>) | null = null;
+  public afterFirst: ((found: boolean) => Promise<void>) | null = null;
   public constructor(
     public readonly sqlite: DatabaseSync,
     private readonly prepareStatement: FixtureDatabase["statement"] = (sql) =>
@@ -141,7 +141,7 @@ export class LegalDocumentTestD1 {
   ) {}
   public prepare(sql: string) {
     this.queries.push(sql);
-    const statement = new TestStatement(this.prepareStatement, sql);
+    const statement = new TestStatement(this.prepareStatement, sql, this);
     this.statements.push(statement);
     return statement;
   }

@@ -666,30 +666,58 @@ export class D1InvestmentReviewRepository implements InvestmentReviewRepository 
       throw error;
     }
   }
-  // A concurrent duplicate or an uncertain response converges on the original
-  // committed receipt. A reused key with different content still fails closed.
-  private async commit(
-    identity: Identity,
+  private async write<T>(
+    subject: string,
     positionId: string,
-    requestId: string,
-    hash: string,
+    input:
+      | ReviewInvestmentInput
+      | InvestmentCompanyReviewInput
+      | CreateDocumentInvestmentInput,
     kind: "review" | "company" | "origin",
-    statements: D1PreparedStatement[],
-  ) {
+    decode: (receipt: { position_id: string; payload: string }) => T,
+    prepare: (
+      identity: Identity,
+      hash: string,
+    ) => Promise<{ receipt: T; statements: D1PreparedStatement[] }>,
+  ): Promise<T> {
+    const identity = await this.identity(subject);
+    const hash = await investmentEvidenceRevision({ positionId, input });
+    const lookup = () =>
+      this.retry(identity, positionId, input.requestId, hash, kind);
+    const existing = await lookup();
+    if (existing !== null) return decode(existing);
+
+    // The winner can commit between any two context reads, during validation,
+    // or before we hear back from D1. Never repeat the write. Recover only
+    // from the original receipt for this exact request.
+    const recover = async (error: unknown) => {
+      const winner = await lookup();
+      if (winner === null) throw error;
+      return decode(winner);
+    };
+    let plan;
     try {
-      await this.batch(statements);
-      return null;
+      plan = await prepare(identity, hash);
     } catch (error) {
-      const receipt = await this.retry(
-        identity,
-        positionId,
-        requestId,
-        hash,
-        kind,
-      );
-      if (receipt !== null) return receipt;
+      if (
+        error instanceof InvestmentReviewError &&
+        (error.code === "stale" || error.code === "invalid_evidence")
+      )
+        return recover(error);
       throw error;
     }
+    if (plan.statements.length === 0) {
+      // An event can already be visible in the event list even though the
+      // earlier position read returned its predecessor's review.
+      const winner = await lookup();
+      return winner === null ? plan.receipt : decode(winner);
+    }
+    try {
+      await this.batch(plan.statements);
+    } catch (error) {
+      return recover(error);
+    }
+    return plan.receipt;
   }
   public async review(
     subject: string,
@@ -697,17 +725,23 @@ export class D1InvestmentReviewRepository implements InvestmentReviewRepository 
     rawInput: ReviewInvestmentInput,
   ) {
     const input = ReviewInvestmentInputSchema.parse(rawInput);
-    const identity = await this.identity(subject);
-    const hash = await investmentEvidenceRevision({ positionId, input });
-    const retry = await this.retry(
-      identity,
+    return this.write(
+      subject,
       positionId,
-      input.requestId,
-      hash,
+      input,
       "review",
+      (row) => InvestmentReviewStateSchema.parse(JSON.parse(row.payload)),
+      (identity, hash) =>
+        this.reviewStatements(identity, positionId, input, hash),
     );
-    if (retry !== null)
-      return InvestmentReviewStateSchema.parse(JSON.parse(retry.payload));
+  }
+
+  private async reviewStatements(
+    identity: Identity,
+    positionId: string,
+    input: ReviewInvestmentInput,
+    hash: string,
+  ) {
     const { context, guard, position, mappings } = await this.load(
       identity,
       positionId,
@@ -851,8 +885,10 @@ export class D1InvestmentReviewRepository implements InvestmentReviewRepository 
                 (current) => current.revisionId === event.revisionId,
               ))),
       );
-      if (duplicate !== undefined && context.review !== null)
-        return context.review;
+      if (duplicate !== undefined) {
+        if (context.review === null) throw stale();
+        return { receipt: context.review, statements: [] };
+      }
       if (events.length >= 100)
         throw invalid(
           "This investment has reached its 100-event-revision limit.",
@@ -987,13 +1023,9 @@ export class D1InvestmentReviewRepository implements InvestmentReviewRepository 
           ),
       );
     }
-    const committed = await this.commit(
-      identity,
-      positionId,
-      input.requestId,
-      hash,
-      "review",
-      [
+    return {
+      receipt: state,
+      statements: [
         ...companyStatements,
         this.reviewStatement(identity, context, input, hash, state, guard),
         ...this.assignmentStatements(identity, context, {
@@ -1002,10 +1034,7 @@ export class D1InvestmentReviewRepository implements InvestmentReviewRepository 
         }),
         ...eventStatements,
       ],
-    );
-    return committed === null
-      ? state
-      : InvestmentReviewStateSchema.parse(JSON.parse(committed.payload));
+    };
   }
   public async reviewCompany(
     subject: string,
@@ -1013,44 +1042,34 @@ export class D1InvestmentReviewRepository implements InvestmentReviewRepository 
     rawInput: InvestmentCompanyReviewInput,
   ) {
     const input = InvestmentCompanyReviewInputSchema.parse(rawInput);
-    const identity = await this.identity(subject);
-    const hash = await investmentEvidenceRevision({ positionId, input });
-    const retry = await this.retry(
-      identity,
-      positionId,
-      input.requestId,
-      hash,
-      "company",
-    );
-    if (retry !== null)
-      return InvestmentCompanyReceiptSchema.parse(JSON.parse(retry.payload));
-    const { context, mappings, guard } = await this.load(identity, positionId);
-    this.check(context, input);
-    if (
-      JSON.stringify([...input.expectedMappingIds].sort()) !==
-      JSON.stringify(mappings.map((m) => m.id).sort())
-    )
-      throw stale();
-    const { receipt, statements } = await this.companyStatements(
-      identity,
+    return this.write(
+      subject,
       positionId,
       input,
-      context,
-      mappings,
-      guard,
-      hash,
-    );
-    const committed = await this.commit(
-      identity,
-      positionId,
-      input.requestId,
-      hash,
       "company",
-      statements,
+      (row) => InvestmentCompanyReceiptSchema.parse(JSON.parse(row.payload)),
+      async (identity, hash) => {
+        const { context, mappings, guard } = await this.load(
+          identity,
+          positionId,
+        );
+        this.check(context, input);
+        if (
+          JSON.stringify([...input.expectedMappingIds].sort()) !==
+          JSON.stringify(mappings.map((m) => m.id).sort())
+        )
+          throw stale();
+        return this.companyStatements(
+          identity,
+          positionId,
+          input,
+          context,
+          mappings,
+          guard,
+          hash,
+        );
+      },
     );
-    return committed === null
-      ? receipt
-      : InvestmentCompanyReceiptSchema.parse(JSON.parse(committed.payload));
   }
   private async companyStatements(
     identity: Identity,
@@ -1241,16 +1260,23 @@ export class D1InvestmentReviewRepository implements InvestmentReviewRepository 
     rawInput: CreateDocumentInvestmentInput,
   ) {
     const input = CreateDocumentInvestmentInputSchema.parse(rawInput);
-    const identity = await this.identity(subject);
-    const hash = await investmentEvidenceRevision({ positionId, input });
-    const retry = await this.retry(
-      identity,
+    return this.write(
+      subject,
       positionId,
-      input.requestId,
-      hash,
+      input,
       "origin",
+      (row) => ({ positionId: row.position_id }),
+      (identity, hash) =>
+        this.relatedStatements(identity, positionId, input, hash),
     );
-    if (retry !== null) return { positionId: retry.position_id };
+  }
+
+  private async relatedStatements(
+    identity: Identity,
+    positionId: string,
+    input: CreateDocumentInvestmentInput,
+    hash: string,
+  ) {
     const { context, position, guard } = await this.load(identity, positionId);
     this.check(context, input);
     if ((context.review?.id ?? null) !== input.expectedReviewId) throw stale();
@@ -1364,13 +1390,9 @@ export class D1InvestmentReviewRepository implements InvestmentReviewRepository 
       origin: input.requestId,
       householdId: identity.household_id,
     });
-    const committed = await this.commit(
-      identity,
-      positionId,
-      input.requestId,
-      hash,
-      "origin",
-      [
+    return {
+      receipt: { positionId: id },
+      statements: [
         this.db
           .prepare(
             `INSERT INTO holding_positions (id, household_id, provider, position_fingerprint, legal_vehicle_name, owner_label, position_kind, instrument_type, opened_on, currency, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 'spv_interest', 'Document-reported interest', NULL, ?, ?, ?)`,
@@ -1449,7 +1471,6 @@ export class D1InvestmentReviewRepository implements InvestmentReviewRepository 
           },
         ),
       ],
-    );
-    return { positionId: committed?.position_id ?? id };
+    };
   }
 }

@@ -211,6 +211,38 @@ it("reads back successive document assignments without dropping the first decisi
   expect(reloaded.fundedMinor).toBe(context.fundedMinor);
 });
 
+// Let the other request commit after the empty receipt read but before the
+// caller validates the new head. Both callers must get the very same receipt.
+async function raceReceipt<T>(
+  submit: () => Promise<T>,
+  when:
+    | "receipt miss"
+    | "head read"
+    | "companies"
+    | "holding_position_exposure_heads" = "receipt miss",
+) {
+  let winner: T | undefined;
+  if (when === "receipt miss" || when === "head read") {
+    let missed = false;
+    d1.afterFirst = async (found) => {
+      if (!found) missed = true;
+      if (!missed || (when === "head read" && !found)) return;
+      d1.afterFirst = null;
+      winner = await submit();
+    };
+  } else {
+    // Pause just one parallel read, so its siblings see the pre-commit state.
+    d1.beforeAll = async (sql) => {
+      if (!sql.includes(when)) return;
+      d1.beforeAll = null;
+      winner = await submit();
+    };
+  }
+  const result = await submit();
+  expect(result).toEqual(winner);
+  return result;
+}
+
 it("converges concurrent duplicate reviews and rejects reused request IDs", async () => {
   const context = await repository.getContext(subject, positionId);
   const request = { ...base(context), participationStatus: "pending" as const };
@@ -230,6 +262,15 @@ it("converges concurrent duplicate reviews and rejects reused request IDs", asyn
       participationStatus: "cancelled",
     }),
   ).rejects.toMatchObject({ code: "stale" });
+
+  const next = base(await repository.getContext(subject, positionId));
+  const saved = await raceReceipt(() =>
+    repository.review(subject, positionId, next),
+  );
+  expect(saved.version).toBe(2);
+  expect(await repository.review(subject, positionId, request)).toEqual(
+    results[0],
+  );
 });
 
 it("fails closed when a scan changes between validation and commit", async () => {
@@ -514,6 +555,9 @@ beforeEach(async () => {
   );
 });
 afterEach(() => d1.sqlite.close());
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("connected investment review", () => {
   it("links an exact agreement citation to an existing portfolio company without creating a duplicate", async () => {
@@ -541,10 +585,8 @@ describe("connected investment review", () => {
       citation: before.companyChoices[0]!,
       reason: null,
     };
-    const receipt = await repository.reviewCompany(
-      subject,
-      positionId,
-      request,
+    const receipt = await raceReceipt(() =>
+      repository.reviewCompany(subject, positionId, request),
     );
     expect(
       await repository.reviewCompany(subject, positionId, request),
@@ -643,10 +685,8 @@ describe("connected investment review", () => {
       label: "Synthetic Cancelled Vehicle LLC",
       participationStatus: "cancelled" as const,
     };
-    const created = await repository.createRelated(
-      subject,
-      positionId,
-      request,
+    const created = await raceReceipt(() =>
+      repository.createRelated(subject, positionId, request),
     );
     expect(
       await repository.createRelated(subject, positionId, request),
@@ -719,10 +759,9 @@ describe("connected investment review", () => {
       citation: context.companyChoices[0]!,
       reason: null,
     };
-    const receipt = await repository.reviewCompany(
-      subject,
-      positionId,
-      request,
+    const receipt = await raceReceipt(
+      () => repository.reviewCompany(subject, positionId, request),
+      "companies",
     );
     expect(
       await repository.reviewCompany(subject, positionId, request),
@@ -767,7 +806,6 @@ describe("connected investment review", () => {
       { version: 1, recorded_at: now },
       { version: 2, recorded_at: now },
     ]);
-    vi.restoreAllMocks();
     expect(
       corrected.mappings.filter((m) => m.status === "active"),
     ).toMatchObject([{ companyName: "Synthetic Different Company" }]);
@@ -1673,6 +1711,11 @@ const conversion = (context: InvestmentReviewContext) => ({
 });
 
 it("records a continuing SPV conversion atomically without changing contributions cash or valuation", async () => {
+  await repository.review(
+    subject,
+    positionId,
+    base(await repository.getContext(subject, positionId)),
+  );
   const before = await repository.getContext(subject, positionId);
   const snapshots = d1.sqlite
     .prepare("SELECT * FROM holding_position_snapshots WHERE position_id = ?")
@@ -1682,8 +1725,14 @@ it("records a continuing SPV conversion atomically without changing contribution
     participationStatus: "current" as const,
     investmentEvent: conversion(before),
   };
-  await repository.review(subject, positionId, request);
+  // The event list can include the winner even though the earlier position
+  // read still contains the review from before the conversion.
+  const saved = await raceReceipt(
+    () => repository.review(subject, positionId, request),
+    "head read",
+  );
   const after = await repository.getContext(subject, positionId);
+  expect(saved).toEqual(after.review);
   expect(after.review?.participationStatus).toBe("current");
   expect(after.committedMinor).toBe(before.committedMinor);
   expect(after.fundedMinor).toBe(before.fundedMinor);
@@ -1717,10 +1766,11 @@ it("records a continuing SPV conversion atomically without changing contribution
 
 it("amends earnout evidence on the same event and preserves earlier terms", async () => {
   let context = await repository.getContext(subject, positionId);
-  await repository.review(subject, positionId, {
-    ...base(context),
-    investmentEvent: conversion(context),
-  });
+  const request = { ...base(context), investmentEvent: conversion(context) };
+  await raceReceipt(
+    () => repository.review(subject, positionId, request),
+    "holding_position_exposure_heads",
+  );
   context = await repository.getContext(subject, positionId);
   const first = context.investmentEvents![0]!;
   const next = {
