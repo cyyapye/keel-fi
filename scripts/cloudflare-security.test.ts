@@ -293,7 +293,7 @@ it("rejects shared-host collisions, approval races and unverified writes", async
     version: "1",
     rules: f.rules,
   };
-  const skip = {
+  const skip: LiveRule = {
     ...sibling,
     id: id(6),
     action: "skip",
@@ -304,6 +304,17 @@ it("rejects shared-host collisions, approval races and unverified writes", async
   await f.run("verify");
   skip.expression = "true";
   await expect(f.run("verify")).rejects.toThrow("skip");
+  for (const target of [
+    { phase: "current" },
+    {},
+    { unrecognized: true },
+    { phases: [Phase] },
+  ]) {
+    skip.action_parameters = target;
+    await expect(f.run("plan")).rejects.toThrow("skip");
+  }
+  skip.action_parameters = { phases: ["http_request_firewall_managed"] };
+  await f.run("verify");
   f.rules.shift();
   const safe = first.expression;
   first.expression = safe + " or " + sibling.expression;

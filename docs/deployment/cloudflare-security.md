@@ -105,9 +105,9 @@ Preview plan, secrets or application audience.
 ## Shared zone and recovery
 
 - A matching zone route, disabled custom domain, enabled preview URL or earlier
-  current-ruleset skip with ambiguous scope blocks the comparison. Check the
-  Worker secret binding names for the Access audience and issuer. The
-  authenticated release smoke checks the configured values in use.
+  skip with ambiguous scope blocks the comparison. Check the Worker secret
+  binding names for the Access audience and issuer. The authenticated release
+  smoke checks the configured values in use.
 - Keep the Free path-only rate rule unused by Keel. The two environments
   together use four custom rules. The tool counts unrelated rules against the
   five-slot ceiling and never upgrades a plan.

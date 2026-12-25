@@ -166,6 +166,20 @@ function scoped(expression: string, host: string) {
   return depth === 0;
 }
 
+// Only these explicitly later phases cannot skip the custom rules here.
+// Treat current phase, current ruleset, rule lists and unknown shapes as unsafe.
+const laterPhases = z.strictObject({
+  phases: z
+    .array(
+      z.enum([
+        "http_ratelimit",
+        "http_request_firewall_managed",
+        "http_request_sbfm",
+      ]),
+    )
+    .min(1),
+});
+
 export function changes(target: Target, snapshot: Snapshot) {
   const rules = snapshot?.rules ?? [];
   requireSecurity(
@@ -187,10 +201,7 @@ export function changes(target: Target, snapshot: Snapshot) {
     const earlier = live ? rules.slice(0, rules.indexOf(live)) : rules;
     for (const other of earlier) {
       if (!other.enabled || other.action !== "skip") continue;
-      const targets = z
-        .object({ ruleset: z.string().optional() })
-        .safeParse(other.action_parameters);
-      if (targets.success && targets.data.ruleset === undefined) continue;
+      if (laterPhases.safeParse(other.action_parameters).success) continue;
       const exactHost = /^\(?http\.host eq "([a-z0-9.-]+)"\)?$/i.exec(
         normalized(other.expression),
       )?.[1];
