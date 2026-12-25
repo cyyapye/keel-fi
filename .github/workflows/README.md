@@ -37,13 +37,15 @@ For the daily run extract the public main archive safely, verify its Git tree
 against the commit and use an isolated index. Run
 `python3 -I scripts/ci-review.py --receive --history "$history" --cursor "$date" "$head"`.
 Only during rehearsal add `--probe <dispatch-run-id>`. The receiver requires one
-successful job and notice for the same date, trigger, run, attempt and tree.
-Rows contain PR number, run, attempt, route, queue delay (nullable), elapsed and
-combined runner seconds. A missing or stale report blocks review. Pass the
-private last completed review date and merged head. Unchanged days carry the
-latest sample so a missed review stays pending. Only advance the cursor after
-reviewing the sample. Always rotate tests. Never use review output as a
-verification receipt.
+successful job and a complete set of numbered notices for the same date,
+trigger, run, attempt and tree. Each part stays under 4,096 characters. Require
+the digest of the reassembled report and reject missing, duplicate or mixed
+parts. Rows contain PR number, run, attempt, route, queue delay (nullable),
+elapsed and combined runner seconds. A missing or stale report blocks review.
+Pass the private last completed review date and merged head. Unchanged days
+carry the latest sample so a missed review stays pending. Only advance the
+cursor after reviewing the sample. Always rotate tests. Never use review output
+as a verification receipt.
 
 After successful rehearsal pause the device owner. Enable just one independent
 cloud reviewer for the next unclaimed 09:00 Pacific date. Set the repository
