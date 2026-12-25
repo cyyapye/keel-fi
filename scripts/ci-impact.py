@@ -63,12 +63,12 @@ FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]}
 # New graph edges require review. See the dependency audit in the workflow tests.
 APP_PARTITION = "cd27f1051bd48ce8a46982cfadb1195553ff4982ee7a12ba29d456300387f806"
 SERVER_PARTITION = "6b05f38def72ded3cc434a9022739fc880bc3503135488d0c1ef22f6d1620d81"
-MOCK_PARTITION = "27d3fc5bf77d7aa3b7e4bb1c2fc6e1cef9e242ef98053a2c56e98c774a40cd93"
+MOCK_PARTITION = "c124ebdccd562db626b6ab53f8aefb267e06f5e5db03a2e99207a1accfbe5de7"
 FEATURE_PARTITIONS = [
-    "09e449160414d23fae0f4eee3ba2537c2f97c3080b179551cf2bea68740d18be",
-    "c903789f1eadc5ec9f9a71203812d431f219729d94f32d9a84fcb25006451619",
-    "be7ed78f27244ca3711d1ae074019e8c2f67c6b3837c796edb1893db6c47d1b7",
-    "be98f454a0273358cb251dbb3dd3d231c3709be17e3bcf9b08cd89ad7f297a52",
+    "0c6bce3748aa121325ffcb426997cfc7b235765ee925cf3f2a2d385a30822aab",
+    "e79af8501a388d4ae6decc4e20f5a8a055d9a266b4cbe06740e790daaab10d07",
+    "ae240a1c985d44ed4a0bf8ebb6b329fbcf8fb83886be8b614fe722f4431fb9b8",
+    "bb3e00122774c4704f6f0f210732dba02b448c080fd5ea62a771a95ef9e69bab",
 ]
 # The old five-base walk could use ten push requests, one audit listing
 # and two exact audit attempts per base. Spend that same worst-case budget
@@ -108,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "3a7580ff542b338b64c3bb0d368e17dc89e3f87211df61674e0c8d3f55b13abf"
+PARTITION = "cd3aa769b3fe16cb7664595bc392bd4af8c1db1f5e6143be583ffa16cdeb8beb"
 
 
 def require(condition, reason):
@@ -188,7 +188,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "d6535b507821d3ce4dbc6dc04047097ff75beafeb33f10e4de617cae54c96c8e"
+CATALOGUE_PARTITION = "05a0be2db46c988a95115f44080ef97d07dcd8f1f2deaf216efe055191aa40f4"
 
 
 def catalogue_partition(revision):

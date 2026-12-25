@@ -188,7 +188,9 @@ describe("liabilities API", () => {
     expect(createLinkToken).toHaveBeenCalledTimes(1);
   });
 
-  it("loads household-scoped status and creates a no-store Link token", async () => {
+  it("loads household-scoped status and creates a no-store Link token", async ({
+    task,
+  }) => {
     const getState = vi.fn().mockResolvedValue(liabilitiesState);
     const createLinkToken = vi.fn().mockResolvedValue({
       linkToken: "synthetic-link-token",
@@ -211,10 +213,22 @@ describe("liabilities API", () => {
       env(),
     );
     expect(token.status).toBe(200);
+    prove(
+      { task },
+      "A Link response can be retained in a shared cache",
+      "The API response owns the cache directive",
+      token.headers.get("Cache-Control"),
+      "public, max-age=60",
+      (value) => {
+        expect(value).toBe("private, no-store");
+      },
+    );
     expect(createLinkToken).toHaveBeenCalledWith("synthetic-access-subject");
   });
 
-  it("stages manual fallback before applying an explicit treatment", async () => {
+  it("stages manual fallback before applying an explicit treatment", async ({
+    task,
+  }) => {
     const stageManualProposal = vi.fn().mockResolvedValue({ id: "manual-1" });
     const applyProposal = vi.fn().mockResolvedValue({
       proposalId: "manual-1",
@@ -253,6 +267,16 @@ describe("liabilities API", () => {
       env(),
     );
     expect(staged.status).toBe(201);
+    prove(
+      { task },
+      "Manual staging applies a treatment before the owner decides",
+      "The repository call records when a proposal becomes accepted",
+      applyProposal.mock.calls.length,
+      1,
+      (calls) => {
+        expect(calls).toBe(0);
+      },
+    );
     expect(stageManualProposal).toHaveBeenCalledWith(
       "synthetic-access-subject",
       manualInput,
@@ -288,7 +312,9 @@ describe("liabilities API", () => {
     );
   });
 
-  it("stops before a fifth provider call or while review is waiting", async () => {
+  it("stops before a fifth provider call or while review is waiting", async ({
+    task,
+  }) => {
     const getLiabilities = vi.fn();
     for (const [code, status] of [
       ["monthly_limit_reached", 429],
@@ -311,6 +337,16 @@ describe("liabilities API", () => {
       );
       expect(response.status).toBe(status);
     }
+    prove(
+      { task },
+      "A rejected refresh still sends a billable provider request",
+      "The client spy observes provider work independently of HTTP status",
+      getLiabilities.mock.calls.length,
+      1,
+      (calls) => {
+        expect(calls).toBe(0);
+      },
+    );
     expect(getLiabilities).not.toHaveBeenCalled();
   });
 });

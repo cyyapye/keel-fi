@@ -504,6 +504,16 @@ test("imports provider templates without asking to approve clear positions", asy
     page.getByRole("button", { name: "Import file", exact: true }),
   ).toBeDisabled();
   expect(uploads).toBe(0);
+  prove<number>(
+    test.info(),
+    "Selecting an import template uploads a file before confirmation",
+    "The browser intercept records the boundary before submission",
+    uploads,
+    1,
+    (count) => {
+      assert.equal(count, 0);
+    },
+  );
   const fileTarget = await page.locator('input[type="file"]').boundingBox();
   expect(fileTarget).not.toBeNull();
   if (isMobile) {
@@ -589,6 +599,16 @@ test(
       scroll: document.documentElement.scrollWidth,
     }));
     expect(viewportWidths.scroll).toBe(viewportWidths.client);
+    prove(
+      test.info(),
+      "Provider setup overflows the available browser width",
+      "Only rendered layout measures the full provider row",
+      viewportWidths.scroll - viewportWidths.client,
+      16,
+      (overflow) => {
+        assert.equal(overflow, 0);
+      },
+    );
 
     await page.addStyleTag({
       content: `
@@ -791,6 +811,16 @@ test("adds a new security without preselecting an unrelated prior holding", asyn
   await expect(add).toBeEnabled();
   expect(comparisons.length).toBeGreaterThan(0);
   expect(comparisons.every((id) => id === null)).toBe(true);
+  prove(
+    test.info(),
+    "An unrelated holding is preselected for the new security",
+    "The browser records the actual comparison selection",
+    comparisons.filter((id) => id !== null).length,
+    1,
+    (selected) => {
+      assert.equal(selected, 0);
+    },
+  );
   for (let step = 0; step < 80; step++) {
     if (await add.evaluate((element) => element === document.activeElement))
       break;
@@ -978,6 +1008,16 @@ test(
     ).toBeVisible();
     expect(bodies).toHaveLength(2);
     expect(bodies[0]).toEqual(bodies[1]);
+    prove(
+      test.info(),
+      "Retry silently accepts a previously rejected exception",
+      "The outgoing retry body shows both decisions after a conflict",
+      bodies[1]!.decisions.map(({ decision }) => decision),
+      ["accepted", "accepted"],
+      (decisions) => {
+        assert.deepEqual(decisions, ["accepted", "rejected"]);
+      },
+    );
     expect(
       bodies[1]?.decisions.map(({ rowId, decision }) => ({ rowId, decision })),
     ).toEqual([
@@ -1425,6 +1465,16 @@ test(
     await page.getByRole("option", { name: "Daily" }).click();
     await expect(page.getByText("AngelList will update daily.")).toBeVisible();
     expect(intervalUpdates).toEqual([{ interval: "daily" }]);
+    prove(
+      test.info(),
+      "A daily interval choice sends a weekly schedule",
+      "The phone control must serialize the chosen interval into the update",
+      intervalUpdates,
+      [{ interval: "weekly" }],
+      (intervals) => {
+        assert.deepEqual(intervals, [{ interval: "daily" }]);
+      },
+    );
 
     await privateInvestments
       .getByRole("article", { name: "AngelList", exact: true })
@@ -1689,6 +1739,16 @@ test(
     await expect(heading).toHaveCSS("outline-style", "solid");
     await expect(retryStatus).toHaveCount(0);
     expect(reconnectStarts).toBe(1);
+    prove<number>(
+      test.info(),
+      "A readback retry starts a second provider browser session",
+      "The browser route separates session creation from status checks",
+      reconnectStarts,
+      2,
+      (count) => {
+        assert.equal(count, 1);
+      },
+    );
     expect(readbackAttempts).toBe(2);
     await expect(angelList.getByText(/^Holdings updated /u)).toBeVisible();
     await expect(
@@ -1901,5 +1961,15 @@ test("recovers a failed Sydecar browser start with one explicit retry", async ({
   await sydecar.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(reconnect).toBeEnabled();
   expect(cancelled).toBe(1);
+  prove<number>(
+    test.info(),
+    "Cancelling the recovered browser leaves its provider session open",
+    "The browser observes cancellation separately from closing the dialog",
+    cancelled,
+    0,
+    (count) => {
+      assert.equal(count, 1);
+    },
+  );
   await expectNoHorizontalOverflow(page);
 });
