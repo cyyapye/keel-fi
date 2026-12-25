@@ -3,7 +3,8 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Miniflare, convertV4MiniflareOptions, Log, LogLevel } from "miniflare";
-import { allocateCostDirectory } from "./test-support/d1-cost";
+import { allocateCostDirectory, measureD1 } from "./test-support/d1-cost";
+import { D1ProviderPortfolioAgentRepository } from "../packages/database/src/provider-portfolio-agent";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_splitSqlQuery } from "wrangler";
 import {
@@ -142,7 +143,59 @@ const triggerUpgrades = [
     tables: 167,
     schemaObjects: 840,
   },
+  {
+    id: "latest-provider-import-v1",
+    frontier: "0101_daily_close_source.sql",
+    oldFixture: "0101-runs",
+    newFixture: "0102",
+    migration: "0102_latest_provider_import.sql",
+    statements: 1,
+    changedNames: ["provider_portfolio_runs_latest_completed_idx"],
+    tables: 167,
+    schemaObjects: 841,
+  },
 ] as const;
+
+// Exercise the real repository on the two populated databases after preservation
+// has been checked. Steady-state costs are separate from the DDL counters.
+async function checkProviderImportBudget(db: D1Database) {
+  const meter = measureD1(db);
+  const subject = "synthetic-access-subject";
+  const agents = new D1ProviderPortfolioAgentRepository(
+    meter.database,
+    () => new Date("2026-08-21T00:00:00.000Z"),
+  );
+  for (const [provider, expected] of [
+    ["sydecar", "latest-s1"],
+    ["tokenfolio", null],
+  ] as const) {
+    meter.reset();
+    const overview = await agents.getOverview(subject, provider);
+    expect(overview.latestImportId).toBe(expected);
+    expect(meter.cost.rowsRead).toBeLessThanOrEqual(6);
+    expect(meter.cost.rowsWritten).toBe(0);
+    expect(meter.cost.roundTrips).toBeLessThanOrEqual(4);
+    console.info(
+      JSON.stringify({ providerOverview: { provider, ...meter.cost } }),
+    );
+  }
+  await agents.requestRun(subject, "sydecar");
+  const run = (await agents.lease(subject, "sydecar")).run!;
+  meter.reset();
+  const next = await agents.complete(
+    subject,
+    "sydecar",
+    run.id,
+    run.leaseToken,
+    "prior-s1",
+  );
+  expect(next.latestImportId).toBe("prior-s1");
+  expect(meter.cost.roundTrips).toBeLessThanOrEqual(6);
+  expect(meter.cost.rowsRead).toBeLessThanOrEqual(20);
+  expect(meter.cost.rowsWritten).toBeLessThanOrEqual(5);
+  console.info(JSON.stringify({ providerCompletion: meter.cost }));
+}
+
 const scoped = process.env.KEEL_TEST_SCOPED_UPGRADES;
 if (
   scoped !== undefined &&
@@ -942,7 +995,9 @@ describe("populated OLD-schema D1 migration safety", () => {
         expect(
           manualSnapshot[snapshots.columns.indexOf("realized_value_minor")],
         ).toBeNull();
-        if (sourceUpgrade) {
+        if (review.id === "latest-provider-import-v1") {
+          expect(terminal.tables).toEqual(fixture.tables);
+        } else if (sourceUpgrade) {
           const name = "exposure_market_observations";
           const before = fixture.tables.find((t) => t.name === name)!;
           const after = terminal.tables.find((t) => t.name === name)!;
@@ -1240,16 +1295,20 @@ describe("populated OLD-schema D1 migration safety", () => {
             measuredFromFirstStatement: true,
             counterSource: "local-workerd-d1-meta",
             inboundForeignKeyPlans:
-              review.id === "observed-daily-closes-v1"
-                ? "indexed-new-tables-no-parent-rebuild"
-                : proxyUpgrade || sourceUpgrade
-                  ? "nullable-column-and-trigger-no-table-dml"
-                  : review.id === "price-metadata-continuation-v1"
-                    ? "indexed-current-head-backfill-no-parent-rebuild"
-                    : "not-applicable-trigger-only-no-table-dml",
+              review.id === "latest-provider-import-v1"
+                ? "index-only-no-parent-rebuild"
+                : review.id === "observed-daily-closes-v1"
+                  ? "indexed-new-tables-no-parent-rebuild"
+                  : proxyUpgrade || sourceUpgrade
+                    ? "nullable-column-and-trigger-no-table-dml"
+                    : review.id === "price-metadata-continuation-v1"
+                      ? "indexed-current-head-backfill-no-parent-rebuild"
+                      : "not-applicable-trigger-only-no-table-dml",
             completeSequence: "preparation-through-cleanup",
             physicalIntegrity: "unsupported-in-local-d1",
           });
+          if (review.id === "latest-provider-import-v1")
+            await checkProviderImportBudget(runtime.database);
           const pair = [...(scenarios.get(review.id) ?? []), scenario];
           if (
             review.id === "price-metadata-continuation-v1" &&
@@ -1287,14 +1346,14 @@ describe("populated OLD-schema D1 migration safety", () => {
     test(`certifies the unchanged applied-schema baseline with no pending SQL at ${history} captures`, async () => {
       if (
         registry.baseline.fixture !== "public-holding-history-v1" ||
-        registry.baseline.frontier !== "0101_daily_close_source.sql" ||
-        registry.cases.length !== 12 ||
+        registry.baseline.frontier !== "0102_latest_provider_import.sql" ||
+        registry.cases.length !== 13 ||
         registry.cases[0]?.id !== "distribution-reviews-v1"
       )
         throw new Error(
           "New frontier needs an implemented baseline and OLD-schema upgrade runner, not a metadata-only approval",
         );
-      const fixture = await populatedMigrationFixture(history, "0101");
+      const fixture = await populatedMigrationFixture(history, "0102");
       const runtime = await openOldSchema(fixture);
       let scenario: MigrationSafetyBaselineScenario;
       try {
@@ -1408,7 +1467,7 @@ describe("populated OLD-schema D1 migration safety", () => {
         );
         expect(preservation).toEqual({
           tablesPreserved: 167,
-          schemaObjectsPreserved: 840,
+          schemaObjectsPreserved: 841,
           foreignKeyViolations: 0,
         });
         scenario = MigrationSafetyBaselineScenarioSchema.parse({

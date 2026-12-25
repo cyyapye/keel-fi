@@ -563,12 +563,29 @@
       "histories": [12, 24],
       "maxRowsRead": 3000,
       "maxRowsWritten": 10
+    },
+    {
+      "kind": "upgrade",
+      "id": "latest-provider-import-v1",
+      "frontier": "0101_daily_close_source.sql",
+      "migrations": [
+        {
+          "name": "0102_latest_provider_import.sql",
+          "sha256": "3284b32e59803b44bb8ec010e6aa603d118ce82aaafba87770ea05481ae36b11"
+        }
+      ],
+      "fixture": "public-holding-history-v1",
+      "mainPositions": 120,
+      "unrelatedPositions": 120,
+      "histories": [12, 24],
+      "maxRowsRead": 1500,
+      "maxRowsWritten": 550
     }
   ],
   "baseline": {
     "kind": "baseline",
-    "id": "daily-close-source-schema-v1",
-    "frontier": "0101_daily_close_source.sql",
+    "id": "latest-provider-import-schema-v1",
+    "frontier": "0102_latest_provider_import.sql",
     "pending": [],
     "fixture": "public-holding-history-v1",
     "mainPositions": 120,

@@ -29,7 +29,7 @@ import {
 const now = new Date("2026-09-01T12:00:00.000Z");
 const gitSha = "a".repeat(40);
 const pending: string[] = [];
-const futureMigration = "0101_unmeasured.sql";
+const futureMigration = "0103_unmeasured.sql";
 const immutableFrontier = "0089_manual_holdings.sql";
 const distributionFrontier = "0090_distribution_reviews.sql";
 const sourceFrontier = "0091_public_source_reviews.sql";
@@ -42,7 +42,8 @@ const metadataFrontier = "0097_price_metadata_continuation.sql";
 const closeFrontier = "0098_exposure_closing_prices.sql";
 const proxyFrontier = "0099_market_proxy_basis.sql";
 const observedFrontier = "0100_observed_daily_closes.sql";
-const frontier = "0101_daily_close_source.sql";
+const provenanceFrontier = "0101_daily_close_source.sql";
+const frontier = "0102_latest_provider_import.sql";
 const temporaryRoots: string[] = [];
 function isolatedRegistry() {
   const root = mkdtempSync(join(tmpdir(), "keel-migration-contract-"));
@@ -110,7 +111,7 @@ function receipt(): MigrationSafetyReceipt {
     generatedAt: now.toISOString(),
     baseline: {
       kind: "baseline",
-      id: "daily-close-source-schema-v1",
+      id: "latest-provider-import-schema-v1",
       frontier,
       pending: [],
       scenarios: [
@@ -119,9 +120,13 @@ function receipt(): MigrationSafetyReceipt {
           mainPositions: 120,
           unrelatedPositions: 120,
           fixtureHash: "d".repeat(64),
-          tableRows: tableRows(24),
+          tableRows: {
+            ...tableRows(24),
+            provider_portfolio_agents: 4,
+            provider_portfolio_runs: 720,
+          },
           tablesPreserved: 167,
-          schemaObjectsPreserved: 840,
+          schemaObjectsPreserved: 841,
           foreignKeyViolations: 0,
           immutableProbes: 3,
           validation: "applied-schema-preservation",
@@ -149,9 +154,14 @@ function receipt(): MigrationSafetyReceipt {
         history,
         fixtureHash: (history === 12 ? "c" : "d").repeat(64),
         tableRows:
+          review.id === "latest-provider-import-v1" ||
           review.id === "daily-close-source-v1"
             ? {
                 ...tableRows(history as 12 | 24),
+                ...(review.id === "latest-provider-import-v1" && {
+                  provider_portfolio_agents: 4,
+                  provider_portfolio_runs: 20 * history + 240,
+                }),
                 exposure_market_observations: 240 * history,
               }
             : review.id === "market-proxy-basis-v1" ||
@@ -193,7 +203,8 @@ function receipt(): MigrationSafetyReceipt {
                       ),
                     ),
         tablesPreserved:
-          review.id === "daily-close-source-v1"
+          review.id === "daily-close-source-v1" ||
+          review.id === "latest-provider-import-v1"
             ? 167
             : review.id === "market-proxy-basis-v1" ||
                 review.id === "observed-daily-closes-v1"
@@ -222,19 +233,21 @@ function receipt(): MigrationSafetyReceipt {
         rowsRead: 10,
         rowsWritten: 4,
         inboundForeignKeyPlans:
-          review.id === "market-proxy-basis-v1" ||
-          review.id === "daily-close-source-v1"
-            ? "nullable-column-and-trigger-no-table-dml"
-            : review.id === "public-source-reviews-v1" ||
-                review.id === "public-inventory-v1" ||
-                review.id === "price-metadata-continuation-v1"
-              ? "indexed-current-head-backfill-no-parent-rebuild"
-              : review.id === "app-access-v1" ||
-                  review.id === "observed-daily-closes-v1" ||
-                  review.id === "exposure-closing-prices-v1" ||
-                  review.id === "investment-history-v1"
-                ? "indexed-new-tables-no-parent-rebuild"
-                : "not-applicable-trigger-only-no-table-dml",
+          review.id === "latest-provider-import-v1"
+            ? "index-only-no-parent-rebuild"
+            : review.id === "market-proxy-basis-v1" ||
+                review.id === "daily-close-source-v1"
+              ? "nullable-column-and-trigger-no-table-dml"
+              : review.id === "public-source-reviews-v1" ||
+                  review.id === "public-inventory-v1" ||
+                  review.id === "price-metadata-continuation-v1"
+                ? "indexed-current-head-backfill-no-parent-rebuild"
+                : review.id === "app-access-v1" ||
+                    review.id === "observed-daily-closes-v1" ||
+                    review.id === "exposure-closing-prices-v1" ||
+                    review.id === "investment-history-v1"
+                  ? "indexed-new-tables-no-parent-rebuild"
+                  : "not-applicable-trigger-only-no-table-dml",
       })),
     })),
   });
@@ -360,12 +373,17 @@ describe("populated D1 migration evidence", () => {
       {
         id: "daily-close-source-v1",
         frontier: observedFrontier,
+        migrations: [{ name: provenanceFrontier }],
+      },
+      {
+        id: "latest-provider-import-v1",
+        frontier: provenanceFrontier,
         migrations: [{ name: frontier }],
       },
     ]);
     expect(registry.baseline).toMatchObject({
       kind: "baseline",
-      id: "daily-close-source-schema-v1",
+      id: "latest-provider-import-schema-v1",
       frontier,
       pending: [],
     });
@@ -444,7 +462,7 @@ describe("populated D1 migration evidence", () => {
     const admitted = admit(evidence);
     expect(admitted).toMatchObject({
       kind: "baseline",
-      caseId: "daily-close-source-schema-v1",
+      caseId: "latest-provider-import-schema-v1",
       migrationCost: null,
       footprint: { households: 2, holding_position_snapshots: 6241 },
     });
@@ -464,15 +482,18 @@ describe("populated D1 migration evidence", () => {
     ).toMatchObject({ rowsRead: 10, rowsWritten: 4 });
     expect(
       admit(evidence, {
-        frontier: observedFrontier,
+        frontier: provenanceFrontier,
         pending: [frontier],
         gitSha,
       }),
     ).toMatchObject({
       kind: "upgrade",
-      caseId: "daily-close-source-v1",
+      caseId: "latest-provider-import-v1",
       migrationCost: { rowsRead: 10, rowsWritten: 4 },
     });
+    const sparse = receipt();
+    sparse.cases.at(-1)!.scenarios[1].tableRows.provider_portfolio_runs = 480;
+    expect(() => admit(sparse)).toThrow("populated capture history");
     // An older target has several pending migrations; no individual case claims that complete sequence.
     expect(() =>
       admit(evidence, {
@@ -489,6 +510,7 @@ describe("populated D1 migration evidence", () => {
           closeFrontier,
           proxyFrontier,
           observedFrontier,
+          provenanceFrontier,
           frontier,
         ],
         gitSha,
@@ -544,6 +566,7 @@ describe("populated D1 migration evidence", () => {
           closeFrontier,
           proxyFrontier,
           observedFrontier,
+          provenanceFrontier,
           frontier,
         ],
         gitSha,
