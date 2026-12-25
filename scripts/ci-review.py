@@ -1,0 +1,163 @@
+"""Exchange bounded, public CI timings between Actions and the private reviewer."""
+import argparse
+from datetime import date, datetime, timedelta
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+from zoneinfo import ZoneInfo
+
+CI = runpy.run_path(str(Path(__file__).with_name("ci-performance.py")))
+ROOT = "repos/" + CI["REPO"]
+WORKFLOW = "ci-review.yml"
+PACIFIC = ZoneInfo("America/Los_Angeles")
+TITLE = "Keel CI evidence v1"
+SHA = re.compile("[0-9a-f]{40}")
+PROBE = "workflow_dispatch"
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def created(run):
+    stamp = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+    require(stamp.tzinfo is not None, "missing time zone")
+    return stamp.astimezone(PACIFIC)
+
+
+def runs(read, event):
+    return read(f"{ROOT}/actions/workflows/{WORKFLOW}/runs?branch=main&event={event}&per_page=10")["workflow_runs"]
+
+
+def receipt(read, run, day, event):
+    probe = event == PROBE
+    require(run["event"] == event and run["path"] == ".github/workflows/" + WORKFLOW
+            and run["head_branch"] == "main" and run["repository"]["full_name"] == CI["REPO"]
+            and created(run).date() == day and run["run_attempt"] == 1 and SHA.fullmatch(run["head_sha"])
+            and run["status"] == "completed" and run["conclusion"] == "success", "wrong review run")
+    listing = read(f'{ROOT}/actions/runs/{int(run["id"])}/attempts/1/jobs?per_page=100')
+    require(listing["total_count"] == 1, "ambiguous evidence jobs")
+    job, = listing["jobs"]
+    require(job["name"] == "Collect CI review evidence" and job["run_id"] == run["id"]
+            and job["head_sha"] == run["head_sha"] and job["run_attempt"] == 1
+            and job["conclusion"] == "success", "wrong evidence job")
+    steps = {s["name"] for s in job["steps"] if s["conclusion"] == "success"}
+    require("Collect bounded timing evidence" in steps and ("Exercise browser guard" in steps) == probe,
+            "missing review step")
+    annotations = read(f'{ROOT}/check-runs/{int(job["id"])}/annotations?per_page=100')
+    require(len(annotations) < 100, "incomplete annotation listing")
+    message, = [a["message"] for a in annotations if a["title"] == TITLE and a["annotation_level"] == "notice"]
+    data = json.loads(message)
+    weekly = probe or day.weekday() == 0
+    sample = date.fromisoformat(data["sample_date"])
+    require(0 <= (day - sample).days <= day.weekday() and (not weekly or day == sample)
+            and data["unchanged"] is (sample != day), "invalid sample date")
+    require(data["run"] == run["id"] and data["sha"] == run["head_sha"] and data["date"] == str(day)
+            and data["event"] == event and data["weekly"] is weekly and SHA.fullmatch(data["head"])
+            and SHA.fullmatch(data["tree"]) and len(data["prs"]) == (100 if probe or sample.weekday() == 0 else 10), "mismatched review evidence")
+    return data
+
+
+def pending(data, last_date, last_head):
+    """Collection does not mean a reviewer received or processed the sample."""
+    sample = date.fromisoformat(data["sample_date"])
+    require(last_date < date.fromisoformat(data["date"]) and SHA.fullmatch(last_head), "invalid review cursor")
+    return sample > last_date or data["head"] != last_head
+
+
+def produce(read, now, env, tree):
+    event = env["GITHUB_EVENT_NAME"]
+    day = now.date()
+    probe = event == PROBE
+    require(env["GITHUB_RUN_ATTEMPT"] == "1" and env["GITHUB_REF"] == "refs/heads/main"
+            and env["GITHUB_REPOSITORY"] == CI["REPO"] and SHA.fullmatch(env["GITHUB_SHA"])
+            and (probe and not env["FIRST_DATE"] or event == "schedule" and env["FIRST_DATE"]),
+            "inactive trigger")
+    if not probe and day < date.fromisoformat(env["FIRST_DATE"]):
+        return None
+    history = runs(read, event)
+    run_id = int(env["GITHUB_RUN_ID"])
+    current, = [r for r in history if r["id"] == run_id]
+    require(created(current).date() == day and current["head_sha"] == env["GITHUB_SHA"]
+            and current["run_attempt"] == 1 and (probe or 8 == created(current).hour == now.hour),
+            "stale event")
+    # The concurrency group serializes producers. Only the first scheduled
+    # run number can collect, even when a previous delivery failed.
+    weekly = probe or day.weekday() == 0
+    prior = None
+    if not probe:
+        first = min(r["run_number"] for r in history if created(r).date() == day)
+        require(first == current["run_number"], "duplicate review date")
+        previous = [r for r in history if created(r).date() == day - timedelta(days=1)]
+        if (not weekly and day > date.fromisoformat(env["FIRST_DATE"]) and len(previous) == 1
+                and previous[0]["conclusion"] == "success"):
+            prior = receipt(read, previous[0], day - timedelta(days=1), event)
+    since = prior["head"] if prior else None
+    rows, meta = CI["collect"](CI["GitHub"](weekly), weekly, since)
+    if not rows and prior:
+        # Preserve missed alerts through the next successful review, even on
+        # an unchanged Tuesday after a missed Monday.
+        return dict(prior, run=run_id, date=str(day), sha=env["GITHUB_SHA"], tree=tree, weekly=False, unchanged=True)
+    lines, alerts, gaps = CI["assess"](rows)
+    require(not gaps and len(rows) == (100 if weekly else 10),
+            "incomplete timing evidence")
+    # Only trusted labels and public numbers. No logs, PR text, or audit state.
+    return dict(run=run_id, sha=env["GITHUB_SHA"], tree=tree, date=str(day), event=event,
+                head=meta["head"], sample_date=str(day), weekly=weekly, unchanged=False,
+                summary=lines, alerts=alerts, extra=meta,
+                prs=[[r["pr"], r["run"], r["attempt"], r["route"], r.get("queue"),
+                      r["elapsed"], r["compute"]] for r in rows])
+
+
+def public_read(path):
+    return json.loads(subprocess.check_output([
+        "curl", "-qfsS", "--max-time", "10", "--max-filesize", "2097152", "https://api.github.com/" + path
+    ], stdin=subprocess.DEVNULL))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--produce", action="store_true")
+    mode.add_argument("--receive", action="store_true")
+    parser.add_argument("--probe", type=int, help="only accept this dispatch instead of today's schedule")
+    parser.add_argument("--history", type=Path, help="include a batch from the private JSONL ledger")
+    parser.add_argument("--cursor", nargs=2, metavar=("DATE", "HEAD"), help="last private completed review")
+    args = parser.parse_args()
+    now = datetime.now(PACIFIC)
+    if args.produce:
+        require(args.probe is None and args.history is None and args.cursor is None, "unexpected producer override")
+        tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
+        result = produce(CI["GitHub"](False), now, os.environ, tree)
+        if result is not None:
+            message = json.dumps(result, separators=(",", ":"), allow_nan=False)
+            require(len(message) < 16000, "oversize report")
+            print(f"::notice title={TITLE}::" + message.replace("%", "%25"))
+    else:
+        event = PROBE if args.probe is not None else "schedule"
+        run, = [r for r in runs(public_read, event) if created(r).date() == now.date()
+                and (args.probe is None or r["id"] == args.probe)]
+        result = receipt(public_read, run, now.date(), event)
+        require(result["tree"] == subprocess.check_output(["git", "write-tree"], text=True).strip(),
+                "source tree differs from the reviewed revision")
+        if args.probe is None:
+            require(args.cursor, "missing private review cursor")
+            result["pending"] = pending(result, date.fromisoformat(args.cursor[0]), args.cursor[1])
+            if not result["pending"]:
+                result.update(prs=[], alerts=[], summary=["No newly merged PRs."], extra={})
+        if args.history:
+            audit = runpy.run_path(str(Path(__file__).with_name("test-audit.py")))
+            registry = json.loads(subprocess.check_output(["git", "show", ":.tugling/pilot-cases.json"]))
+            entries = [json.loads(line) for line in args.history.read_text().splitlines()]
+            if args.probe is None:
+                require(not any(row.get("date") == result["date"] for row in entries), "already examined today")
+            result["audit"] = audit["batch"](registry, entries, 11)
+        print(json.dumps(result, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

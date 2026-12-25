@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
+import { prove } from "./test-support/prove";
 
 async function checkScanGate(command: string, draft?: string) {
   const route = await mkdtemp(join(tmpdir(), "keel-scan-gate-"));
@@ -488,7 +489,9 @@ describe("post-merge preview deployment workflow", () => {
     );
   });
 
-  it("routes every concrete workflow job to disposable workers and gates deployment separately", async () => {
+  it("routes every concrete workflow job to disposable workers and gates deployment separately", async ({
+    task,
+  }) => {
     const workflowNames = (await readdir(".github/workflows")).filter((name) =>
       /\.ya?ml$/u.test(name),
     );
@@ -505,6 +508,7 @@ describe("post-merge preview deployment workflow", () => {
         "draft-checks",
         "draft-layout",
       ],
+      "ci-review.yml": ["evidence"],
       "full-verification.yml": ["admission", "prune-pdf", "verify"],
       "linux-test-cleanup.yml": ["lifecycle"],
       "native-verification.yml": [
@@ -772,7 +776,36 @@ describe("post-merge preview deployment workflow", () => {
           : Array.isArray(workflow.on)
             ? workflow.on
             : Object.keys(workflow.on);
-      if (name === "full-verification.yml") {
+      if (name === "ci-review.yml") {
+        prove(
+          { task },
+          "The timing collector starts on every pull request",
+          "Parse actual triggers alongside all hosted job owners",
+          triggers.sort(),
+          ["pull_request", "schedule", "workflow_dispatch"],
+          (value) => {
+            expect(value).toEqual(["schedule", "workflow_dispatch"]);
+          },
+        );
+        expect(workflow.on).toEqual({
+          schedule: [{ cron: "23 8 * * *", timezone: "America/Los_Angeles" }],
+          workflow_dispatch: null,
+        });
+        expect(workflow.permissions).toEqual({
+          contents: "read",
+          actions: "read",
+          checks: "read",
+          "pull-requests": "read",
+        });
+        expect(workflow.jobs.evidence).not.toHaveProperty("permissions");
+        expect(workflow.jobs.evidence).toMatchObject({
+          "timeout-minutes": 10,
+          if: "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && github.run_attempt == '1' && ((github.event_name == 'schedule' && vars.KEEL_REVIEW_START_DATE != '') || (github.event_name == 'workflow_dispatch' && vars.KEEL_REVIEW_START_DATE == ''))",
+        });
+        expect(source).not.toMatch(
+          /secrets\.|\bwrite(?:-all)?\b|upload-artifact|actions\/cache|continue-on-error/u,
+        );
+      } else if (name === "full-verification.yml") {
         expect(workflow).toMatchObject({
           on: { schedule: [{ cron: "37 1 * * *" }], workflow_dispatch: null },
           jobs: {

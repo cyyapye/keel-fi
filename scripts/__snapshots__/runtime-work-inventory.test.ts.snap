@@ -2,6 +2,7 @@
 
 exports[`accounts for every runtime timer, network and queue call in the entrypoint graph 1`] = `
 [
+  ".github/workflows/ci-review.yml | deployment configuration | 523f476c216506aa",
   ".github/workflows/full-verification.yml | deployment configuration | 93c4f0b1d7315573",
   ".github/workflows/tugling.yml | deployment configuration | 6a6a96312e532b42",
   "apps/api/src/app.ts | createApp | queue | context.env.INGESTION_QUEUE.sendBatch | 667187b3e793d3ae",

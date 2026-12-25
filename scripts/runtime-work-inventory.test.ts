@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import ts from "typescript";
 import { expect, it } from "vitest";
+import { parse } from "yaml";
+import { z } from "zod";
+import { prove } from "./test-support/prove";
 
 // Follow production entrypoints, including browser-evaluated fetches and local
 // agent helpers. A new timer, queue fanout or remote call requires budget review.
@@ -28,7 +31,9 @@ const options = ts.parseJsonConfigFileContent(
   process.cwd(),
 ).options;
 
-it("accounts for every runtime timer, network and queue call in the entrypoint graph", () => {
+it("accounts for every runtime timer, network and queue call in the entrypoint graph", ({
+  task,
+}) => {
   const resolutionCache = ts.createModuleResolutionCache(
     process.cwd(),
     (file) => (ts.sys.useCaseSensitiveFileNames ? file : file.toLowerCase()),
@@ -120,6 +125,7 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
   for (const file of [
     "apps/api/wrangler.jsonc",
     "apps/web/wrangler.jsonc",
+    ".github/workflows/ci-review.yml",
     ".github/workflows/full-verification.yml",
     ".github/workflows/tugling.yml",
   ]) {
@@ -132,5 +138,37 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
   }
   expect(visited.size).toBeGreaterThan(80);
   expect(entries.length).toBeGreaterThan(60);
+  const scheduled = entries
+    .filter((entry) => entry.startsWith(".github/"))
+    .map((entry) => entry.split(" | ")[0]!)
+    .sort();
+  const trigger = z.object({
+    on: z.union([
+      z.string(),
+      z.array(z.string()),
+      z.record(z.string(), z.unknown()),
+    ]),
+  });
+  const expected = readdirSync(".github/workflows")
+    .filter((file) => /\.ya?ml$/u.test(file))
+    .map((file) => ".github/workflows/" + file)
+    .filter((path) => {
+      const { on } = trigger.parse(parse(readFileSync(path, "utf8")));
+      if (typeof on === "string") return on === "schedule";
+      return Array.isArray(on)
+        ? on.includes("schedule")
+        : Object.hasOwn(on, "schedule");
+    })
+    .sort();
+  prove(
+    { task },
+    "A scheduled workflow disappears from the budget inventory",
+    "Compare every deployed trigger against the captured configuration paths",
+    scheduled,
+    scheduled.filter((file) => !file.endsWith("/ci-review.yml")),
+    (value) => {
+      expect(value).toEqual(expected);
+    },
+  );
   expect(entries.sort()).toMatchSnapshot();
 });

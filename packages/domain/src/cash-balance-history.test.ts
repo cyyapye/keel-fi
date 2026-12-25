@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 import {
   cashBalanceHistoryPage,
   CashBalanceHistoryCursorError,
@@ -46,17 +47,46 @@ it("paginates recorded changes without unchanged checks, preserving a real zero 
   ).toThrow(CashBalanceHistoryCursorError);
 });
 
-it("uses all accepted ordering keys for tied dates and rejects unbounded or extra query inputs", () => {
+it("uses all accepted ordering keys for tied dates and rejects unbounded or extra query inputs", ({
+  task,
+}) => {
   const base = {
-    observedAt: "2026-08-01T00:00:00.000Z",
-    acceptedAt: "2026-08-01T00:00:00.000Z",
+    observedAt: "2026-08-02T00:00:00.000Z",
+    acceptedAt: "2026-08-05T00:00:00.000Z",
   };
+  // Each adjacent pair in the expected order needs a different key.
+  // Input order and lower-priority keys deliberately disagree with it.
   const page = cashBalanceHistoryPage(
     [
+      { ...base, id: "b", order: "10", valueMinor: 123 },
+      {
+        ...base,
+        id: "y",
+        observedAt: "2026-08-01T00:00:00.000Z",
+        order: "11",
+        valueMinor: 0,
+      },
+      {
+        id: "x",
+        observedAt: "2026-08-03T00:00:00.000Z",
+        acceptedAt: "2026-08-04T00:00:00.000Z",
+        order: "11",
+        valueMinor: 456,
+      },
       { ...base, id: "z", order: "00", valueMinor: null },
-      { ...base, id: "a", order: "11", valueMinor: 123 },
+      { ...base, id: "a", order: "10", valueMinor: 789 },
     ],
     5,
+  );
+  prove(
+    { task },
+    "A tie on accepted time, observation time and source order falls back to input order",
+    "The domain projection orders accepted changes before pagination",
+    page.entries.map((entry) => entry.id),
+    ["a", "b", "z", "y", "x"],
+    (ids) => {
+      expect(ids).toEqual(["b", "a", "z", "y", "x"]);
+    },
   );
   expect(page.entries[0]?.valueMinor).toBe(123);
   for (const extra of [

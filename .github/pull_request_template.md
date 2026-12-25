@@ -28,6 +28,13 @@ unaffected layers; screenshots and local checks do not prove a live deployment. 
 - [ ] `make verify`
 - [ ] Any narrower or additional checks are listed above
 
+## Test evidence
+
+<!-- For each changed behavior, describe the failure, independent expected
+result and executed counterexample. Give the original regression or targeted
+implementation fault, the failing assertion and clean outcome. For removals
+include the retained owner and same-fault replay. Identify uncovered layers. -->
+
 ## CI performance
 
 <!-- For new expensive cases, identify the distinct failure, cheapest faithful

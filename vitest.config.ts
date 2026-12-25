@@ -3,6 +3,10 @@ import { CiTestSequencer } from "./scripts/ci-test-sequencer";
 
 export default defineConfig({
   test: {
+    ...(process.env.KEEL_TEST_CHANGES && {
+      includeTaskLocation: true,
+      reporters: ["default", "./scripts/pilot-vitest-reporter.ts"],
+    }),
     ...(process.env.KEEL_TEST_SQLITE_SNAPSHOT_ROOT
       ? {
           globalSetup: ["./scripts/test-support/sqlite-vitest-global.ts"],

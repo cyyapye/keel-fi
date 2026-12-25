@@ -125,7 +125,10 @@ synthetic input.
   verification failure at the cheapest faithful layer. Remove redundant setup
   and owners. Avoid implementation pins and count-driven tests. Preserve
   distinct failures and real D1 cost, migration, authentication, acceptance and
-  append-only proof.
+  append-only proof. For each new or edited case run the
+  [negative control](docs/engineering/test-performance-coverage.md#changed-tests)
+  against an independently expected outcome. For a fix also demonstrate the
+  original fault. Before retirement show the surviving owner rejects it.
 - Iterate with focused checks such as `make test TEST_ARGS=<file>`,
   `make e2e E2E_ARGS=<spec>`, `make db-verify`, lint and typecheck. Broaden or
   repeat when warranted. Documentation needs relevant format, link and

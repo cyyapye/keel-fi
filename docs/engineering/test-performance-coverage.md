@@ -1,5 +1,125 @@
 # Test performance and retained proof
 
+## Changed tests
+
+Use one existing case per distinct failure where possible. Write down the
+observable result independently of the implementation. A mocked save can
+demonstrate draft recovery. A claim about persisted state also needs actual
+storage and readback. Retain separate owners where permissions, device input,
+shared state, failure recovery or resource billing differ.
+
+For a new or edited Vitest or Playwright case use
+[`prove`](../../scripts/test-support/prove.ts). Supply Vitest's `{ task }`
+context or Playwright's `TestInfo`, a named defect, why this layer is needed,
+the real observation, a plausible incorrect observation and one synchronous
+assertion. Each description needs at least twelve characters. Assert directly on
+the supplied value using Vitest expect or Node strict assertions for Playwright.
+Keep the original interaction and other assertions. Reuse the measured result.
+Never repeat a write for a negative control.
+
+```ts
+prove(
+  { task },
+  "A tie loses the last accepted receipt",
+  "The projection owns ordering before pagination",
+  page.entries.map((entry) => entry.id),
+  ["a", "b", "z", "y", "x"],
+  (ids) => {
+    expect(ids).toEqual(["b", "a", "z", "y", "x"]);
+  },
+);
+```
+
+Python tests load [the same contract](../../scripts/test-effectiveness.py) using
+`runpy.run_path` as in
+[the verifier tests](../../scripts/test_effectiveness.py). Pass `self` and use
+`lambda value: self.assertEqual(value, expected)`. The real value must pass. The
+same assertion must reject the control on the supplied value. A skipped
+callback, timeout, wrong clean value, unrelated exception or surviving control
+fails the check. Each registered parameter and project must carry its own
+evidence when affected.
+
+The scan compares the existing native inventory and zero-context Git hunks.
+Reporters map changed lines to actual registrations. Python uses method spans.
+Ambiguous edits to shared setup inside a test file can require all its cases.
+New identities also require controls when their registration comes from a table.
+Changes to external helpers still need review of their dependents. An invalid
+plan blocks the run. The plan only adds requirements to the existing native
+selection and never changes retries, exclusions or deadlines.
+
+Use `make feedback` for partial feedback and `make verify-changed` for the
+existing local selection. To exercise the gate on a specific test file, run the
+following commands.
+
+```sh
+export KEEL_TEST_CHANGES="$(python3 -I scripts/test-effectiveness.py --base origin/main)"
+test -n "$KEEL_TEST_CHANGES" && make test TEST_ARGS=packages/domain/src/cash-balance-history.test.ts
+```
+
+The helper challenges the assertion. Independent review must still verify the
+oracle, realistic fault, choice of layer and cost. Reject placeholder controls,
+manufactured metadata and expectations computed by the function under test. For
+bug fixes reproduce the defect against the old behavior. For new behavior
+temporarily change one decision in an isolated synthetic copy. Compare clean and
+broken runs on the same case and require the intended assertion to fail. Record
+the results in the PR. Keep timeouts, setup errors and retries separate.
+
+Before retiring or renaming an identity, identify the retained case and show it
+rejects the same defect. Edit that case to carry its control. Add a line in this
+document with `<!-- retain OLD via NEW -->`, replacing each placeholder with the
+lowercase SHA-256 of its complete UTF-8 registry identity without a newline.
+Keep browser migrations in the
+[existing coverage ledger](../../.tugling/test-layering.json) too. The scan
+rejects missing, ambiguous and unedited replacements. Never remove cases solely
+because they are slow or use similar descriptions.
+
+## Existing test audit
+
+The independent daily cloud reviewer reads its private ledger outside the
+disposable checkout. The [receiver](../../scripts/ci-review.py) uses the same
+[selector](../../scripts/test-audit.py) for eleven registered identities.
+Reserve the twelfth slot for tracked cases outside the registry. Include the
+Pacific `date` on each decision. Never reset history when the ledger cannot be
+read. For local reproduction with an ignored copy of the ledger use
+
+```sh
+python3 -I scripts/test-audit.py --revision origin/main --history .keel-local/test-audit/history.jsonl
+```
+
+For each examined case append one JSON line with the returned `case` digest,
+full `revision`, `fault`, `evidence` and `decision`. Use `keep`, `strengthen`,
+`consolidate`, `move`, `remove` or `blocked`. Record the clean and faulty
+outcomes, proof boundary, replacement owner and measured costs when available.
+Missing proof stays blocked. Never mark a selected batch reviewed automatically.
+The next batch prioritizes unseen identities and high-risk behaviors, reserves
+space to revisit blocked checks and then rotates by oldest observation. The
+ledger never authorizes a removal or supplies CI evidence. Apply the
+[review limits](recurring-work-budgets.md#existing-test-review).
+
+## Matched local benchmark
+
+The baseline is `b6dbe0d3` on macOS with Node 22.13.0 and the locked packages.
+Use alternating fresh processes, the same inputs and commands per pair. Compare
+the old growth report with the new plan over the same parent-to-tip range. Use
+`check_workspace` in `ci-draft-checks.py` on the Cash history file for lint,
+domain typecheck and native test accounting. Run all domain cases with no Vitest
+cache and the required reporter. The candidate supplies the Cash diff to the
+reporter. Times below are medians in seconds.
+
+| Component                      | Pairs | Before |  After |
+| ------------------------------ | ----: | -----: | -----: |
+| Scan reporting and test plan   |     9 | 0.0525 | 0.0907 |
+| Focused workspace verification |     5 | 1.5165 | 1.5440 |
+| All 225 domain cases           |     3 | 1.4945 | 1.6533 |
+
+Both Cash tests passed cleanly on each side. Replacing each comparison in
+`cashBalanceHistoryPage` individually with zero exposed one of four defects
+before and four of four after. The original file caught loss of source order.
+The amended fixture also catches loss of acceptance time, observation time and
+final ID. These are component observations. Use the
+[hosted timing report](ci-performance.md#measuring-routine-and-full-checks) for
+complete PR timing and runner use.
+
 ## Active checks and historical proposal replay
 
 After #345, ordinary CI still compiled the historical carry proposal alongside

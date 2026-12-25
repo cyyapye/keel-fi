@@ -1590,6 +1590,8 @@ console.log(JSON.stringify({ direct, child: JSON.parse(child.stdout) }));
             scripts.mkdir()
             runner = scripts / "pilot_native.py"
             runner.write_bytes(Path(native.__file__).read_bytes())
+            for dependency in ("test-effectiveness.py", "ci-draft-plan.py"):
+                (scripts / dependency).write_bytes(Path(native.__file__).with_name(dependency).read_bytes())
             for name in ("one", "two"):
                 (scripts / f"{name}.py").write_text(
                     "import unittest\nclass Probe(unittest.TestCase):\n    def test_case(self): pass\n"
@@ -1621,6 +1623,19 @@ for part in ("units", "browser"):
     runner["compare_cases"]("python", observed, runner["python_inventory"](inventory, part))
     combined.extend(observed)
 runner["compare_cases"]("python", combined, inventory)
+# A passing test in this private fixture must fail if explicitly selected
+# for a control that never ran. Exercise the actual child result handler.
+import hashlib, json, os
+os.environ["KEEL_TEST_CHANGES"] = json.dumps({
+    "sha": os.environ.get("GITHUB_SHA", "local"), "files": {},
+    "cases": [hashlib.sha256(expected[0].encode()).hexdigest()],
+})
+try:
+    runner["python_observations"](("one",))
+except ValueError as error:
+    assert str(error) == "Missing executed negative control in " + expected[0]
+else:
+    raise AssertionError("uncontrolled case accepted")
 """
             # Pipes would hide a lingering helper by waiting for its EOF.
             with tempfile.TemporaryFile() as output:
@@ -1631,7 +1646,11 @@ runner["compare_cases"]("python", combined, inventory)
                     with self.assertRaises(ProcessLookupError):
                         os.killpg(process.pid, 0)
                     output.seek(0)
-                    self.assertEqual(status, 0, output.read().decode(errors="replace"))
+                    diagnostic = output.read().decode(errors="replace")
+                    load("controls", "test-effectiveness.py").prove(
+                        self, "A failed child is reported as successful",
+                        "Real child execution checks partition accounting and process cleanup",
+                        status, -signal.SIGTERM, lambda observed: self.assertEqual(observed, 0, diagnostic))
                 finally:
                     if process.poll() is None or native.browser_process_group_alive(process.pid):
                         native.cleanup_browser_processes([process])

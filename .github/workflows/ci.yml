@@ -34,6 +34,7 @@ jobs:
       forward_groups: true
       parallel: ${{ needs.secret-scan.outputs.parallel == 'true' }}
       application: ${{ needs.secret-scan.outputs.application }}
+      changes: ${{ needs.secret-scan.outputs.changes }}
       anchor: ${{ needs.secret-scan.outputs.anchor }}
 
   quality:
@@ -217,6 +218,7 @@ jobs:
   secret-scan:
     name: Secret scan
     outputs:
+      changes: ${{ steps.controls.outputs.changes }}
       parallel: ${{ steps.partition.outputs.parallel }}
       application: ${{ steps.partition.outputs.application }}
       anchor: ${{ steps.partition.outputs.anchor }}
@@ -409,16 +411,13 @@ jobs:
           grep -Eq '^parallel=(true|false)$' "$ROUTE/plan"
           cat "$ROUTE/plan" >> "$GITHUB_OUTPUT"
           cat "$ROUTE/log"
-      - name: Report test growth after the verified scan
-        if:
-          github.event_name == 'pull_request' &&
-          !github.event.pull_request.draft
-        continue-on-error: true
+      - name: Bind changed tests to the scanned revision
+        id: controls
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          python3 -I scripts/ci-performance.py --growth "$BASE" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY" ||
-            echo '::warning::Test growth report unavailable.'
+          BASE:
+            ${{ github.event.pull_request.base.sha ||
+            github.event.merge_group.base_sha || github.event.before }}
+        run: python3 -I scripts/test-effectiveness.py --ci --base "$BASE"
       - name: Select checks for an eligible draft
         id: draft
         continue-on-error: true
@@ -563,6 +562,7 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
       - name: Run the reviewed draft scope
         env:
+          KEEL_TEST_CHANGES: ${{ needs.secret-scan.outputs.changes }}
           DRAFT_PLAN: ${{ needs.secret-scan.outputs.plan }}
         run: |
           set -euo pipefail
@@ -578,4 +578,5 @@ jobs:
       fromJSON(needs.secret-scan.outputs.plan).profile == 'layout'
     uses: ./.github/workflows/native-verification.yml
     with:
+      changes: ${{ needs.secret-scan.outputs.changes }}
       layout_plan: ${{ needs.secret-scan.outputs.plan }}

@@ -221,6 +221,7 @@ d1-migration-check:
 
 .PHONY: ci-storage-test
 ci-storage-test:
+	python3 -I scripts/test_effectiveness.py
 	python3 -I scripts/test_ci_diagnostics.py
 	python3 -I scripts/test_ci_verification.py
 
