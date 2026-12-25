@@ -82,9 +82,10 @@ export type IssuerSearchResults = z.infer<typeof IssuerSearchResultsSchema>;
 
 export function issuerName(name: string): string {
   return name
-    .replace(/\s*[-–—]\s*(?:ordinary|common|class|shares|stock)\b.*$/iu, "")
+    .replace(/[-–—]\s*(?:ordinary|common|class|shares|stock)\b.*$/iu, "")
+    .trimEnd()
     .replace(
-      /\s+(?:class\s+[a-z0-9]+|ordinary shares|common stock)(?:\s+shares)?$/iu,
+      /(?<!\s)\s+(?:class\s+[a-z0-9]+|ordinary shares|common stock)(?:\s+shares)?$/iu,
       "",
     )
     .trim();

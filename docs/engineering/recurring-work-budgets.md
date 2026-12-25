@@ -48,6 +48,25 @@ Migration changes also follow the populated OLD-schema proof in the
 deferred to its separate runtime draft. These workload measurements and R2
 storage budgets alone do not reserve D1 account capacity.
 
+## Plaid Link redirects
+
+Cash, liabilities and brokerage links use the same client request. Starting Link
+makes one authenticated POST as before. Returning from a bank redirect can make
+one additional same-origin POST per mounted flow, including on a failed return.
+The existing zero-delay callback runs once and its cleanup cancels pending
+starts. The client bounds the return request to 15 seconds. It does not retry.
+Idle days add zero calls. For N returns the upper bound is N web requests and N
+API requests, with no additional Plaid calls, database operations or object
+reads on the resume path. The API verifies the current identity and the
+encrypted ticket's route, environment and expiry. Tickets expire after at most
+30 minutes or at the provider deadline, whichever comes first. No background
+work owns a ticket.
+
+Starting and resuming Link each consume one write and one link-token allowance
+under the [HTTP rate limits](#http-rate-limits). A single redirected sign-in
+therefore uses two of the five link-token requests per minute if both occur in
+the same window. A denied resume stops without starting a new session.
+
 ## Daily security
 
 GitHub Actions owns

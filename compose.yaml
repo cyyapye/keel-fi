@@ -34,8 +34,9 @@ services:
       - /bin/sh
       - -ec
       - |
-        pnpm db:seed:local
-        exec pnpm --filter @keel/api exec wrangler dev --env local --ip 0.0.0.0 --port 13246 --persist-to /workspace/.keel-local/scenarios/default
+        node --import tsx scripts/local-seed-scenarios.ts ensure
+        cd apps/api
+        exec ./node_modules/.bin/wrangler dev --env local --ip 0.0.0.0 --port 13246 --persist-to /workspace/.keel-local/scenarios/default
     ports:
       - "127.0.0.1:13246:13246"
     healthcheck:
@@ -54,12 +55,9 @@ services:
     environment:
       CHOKIDAR_USEPOLLING: "true"
       KEEL_API_ORIGIN: http://api:13246
+    working_dir: /workspace/apps/web
     command:
-      - pnpm
-      - --filter
-      - "@keel/web"
-      - exec
-      - vite
+      - ./node_modules/.bin/vite
       - --host
       - 0.0.0.0
       - --port

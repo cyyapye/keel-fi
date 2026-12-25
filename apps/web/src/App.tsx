@@ -208,7 +208,7 @@ import {
   formatProbability,
 } from "./format";
 import { useBoundedPolling } from "./use-bounded-polling";
-import { openPlaidLink } from "./plaid-link";
+import { openPlaidLink, PLAID_FLOW_KEY, returningToPlaid } from "./plaid-link";
 import { PublicSourceUpdate } from "./PublicSourceUpdate";
 import { InvestmentHoldings, type ExposureTab } from "./InvestmentHoldings";
 import { LegalEntities } from "./LegalEntities";
@@ -310,7 +310,11 @@ function routeFromLocation(): AppRoute {
       holdingsView: "entities",
     };
   }
-  if (/^\/holdings\/sources\/?$/u.test(window.location.pathname)) {
+  if (
+    /^\/holdings\/sources\/?$/u.test(window.location.pathname) ||
+    (/^\/holdings\/?$/u.test(window.location.pathname) &&
+      returningToPlaid("cash"))
+  ) {
     return {
       screen: "holdings",
       holdingImportId: null,
@@ -5273,18 +5277,18 @@ function AngelListSignInControl() {
   );
 }
 
-const PLAID_OAUTH_FLOW_STORAGE_KEY = "keel.plaidOauthFlow";
+const REDIRECT_ERROR = "The cash account connection could not be reopened.";
+const RECONNECT_ERROR = "Reconnect the institution to finish signing in.";
 
-const CASH_LINK_TOKEN_STORAGE_KEY = "keel.cashLinkToken";
+const CASH_REDIRECT_STORAGE_KEY = "keel.cashLinkRedirect";
 
 function initialCashAccountError(): string | null {
   if (typeof window === "undefined") {
     return null;
   }
-  return new URLSearchParams(window.location.search).has("oauth_state_id") &&
-    window.sessionStorage.getItem(PLAID_OAUTH_FLOW_STORAGE_KEY) === "cash" &&
-    window.sessionStorage.getItem(CASH_LINK_TOKEN_STORAGE_KEY) === null
-    ? "Reconnect the institution to finish signing in."
+  return returningToPlaid("cash") &&
+    window.sessionStorage.getItem(CASH_REDIRECT_STORAGE_KEY) === null
+    ? RECONNECT_ERROR
     : null;
 }
 
@@ -5524,7 +5528,11 @@ function CashAccountsControl({
   const reload = useCallback(async (signal?: AbortSignal) => {
     const next = await loadCashAccounts(signal);
     setState(next);
-    setError(null);
+    setError((current) =>
+      current === REDIRECT_ERROR || current === RECONNECT_ERROR
+        ? current
+        : null,
+    );
     return next;
   }, []);
 
@@ -5601,10 +5609,10 @@ function CashAccountsControl({
       setNotice(null);
       try {
         const next = await exchangeCashAccountPublicToken(publicToken);
-        window.sessionStorage.removeItem(CASH_LINK_TOKEN_STORAGE_KEY);
-        window.sessionStorage.removeItem(PLAID_OAUTH_FLOW_STORAGE_KEY);
+        window.sessionStorage.removeItem(CASH_REDIRECT_STORAGE_KEY);
+        window.sessionStorage.removeItem(PLAID_FLOW_KEY);
         if (window.location.search.length > 0) {
-          window.history.replaceState(null, "", window.location.pathname);
+          window.history.replaceState(null, "", "/holdings/sources");
         }
         await acceptState(next);
       } catch (exchangeError: unknown) {
@@ -5624,7 +5632,11 @@ function CashAccountsControl({
     async (linkToken: string, receivedRedirectUri?: string) => {
       await openPlaidLink({
         linkToken,
-        onExit: () => setBusyAction(null),
+        onExit: () => {
+          window.sessionStorage.removeItem(CASH_REDIRECT_STORAGE_KEY);
+          window.sessionStorage.removeItem(PLAID_FLOW_KEY);
+          setBusyAction(null);
+        },
         onSuccess: (publicToken) => {
           if (publicToken === null) {
             setBusyAction(null);
@@ -5640,31 +5652,37 @@ function CashAccountsControl({
   );
 
   useEffect(() => {
-    if (
-      oauthStarted.current ||
-      !new URLSearchParams(window.location.search).has("oauth_state_id") ||
-      window.sessionStorage.getItem(PLAID_OAUTH_FLOW_STORAGE_KEY) !== "cash"
-    ) {
+    if (oauthStarted.current || !returningToPlaid("cash")) {
       return;
     }
-    const linkToken = window.sessionStorage.getItem(
-      CASH_LINK_TOKEN_STORAGE_KEY,
-    );
-    if (linkToken === null) {
+    const ticket = window.sessionStorage.getItem(CASH_REDIRECT_STORAGE_KEY);
+    if (ticket === null) {
       return;
     }
+    const redirectUri = window.location.href;
+    let active = true;
     const timer = window.setTimeout(() => {
       if (oauthStarted.current) {
         return;
       }
       oauthStarted.current = true;
       setBusyAction("connect");
-      void openLink(linkToken, window.location.href).catch(() => {
-        setBusyAction(null);
-        setError("The cash account connection could not be reopened.");
-      });
+      void createCashAccountLinkToken(ticket)
+        .then(({ linkToken }) => {
+          return active ? openLink(linkToken, redirectUri) : undefined;
+        })
+        .catch(() => {
+          if (!active) return;
+          setBusyAction(null);
+          window.sessionStorage.removeItem(CASH_REDIRECT_STORAGE_KEY);
+          window.sessionStorage.removeItem(PLAID_FLOW_KEY);
+          setError(REDIRECT_ERROR);
+        });
     }, 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [openLink]);
 
   const connect = async () => {
@@ -5674,10 +5692,10 @@ function CashAccountsControl({
     try {
       const result = await createCashAccountLinkToken();
       window.sessionStorage.setItem(
-        CASH_LINK_TOKEN_STORAGE_KEY,
-        result.linkToken,
+        CASH_REDIRECT_STORAGE_KEY,
+        result.redirectTicket,
       );
-      window.sessionStorage.setItem(PLAID_OAUTH_FLOW_STORAGE_KEY, "cash");
+      window.sessionStorage.setItem(PLAID_FLOW_KEY, "cash");
       await openLink(result.linkToken);
     } catch (connectError: unknown) {
       setBusyAction(null);

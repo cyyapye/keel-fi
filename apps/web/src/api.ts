@@ -80,7 +80,6 @@ import {
   CashAccountApplyResultSchema,
   CashAccountExchangeInputSchema,
   CashAccountIdentityReviewInputSchema,
-  CashAccountLinkTokenSchema,
   CashAccountsStateSchema,
   CASH_FLOW_POLICY_VERSION,
   CashFlowReviewInputSchema,
@@ -98,7 +97,6 @@ import {
   LiabilityApplyInputSchema,
   LiabilityApplyResultSchema,
   LiabilityExchangeInputSchema,
-  LiabilityLinkTokenSchema,
   LiabilityProposalSchema,
   ManualLiabilityInputSchema,
   MacAgentTargetSchema,
@@ -124,6 +122,7 @@ import {
   InvestmentConnectionsStateSchema,
   InvestmentExchangeInputSchema,
   InvestmentLinkTokenSchema,
+  PlaidRedirectTicketSchema,
   ScenarioDraftInputSchema,
   type AlphaData,
   type AngelListAutomationOverview,
@@ -133,7 +132,6 @@ import {
   type AngelListSignInRefresh,
   type CashAccountApplyInput,
   type CashAccountApplyResult,
-  type CashAccountLinkToken,
   type CashAccountIdentityReviewInput,
   type CashAccountsState,
   type CashFlowReviewInput,
@@ -149,7 +147,6 @@ import {
   type LiabilitiesState,
   type LiabilityApplyInput,
   type LiabilityApplyResult,
-  type LiabilityLinkToken,
   type LiabilityProposal,
   type ManualLiabilityInput,
   type MacAgentTarget,
@@ -172,7 +169,6 @@ import {
   type PortfolioBaselineState,
   type InvestmentConnectionStatus,
   type InvestmentConnectionsState,
-  type InvestmentLinkToken,
   type ScenarioDraftInput,
   SignalUpdateProposalSchema,
   type SignalUpdateProposal,
@@ -745,19 +741,45 @@ export async function reviewCashFlow(
   return CashFlowReviewResultSchema.parse(await response.json());
 }
 
-export async function createCashAccountLinkToken(): Promise<CashAccountLinkToken> {
-  const response = await fetch("/api/cash-accounts/link-token", {
+const linkResponse = InvestmentLinkTokenSchema.extend({
+  redirectTicket: PlaidRedirectTicketSchema,
+});
+
+async function requestLink(
+  path: string,
+  label: string,
+  redirectTicket?: string,
+) {
+  const response = await fetch(path, {
     method: "POST",
     credentials: "same-origin",
-    headers: { Accept: "application/json" },
+    redirect: "error",
+    ...(redirectTicket === undefined
+      ? {}
+      : { signal: AbortSignal.timeout(15000) }),
+    headers: {
+      Accept: "application/json",
+      "X-Keel-Link-Redirect":
+        redirectTicket === undefined
+          ? "prepare"
+          : PlaidRedirectTicketSchema.parse(redirectTicket),
+    },
   });
   if (!response.ok) {
     throw await responseError(
       response,
-      `Cash account connection returned ${response.status}.`,
+      `${label} returned ${response.status}.`,
     );
   }
-  return CashAccountLinkTokenSchema.parse(await response.json());
+  return linkResponse.parse(await response.json());
+}
+
+export function createCashAccountLinkToken(redirectTicket?: string) {
+  return requestLink(
+    "/api/cash-accounts/link-token",
+    "Cash account connection",
+    redirectTicket,
+  );
 }
 
 export async function exchangeCashAccountPublicToken(
@@ -902,19 +924,12 @@ export async function loadLiabilities(
   return LiabilitiesStateSchema.parse(await response.json());
 }
 
-export async function createLiabilityLinkToken(): Promise<LiabilityLinkToken> {
-  const response = await fetch("/api/liabilities/link-token", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) {
-    throw await responseError(
-      response,
-      `Obligation connection returned ${response.status}.`,
-    );
-  }
-  return LiabilityLinkTokenSchema.parse(await response.json());
+export function createLiabilityLinkToken(redirectTicket?: string) {
+  return requestLink(
+    "/api/liabilities/link-token",
+    "Obligation connection",
+    redirectTicket,
+  );
 }
 
 export async function exchangeLiabilityPublicToken(
@@ -1712,39 +1727,23 @@ export async function applyPrivateExposureExactBatch(
   return PrivateExposureExactBatchResultSchema.parse(await response.json());
 }
 
-export async function createInvestmentLinkToken(): Promise<InvestmentLinkToken> {
-  const response = await fetch("/api/investment-connections/link-token", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) {
-    throw await responseError(
-      response,
-      `Investment connection returned ${response.status}.`,
-    );
-  }
-  return InvestmentLinkTokenSchema.parse(await response.json());
+export function createInvestmentLinkToken(redirectTicket?: string) {
+  return requestLink(
+    "/api/investment-connections/link-token",
+    "Investment connection",
+    redirectTicket,
+  );
 }
 
-export async function createInvestmentReconnectLinkToken(
+export function createInvestmentReconnectLinkToken(
   connectionId: string,
-): Promise<InvestmentLinkToken> {
-  const response = await fetch(
+  redirectTicket?: string,
+) {
+  return requestLink(
     `/api/investment-connections/${encodeURIComponent(connectionId)}/link-token`,
-    {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { Accept: "application/json" },
-    },
+    "Investment reconnect",
+    redirectTicket,
   );
-  if (!response.ok) {
-    throw await responseError(
-      response,
-      `Investment reconnect returned ${response.status}.`,
-    );
-  }
-  return InvestmentLinkTokenSchema.parse(await response.json());
 }
 
 export async function exchangeInvestmentPublicToken(

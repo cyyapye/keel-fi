@@ -4,6 +4,8 @@ import {
 } from "@keel/database";
 import type { LiabilitiesState } from "@keel/domain";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { prove } from "../../../scripts/test-support/prove";
 
 import { createApp } from "./app";
 import type { PlaidLiabilitiesClient } from "./plaid-liabilities-sync";
@@ -115,7 +117,80 @@ function env(): Env {
 }
 
 describe("liabilities API", () => {
-  it("loads household-scoped status and creates a no-store Link token", async () => {
+  it("reopens only the originating user's unexpired Plaid redirect without issuing another token", async ({
+    task,
+  }) => {
+    const token = {
+      linkToken: "link-synthetic-original",
+      expiration: new Date(Date.now() + 60000).toISOString(),
+    };
+    const createLinkToken = vi.fn().mockResolvedValue(token);
+    const app = createApp({
+      liabilitiesPlaidClient: client({ createLinkToken }),
+      cashPlaidClient: {
+        createLinkToken,
+        exchangeToken: vi.fn(),
+        getAccounts: vi.fn(),
+        removeItem: vi.fn(),
+      },
+      verifyAccess: (subject) =>
+        Promise.resolve({ kind: "user", subject, email: null }),
+    });
+    const bindings = { ...env(), CONNECTOR_CREDENTIAL_KEY: "A".repeat(43) };
+    const request = (
+      ticket: string,
+      subject = "synthetic-owner",
+      product = "liabilities",
+    ) =>
+      app.request(
+        `/api/${product}/link-token`,
+        {
+          method: "POST",
+          headers: {
+            Origin: "http://localhost",
+            "Cf-Access-Jwt-Assertion": subject,
+            "X-Keel-Link-Redirect": ticket,
+          },
+        },
+        bindings,
+      );
+    const started = await request("prepare");
+    const { redirectTicket } = z
+      .object({ redirectTicket: z.string().min(1) })
+      .parse(await started.json());
+    expect(redirectTicket).not.toContain(token.linkToken);
+    const resumed = await request(redirectTicket);
+    expect(resumed.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await resumed.json()).toEqual({ ...token, redirectTicket });
+    const denied = await request(redirectTicket, "another-synthetic-owner");
+    prove(
+      { task },
+      "A second signed-in browser owner can recover the Link token",
+      "The authenticated API owns the redirect identity boundary",
+      denied.status,
+      200,
+      (status) => {
+        expect(status).toBe(400);
+      },
+    );
+    expect((await request(redirectTicket + "x")).status).toBe(400);
+    expect(
+      (await request(redirectTicket, "synthetic-owner", "cash-accounts"))
+        .status,
+    ).toBe(400);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(token.expiration));
+      expect((await request(redirectTicket)).status).toBe(400);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(createLinkToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads household-scoped status and creates a no-store Link token", async ({
+    task,
+  }) => {
     const getState = vi.fn().mockResolvedValue(liabilitiesState);
     const createLinkToken = vi.fn().mockResolvedValue({
       linkToken: "synthetic-link-token",
@@ -138,10 +213,22 @@ describe("liabilities API", () => {
       env(),
     );
     expect(token.status).toBe(200);
+    prove(
+      { task },
+      "A Link response can be retained in a shared cache",
+      "The API response owns the cache directive",
+      token.headers.get("Cache-Control"),
+      "public, max-age=60",
+      (value) => {
+        expect(value).toBe("private, no-store");
+      },
+    );
     expect(createLinkToken).toHaveBeenCalledWith("synthetic-access-subject");
   });
 
-  it("stages manual fallback before applying an explicit treatment", async () => {
+  it("stages manual fallback before applying an explicit treatment", async ({
+    task,
+  }) => {
     const stageManualProposal = vi.fn().mockResolvedValue({ id: "manual-1" });
     const applyProposal = vi.fn().mockResolvedValue({
       proposalId: "manual-1",
@@ -180,6 +267,16 @@ describe("liabilities API", () => {
       env(),
     );
     expect(staged.status).toBe(201);
+    prove(
+      { task },
+      "Manual staging applies a treatment before the owner decides",
+      "The repository call records when a proposal becomes accepted",
+      applyProposal.mock.calls.length,
+      1,
+      (calls) => {
+        expect(calls).toBe(0);
+      },
+    );
     expect(stageManualProposal).toHaveBeenCalledWith(
       "synthetic-access-subject",
       manualInput,
@@ -215,7 +312,9 @@ describe("liabilities API", () => {
     );
   });
 
-  it("stops before a fifth provider call or while review is waiting", async () => {
+  it("stops before a fifth provider call or while review is waiting", async ({
+    task,
+  }) => {
     const getLiabilities = vi.fn();
     for (const [code, status] of [
       ["monthly_limit_reached", 429],
@@ -238,6 +337,16 @@ describe("liabilities API", () => {
       );
       expect(response.status).toBe(status);
     }
+    prove(
+      { task },
+      "A rejected refresh still sends a billable provider request",
+      "The client spy observes provider work independently of HTTP status",
+      getLiabilities.mock.calls.length,
+      1,
+      (calls) => {
+        expect(calls).toBe(0);
+      },
+    );
     expect(getLiabilities).not.toHaveBeenCalled();
   });
 });

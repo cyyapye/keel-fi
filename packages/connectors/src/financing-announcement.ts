@@ -793,7 +793,7 @@ function extractRound(
     if (/\bstrategic\s+(?:round|financing|investment)\b/i.test(text)) {
       return { roundType: "strategic", roundLabel: "Strategic" };
     }
-    if (/\bundisclosed\s+(?:funding|financing)?\s*round\b/i.test(text)) {
+    if (/\bundisclosed\s+(?:(?:funding|financing)\s*)?round\b/i.test(text)) {
       return { roundType: "undisclosed", roundLabel: null };
     }
   }
