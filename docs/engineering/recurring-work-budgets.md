@@ -380,7 +380,10 @@ account budget. Do not silently multiply this envelope.
 
 Update failures back off separately from reconnect discovery, so a broken
 provider browser cannot delay the reconnect that repairs it. A successful
-reconnect bypasses the update retry delay and checks for work immediately.
+reconnect bypasses the update retry delay and checks for work immediately. Local
+update, retry and hourly renewal discovery deadlines use elapsed time within the
+running process. Adjusting the host clock cannot move those deadlines. Persisted
+schedules, provider expiry and D1 leases still use absolute timestamps.
 
 Portfolio checks acquire a run before opening a provider browser. Sydecar closes
 Chrome after captures, sign-in verification and session maintenance, preserving

@@ -18,7 +18,9 @@ type PollingOptions = {
 export async function runProviderAgentPolling(
   options: PollingOptions,
 ): Promise<void> {
-  const now = options.now ?? Date.now;
+  // These deadlines measure elapsed time within this process. A host clock
+  // correction must not skip a retry delay or postpone the next idle check.
+  const now = options.now ?? (() => performance.now());
   const sleep =
     options.sleep ??
     ((milliseconds: number) =>
