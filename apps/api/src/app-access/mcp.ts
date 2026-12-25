@@ -6,6 +6,7 @@ import type { AppEnvironment } from "../app";
 import { marksPage, outlook } from "../agent-api/contract";
 import { resourceId } from "../agent-api/goals";
 import { openApi } from "../agent-api/spec";
+import { admitGrant, admitMachine, mcpDispatch } from "../rate-limits";
 import { appAccessOrigins, appPrincipal } from "./routes";
 import { AppAccessError, type Principal } from "./store";
 
@@ -318,14 +319,20 @@ export function registerMcp(app: Hono<AppEnvironment>) {
   );
   app.post(
     "/mcp",
+    async (c, next) => {
+      c.header("Cache-Control", "no-store");
+      c.header("Access-Control-Allow-Origin", "*");
+      c.header(
+        "Access-Control-Expose-Headers",
+        "WWW-Authenticate, Retry-After",
+      );
+      return (await admitMachine(c, "app")) ?? next();
+    },
     bodyLimit({
       maxSize: 16384,
       onError: (c) => c.json({ error: "Request exceeds 16 KiB." }, 413),
     }),
     async (c) => {
-      c.header("Cache-Control", "no-store");
-      c.header("Access-Control-Allow-Origin", "*");
-      c.header("Access-Control-Expose-Headers", "WWW-Authenticate");
       let principal: Principal | null;
       try {
         principal = await appPrincipal(c);
@@ -347,6 +354,8 @@ export function registerMcp(app: Hono<AppEnvironment>) {
         );
         return c.json({ error: "A valid Keel access token is required." }, 401);
       }
+      const denied = await admitGrant(c, principal.grantId);
+      if (denied) return denied;
       const input = rpc.safeParse(await c.req.json().catch(() => null));
       if (!input.success)
         return c.json(
@@ -468,14 +477,14 @@ export function registerMcp(app: Hono<AppEnvironment>) {
         (query.size ? "?" + query.toString() : "");
       // Internal dispatch reuses the exact API validators, household isolation, concurrency receipts and authorization.
       const response = await app.request(
-        url,
-        {
+        mcpDispatch(url, {
           method: entry.method,
           headers,
           ...(entry.operation.requestBody
             ? { body: JSON.stringify(values.body) }
             : {}),
-        },
+        }),
+        undefined,
         c.env,
       );
       let data: unknown = await response

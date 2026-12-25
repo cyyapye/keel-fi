@@ -146,7 +146,9 @@ describe("preview deployment configuration", () => {
     ).toBe(false);
   });
 
-  it("generates complete private Wrangler configuration outside tracked files", async () => {
+  it("generates complete private Wrangler configuration outside tracked files", async ({
+    task,
+  }) => {
     const root = await mkdtemp(join(tmpdir(), "keel-preview-config-"));
     temporaryDirectories.push(root);
 
@@ -156,6 +158,40 @@ describe("preview deployment configuration", () => {
     const webConfig = JSON.parse(await readFile(paths.webConfigPath, "utf8"));
     const apiSecrets = JSON.parse(await readFile(paths.apiSecretsPath, "utf8"));
 
+    const { prove } = await import("./test-support/prove");
+    const { z } = await import("zod");
+    const limits = z
+      .array(
+        z.object({
+          name: z.string(),
+          namespace_id: z.string().regex(/^[1-9][0-9]*$/),
+          simple: z.object({ limit: z.number().int(), period: z.literal(60) }),
+        }),
+      )
+      .parse(apiConfig.ratelimits);
+    expect(new Set(limits.map((rule) => rule.namespace_id)).size).toBe(
+      limits.length,
+    );
+    const budgets = Object.fromEntries(
+      limits.map((rule) => [rule.name, rule.simple.limit]),
+    );
+    prove(
+      { task },
+      "A deployment applies a read allowance to OAuth registration",
+      "Generated Preview settings are the source of the deployed one-minute budgets",
+      budgets,
+      { ...budgets, SENSITIVE_LIMITER: 300 },
+      (value) => {
+        expect(value).toEqual({
+          APP_ACCESS_LIMITER: 60,
+          MACHINE_LIMITER: 120,
+          READ_LIMITER: 300,
+          WRITE_LIMITER: 30,
+          TOKEN_LIMITER: 20,
+          SENSITIVE_LIMITER: 5,
+        });
+      },
+    );
     expect(apiConfig).toMatchObject({
       name: "keel-preview-api",
       workers_dev: false,

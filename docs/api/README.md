@@ -16,6 +16,12 @@ environment. No per-user Worker variables are required. See
 [App access](../product/app-access.md) for permissions, expiry, rotation and
 revocation.
 
+Deployed MCP and owner API requests share a per-grant request budget. On `429`,
+wait for the number of seconds in `Retry-After` before another request. Avoid
+automatic write retries. A temporary `503` does not require reconnecting the
+app. See the
+[request budgets](../engineering/recurring-work-budgets.md#http-rate-limits).
+
 ## Dedicated Keel sessions
 
 For a Codex session that depends on an already configured MCP server named

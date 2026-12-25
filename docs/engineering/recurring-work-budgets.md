@@ -85,6 +85,42 @@ add one PR and one main verification and Preview release under the existing
 [repository limits](#complete-repository-checks). Do not queue a merge on an
 unverified revision or keep retrying a failed release.
 
+## HTTP rate limits
+
+The API Worker checks six native rate limit bindings before serving deployed
+HTTP traffic, including health checks. Quota decisions add no D1, R2, Queue or
+provider operations and no new timers, client retries or proxy hops. The
+inventory records the existing in-process Hono dispatch as `app.fetch`. A
+missing binding or failed check returns `503`. A denied request returns `429`
+with `Retry-After: 60`. Do not replay writes automatically.
+
+| Traffic                                                                                                           | Requests per minute per Cloudflare location | Counter                                                                      |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------: | ---------------------------------------------------------------------------- |
+| OAuth registration and token exchange                                                                             |                                    5 and 20 | Separate per source IP                                                       |
+| Discovery, Plaid, portfolio agents, and MCP plus owner REST                                                       |                                         120 | Separate per group and source IP before credential lookups or provider calls |
+| MCP plus owner REST                                                                                               |                                         120 | Per authenticated grant, including rotated keys                              |
+| Portfolio agents                                                                                                  |                                          60 | Per authenticated provider and owner across credential rotations             |
+| Browser and Access services                                                                                       |                     300 reads and 30 writes | Separate per identity and operation type                                     |
+| Exports, watch scans, searches, provider syncs and price refreshes, link tokens, exchanges, and manual agent runs |                                           5 | Per Access identity per group, in addition to the write limit                |
+| App key management and authorization                                                                              |                                          60 | Separate per source IP for creation, rotation and consent                    |
+
+Baseline and exposure readback after a saved decision use the write budget. They
+cannot exhaust the separate provider refresh allowance or be blocked by it.
+
+Key rotation via the owner API checks source, grant and management budgets. One
+portfolio agent request uses at most two limiter calls. Three simultaneous
+five-second status loops use 36 calls per minute against the shared source
+allowance and 12 per provider, leaving room for normal discovery and document
+delivery. The existing idle, useful, outage and recovery day budgets still
+apply. Each request still rechecks credentials. Internal MCP dispatch authorizes
+again but spends the external source and grant allowances only once.
+
+[Cloudflare counters](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+are approximate. They protect downstream work, with no reservation of daily
+Worker requests or shared D1 capacity. Use only Cloudflare's connecting IP at
+the private service boundary. Missing IPs share a fallback for that traffic
+group. Never record counter keys in logs.
+
 ## CI performance reviews
 
 GitHub Actions owns verification. PRs, merge groups and main pushes compare two

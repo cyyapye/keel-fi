@@ -44,7 +44,16 @@ const errors = {
   "400": response("Error", "Invalid arguments"),
   "401": response("Error", "Missing or invalid authentication at the Worker"),
   "403": response("Error", "No matching household grant"),
-  "503": response("Error", "Financial data could not be read"),
+  "429": {
+    ...response("Error", "Request limit reached"),
+    headers: {
+      "Retry-After": {
+        description: "Seconds before sending another request",
+        schema: { type: "integer" },
+      },
+    },
+  },
+  "503": response("Error", "Data or request admission unavailable"),
 };
 const cursor = {
   in: "query",

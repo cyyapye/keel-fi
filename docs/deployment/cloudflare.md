@@ -24,6 +24,32 @@ Replace the D1 template ID in `apps/api/wrangler.jsonc` only in private
 deployment configuration. Do not commit account IDs, database IDs, audiences,
 team domains, or tokens.
 
+## Isolating the firewall on a shared zone
+
+Use two custom Block rules. Put one exact hostname match outside each entire
+negated allowlist. Keep the browser host and sibling applications out of both
+rules. Leave the zone-wide Free rate rule unused because its path filter cannot
+distinguish hosts. The private API Worker owns the
+[request budgets](../engineering/recurring-work-budgets.md#http-rate-limits).
+Use separate limiter namespaces across environments and Keel-prefixed counters.
+Do not add a wildcard Worker route.
+
+- The webhook host permits only `POST /webhooks/plaid` for application traffic.
+- The agent host permits read and preflight for the three OAuth discovery paths,
+  POST and preflight for registration and token exchange, GET, POST and
+  preflight for MCP, and GET, POST, PATCH and preflight under `/api/v1/`. Permit
+  POST for the automation routes containing `/mac-agent/`. The web Worker still
+  checks exact operations before private dispatch.
+- Both rules leave `GET /` to the existing 404 deployment checks and preserve
+  Cloudflare and certificate validation paths under `/cdn-cgi/` and
+  `/.well-known/acme-challenge/`.
+
+Read back the exact hostname, expression, Block action and active status after
+any change. Check the deployment probes for both dedicated hosts. If a rule
+blocks legitimate traffic, disable only that rule. Keep Access, authentication,
+webhook verification and the Worker route checks enabled. Review these
+allowlists when adding a public endpoint.
+
 ## Local D1
 
 ```sh
