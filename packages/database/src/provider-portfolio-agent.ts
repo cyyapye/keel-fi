@@ -23,12 +23,15 @@ import {
 import { agentHeartbeatCutoff } from "./agent-heartbeat";
 import {
   expireActiveReconnect,
-  recordProviderSessionVerification,
+  finishProviderCapture,
 } from "./provider-session-renewals";
 
 const DEFAULT_INTERVAL: AngelListMacAgentInterval = "daily";
 const OFFLINE_AFTER_MS = 36 * 60 * 60 * 1_000;
 const LEASE_DURATION_MS = 5 * 60 * 1_000;
+
+const expiredRunSql = `id = ? AND household_id = ? AND agent_id = ?
+  AND status = 'leased' AND lease_expires_at = ? AND lease_expires_at <= ?`;
 
 type HouseholdIdentity = {
   household_id: string;
@@ -739,52 +742,9 @@ export class D1ProviderPortfolioAgentRepository implements ProviderPortfolioAgen
     leaseToken: string,
     importId: string,
   ): Promise<ProviderPortfolioAgentOverview> {
-    const provider = ProviderPortfolioAgentProviderSchema.parse(rawProvider);
-    const identity = await this.findIdentity(accessSubject);
-    const agent = await this.requireAgent(identity.household_id, provider);
-    const now = this.now();
-    await this.requireLease(
-      identity.household_id,
-      agent.id,
-      runId,
-      leaseToken,
-      now,
-    );
-    const timestamp = now.toISOString();
-    await this.db.batch([
-      this.db
-        .prepare(
-          `UPDATE provider_portfolio_runs
-           SET status = 'completed', lease_token_sha256 = NULL,
-             lease_expires_at = NULL, import_id = ?, finished_at = ?
-           WHERE id = ? AND household_id = ? AND agent_id = ?
-             AND status = 'leased'`,
-        )
-        .bind(importId, timestamp, runId, identity.household_id, agent.id),
-      this.db
-        .prepare(
-          `UPDATE provider_portfolio_agents
-           SET last_seen_at = ?, last_completed_at = ?, next_run_at = ?,
-             last_error_code = NULL, updated_at = ?
-           WHERE id = ? AND household_id = ? AND provider = ?`,
-        )
-        .bind(
-          timestamp,
-          timestamp,
-          nextRunAt(agent.interval, now),
-          timestamp,
-          agent.id,
-          identity.household_id,
-          provider,
-        ),
-      ...recordProviderSessionVerification(
-        this.db,
-        identity.household_id,
-        provider,
-        now,
-      ),
-    ]);
-    return this.overviewFor(identity.household_id, provider, now);
+    return this.finishCapture(accessSubject, rawProvider, runId, leaseToken, {
+      importId,
+    });
   }
 
   public async fail(
@@ -794,52 +754,37 @@ export class D1ProviderPortfolioAgentRepository implements ProviderPortfolioAgen
     leaseToken: string,
     rawInput: ProviderPortfolioAgentFailureInput,
   ): Promise<ProviderPortfolioAgentOverview> {
-    const provider = ProviderPortfolioAgentProviderSchema.parse(rawProvider);
-    const input = ProviderPortfolioAgentFailureInputSchema.parse(rawInput);
-    const identity = await this.findIdentity(accessSubject);
-    const agent = await this.requireAgent(identity.household_id, provider);
-    const now = this.now();
-    await this.requireLease(
-      identity.household_id,
-      agent.id,
+    return this.finishCapture(
+      accessSubject,
+      rawProvider,
       runId,
       leaseToken,
-      now,
+      ProviderPortfolioAgentFailureInputSchema.parse(rawInput),
     );
-    const timestamp = now.toISOString();
-    await this.db.batch([
-      this.db
-        .prepare(
-          `UPDATE provider_portfolio_runs
-           SET status = 'failed', lease_token_sha256 = NULL,
-             lease_expires_at = NULL, error_code = ?, finished_at = ?
-           WHERE id = ? AND household_id = ? AND agent_id = ?
-             AND status = 'leased'`,
-        )
-        .bind(
-          input.errorCode,
-          timestamp,
-          runId,
-          identity.household_id,
-          agent.id,
-        ),
-      this.db
-        .prepare(
-          `UPDATE provider_portfolio_agents
-           SET last_seen_at = ?, next_run_at = ?, last_error_code = ?,
-             updated_at = ?
-           WHERE id = ? AND household_id = ? AND provider = ?`,
-        )
-        .bind(
-          timestamp,
-          nextRunAt(agent.interval, now),
-          input.errorCode,
-          timestamp,
-          agent.id,
-          identity.household_id,
-          provider,
-        ),
-    ]);
+  }
+
+  private async finishCapture(
+    accessSubject: string,
+    rawProvider: ProviderPortfolioAgentProvider,
+    runId: string,
+    leaseToken: string,
+    outcome: { importId: string } | ProviderPortfolioAgentFailureInput,
+  ): Promise<ProviderPortfolioAgentOverview> {
+    const provider = ProviderPortfolioAgentProviderSchema.parse(rawProvider);
+    const identity = await this.findIdentity(accessSubject);
+    const agent = await this.requireAgent(identity.household_id, provider);
+    const digest = await sha256(leaseToken);
+    const now = this.now();
+    const won = await finishProviderCapture(
+      this.db,
+      agent,
+      runId,
+      digest,
+      now,
+      nextRunAt(agent.interval, now),
+      outcome,
+    );
+    if (!won) throw new ProviderPortfolioAgentRepositoryError("lease_invalid");
     return this.overviewFor(identity.household_id, provider, now);
   }
 
@@ -910,31 +855,44 @@ export class D1ProviderPortfolioAgentRepository implements ProviderPortfolioAgen
     now: Date,
   ): Promise<void> {
     const timestamp = now.toISOString();
+    // Document work may have extended this run since findActiveRun read it.
+    // Match the observed deadline on both statements before consuming the lease.
+    const expired = [
+      active.id,
+      agent.household_id,
+      agent.id,
+      active.lease_expires_at,
+      timestamp,
+    ] as const;
     await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE provider_portfolio_agents
+           SET next_run_at = CASE WHEN interval = ? AND next_run_at IS ?
+             THEN ? ELSE next_run_at END,
+             last_error_code = 'unexpected_failure', updated_at = MAX(updated_at, ?)
+           WHERE id = ? AND household_id = ? AND provider = ?
+             AND EXISTS (SELECT 1 FROM provider_portfolio_runs WHERE ${expiredRunSql})`,
+        )
+        .bind(
+          agent.interval,
+          agent.next_run_at,
+          nextRunAt(agent.interval, now),
+          timestamp,
+          agent.id,
+          agent.household_id,
+          agent.provider,
+          ...expired,
+        ),
       this.db
         .prepare(
           `UPDATE provider_portfolio_runs
            SET status = 'failed', lease_token_sha256 = NULL,
              lease_expires_at = NULL, error_code = 'unexpected_failure',
              finished_at = ?
-           WHERE id = ? AND household_id = ? AND agent_id = ?
-             AND status = 'leased'`,
+           WHERE ${expiredRunSql}`,
         )
-        .bind(timestamp, active.id, agent.household_id, agent.id),
-      this.db
-        .prepare(
-          `UPDATE provider_portfolio_agents
-           SET next_run_at = ?, last_error_code = 'unexpected_failure',
-             updated_at = ?
-           WHERE id = ? AND household_id = ? AND provider = ?`,
-        )
-        .bind(
-          nextRunAt(agent.interval, now),
-          timestamp,
-          agent.id,
-          agent.household_id,
-          agent.provider,
-        ),
+        .bind(timestamp, ...expired),
     ]);
   }
 

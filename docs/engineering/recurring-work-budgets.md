@@ -593,6 +593,16 @@ poll. This adds one indexed expiry statement per admission batch and an indexed
 session check on completion, with no extra requests or round trips. At most one
 active session per household and provider can need expiry.
 
+Only the winning Sydecar or Tokenfolio capture may change agent status or
+scheduling. Agent updates, Sydecar verification and the terminal transition
+match the same live lease in one batch. An old result writes nothing and
+receives the existing invalid-lease response. Expiry cleanup also matches the
+observed deadline so it cannot cancel a document extension. A concurrent
+schedule change keeps its chosen deadline, including when updates are turned
+off, even if the capture finishes or expires. These indexed checks replace a
+separate lease read at completion. Upload admission still checks the lease
+before staging.
+
 One atomic five-minute lease excludes competing maintenance, capture and managed
 reconnect browser ownership. Already queued captures and reconnects win
 admission. An admitted operation opens the ordinary provider application so its

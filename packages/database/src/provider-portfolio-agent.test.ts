@@ -1,79 +1,31 @@
-import { createSqliteFixture } from "../../../scripts/test-support/sqlite-fixture";
-import { readdirSync } from "node:fs";
-import { resolve } from "node:path";
-import {
-  type DatabaseSync,
-  type SQLInputValue,
-  type StatementSync,
-} from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vitest";
-
+import type { DatabaseSync } from "node:sqlite";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { legalDocumentTestDatabase } from "../../../scripts/test-support/legal-documents";
+import { D1ProviderLegalDocumentRepository } from "./provider-legal-documents";
 import { D1ProviderPortfolioAgentRepository } from "./provider-portfolio-agent";
 import { D1ProviderBrowserSessionRepository } from "./provider-browser-sessions";
 
-class TestD1Statement {
-  private bindings: SQLInputValue[] = [];
-
-  public constructor(private readonly statement: StatementSync) {}
-
-  public bind(...values: SQLInputValue[]): TestD1Statement {
-    this.bindings = values;
-    return this;
-  }
-
-  public first<T>(columnName?: string): Promise<T | null> {
-    const row = this.statement.get(...this.bindings);
-    if (row === undefined) {
-      return Promise.resolve(null);
-    }
-    return Promise.resolve(
-      (columnName === undefined ? row : row[columnName]) as T,
-    );
-  }
-
-  public all<T>(): Promise<{ results: T[] }> {
-    return Promise.resolve({
-      results: this.statement.all(...this.bindings) as unknown as T[],
-    });
-  }
-
-  public execute(): { success: true } {
-    this.statement.run(...this.bindings);
-    return { success: true };
-  }
+function captureDatabase() {
+  const storage = legalDocumentTestDatabase();
+  onTestFinished(() => storage.sqlite.close());
+  return storage;
 }
 
-class TestD1Database {
-  public constructor(private readonly database: DatabaseSync) {}
-
-  public prepare(query: string): TestD1Statement {
-    return new TestD1Statement(this.database.prepare(query));
-  }
-
-  public batch(
-    statements: readonly TestD1Statement[],
-  ): Promise<{ success: true }[]> {
-    this.database.exec("BEGIN");
-    try {
-      const results = statements.map((statement) => statement.execute());
-      this.database.exec("COMMIT");
-      return Promise.resolve(results);
-    } catch (error) {
-      this.database.exec("ROLLBACK");
-      throw error;
-    }
-  }
-}
-
-function createTestDatabase(): DatabaseSync {
-  const directory = resolve(process.cwd(), "packages/database/migrations");
-  return createSqliteFixture([
-    ...readdirSync(directory)
-      .filter((file) => /^\d{4}_.+\.sql$/u.test(file))
-      .sort()
-      .map((file) => resolve(directory, file)),
-    resolve(process.cwd(), "packages/database/seed/synthetic.sql"),
-  ]);
+// Let a competing operation commit after the request has prepared its writes.
+// Even an identical duplicate must make zero changes in the losing batch.
+function commitBeforeLosingBatch(
+  storage: ReturnType<typeof captureDatabase>,
+  compete: () => Promise<void>,
+) {
+  const batch = storage.batch.bind(storage);
+  vi.spyOn(storage, "batch").mockImplementationOnce(async (statements) => {
+    await compete();
+    const changes = storage.sqlite.prepare("SELECT total_changes() AS count");
+    const before = changes.get();
+    const result = await batch(statements);
+    expect(changes.get()).toEqual(before);
+    return result;
+  });
 }
 
 function seedPendingImport(
@@ -115,19 +67,11 @@ function seedPendingImport(
   return importId;
 }
 
-let database: DatabaseSync | null = null;
-
-afterEach(() => {
-  database?.close();
-  database = null;
-});
-
 describe("Sydecar session renewal admission", () => {
   async function fixture() {
-    database = createTestDatabase();
-    const sql = database;
-    const storage = new TestD1Database(sql);
-    const d1 = storage as unknown as D1Database;
+    const storage = captureDatabase();
+    const sql = storage.sqlite;
+    const d1 = storage.asD1();
     const clock = { now: Date.parse("2026-08-21T12:00:00.000Z") };
     const repository = new D1ProviderPortfolioAgentRepository(
       d1,
@@ -153,6 +97,149 @@ describe("Sydecar session renewal admission", () => {
   }
   const subject = "synthetic-access-subject";
   const hour = 3_600_000;
+
+  it.each(["failure", "success", "duplicate success", "expiry"] as const)(
+    "rejects the losing capture result after %s wins",
+    async (winner) => {
+      const { storage, clock, repository } = await fixture();
+      clock.now += 6 * hour;
+      await repository.requestRun(subject, "sydecar");
+      const run = (await repository.lease(subject, "sydecar")).run!;
+      const complete = () =>
+        repository.complete(
+          subject,
+          "sydecar",
+          run.id,
+          run.leaseToken,
+          "import_sydecar_agent_test",
+        );
+      const fail = () =>
+        repository.fail(subject, "sydecar", run.id, run.leaseToken, {
+          errorCode: "incomplete_snapshot",
+        });
+
+      let newerLease: string | undefined;
+      commitBeforeLosingBatch(storage, async () => {
+        if (winner === "failure") {
+          await fail();
+          newerLease = (await repository.leaseSessionRenewal(subject)).renewal!
+            .leaseToken;
+        } else if (winner === "expiry") {
+          clock.now = Date.parse(run.expiresAt);
+          await repository.lease(subject, "sydecar");
+        } else {
+          await complete();
+        }
+      });
+      await expect(
+        winner === "success" ? fail() : complete(),
+      ).rejects.toMatchObject({ code: "lease_invalid" });
+      if (newerLease)
+        await repository.finishSessionRenewal(subject, newerLease, null);
+      const view = await repository.getOverview(subject, "sydecar");
+      expect(view.status).toBe(
+        winner === "failure" || winner === "expiry"
+          ? "needs_attention"
+          : "ready",
+      );
+    },
+  );
+
+  it.each(["completion", "document extension"] as const)(
+    "keeps a capture intact when %s beats expiry cleanup",
+    async (winner) => {
+      const { storage, clock, repository } = await fixture();
+      await repository.requestRun(subject, "sydecar");
+      const run = (await repository.lease(subject, "sydecar")).run!;
+      clock.now = Date.parse(run.expiresAt) - 1;
+      // Keep the poll's heartbeat fresh. The competing request sampled
+      // its clock before expiry and commits after the poll's lease read.
+      await repository.register(subject, "sydecar");
+      const sampled = new Date(clock.now);
+      clock.now++;
+      commitBeforeLosingBatch(storage, async () => {
+        const d1 = storage.asD1();
+        if (winner === "completion") {
+          await new D1ProviderPortfolioAgentRepository(
+            d1,
+            () => sampled,
+          ).complete(
+            subject,
+            "sydecar",
+            run.id,
+            run.leaseToken,
+            "import_sydecar_agent_test",
+          );
+        } else {
+          await new D1ProviderLegalDocumentRepository(d1, () => sampled).lease(
+            subject,
+            "sydecar",
+            run.id,
+            run.leaseToken,
+          );
+        }
+      });
+      expect((await repository.lease(subject, "sydecar")).run).toBeNull();
+      if (winner === "document extension") {
+        await repository.assertLease(
+          subject,
+          "sydecar",
+          run.id,
+          run.leaseToken,
+        );
+      } else {
+        expect(
+          (await repository.getOverview(subject, "sydecar")).lastCompletedAt,
+        ).toBe(sampled.toISOString());
+      }
+    },
+  );
+
+  it.each(["completion", "failure", "expiry"] as const)(
+    "preserves a concurrent schedule change during capture %s",
+    async (action) => {
+      const { storage, clock, repository } = await fixture();
+      await repository.requestRun(subject, "sydecar");
+      const run = (await repository.lease(subject, "sydecar")).run!;
+      if (action === "expiry") {
+        clock.now = Date.parse(run.expiresAt) - 1;
+        await repository.register(subject, "sydecar");
+        clock.now++;
+      }
+      const interval = action === "completion" ? "off" : "weekly";
+      const batch = storage.batch.bind(storage);
+      vi.spyOn(storage, "batch").mockImplementationOnce(async (statements) => {
+        clock.now++;
+        await repository.configure(subject, "sydecar", { interval });
+        return batch(statements);
+      });
+
+      if (action === "completion") {
+        await repository.complete(
+          subject,
+          "sydecar",
+          run.id,
+          run.leaseToken,
+          "import_sydecar_agent_test",
+        );
+      } else if (action === "failure") {
+        await repository.fail(subject, "sydecar", run.id, run.leaseToken, {
+          errorCode: "incomplete_snapshot",
+        });
+      } else {
+        await repository.lease(subject, "sydecar");
+      }
+
+      expect(await repository.getOverview(subject, "sydecar")).toMatchObject({
+        interval,
+        nextRunAt:
+          interval === "off"
+            ? null
+            : new Date(clock.now + 7 * 24 * hour).toISOString(),
+        runStatus: null,
+      });
+    },
+  );
 
   it.each(["reported failure", "expired lease"] as const)(
     "bounds renewal attempts across recovery captures after %s",
@@ -235,7 +322,7 @@ describe("Sydecar session renewal admission", () => {
   it.each(["cancelled", "expired", "failed", "connected", "renewal"] as const)(
     "preserves renewal state when %s wins before reconnect completion commits",
     async (winner) => {
-      const { sql, storage, clock, repository, reconnects } = await fixture();
+      const { storage, clock, repository, reconnects } = await fixture();
       clock.now += 6 * hour;
       const { session, leaseToken } = await openReconnect(reconnects);
       if (winner === "renewal") clock.now = Date.parse(session.expiresAt) - 1;
@@ -243,9 +330,8 @@ describe("Sydecar session renewal admission", () => {
         reconnects.complete(subject, "sydecar", session.id, { leaseToken });
 
       // Pause after the lease read. A competing request commits first.
-      const batch = storage.batch.bind(storage);
       let newerLease: string | undefined;
-      vi.spyOn(storage, "batch").mockImplementationOnce(async (statements) => {
+      commitBeforeLosingBatch(storage, async () => {
         if (winner === "cancelled" || winner === "renewal") {
           if (winner === "cancelled")
             await reconnects.cancel(subject, session.id);
@@ -263,11 +349,6 @@ describe("Sydecar session renewal admission", () => {
         } else {
           await complete();
         }
-        const changes = sql.prepare("SELECT total_changes() AS count");
-        const before = changes.get();
-        const result = await batch(statements);
-        expect(changes.get()).toEqual(before);
-        return result;
       });
 
       expect((await complete()).status).toBe(
@@ -563,10 +644,11 @@ describe("Sydecar session renewal admission", () => {
 
 describe("provider portfolio Mac agent repository", () => {
   it("keeps provider schedules separate and completes only a review-gated import", async () => {
-    database = createTestDatabase();
+    const storage = captureDatabase();
+    const database = storage.sqlite;
     const now = new Date("2026-08-21T12:00:00.000Z");
     const repository = new D1ProviderPortfolioAgentRepository(
-      new TestD1Database(database) as unknown as D1Database,
+      storage.asD1(),
       () => now,
     );
 
@@ -621,10 +703,11 @@ describe("provider portfolio Mac agent repository", () => {
   });
 
   it("rejects a cross-provider completion and records bounded failures", async () => {
-    database = createTestDatabase();
+    const storage = captureDatabase();
+    const database = storage.sqlite;
     const now = new Date("2026-08-21T12:00:00.000Z");
     const repository = new D1ProviderPortfolioAgentRepository(
-      new TestD1Database(database) as unknown as D1Database,
+      storage.asD1(),
       () => now,
     );
     await repository.register("synthetic-access-subject", "sydecar");
