@@ -14,6 +14,7 @@ import tempfile
 import textwrap
 import threading
 import unittest
+import zlib
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("ci_verification", Path(__file__).with_name("ci-verification.py"))
@@ -664,7 +665,9 @@ class DisposableSetupTests(unittest.TestCase):
                 "e2e/ui-catalogue-controls.ts", "scripts/pilot_native.py", "scripts/browser-test-files.json",
                 "scripts/populated-migration-d1-cost.test.ts", "scripts/public-source-reviews-d1-cost.test.ts",
                 "scripts/test-support/populated-migration.ts", "scripts/test-support/public-inventory-cost-worker.ts",
-                "scripts/preview-deployment-migrations.ts", "docs/engineering/ci-performance.md"), initial)
+                "scripts/preview-deployment-migrations.ts", "docs/engineering/ci-performance.md",
+                "scripts/app-access.test.ts", "scripts/owner-api-eval.test.ts", "scripts/replay-astra.ts",
+                "docs/api/README.md", "docs/api/owner-evals.md"), initial)
             previous = initial
             for file, pdf, assets in [
                     ("scripts/pdf-sandbox/Dockerfile", True, True),
@@ -694,7 +697,7 @@ class DisposableSetupTests(unittest.TestCase):
     def test_web_reuse_requires_verified_scope_and_bounded_storage(self):
         web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
         day, ref = "2026-01-01", "refs/pull/5/merge"
-        base = f"keel-web-v1-ubuntu24-x64-{day}-" + "b" * 64 + "-"
+        base = web["PLATFORM"] + day + "-" + "b" * 64 + "-"
         key = base + "41-1-" + "a" * 64
         row = dict(ref=ref, key=key, size_in_bytes=4096, created_at=day)
         step = dict(name=web["STEP"] + " " + images.binding(key), conclusion="success")
@@ -743,6 +746,58 @@ class DisposableSetupTests(unittest.TestCase):
         other = dict(row, key="other", size_in_bytes=(7 * 1024 - 256) * mib - images.RESERVE + 1)
         self.assertEqual(budget([previous, other], day, images.MAIN), 14 * mib - 1)
         self.assertEqual(budget([dict(previous, size_in_bytes=255 * mib)], day, images.MAIN), 0)
+        self.assertEqual(budget([dict(previous, key="keel-web-v1-old")], day, images.MAIN), 14 * mib)
+        self.assertEqual(budget([row] * 99, day, images.MAIN), 0)
+
+    def test_web_deduplication_requires_both_successful_main_producers_and_the_original_bytes(self):
+        web = runpy.run_path(str(Path(__file__).with_name("ci-web-build.py")))
+        day, today = "2026-01-01", "2026-01-03"
+        old = web["PLATFORM"] + day + "-" + "a" * 64 + "-"
+        new = web["PLATFORM"] + today + "-" + "b" * 64 + "-"
+        sha = "c" * 64
+        target = old + "41-1-" + sha
+        obj = dict(ref=images.MAIN, key=target, size_in_bytes=4096, created_at=day)
+        def metadata(key, stamp):
+            step = dict(name=web["STEP"] + " " + images.binding(key), conclusion="success")
+            job = dict(name="Exact merged commit / " + web["JOB"], conclusion="success", steps=[step])
+            return dict(event="push", conclusion="success", head_repository={"full_name": images.REPO},
+                        head_branch="main", path=".github/workflows/post-merge.yml", run_started_at=stamp, jobs=[job])
+        source = metadata(target, day)
+        def publish(entries, checksum=sha, budget=512):
+            return web["publication"](entries, today, new, "52-2", checksum, 4096, budget)
+        with patch.dict(web["CACHE"]["choose"].__globals__, api=lambda _: source):
+            link = publish([obj])
+            self.assertEqual(web["archive_key"](link, new), target)
+            self.assertFalse(publish([obj], "d" * 64))
+            self.assertFalse(publish([obj], budget=len(target)-1))
+            self.assertFalse(publish([dict(obj, ref="refs/pull/12/merge")]))
+            self.assertFalse(web["publication"]([obj], day, old, "42-1", sha, 4096, 4096))
+            self.assertEqual(publish([], budget=4096), new + "52-2-" + sha)
+            self.assertFalse(publish([], budget=4095))
+        row = dict(obj, key=link, size_in_bytes=len(target), created_at=today)
+        proof = metadata(link, today)
+        calls = []
+        def read(path):
+            calls.append(path)
+            return proof if path.startswith("runs/52/attempts/2") else source
+        def select(items):
+            calls.clear()
+            result = web["choose"](items, "refs/pull/13/merge", today, new)
+            self.assertLessEqual(len(calls), 4)
+            return result
+        with patch.dict(web["CACHE"]["choose"].__globals__, api=read):
+            self.assertEqual(select([obj, row]), link)
+            for producer in (source, proof):
+                with patch.dict(producer, conclusion="failure"):
+                    self.assertFalse(select([obj, row]))
+                with patch.dict(producer["jobs"][0], steps=[]):
+                    self.assertFalse(select([obj, row]))
+            for invalid in ([row], [row, row], [obj, dict(row, ref="refs/pull/13/merge")],
+                            [obj, dict(row, key=link.replace(sha, "d" * 64))],
+                            [row, dict(obj, created_at=today)], [row, dict(obj, ref="refs/pull/13/merge")]):
+                self.assertFalse(select(invalid))
+        late = "2026-01-08"
+        self.assertIsNone(web["restore_prefix"](link, late, new.replace(today, late)))
 
     def test_web_reuse_rejects_unsafe_assets_and_requires_a_fresh_matching_build(self):
         import hashlib
@@ -757,7 +812,7 @@ class DisposableSetupTests(unittest.TestCase):
             asset = src / "assets/app.js"
             asset.write_bytes(b"initial")
             fresh = dict(web=web["fingerprint"](src), restored=False)
-            base = "keel-web-v1-test-"
+            base = web["PLATFORM"] + "test-"
             checksum = web["pack"](src, archive, fresh["web"], web["LIMIT"])
             # Include the ZIP directory in the limit, even when every asset fits.
             packed = archive.stat().st_size
@@ -788,8 +843,11 @@ class DisposableSetupTests(unittest.TestCase):
                 web["restore"](archive, root / "untrusted", key, base)
             with zipfile.ZipFile(archive, "w") as bundle:
                 bundle.writestr("assets/../../escape.js", b"unsafe")
-            with self.assertRaises(ValueError):
-                web["restore"](archive, root / "untrusted", key[:-64] + hashlib.sha256(archive.read_bytes()).hexdigest(), base)
+            unsafe = zlib.compress(archive.read_bytes())
+            for payload in (unsafe, unsafe[:-1], unsafe + unsafe, zlib.compress(bytes(web["LIMIT"] + 1))):
+                archive.write_bytes(payload)
+                with self.assertRaises(ValueError):
+                    web["restore"](archive, root / "untrusted", key[:-64] + hashlib.sha256(payload).hexdigest(), base)
             self.assertFalse((root / "escape.js").exists())
             self.assertFalse((root / "untrusted").exists())
             (src / "assets/link.js").symlink_to(asset)
@@ -1536,6 +1594,47 @@ console.log(JSON.stringify({ enabled: enableCompileCache().status === constants.
 
 
 class ImpactTests(unittest.TestCase):
+    def test_real_selector_keeps_reviewed_routes_available_without_bypassing_unknown_inputs(self):
+        # Exercise the actual Git tree and registry. A mocked matching
+        # partition cannot catch the loss of every scoped application route.
+        rev = impact.value("write-tree")
+        stale = impact.report_boundaries(rev)
+        diagnostics = "Review dependency changes before updating CI pins: " + ", ".join(stale)
+        self.assertNotIn("CLI seed", stale, diagnostics)
+        # Only the specific boundary that went stale may widen a route.
+        # A blanket fallback to the application suite must still fail.
+        database = "application" if "mock" in stale else "backend-only"
+        api = database if "server" in stale else ("api" if "mock" in stale else "api-only")
+        web = "application" if "server" in stale else "api"
+        feature = "web-views" if "apps/web/src/Obligations.tsx" in stale else "feature"
+        expected = {
+            "api-only": api,
+            "backend-only": database,
+            "browser-tests": web if "web" in stale else "browser-tests",
+            "feature": web if "web" in stale else feature,
+            "web-views": web if "web" in stale else "web-views",
+            "web-client": web if "web" in stale else "web-client",
+        }
+        for route in ("documents", "watchdog"):
+            expected[route + "-only"] = ("full" if "pdf" in stale else
+                                          route if "upgrades" in stale else route + "-only")
+        self.assertEqual(impact.route_health(rev), expected, diagnostics)
+        # A policy edit requires full verification even though its prose
+        # cannot change future application dependency fingerprints.
+        for name in ("AGENTS.md", "CONTRIBUTING.md"):
+            with self.assertRaises(ValueError):
+                impact.hosted_selection({name: "M", impact.MCP: "M"}, rev, rev)
+        for name in ("AGENTS.md", "CONTRIBUTING.md", impact.MCP, impact.MCP_TEST,
+                     "scripts/test-support/new-worker.ts", "apps/api/src/auth.ts", "pnpm-lock.yaml"):
+            def signatures(blob):
+                with patch.object(impact, "git", return_value=f"100644 blob {blob}\t{name}\0".encode()):
+                    return [impact.partition("tree", owners) for owners in (
+                        set(), impact.API, impact.BACKEND, impact.UPGRADE_INDEPENDENT,
+                        impact.BACKEND | impact.PDF_REVIEWED)] + [impact.mock_partition("tree")]
+            inert = name in ("AGENTS.md", "CONTRIBUTING.md", impact.MCP, impact.MCP_TEST)
+            for before, after in zip(signatures("old"), signatures("new"), strict=True):
+                self.assertEqual(before == after, inert, name)
+
     def test_secret_scan_requires_complete_pr_range_before_filtering_history(self):
         workflow = (ci.ROOT / ".github/workflows/ci.yml").read_text()
         script = textwrap.dedent(workflow.split("python3 -I - <<'PYTHON'\n", 1)[1].split("\n          PYTHON", 1)[0])
@@ -2359,6 +2458,14 @@ class ImpactTests(unittest.TestCase):
               patch.object(impact, "mock_partition", return_value=impact.MOCK_PARTITION),
               patch.object(impact, "feature_partition", return_value=impact.FEATURE_PARTITIONS[0])):
             self.assertEqual(classify(api), "api-only")
+            self.assertEqual(classify(impact.MCP, impact.MCP_TEST), "api-only")
+            self.assertEqual(classify(impact.MCP), "api-only")
+            for unrelated in ((api, impact.MCP_TEST), (impact.MCP_TEST,), (impact.MCP, "apps/api/src/auth.ts")):
+                with self.assertRaises(ValueError):
+                    classify(*unrelated)
+            with patch.object(impact, "checked_inventory", return_value=set()):
+                with self.assertRaisesRegex(ValueError, "missing MCP integration coverage"):
+                    classify(impact.MCP)
             self.assertEqual(classify(api, database), "api-only")
             self.assertEqual(classify(api, migration), "backend-only")
             self.assertEqual(classify(api, "apps/api/src/public-company-search.test.ts"), "api-only")

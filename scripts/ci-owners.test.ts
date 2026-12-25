@@ -209,6 +209,19 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
   // A reverse import would put synthetic write access in a deployable Worker.
   const apiRuntime = await dependencies(["apps/api/src/index.ts"]);
   expect([...apiRuntime].filter((path) => path.startsWith("e2e/"))).toEqual([]);
+  const mcp = "apps/api/src/app-access/mcp.ts";
+  const companion = "scripts/app-access.test.ts";
+  expect(apiRuntime.has(mcp)).toBe(true);
+  const mcpInputs = await dependencies([mcp, companion]);
+  expect(
+    [...mcpInputs].filter((path) =>
+      /^(?:apps\/web|packages\/ui|e2e)\//u.test(path),
+    ),
+  ).toEqual([]);
+  for (const graph of [pdf, shared, migrations]) {
+    expect(graph.has(mcp)).toBe(false);
+    expect(graph.has(companion)).toBe(false);
+  }
   const specs = Object.values(browserFiles).flat();
   // Vite, the pricing catalogue, the page-side search import and the provider
   // callback subprocess have separate entry points from the Playwright specs.
@@ -228,6 +241,7 @@ it("keeps live PDF imports and populated migration workers out of unrelated chan
   ]);
   expect(mockInputs).toContain("apps/web/src/App.tsx");
   expect(mockInputs).toContain("scripts/provider-portfolio-mac-agent.ts");
+  expect(mockInputs.has(companion)).toBe(false);
   expect(
     [...mockInputs].filter(
       (p) => p.startsWith("apps/api/") || p.startsWith("packages/database/"),

@@ -168,26 +168,28 @@ their complete file trees with that fresh build. Files must remain unchanged
 throughout the tests and through packing. A different tree fails the gate.
 
 The key covers the UTC day, platform, source trees, pinned tool downloads,
-lockfile, producer attempt and SHA-256 of the stored ZIP. The
+lockfile, producer attempt and SHA-256 of the compressed zlib payload. The
 [reviewed exclusions](../../scripts/ci-web-build.py) cover top-level Playwright
 specs and their reference images, five browser helpers for mocked requests,
 stable capture, stateful views, synthetic Chrome and catalogue controls, browser
 scheduling and provisioning, CI orchestration, four named D1-only test files,
 selected Preview release scripts and operational documentation. Draft selection,
 timing reports, the runtime inventory snapshot, privacy hooks and named
-verification tests also run outside the web build. These exclusions apply only
-to static asset reuse. Privacy checks, browser setup, D1 tests and cost
-measurements still run when required. Keep catalogue and sibling fixture inputs,
-TSX tests used by the component index, guide contracts, Vite plugins and unknown
-files in those trees in the key. Review these boundaries when changing build
-imports. A difference from the new clean build blocks the receipt even on an
-exact cache hit. The Sources host also runs in scopes that omit the mock hosts.
-Reuse requires the same successful producer and independent job-step checks as
-the PDF cache, with the web job and its own key digest. Only verified main
-pushes and scheduled runs may save new web builds. Main accepts only main. A
-same-repository PR can restore a verified main build or a still-valid archive
-from its own earlier runs. The PR's clean host skips the lookup and upload.
-Forks, merge groups and dispatches build locally on the runner.
+verification tests also run outside the web build. This includes the MCP
+integration and Owner API evaluation tests, the Astra replay client and the two
+Owner API guides. These exclusions apply only to static asset reuse. Privacy
+checks, browser setup, D1 tests and cost measurements still run when required.
+Keep catalogue and sibling fixture inputs, TSX tests used by the component
+index, guide contracts, Vite plugins and unknown files in those trees in the
+key. Review these boundaries when changing build imports. A difference from the
+new clean build blocks the receipt even on an exact cache hit. The Sources host
+also runs in scopes that omit the mock hosts. Reuse requires the same successful
+producer and independent job-step checks as the PDF cache, with the web job and
+its own key digest. Only verified main pushes and scheduled runs may save new
+web builds. Main accepts only main. A same-repository PR can restore a verified
+main build or a still-valid archive from its own earlier runs. The PR's clean
+host skips the lookup and upload. Forks, merge groups and dispatches build
+locally on the runner.
 
 For static assets only, consider today and the preceding six UTC dates. Keep the
 platform and current input digest fixed. The cache key date, creation date and
@@ -204,13 +206,28 @@ fails verification. Only allowlisted static paths may be recreated in an empty
 directory. Each file is written as a new regular file after checksum
 verification.
 
-Limit each uncompressed ZIP to 24 MiB including its directory and at most 512
-files. Before each save, require the complete repository cache inventory.
-Reserve the exact byte count of the ZIP used for the checksum plus 2 MiB for
-transport. Count every web entry across all refs toward the 256 MiB web ceiling.
-Count all caches and one concurrent PDF reservation toward the 7 GiB repository
-ceiling. Stop saving if any web entry is seven UTC days old. More runs can still
-build fresh. Keep all existing spending stops, diagnostic caps and retention.
+The v2 transport uses a single bounded zlib stream around the stored ZIP. The
+checksum covers the compressed bytes. Limit both the transport and the decoded
+ZIP including its directory to 24 MiB each, with at most 512 files. Reject
+trailing, concatenated, truncated or oversized streams before restoring files.
+Only regular allowlisted stored entries can be reconstructed.
+
+When a new input builds byte-identical output, the main producer can save a
+short reference instead of another copy. The reference binds the new input,
+producer, original object key and shared checksum. Only a verified direct main
+object can be referenced. No chaining or extension of its lifetime is allowed.
+Readers check both successful producer attempts and both job records within the
+same four metadata requests. A missing object or unverifiable reference requires
+a fresh build. Only the object is downloaded. Every run retains the fresh
+Sources build and compares every browser host with it.
+
+Before each save, require the complete repository cache inventory. At 99 entries
+stop web saves to preserve room for the PDF writer. Reserve the exact encoded
+byte count of the object or reference plus 2 MiB for transport. Count every web
+entry including v1 across all refs toward the 256 MiB web ceiling. Count all
+caches and one concurrent PDF reservation toward the 7 GiB repository ceiling.
+Stop saving if any web entry is seven UTC days old. More runs can still build
+fresh. Keep all existing spending stops, diagnostic caps and retention.
 
 ## Daily PDF images
 
