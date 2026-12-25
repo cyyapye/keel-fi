@@ -1,6 +1,8 @@
-FROM node:22.13.0-bookworm-slim
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS dependencies
 
-RUN npm install --global pnpm@11.9.0
+ADD https://registry.npmjs.org/pnpm/-/pnpm-11.29.1.tgz /tmp/pnpm.tgz
+RUN echo "80db3c56a93e915268e9e0f44cf98df41be811a0014bc01bbb9c1a732fc211cf  /tmp/pnpm.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/pnpm.tgz -C /opt
 
 WORKDIR /workspace
 
@@ -17,9 +19,25 @@ COPY packages/domain/package.json ./packages/domain/package.json
 COPY packages/evidence/package.json ./packages/evidence/package.json
 COPY packages/ui/package.json ./packages/ui/package.json
 
-RUN pnpm install --frozen-lockfile
+# Keep this build on the patched installer even when the host toolchain pin
+# differs. Never rewrite the workspace lockfile or run a downloaded fallback.
+RUN node /opt/package/bin/pnpm.mjs --pm-on-fail=warn install --frozen-lockfile
+
+# Compose runs the installed tools directly. Keep global package managers and
+# the installation store out of the long-running development services.
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libatomic1 libstdc++6 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
+WORKDIR /workspace
+COPY --from=dependencies /workspace ./
 
 COPY apps ./apps
 COPY packages ./packages
 COPY scripts ./scripts
+# Vite loads the synthetic catalogue plugin when starting the web service.
+COPY e2e/ui-catalogue ./e2e/ui-catalogue
+COPY e2e/carry-example.ts e2e/investment-history-fixtures.ts e2e/investment-holdings-fixtures.ts e2e/portfolio-baseline-fixtures.ts ./e2e/
+COPY docs/product/ui-library.md ./docs/product/
 COPY tsconfig.base.json tsconfig.json ./

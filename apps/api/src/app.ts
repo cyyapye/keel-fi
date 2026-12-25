@@ -1,3 +1,4 @@
+import { plaidLinkResponse } from "./plaid-link-redirect";
 import { historyQuery } from "@keel/domain/wealth-history";
 import { readWealthHistory } from "./wealth-history";
 import { registerMarketCloseRoutes } from "./market-close";
@@ -1709,12 +1710,11 @@ export function createApp(options: AppOptions = {}) {
       });
     }
     try {
-      const linkToken = await cashPlaidClientFor(context.env).createLinkToken(
-        context.get("identity").subject,
+      return await plaidLinkResponse(context, () =>
+        cashPlaidClientFor(context.env).createLinkToken(
+          context.get("identity").subject,
+        ),
       );
-      return context.json(linkToken, 200, {
-        "Cache-Control": "private, no-store",
-      });
     } catch (error) {
       return cashAccountErrorResponse(context, error);
     }
@@ -2065,12 +2065,11 @@ export function createApp(options: AppOptions = {}) {
       );
     }
     try {
-      const linkToken = await liabilitiesPlaidClientFor(
-        context.env,
-      ).createLinkToken(context.get("identity").subject);
-      return context.json(linkToken, 200, {
-        "Cache-Control": "private, no-store",
-      });
+      return await plaidLinkResponse(context, () =>
+        liabilitiesPlaidClientFor(context.env).createLinkToken(
+          context.get("identity").subject,
+        ),
+      );
     } catch (error) {
       return liabilitiesErrorResponse(context, error);
     }
@@ -3519,12 +3518,11 @@ export function createApp(options: AppOptions = {}) {
       );
     }
     try {
-      const linkToken = await plaidClientFor(context.env).createLinkToken(
-        context.get("identity").subject,
+      return await plaidLinkResponse(context, () =>
+        plaidClientFor(context.env).createLinkToken(
+          context.get("identity").subject,
+        ),
       );
-      return context.json(linkToken, 200, {
-        "Cache-Control": "private, no-store",
-      });
     } catch (error) {
       return investmentsErrorResponse(context, error);
     }
@@ -3551,16 +3549,15 @@ export function createApp(options: AppOptions = {}) {
         );
       }
       try {
-        const linkToken = await createInvestmentReconnectLinkToken({
-          env: context.env,
-          repository: investmentConnectionsRepositoryFor(context.env),
-          client: plaidClientFor(context.env),
-          accessSubject: context.get("identity").subject,
-          connectionId: connectionId.data,
-        });
-        return context.json(linkToken, 200, {
-          "Cache-Control": "private, no-store",
-        });
+        return await plaidLinkResponse(context, () =>
+          createInvestmentReconnectLinkToken({
+            env: context.env,
+            repository: investmentConnectionsRepositoryFor(context.env),
+            client: plaidClientFor(context.env),
+            accessSubject: context.get("identity").subject,
+            connectionId: connectionId.data,
+          }),
+        );
       } catch (error) {
         return investmentsErrorResponse(context, error);
       }

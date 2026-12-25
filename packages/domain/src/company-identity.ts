@@ -6,9 +6,11 @@ const Name = z.string().trim().min(1).max(1_000);
 // Match SQLite lower(trim(...)): case/outer ASCII spaces are formatting, while
 // punctuation, suffixes and brand similarity only suggest a review.
 export function companyNameKey(name: string): string {
-  return name
-    .replace(/^ +| +$/gu, "")
-    .replace(/[A-Z]/gu, (c) => c.toLowerCase());
+  let start = 0;
+  let end = name.length;
+  while (name[start] === " ") start++;
+  while (end > start && name[end - 1] === " ") end--;
+  return name.slice(start, end).replace(/[A-Z]/gu, (c) => c.toLowerCase());
 }
 export function companySuggestionKey(name: string): string {
   const words = name

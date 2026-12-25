@@ -2,6 +2,8 @@ import { saveReviewImage } from "./stable-capture";
 import { waitForView } from "./stateful-view";
 import { expect, test, type Page } from "./api-mocked-test";
 import { resolve } from "node:path";
+import assert from "node:assert/strict";
+import { prove } from "../scripts/test-support/prove";
 
 import { routeHoldingsPage } from "./holdings-page-fixtures";
 import { emptyInvestmentHoldingsView } from "./investment-holdings-fixtures";
@@ -987,10 +989,85 @@ test(
 );
 
 test(
+  "keeps an expired cash redirect visible after the account view loads",
+  { tag: "@mobile-only" },
+  async ({ page }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem("keel.plaidOauthFlow", "cash");
+      sessionStorage.setItem(
+        "keel.cashLinkRedirect",
+        "synthetic..expired.bank.ticket",
+      );
+      sessionStorage.setItem("keel.investmentLinkMode", "add");
+      sessionStorage.setItem(
+        "keel.investmentLinkRedirect",
+        "synthetic..stale.broker.ticket",
+      );
+    });
+    const requests: string[] = [];
+    await page.route("**/api/*/link-token", async (route) => {
+      requests.push(new URL(route.request().url()).pathname);
+      await route.fulfill({ status: 400, json: { error: "Expired" } });
+    });
+    const message = page.getByText(
+      "The cash account connection could not be reopened.",
+    );
+    await page.route("**/api/cash-accounts", async (route) => {
+      await message.waitFor({ timeout: 5000 });
+      await route.fallback();
+    });
+    await page.route("**/api/automation/angellist/status", (route) =>
+      route.fulfill({
+        json: {
+          version: 1,
+          status: "setup_required",
+          interval: "weekly",
+          runStatus: null,
+          lastSeenAt: null,
+          lastCompletedAt: null,
+          nextRunAt: null,
+          latestImportId: null,
+          errorCode: null,
+        },
+      }),
+    );
+    await page.goto("/holdings?oauth_state_id=synthetic");
+    await expect(
+      page.getByRole("heading", { name: "Add a bank" }),
+    ).toBeVisible();
+    await expect(message).toBeVisible();
+    prove(
+      test.info(),
+      "A bank callback also reopens a stale brokerage flow",
+      "Both products share a redirect path in a real tab",
+      requests,
+      [
+        "/api/cash-accounts/link-token",
+        "/api/investment-connections/link-token",
+      ],
+      (paths) => {
+        assert.deepEqual(paths, ["/api/cash-accounts/link-token"]);
+      },
+    );
+    expect(
+      await page.evaluate(() =>
+        sessionStorage.getItem("keel.cashLinkRedirect"),
+      ),
+    ).toBeNull();
+  },
+);
+
+test(
   "connects Robinhood through Investments and isolates exceptions",
   { tag: "@mobile-only" },
   async ({ page }) => {
     const exchangeBodies: unknown[] = [];
+    const redirects: (string | undefined)[] = [];
+    const ticket = "synthetic..nonce.encrypted.tag";
+    let markResuming!: () => void;
+    const resuming = new Promise<void>((resolve) => {
+      markResuming = resolve;
+    });
     await page.unroute("**/api/investment-connections");
     await page.unroute("**/api/investment-holdings");
     await routeHoldingsPage(page, {
@@ -1007,16 +1084,33 @@ test(
       (
         window as unknown as {
           Plaid: {
-            create: (input: { onSuccess: (token: string) => void }) => {
+            create: (input: {
+              token: string;
+              receivedRedirectUri?: string;
+              onSuccess: (token: string) => void;
+            }) => {
               destroy: () => void;
               open: () => void;
             };
           };
         }
       ).Plaid = {
-        create: ({ onSuccess }) => ({
+        create: ({ token, receivedRedirectUri, onSuccess }) => ({
           destroy: () => undefined,
-          open: () => window.setTimeout(() => onSuccess("public-synthetic"), 0),
+          open: () => {
+            if (
+              token !== "link-synthetic" ||
+              JSON.stringify(sessionStorage).includes(token)
+            ) {
+              throw new Error("Unexpected or persisted Link token");
+            }
+            if (receivedRedirectUri === undefined) {
+              window.location.search = "?oauth_state_id=synthetic";
+              return;
+            }
+            if (receivedRedirectUri === window.location.href)
+              window.setTimeout(() => onSuccess("public-synthetic"), 0);
+          },
         }),
       };
     });
@@ -1042,8 +1136,17 @@ test(
       });
     });
     await page.route("**/api/investment-connections", async (route) => {
-      await route.fulfill({ json: investmentState([]) });
+      const returning = page.url().includes("oauth_state_id");
+      if (returning) await resuming;
+      await route.fulfill({
+        json: investmentState(
+          returning ? [investmentStatus({ lastSyncedAt: null })] : [],
+        ),
+      });
     });
+    await page.route("**/api/investment-connections/auto-sync", (route) =>
+      route.fulfill({ json: investmentState([]) }),
+    );
     await page.route("**/api/investment-holdings", async (route) => {
       await route.fulfill({
         json: {
@@ -1055,9 +1158,27 @@ test(
     await page.route(
       "**/api/investment-connections/link-token",
       async (route) => {
+        redirects.push(route.request().headers()["x-keel-link-redirect"]);
+        if (redirects.length === 2) {
+          // Let a due brokerage refresh rerender the parent while Link waits.
+          const fresh = page.waitForResponse("**/api/holdings-page", {
+            timeout: 5000,
+          });
+          markResuming();
+          await (await fresh).finished();
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => resolve()),
+                ),
+              ),
+          );
+        }
         await route.fulfill({
           json: {
             linkToken: "link-synthetic",
+            redirectTicket: ticket,
             expiration: "2026-08-10T16:30:00.000Z",
           },
         });
@@ -1169,6 +1290,21 @@ test(
     );
 
     await expect(page.getByRole("button", { name: "Check now" })).toBeVisible();
+    prove(
+      test.info(),
+      "A returning tab sends an unprotected token or issues another Link session",
+      "Only the browser reload runs the redirect and storage lifecycle",
+      redirects,
+      ["prepare", "link-synthetic"],
+      (values) => {
+        assert.deepEqual(values, ["prepare", ticket]);
+      },
+    );
+    expect(
+      await page.evaluate(() =>
+        sessionStorage.getItem("keel.investmentLinkRedirect"),
+      ),
+    ).toBeNull();
     expect(exchangeBodies).toEqual([{ publicToken: "public-synthetic" }]);
   },
 );

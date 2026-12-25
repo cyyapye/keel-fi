@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 
 import {
   MAX_COMPANY_WEB_DISCOVERY_CANDIDATES,
@@ -486,6 +487,63 @@ describe("official-company-web factual event extraction", () => {
         },
       }).success,
     ).toBe(false);
+  });
+
+  it("keeps non-visible script and style content out of article evidence", ({
+    task,
+  }) => {
+    const [event] = extractPublicCompanyEventsFromHtml({
+      source,
+      document:
+        "<title>Example raises Series B</title><article>Public <script>hidden</script data-end>visible<style>hidden</style > news</article>",
+    });
+    prove(
+      { task },
+      "Script text becomes financing evidence",
+      "The HTML extractor owns text selection",
+      event?.evidenceText,
+      "Public news",
+      (text) => {
+        expect(text).toBe("Public visible news");
+      },
+    );
+  });
+
+  it("decodes XML references once and preserves literal CDATA", ({ task }) => {
+    const [event] = extractPublicCompanyEventsFromFeed({
+      source,
+      document:
+        '<feed><entry><title>Example raises new financing</title><link href="/news/financing" rel="alternate" /><summary>A &amp;lt; B <![CDATA[&lt;]]></summary></entry></feed>',
+    });
+    prove(
+      { task },
+      "Escaped entity text is decoded twice",
+      "The feed parser must preserve the original observation",
+      event?.evidenceText,
+      "A < B <",
+      (text) => {
+        expect(text).toBe("A &lt; B &lt;");
+      },
+    );
+  });
+
+  it("keeps a blank Markdown heading from consuming article body text", ({
+    task,
+  }) => {
+    const events = extractPublicCompanyEventsFromMarkdown({
+      source,
+      document: "#  \nExample raises Series B",
+    });
+    prove(
+      { task },
+      "Body text is accepted as a missing headline",
+      "Only a heading can classify a Markdown event",
+      events.length,
+      1,
+      (count) => {
+        expect(count).toBe(0);
+      },
+    );
   });
 
   it("extracts a bounded financing observation with review-only financing facts", () => {

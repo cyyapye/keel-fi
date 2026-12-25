@@ -4,6 +4,8 @@ import {
 } from "@keel/database";
 import type { LiabilitiesState } from "@keel/domain";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { prove } from "../../../scripts/test-support/prove";
 
 import { createApp } from "./app";
 import type { PlaidLiabilitiesClient } from "./plaid-liabilities-sync";
@@ -115,6 +117,77 @@ function env(): Env {
 }
 
 describe("liabilities API", () => {
+  it("reopens only the originating user's unexpired Plaid redirect without issuing another token", async ({
+    task,
+  }) => {
+    const token = {
+      linkToken: "link-synthetic-original",
+      expiration: new Date(Date.now() + 60000).toISOString(),
+    };
+    const createLinkToken = vi.fn().mockResolvedValue(token);
+    const app = createApp({
+      liabilitiesPlaidClient: client({ createLinkToken }),
+      cashPlaidClient: {
+        createLinkToken,
+        exchangeToken: vi.fn(),
+        getAccounts: vi.fn(),
+        removeItem: vi.fn(),
+      },
+      verifyAccess: (subject) =>
+        Promise.resolve({ kind: "user", subject, email: null }),
+    });
+    const bindings = { ...env(), CONNECTOR_CREDENTIAL_KEY: "A".repeat(43) };
+    const request = (
+      ticket: string,
+      subject = "synthetic-owner",
+      product = "liabilities",
+    ) =>
+      app.request(
+        `/api/${product}/link-token`,
+        {
+          method: "POST",
+          headers: {
+            Origin: "http://localhost",
+            "Cf-Access-Jwt-Assertion": subject,
+            "X-Keel-Link-Redirect": ticket,
+          },
+        },
+        bindings,
+      );
+    const started = await request("prepare");
+    const { redirectTicket } = z
+      .object({ redirectTicket: z.string().min(1) })
+      .parse(await started.json());
+    expect(redirectTicket).not.toContain(token.linkToken);
+    const resumed = await request(redirectTicket);
+    expect(resumed.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await resumed.json()).toEqual({ ...token, redirectTicket });
+    const denied = await request(redirectTicket, "another-synthetic-owner");
+    prove(
+      { task },
+      "A second signed-in browser owner can recover the Link token",
+      "The authenticated API owns the redirect identity boundary",
+      denied.status,
+      200,
+      (status) => {
+        expect(status).toBe(400);
+      },
+    );
+    expect((await request(redirectTicket + "x")).status).toBe(400);
+    expect(
+      (await request(redirectTicket, "synthetic-owner", "cash-accounts"))
+        .status,
+    ).toBe(400);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(token.expiration));
+      expect((await request(redirectTicket)).status).toBe(400);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(createLinkToken).toHaveBeenCalledTimes(1);
+  });
+
   it("loads household-scoped status and creates a no-store Link token", async () => {
     const getState = vi.fn().mockResolvedValue(liabilitiesState);
     const createLinkToken = vi.fn().mockResolvedValue({

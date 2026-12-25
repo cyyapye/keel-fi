@@ -1932,6 +1932,11 @@ export const CashAccountsStateSchema = z.object({
   errorCode: CashAccountsErrorCodeSchema.nullable(),
 });
 
+export const PlaidRedirectTicketSchema = z
+  .string()
+  .max(8192)
+  .regex(/^[\w-]+\.\.[\w-]+\.[\w-]+\.[\w-]+$/u);
+
 export const CashAccountLinkTokenSchema = z.object({
   linkToken: z.string().min(1).max(4_096),
   expiration: IsoTimestampSchema,

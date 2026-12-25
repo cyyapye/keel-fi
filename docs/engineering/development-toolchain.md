@@ -4,6 +4,14 @@ Keep the Node and pnpm versions declared by the repository toolchain. Upgrade
 build, test and deployment dependencies without changing Workers compatibility
 dates, verification deadlines or registered behavior coverage.
 
+The isolated Compose image uses Node 22.24.0 and a checksum-verified pnpm
+11.29.1 installer for the frozen lockfile. The installer warns on the host pin
+and stays on its patched version during the image build. The final Debian image
+contains the Node executable and workspace dependencies. Both services invoke
+their local tools directly. Update both architecture manifests and rescan the
+complete image when refreshing this development runtime. The host and release
+toolchains keep their declared versions.
+
 Wrangler and direct Miniflare use the same vendor runtime version. The direct
 test helpers use Miniflare's official v4-options adapter. Their
 `resourcePersistencePath` names the resource root; sealed D1 copies remain in
