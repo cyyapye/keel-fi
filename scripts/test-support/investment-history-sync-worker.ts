@@ -12,7 +12,7 @@ import type { Env } from "../../apps/api/src/types";
 import { COST_SUBJECT } from "./cost-fixtures";
 const bytes = (value: unknown) =>
   new TextEncoder().encode(JSON.stringify(value));
-const status = {
+const primary = {
   item: {
     item_id: "synthetic-history-item",
     institution_id: "synthetic-history-institution",
@@ -26,6 +26,21 @@ const status = {
   },
   request_id: "synthetic-status",
 };
+const peer = {
+  ...primary,
+  item: {
+    ...primary.item,
+    item_id: "synthetic-peer-item",
+    institution_id: "synthetic-peer-institution",
+  },
+};
+const credential = ({ item }: typeof primary) => ({
+  version: 1 as const,
+  accessToken: "synthetic-access-token",
+  itemId: item.item_id,
+  institutionKey: item.institution_id,
+  institutionLabel: "Synthetic Brokerage",
+});
 const security = (index: number) => ({
   security_id: "synthetic-history-security-" + index,
   name: "Synthetic history security " + index,
@@ -37,7 +52,7 @@ const security = (index: number) => ({
   iso_currency_code: "USD",
   unofficial_currency_code: null,
 });
-const holdings = {
+const baseHoldings = {
   accounts: [
     {
       account_id: "synthetic-history-account",
@@ -70,22 +85,18 @@ const holdings = {
     ],
   })),
   securities: Array.from({ length: 120 }, (_, index) => security(index)),
-  item: {
-    item_id: status.item.item_id,
-    institution_id: status.item.institution_id,
-  },
   request_id: "synthetic-holdings",
 };
 
-holdings.securities.push({
+baseHoldings.securities.push({
   ...security(120),
   security_id: "synthetic-history-cash",
   name: "US Dollar",
   type: "cash",
   ticker_symbol: "USD",
 });
-holdings.holdings.push({
-  ...holdings.holdings[0]!,
+baseHoldings.holdings.push({
+  ...baseHoldings.holdings[0]!,
   security_id: "synthetic-history-cash",
   institution_value: 10000,
   cost_basis: 10000,
@@ -94,8 +105,9 @@ holdings.holdings.push({
 });
 export default {
   async fetch(request: Request, bindings: { DB: D1Database }) {
-    const { mode, retiredAccounts } = z
+    const { mode, retiredAccounts, source } = z
       .object({
+        source: z.enum(["primary", "peer"]).optional(),
         mode: z.enum([
           "success",
           "outage",
@@ -108,6 +120,10 @@ export default {
         retiredAccounts: z.union([z.literal(12), z.literal(120)]).default(12),
       })
       .parse(await request.json());
+    const [status, other] =
+      source === "peer" ? [peer, primary] : [primary, peer];
+    const { item_id, institution_id } = status.item;
+    const holdings = { ...baseHoldings, item: { item_id, institution_id } };
     const currentHoldings =
       mode === "bounded" || mode === "capacity"
         ? {
@@ -218,13 +234,7 @@ export default {
         throw new Error("Unused synthetic link request");
       },
       exchangeInvestmentToken() {
-        return Promise.resolve({
-          version: 1,
-          accessToken: "synthetic-access-token",
-          itemId: status.item.item_id,
-          institutionKey: status.item.institution_id,
-          institutionLabel: "Synthetic Brokerage",
-        });
+        return Promise.resolve(credential(status));
       },
       async removeItem() {},
       async updateItemWebhook() {},
@@ -316,6 +326,23 @@ export default {
         accessSubject: COST_SUBJECT,
         publicToken: "synthetic-public-token",
       }));
+    if (
+      source &&
+      !prior.connections.some(
+        (c) => c.institutionKey === other.item.institution_id,
+      )
+    ) {
+      await connectInvestmentConnection({
+        env,
+        repository,
+        accessSubject: COST_SUBJECT,
+        publicToken: "synthetic-peer-token",
+        client: {
+          ...client,
+          exchangeInvestmentToken: () => Promise.resolve(credential(other)),
+        },
+      });
+    }
     if (mode === "bounded") {
       await bindings.DB.prepare(
         `INSERT INTO ownership_containers
@@ -350,7 +377,11 @@ export default {
       sql.includes("a.protected_account_key key,prior.context_json"),
     );
     if (!accountLookup)
-      throw new Error("History account lookup was not measured.");
+      return Response.json({
+        admitted: false,
+        transactionRequests,
+        statusRequests,
+      });
     const historyCost = [...meter.byQuery]
       .filter(([sql]) =>
         /investment_history_|investment_transaction_|investment_tax_lots|e.holdings_object_key objectKey/u.test(
@@ -365,7 +396,7 @@ export default {
         { rowsRead: 0, rowsWritten: 0 },
       );
     const reservation = await bindings.DB.prepare(
-      "SELECT reserved_writes reserved,write_cost_bound bound FROM investment_history_admissions a JOIN investment_history_captures c ON c.admission_run_id=a.run_id ORDER BY c.sequence DESC LIMIT 1",
+      "SELECT reserved_writes reserved,transaction_limit allowed,write_cost_bound bound FROM investment_history_admissions a JOIN investment_history_captures c ON c.admission_run_id=a.run_id ORDER BY c.sequence DESC LIMIT 1",
     ).first();
     if (!reservation)
       return Response.json(

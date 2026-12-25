@@ -1319,6 +1319,8 @@
     "scripts/ingestion-dlq-redrive.test.ts :: ingestion DLQ redrive > validates without mutation until apply is explicit",
     "scripts/investment-events-d1-cost.test.ts :: bounds event detail and atomic conversion writes with 120 positions and growing event history",
     "scripts/investment-history-sync.test.ts :: bounds history discovery in the real sync path, retains lots and last successful activity through an outage, and admits a fixed virtual-day capacity atomically",
+    "scripts/investment-history-sync.test.ts :: counts only active connections and retains unsettled reservations under competing history claims",
+    "scripts/investment-history-sync.test.ts :: protects the daily history budget for both active brokerages in either sync order",
     "scripts/investment-history.test.ts :: keeps corrected investment activity and reported lots scoped, paginated, read-only and independent of growing history through HTTP and MCP",
     "scripts/journey-spec.test.ts :: aggregates synthetic parent return using total basis rather than averaging rounded returns",
     "scripts/journey-spec.test.ts :: catalogue journey reference contract > distinguishes an omitted runway target from zero and unsafe months",
