@@ -84,7 +84,7 @@ export const MigrationSafetyBaselineScenarioSchema = z
     ...commonScenario,
     history: z.literal(24),
     tablesPreserved: z.literal(167),
-    schemaObjectsPreserved: z.literal(840),
+    schemaObjectsPreserved: z.literal(841),
     validation: z.literal("applied-schema-preservation"),
     migrationMeasurement: z.literal("not-applicable-no-pending-sql"),
     inboundForeignKeyPlans: z.literal("observed-existing-index-and-scan-plans"),
@@ -108,6 +108,7 @@ export const MigrationSafetyScenarioSchema = z
       "nullable-column-and-trigger-no-table-dml",
       "indexed-current-head-backfill-no-parent-rebuild",
       "indexed-new-tables-no-parent-rebuild",
+      "index-only-no-parent-rebuild",
     ]),
     completeSequence: z.literal("preparation-through-cleanup"),
   })
@@ -457,15 +458,22 @@ export function readMigrationSafetyRegistry(root = process.cwd()) {
       "Baseline must cover the exact terminal checked-in migration frontier",
     );
   if (
-    registry.baseline.id !== "daily-close-source-schema-v1" ||
-    registry.baseline.frontier !== "0101_daily_close_source.sql" ||
+    registry.baseline.id !== "latest-provider-import-schema-v1" ||
+    registry.baseline.frontier !== "0102_latest_provider_import.sql" ||
     registry.baseline.fixture !== "public-holding-history-v1"
   )
     throw new Error(
       "New baseline frontier needs an implemented fixture and canonical runner, not a metadata-only approval",
     );
   if (
-    registry.cases.length !== 12 ||
+    registry.cases.length !== 13 ||
+    registry.cases[12]?.id !== "latest-provider-import-v1" ||
+    registry.cases[12].frontier !== "0101_daily_close_source.sql" ||
+    registry.cases[12].fixture !== "public-holding-history-v1" ||
+    !same(
+      registry.cases[12].migrations.map((m) => m.name),
+      ["0102_latest_provider_import.sql"],
+    ) ||
     registry.cases[11]?.id !== "daily-close-source-v1" ||
     registry.cases[11].frontier !== "0100_observed_daily_closes.sql" ||
     registry.cases[11].fixture !== "public-holding-history-v1" ||
@@ -625,6 +633,9 @@ function validateFootprint(
     if (
       baseline &&
       ((scenario.tableRows.holding_positions ?? 0) < 480 ||
+        (scenario.tableRows.provider_portfolio_agents ?? 0) < 4 ||
+        (scenario.tableRows.provider_portfolio_runs ?? 0) <
+          20 * scenario.history + 240 ||
         (scenario.tableRows.holding_price_quotes ?? 0) <
           240 * (scenario.history + 5) ||
         (scenario.tableRows.holding_price_source_heads ?? 0) < 240 ||
@@ -703,6 +714,16 @@ export function validateMigrationSafetyReceipt(
       );
     validateFootprint(actual.scenarios, review.histories, false);
     if (
+      review.id === "latest-provider-import-v1" &&
+      actual.scenarios.some(
+        (s) =>
+          (s.tableRows.provider_portfolio_runs ?? 0) < 20 * s.history + 240 ||
+          (s.tableRows.provider_portfolio_agents ?? 0) < 4,
+      )
+    ) {
+      throw new Error("Latest provider import needs populated capture history");
+    }
+    if (
       review.id === "daily-close-source-v1" &&
       actual.scenarios.some(
         (s) =>
@@ -755,19 +776,21 @@ export function validateMigrationSafetyReceipt(
           scenario.rowsRead > review.maxRowsRead ||
           scenario.rowsWritten > review.maxRowsWritten ||
           scenario.inboundForeignKeyPlans !==
-            (review.id === "market-proxy-basis-v1" ||
-            review.id === "daily-close-source-v1"
-              ? "nullable-column-and-trigger-no-table-dml"
-              : review.id === "public-source-reviews-v1" ||
-                  review.id === "public-inventory-v1" ||
-                  review.id === "price-metadata-continuation-v1"
-                ? "indexed-current-head-backfill-no-parent-rebuild"
-                : review.id === "app-access-v1" ||
-                    review.id === "observed-daily-closes-v1" ||
-                    review.id === "exposure-closing-prices-v1" ||
-                    review.id === "investment-history-v1"
-                  ? "indexed-new-tables-no-parent-rebuild"
-                  : "not-applicable-trigger-only-no-table-dml"),
+            (review.id === "latest-provider-import-v1"
+              ? "index-only-no-parent-rebuild"
+              : review.id === "market-proxy-basis-v1" ||
+                  review.id === "daily-close-source-v1"
+                ? "nullable-column-and-trigger-no-table-dml"
+                : review.id === "public-source-reviews-v1" ||
+                    review.id === "public-inventory-v1" ||
+                    review.id === "price-metadata-continuation-v1"
+                  ? "indexed-current-head-backfill-no-parent-rebuild"
+                  : review.id === "app-access-v1" ||
+                      review.id === "observed-daily-closes-v1" ||
+                      review.id === "exposure-closing-prices-v1" ||
+                      review.id === "investment-history-v1"
+                    ? "indexed-new-tables-no-parent-rebuild"
+                    : "not-applicable-trigger-only-no-table-dml"),
       )
     )
       throw new Error(

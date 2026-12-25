@@ -31,6 +31,17 @@ migration proof.
 The applied-schema baseline uses 24 captures, which retains the complete record
 families and conservative per-table envelope of the former two-baseline proof.
 
+The 0102 upgrade builds a partial index on completed provider runs. The
+populated 0101 fixture has 120 then 240 runs per main agent and 120 per
+unrelated agent. It includes tied finish times, a later request that finished
+earlier, failed runs and an agent with no completed runs. Index creation costs
+850 reads and 358 writes at 480 runs, then 1,213 reads and 478 writes at 720
+runs. The limits are 1,500 reads and 550 writes for these synthetic profiles.
+After preservation checks the real overview reads six rows with a match and five
+without one, including identity and agent lookups. A successful Sydecar
+completion writes one additional index entry. Unsuccessful captures have no
+entry in this index.
+
 The immutable 0089 regression demonstrates the failure class. At 12 captures,
 its snapshot DROP reads 5,864,077 rows. Installing missing inbound child-key
 indexes before the rebuild reduces that DROP to 11,207 reads. These are local

@@ -318,6 +318,68 @@ function seedMarketDecisions(db: DatabaseSync, history: number) {
     revise.run({ "1": revision });
 }
 
+function seedProviderRuns(db: DatabaseSync, history: number) {
+  // The latest finish has many tied completions. Its newest request wins,
+  // even though a later request finished earlier. One agent has only failures.
+  // Keep 120 runs per foreign agent while doubling each main history.
+  db.exec(`INSERT INTO provider_portfolio_agents
+    (id, household_id, provider, registered_by_user_id, interval, last_seen_at, created_at, updated_at)
+    SELECT substr(provider,1,1)||CASE WHEN id='hh_demo' THEN '1' ELSE '2' END,
+      id, provider, owner_user_id, 'off',
+      '${time}', '${time}', '${time}'
+    FROM households CROSS JOIN (SELECT 'sydecar' provider UNION ALL SELECT 'tokenfolio')`);
+  const document = db.prepare(`INSERT INTO source_documents
+    (id,household_id,object_key,file_name,content_type,byte_size,sha256,effective_date,
+     retrieved_at,source_label,review_status,created_at)
+    VALUES (?,?,?,'capture.csv','text/csv',100,?,'2026-08-20',?,'Synthetic capture','pending_review',?)`);
+  const capture = db.prepare(`INSERT INTO holding_imports
+    (id,household_id,source_document_id,provider,parser_schema,row_count,created_by,created_at)
+    VALUES (?,?,?,?,?,1,?,?)`);
+  for (const agent of db
+    .prepare("SELECT * FROM provider_portfolio_agents ORDER BY id")
+    .all()) {
+    for (const kind of ["prior", "latest"]) {
+      const id = `${kind}-${String(agent.id)}`;
+      document.run(
+        id,
+        agent.household_id!,
+        `synthetic/${id}.csv`,
+        migrationDigest(id),
+        time,
+        time,
+      );
+      capture.run(
+        id,
+        agent.household_id!,
+        id,
+        agent.provider!,
+        `${String(agent.provider)}_keel_template_v1`,
+        agent.registered_by_user_id!,
+        time,
+      );
+    }
+  }
+  db.prepare(
+    `WITH RECURSIVE runs(n) AS (
+      VALUES(1) UNION ALL SELECT n+1 FROM runs WHERE n < ?1
+    ), history AS (
+      SELECT *, id = 't1' OR n = depth failed,
+        strftime('%Y-%m-%dT%H:%M:%fZ','2026-08-20','+'||n||' seconds') requested
+      FROM (SELECT *, CASE WHEN household_id='hh_demo' THEN ?1 ELSE 120 END depth
+        FROM provider_portfolio_agents) CROSS JOIN runs WHERE n <= depth
+    )
+    INSERT INTO provider_portfolio_runs
+      (id,household_id,agent_id,requested_by_user_id,request_kind,status,
+       import_id,error_code,requested_at,started_at,finished_at)
+    SELECT id||'-'||n,household_id,id,registered_by_user_id,'manual',
+      CASE WHEN failed THEN 'failed' ELSE 'completed' END,
+      CASE WHEN NOT failed THEN (CASE WHEN n = depth-2 THEN 'latest-' ELSE 'prior-' END)||id END,
+      CASE WHEN failed THEN 'unexpected_failure' END,requested,requested,
+      CASE WHEN n = depth-1 THEN '2026-08-20T11:00:00.000Z' ELSE '${time}' END
+    FROM history`,
+  ).run({ "1": history * 10 });
+}
+
 type Frontier = PopulatedMigrationFixture["frontier"];
 
 async function buildFixture(
@@ -325,7 +387,9 @@ async function buildFixture(
   target: Frontier,
   captureOld?: (fixture: PopulatedMigrationFixture) => void,
 ) {
-  const withObservations = target === "0100-observations" || target === "0101";
+  const withRuns = target === "0101-runs" || target === "0102";
+  const withObservations =
+    target === "0100-observations" || target === "0101" || withRuns;
   const frontier =
     withObservations ||
     target === "0100" ||
@@ -686,11 +750,24 @@ async function buildFixture(
         SELECT exposure_id,first_session,strftime('%Y-%m-%dT%H:%M:%fZ',first_session,'+1 day','+'||?1||' minutes'),10000000+?1
         FROM exposure_market_listings`);
       for (let index = 0; index < history; index++) insert.run({ "1": index });
-      if (target === "0101") {
+      if (target === "0101" || withRuns) {
         if (captureOld) captureOld(snapshotFixture("0100-observations"));
         db.exec(
           readFileSync(
             "packages/database/migrations/0101_daily_close_source.sql",
+            "utf8",
+          ),
+        );
+      }
+      if (withRuns) {
+        if (captureOld) captureOld(snapshotFixture("0101"));
+        seedProviderRuns(db, history);
+      }
+      if (target === "0102") {
+        if (captureOld) captureOld(snapshotFixture("0101-runs"));
+        db.exec(
+          readFileSync(
+            "packages/database/migrations/0102_latest_provider_import.sql",
             "utf8",
           ),
         );
@@ -1774,18 +1851,20 @@ if (
       "0100",
       "0100-observations",
       "0101",
+      "0101-runs",
+      "0102",
       "both",
     ])
     .parse(process.argv[4]);
   if (frontier === "both") {
     const fixtures: Partial<Record<Frontier, string>> = {};
     let tables: Basis | undefined;
-    const terminal = await buildFixture(history, "0101", (fixture) => {
+    const terminal = await buildFixture(history, "0102", (fixture) => {
       fixtures[fixture.frontier] = packFixture(fixture, tables);
       if (fixture.frontier === basis) tables = indexTables(fixture);
     });
     console.log(
-      JSON.stringify({ ...fixtures, "0101": packFixture(terminal, tables) }),
+      JSON.stringify({ ...fixtures, "0102": packFixture(terminal, tables) }),
     );
   } else {
     console.log(JSON.stringify(await buildFixture(history, frontier)));
