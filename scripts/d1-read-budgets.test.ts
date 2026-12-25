@@ -168,11 +168,11 @@ describe("real D1 reads at collection scale", () => {
     );
   });
 
-  it("selects at most 40 jobs from 120 watch targets without bootstrap writes", async () => {
+  it("selects at most 30 jobs from 120 watch targets without bootstrap writes", async () => {
     const watch = new D1PortfolioWatchRepository(measured.database);
     measured.reset();
     const first = await watch.prepareScan("hh_demo");
-    expect(first.jobs).toHaveLength(40);
+    expect(first.jobs).toHaveLength(30);
     expect(measured.cost.roundTrips).toBe(1);
     expect(measured.cost.rowsRead).toBeLessThanOrEqual(8_000);
     expect(measured.cost.rowsWritten).toBe(0);

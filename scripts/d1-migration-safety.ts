@@ -84,7 +84,7 @@ export const MigrationSafetyBaselineScenarioSchema = z
     ...commonScenario,
     history: z.literal(24),
     tablesPreserved: z.literal(167),
-    schemaObjectsPreserved: z.literal(841),
+    schemaObjectsPreserved: z.literal(842),
     validation: z.literal("applied-schema-preservation"),
     migrationMeasurement: z.literal("not-applicable-no-pending-sql"),
     inboundForeignKeyPlans: z.literal("observed-existing-index-and-scan-plans"),
@@ -458,15 +458,22 @@ export function readMigrationSafetyRegistry(root = process.cwd()) {
       "Baseline must cover the exact terminal checked-in migration frontier",
     );
   if (
-    registry.baseline.id !== "latest-provider-import-schema-v1" ||
-    registry.baseline.frontier !== "0102_latest_provider_import.sql" ||
+    registry.baseline.id !== "history-and-watch-budgets-schema-v1" ||
+    registry.baseline.frontier !== "0103_history_and_watch_budgets.sql" ||
     registry.baseline.fixture !== "public-holding-history-v1"
   )
     throw new Error(
       "New baseline frontier needs an implemented fixture and canonical runner, not a metadata-only approval",
     );
   if (
-    registry.cases.length !== 13 ||
+    registry.cases.length !== 14 ||
+    registry.cases[13]?.id !== "history-and-watch-budgets-v1" ||
+    registry.cases[13].frontier !== "0102_latest_provider_import.sql" ||
+    registry.cases[13].fixture !== "public-holding-history-v1" ||
+    !same(
+      registry.cases[13].migrations.map((m) => m.name),
+      ["0103_history_and_watch_budgets.sql"],
+    ) ||
     registry.cases[12]?.id !== "latest-provider-import-v1" ||
     registry.cases[12].frontier !== "0101_daily_close_source.sql" ||
     registry.cases[12].fixture !== "public-holding-history-v1" ||
@@ -633,6 +640,12 @@ function validateFootprint(
     if (
       baseline &&
       ((scenario.tableRows.holding_positions ?? 0) < 480 ||
+        (scenario.tableRows.investment_history_admissions ?? 0) <
+          20 * scenario.history ||
+        (scenario.tableRows.portfolio_watch_checks ?? 0) <
+          40 * scenario.history ||
+        (scenario.tableRows.investment_history_captures ?? 0) <
+          10 * scenario.history ||
         (scenario.tableRows.provider_portfolio_agents ?? 0) < 4 ||
         (scenario.tableRows.provider_portfolio_runs ?? 0) <
           20 * scenario.history + 240 ||
@@ -714,6 +727,18 @@ export function validateMigrationSafetyReceipt(
       );
     validateFootprint(actual.scenarios, review.histories, false);
     if (
+      review.id === "history-and-watch-budgets-v1" &&
+      actual.scenarios.some(
+        (s) =>
+          (s.tableRows.investment_history_admissions ?? 0) < 20 * s.history ||
+          (s.tableRows.portfolio_watch_checks ?? 0) < 40 * s.history ||
+          (s.tableRows.investment_history_captures ?? 0) < 10 * s.history,
+      )
+    )
+      throw new Error(
+        "Daily budgets need prior admissions, settled captures and watch checks",
+      );
+    if (
       review.id === "latest-provider-import-v1" &&
       actual.scenarios.some(
         (s) =>
@@ -779,7 +804,8 @@ export function validateMigrationSafetyReceipt(
             (review.id === "latest-provider-import-v1"
               ? "index-only-no-parent-rebuild"
               : review.id === "market-proxy-basis-v1" ||
-                  review.id === "daily-close-source-v1"
+                  review.id === "daily-close-source-v1" ||
+                  review.id === "history-and-watch-budgets-v1"
                 ? "nullable-column-and-trigger-no-table-dml"
                 : review.id === "public-source-reviews-v1" ||
                     review.id === "public-inventory-v1" ||

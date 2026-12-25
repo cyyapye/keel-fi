@@ -59,7 +59,7 @@ export async function portfolioWatchSourceCost(database: D1Database) {
       },
     });
   }
-  if (jobs.length !== 40 || queueBatches !== 1)
+  if (jobs.length !== 30 || queueBatches !== 1)
     throw new Error("Incomplete synthetic discovery admission");
   const fetchSource: NonNullable<
     Parameters<typeof __portfolioWatchTest.processSourceJob>[2]

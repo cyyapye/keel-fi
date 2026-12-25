@@ -380,6 +380,41 @@ function seedProviderRuns(db: DatabaseSync, history: number) {
   ).run({ "1": history * 10 });
 }
 
+function seedDailyBudgets(db: DatabaseSync, history: number) {
+  // Legacy fractional limits, both open and settled reservations, tied watch
+  // timestamps, and two households sharing each virtual day.
+  db.exec(`INSERT INTO connector_accounts
+    (id, household_id, connector_type, display_label, secret_reference, status, created_at)
+    SELECT 'budget-'||id,id,'plaid-investments','Synthetic budget','synthetic','active','${time}' FROM households;
+    INSERT INTO connector_sync_runs
+      (id, household_id, connector_account_id, status, started_at, finished_at, discovered_count, proposed_count)
+    WITH RECURSIVE days(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM days WHERE n<${history * 10})
+    SELECT 'budget-'||h.id||'-'||n,h.id,'budget-'||h.id,'succeeded',
+      date('2025-01-01','+'||n||' days')||'T00:00:00.000Z',
+      date('2025-01-01','+'||n||' days')||'T00:01:00.000Z',0,0 FROM households h CROSS JOIN days;
+    INSERT INTO investment_history_admissions
+    SELECT r.id,r.household_id,(SELECT min(connection_id) FROM holding_import_connections WHERE household_id=r.household_id),
+      substr(r.started_at,1,10),r.started_at,1900,90.5
+    FROM connector_sync_runs r WHERE r.id LIKE 'budget-%';
+    INSERT INTO investment_history_captures
+    SELECT 'capture-'||a.run_id,a.household_id,a.connection_id,
+      (SELECT min(import_id) FROM holding_import_connections WHERE connection_id=a.connection_id),
+      a.admitted_at,a.admitted_at,'{}','investment-history-v1',(SELECT COALESCE(MAX(sequence),0) FROM investment_history_captures)+row_number() OVER (ORDER BY a.run_id),a.run_id,1800
+    FROM investment_history_admissions a WHERE a.household_id='hh_demo';
+    INSERT INTO portfolio_watch_sources
+      (id, household_id, watch_target_id, company_id, source_kind, source_class, canonical_url, allowed_origin,
+       allowed_path_prefix, status, authority_ppm, identity_confidence_ppm, operational_health_ppm, coverage_json, created_at, updated_at)
+    SELECT 'watch-'||household_id,household_id,id,company_id,'official_company_web','official_company',
+      'https://synthetic.example/','https://synthetic.example','/','active',1000000,1000000,1000000,'{}','${time}','${time}'
+    FROM portfolio_watch_targets WHERE company_id='synthetic-issuer-'||household_id;
+    INSERT INTO portfolio_watch_runs
+    SELECT run_id,household_id,'scheduled',admitted_at,utc_day||'T00:15:00.000Z' FROM investment_history_admissions
+    UNION ALL SELECT 'm-'||run_id,household_id,'manual',utc_day||'T01:00:00.000Z',utc_day||'T01:15:00.000Z'
+    FROM investment_history_admissions;
+    INSERT INTO portfolio_watch_checks(id,run_id,source_id,state,requested_at,completed_at)
+    SELECT id,id,'watch-'||household_id,'succeeded',requested_at,deadline_at FROM portfolio_watch_runs;`);
+}
+
 type Frontier = PopulatedMigrationFixture["frontier"];
 
 async function buildFixture(
@@ -387,7 +422,8 @@ async function buildFixture(
   target: Frontier,
   captureOld?: (fixture: PopulatedMigrationFixture) => void,
 ) {
-  const withRuns = target === "0101-runs" || target === "0102";
+  const withBudgets = target === "0102-budget" || target === "0103";
+  const withRuns = target === "0101-runs" || target === "0102" || withBudgets;
   const withObservations =
     target === "0100-observations" || target === "0101" || withRuns;
   const frontier =
@@ -763,11 +799,24 @@ async function buildFixture(
         if (captureOld) captureOld(snapshotFixture("0101"));
         seedProviderRuns(db, history);
       }
-      if (target === "0102") {
+      if (target === "0102" || withBudgets) {
         if (captureOld) captureOld(snapshotFixture("0101-runs"));
         db.exec(
           readFileSync(
             "packages/database/migrations/0102_latest_provider_import.sql",
+            "utf8",
+          ),
+        );
+      }
+      if (withBudgets) {
+        if (captureOld) captureOld(snapshotFixture("0102"));
+        seedDailyBudgets(db, history);
+      }
+      if (target === "0103") {
+        if (captureOld) captureOld(snapshotFixture("0102-budget"));
+        db.exec(
+          readFileSync(
+            "packages/database/migrations/0103_history_and_watch_budgets.sql",
             "utf8",
           ),
         );
@@ -909,6 +958,15 @@ export function migrationFiles(frontier: string): string[] {
 }
 
 const fixtureByteLimit = POPULATED_FIXTURE_BYTE_LIMIT;
+// These two snapshots also carry both households' legacy budget ledgers.
+// Only the combined accounting with shared, already validated 0092 tables
+// grows. Keep the wire, file and individual inflation limits unchanged.
+function expandedLimit(frontier: Frontier) {
+  return (
+    fixtureByteLimit +
+    (frontier === "0102-budget" || frontier === "0103" ? 512 * 1024 : 0)
+  );
+}
 
 // The public inventory frontier contains the large ledgers and evidence
 // used in subsequent cases. Share only byte-identical expected tables within
@@ -957,7 +1015,10 @@ function packFixture(fixture: PopulatedMigrationFixture, tables?: Basis) {
     return ref;
   });
   const json = JSON.stringify({ ...fixture, tables: encoded }) + "\n";
-  if (Buffer.byteLength(json) + saved > fixtureByteLimit)
+  if (
+    Buffer.byteLength(json) > fixtureByteLimit ||
+    Buffer.byteLength(json) + saved > expandedLimit(fixture.frontier)
+  )
     throw new Error("Populated migration fixture exceeds its size limit");
   return brotliCompressSync(json, {
     params: { [constants.BROTLI_PARAM_QUALITY]: 4 },
@@ -1032,7 +1093,7 @@ export function populatedMigrationFixtures(selectedFrontier?: Frontier) {
       if (!shared)
         throw new Error("Missing expected table in the same history");
       expanded += shared.bytes - Buffer.byteLength(JSON.stringify(entry));
-      if (expanded > fixtureByteLimit)
+      if (expanded > expandedLimit(frontier))
         throw new Error("Expanded fixture exceeds its size limit");
       return shared.table;
     });
@@ -1853,18 +1914,20 @@ if (
       "0101",
       "0101-runs",
       "0102",
+      "0102-budget",
+      "0103",
       "both",
     ])
     .parse(process.argv[4]);
   if (frontier === "both") {
     const fixtures: Partial<Record<Frontier, string>> = {};
     let tables: Basis | undefined;
-    const terminal = await buildFixture(history, "0102", (fixture) => {
+    const terminal = await buildFixture(history, "0103", (fixture) => {
       fixtures[fixture.frontier] = packFixture(fixture, tables);
       if (fixture.frontier === basis) tables = indexTables(fixture);
     });
     console.log(
-      JSON.stringify({ ...fixtures, "0102": packFixture(terminal, tables) }),
+      JSON.stringify({ ...fixtures, "0103": packFixture(terminal, tables) }),
     );
   } else {
     console.log(JSON.stringify(await buildFixture(history, frontier)));

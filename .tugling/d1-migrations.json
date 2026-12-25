@@ -580,12 +580,29 @@
       "histories": [12, 24],
       "maxRowsRead": 1500,
       "maxRowsWritten": 550
+    },
+    {
+      "kind": "upgrade",
+      "id": "history-and-watch-budgets-v1",
+      "frontier": "0102_latest_provider_import.sql",
+      "migrations": [
+        {
+          "name": "0103_history_and_watch_budgets.sql",
+          "sha256": "69035805bd824ad1db9829590a277b4812f04ebb78045b5ed4c87d500b8c6802"
+        }
+      ],
+      "fixture": "public-holding-history-v1",
+      "mainPositions": 120,
+      "unrelatedPositions": 120,
+      "histories": [12, 24],
+      "maxRowsRead": 6000,
+      "maxRowsWritten": 1050
     }
   ],
   "baseline": {
     "kind": "baseline",
-    "id": "latest-provider-import-schema-v1",
-    "frontier": "0102_latest_provider_import.sql",
+    "id": "history-and-watch-budgets-schema-v1",
+    "frontier": "0103_history_and_watch_budgets.sql",
     "pending": [],
     "fixture": "public-holding-history-v1",
     "mainPositions": 120,
