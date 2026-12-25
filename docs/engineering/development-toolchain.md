@@ -21,10 +21,10 @@ Two dependency exceptions need review when updating tools:
 
 - `@cloudflare/workers-types` stays pinned to the existing `5.20260728.1`
   declarations. Newer declarations introduce untyped global `Buffer` and
-  `process` values that obscure Node types in mixed test/compiler contexts.
-  Wrangler's optional typings peer warning is intentional. This pin does not
-  select the deployed Workers runtime. Remove it after proving precise Node and
-  Workers types coexist without suppressing typed lint.
+  `process` values that obscure Node types in mixed test/compiler contexts. The
+  toolchain can bring its own declarations transitively. This direct pin does
+  not select the deployed Workers runtime. Remove it after proving precise Node
+  and Workers types coexist without suppressing typed lint.
 - Three lint consumers temporarily select minimatch 11 through scoped overrides.
   Their declared minimatch 10 line has no advisory fix. These consumers use the
   retained matching APIs. Before changing the overrides, compare ESLint's exact
@@ -32,9 +32,10 @@ Two dependency exceptions need review when updating tools:
   matching. Remove the overrides when those parents declare a patched dependency
   directly. Do not replace them with a global override.
 
-The release-age exclusions name only the reviewed Wrangler and bundled Miniflare
-versions. They do not exempt future releases or other packages from the package
-manager's supply-chain policy.
+Wrangler 4.172.1 and Miniflare 5.20261207.1 share workerd and use the patched ws
+line. Later releases can require a higher Node floor. Check the declared engines
+against the native toolchain before advancing either pin. The pair needs no
+release-age exception.
 
 Run both `pnpm audit --prod` and `pnpm audit` when changing dependencies. A
 clean audit covers known version advisories; runtime, migration, native

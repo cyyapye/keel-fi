@@ -6,10 +6,13 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 10
+    # Security fixes stay separate from routine version groups.
     groups:
       development-tooling:
+        applies-to: version-updates
         dependency-type: development
       production-dependencies:
+        applies-to: version-updates
         dependency-type: production
 
   - package-ecosystem: github-actions
@@ -17,7 +20,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Security fixes stay separate from routine version groups.
     groups:
       actions:
+        applies-to: version-updates
         patterns:
           - "*"

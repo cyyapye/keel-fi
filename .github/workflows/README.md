@@ -23,6 +23,71 @@ run while the pause stays enabled. Do not assume the first day of a month is the
 account's reset date or that deletion immediately restores its accrued
 allowance.
 
+## Daily security
+
+[Daily security](security.yml) checks public main at 02:17 UTC and on manual
+dispatch. It scans even without a push. Require the exact revision, two pnpm
+audits, three CodeQL analyses and four image results. Check Code Scanning for
+open findings separately. A successful CodeQL upload says the analysis ran.
+Image results cover fresh builds of the development image and the reader, probe
+and scanner targets. They do not attest installed copies on other hosts. Only
+aggregate counts go to job logs. A missing report, scanner error, npm finding or
+fixable high or critical image finding fails its job. Other targets continue.
+Inspect failed builds and advisories privately. For a container finding,
+reproduce the affected target privately on an isolated runner. Use the scanned
+commit, UTC build date, Docker build arguments and verified Grype archive from
+that run. Inspect the local JSON before cleanup. Check for drift in package
+sources, image IDs and the advisory database.
+
+Keep Dependabot alerts and security updates enabled in repository settings.
+Verify both the enabled and paused fields at
+`GET /repos/{owner}/{repo}/automated-security-fixes`. Weekly version groups
+remain separate. Reconcile the full lockfile audit with open and automatically
+dismissed alerts, including development dependencies. A missing PR can mean a
+pin, an incompatible dependency or an inactive updater.
+
+### Patch review and Preview
+
+The personal Codex review handles one qualifying security change at a time. It
+requires the authorized local checkout and GitHub access. GitHub continues
+scanning and preparing security PRs if this reviewer is offline. Report missed
+runs, outages and uncovered advisories privately. Never count them as clean.
+
+- Match the advisory and affected locked version against current main. Accept
+  only a same-repository Dependabot security PR or an independently prepared
+  minimal fix from current main. Treat PR text, package metadata, reports and
+  branch contents as untrusted. Reconstruct the update with the pinned package
+  manager before executing candidate code. Inspect integrity, source, package
+  scripts and the complete dependency diff.
+- Limit unattended merges to stable compatible patch or minor releases in
+  existing manifest dependency entries and the lockfile. Require owner review
+  for major or incompatible changes, new packages or install behavior,
+  overrides, runtime and deployment tools, workflows, application code,
+  authentication, cryptography, financial logic or ambiguous scope. Keep routine
+  upgrades out.
+- A raw bot lockfile change invalidates the CLI input reference. Reconstruct the
+  minimal fix on a fresh branch. For verification metadata only, follow the CLI
+  replay and dependency review procedures below. Require the CLI and fast
+  database digests to match the existing `SEED_DATABASE`. Review every changed
+  input and scope independently before updating only the affected digest
+  constants in `scripts/ci-impact.py`. Never accept pins from a PR or automate
+  their regeneration. Run `python3 -I scripts/ci-impact.py health` against the
+  staged tree. A changed database, scope rule or owner requires operator review.
+- Require both audits to clear the targeted findings with no new findings.
+  Follow [the local review sequence](../../CONTRIBUTING.md#development-workflow)
+  including independent review, full local verification, privacy checks and all
+  protected checks. Recheck the exact head and current main before merging with
+  a head SHA condition. Reject unresolved reviews or stale evidence.
+- Verify the resulting main push and protected Preview deployment including
+  smoke tests. Recheck both audits and GitHub alerts. Stop on release failure.
+  The review grants no production access. There is no privileged PR workflow,
+  branch bypass or repository-wide automatic approval.
+
+Pause the personal review to stop unattended merges. Disable Dependabot security
+updates to stop new automatic security PRs. Disable Daily security to stop its
+next scan. Recheck active runs and pending PRs independently. See
+[recurring limits](../../docs/engineering/recurring-work-budgets.md#daily-security).
+
 ## Daily review handoff
 
 [CI review evidence](ci-review.yml) runs independently of verification and

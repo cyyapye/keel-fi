@@ -1,0 +1,134 @@
+name: Daily security
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-main
+  cancel-in-progress: false
+
+jobs:
+  dependencies:
+    name: Audit production and full lockfile
+    if: &main >-
+      github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main'
+      && github.event.repository.visibility == 'public' && github.run_attempt ==
+      '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Verify the same pnpm archive as native verification
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 60 https://registry.npmjs.org/pnpm/-/pnpm-11.9.0.tgz -o pnpm.tgz
+          echo "2b567aa66026238078ac2e0a33bec3febd60e962987aac697456f3180819b287  pnpm.tgz" | sha256sum --check --strict
+          tar -xzf pnpm.tgz
+          ln -s "$PWD/package/bin/pnpm.mjs" "$PWD/pnpm"
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Check both scopes even on an unchanged revision
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "pnpm@$(pnpm --version)" = "$(node -p "require('./package.json').packageManager")"
+          failed=0
+          for scope in production full; do
+            args=(audit)
+            if [[ "$scope" == production ]]; then args+=(--prod); fi
+            report="$RUNNER_TEMP/$scope.json"
+            timeout 60 pnpm "${args[@]}" --json --config.fetch-retries=0 > "$report" || failed=1
+            echo "Audit scope $scope"
+            jq -se 'select(length == 1) | .[0].metadata |
+              select(.totalDependencies | type == "number" and . > 0) | .vulnerabilities |
+              {critical, high, moderate, low, info} | select(all(.[]; type == "number"))' "$report" || failed=1
+            jq -e '(.advisories == {}) and ([.metadata.vulnerabilities[]] | add == 0)' "$report" >/dev/null || failed=1
+          done
+          exit "$failed"
+
+  code:
+    name: CodeQL (${{ matrix.language }})
+    if: *main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python]
+    env:
+      CODEQL_ACTION_OVERLAY_ANALYSIS: "false"
+    steps:
+      - *checkout
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          dependency-caching: false
+          trap-caching: false
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: /language:${{ matrix.language }}
+          upload-database: false
+
+  containers:
+    name: Scan development and PDF images
+    if: *main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GRYPE_CHECK_FOR_APP_UPDATE: "false"
+    steps:
+      - *checkout
+      - name: Verify Grype and refresh its database once
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 90 https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz -o grype.tgz
+          echo "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe  grype.tgz" | sha256sum --check --strict
+          tar -xzf grype.tgz grype
+          timeout 180 ./grype db update
+      - name: Build each target and count findings without publishing reports
+        env:
+          GRYPE_DB_AUTO_UPDATE: "false"
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          failed=0
+          for target in reader probe scanner development; do
+            tag="keel-audit:$target"
+            args=(--target "$target" --build-arg "SECURITY_REFRESH_DATE=$(date -u +%F)" scripts/pdf-sandbox)
+            if [[ "$target" == development ]]; then args=(-f Dockerfile.dev .); fi
+            echo "Scanning $target"
+            if ! timeout 300 docker build --quiet --tag "$tag" "${args[@]}"; then
+              failed=1
+              continue
+            fi
+            report="$RUNNER_TEMP/$target.json"
+            if ! timeout 120 "$RUNNER_TEMP/grype" "docker:$tag" -o json > "$report"; then
+              failed=1
+              continue
+            fi
+            jq -se 'select(length == 1) | .[0].matches | select(type == "array") | map(.vulnerability) |
+              select(all(.[]; (.severity | type == "string") and (.fix.state | type == "string"))) |
+              {total: length, high: map(select(.severity == "High")) | length,
+              critical: map(select(.severity == "Critical")) | length,
+              urgent: map(select((.severity == "High" or .severity == "Critical") and .fix.state == "fixed")) | length}
+              | ., (.urgent == 0)' "$report" || failed=1
+          done
+          exit "$failed"

@@ -127,6 +127,7 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
     "apps/web/wrangler.jsonc",
     ".github/workflows/ci-review.yml",
     ".github/workflows/full-verification.yml",
+    ".github/workflows/security.yml",
     ".github/workflows/tugling.yml",
   ]) {
     entries.push(
@@ -165,7 +166,7 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
     "A scheduled workflow disappears from the budget inventory",
     "Compare every deployed trigger against the captured configuration paths",
     scheduled,
-    scheduled.filter((file) => !file.endsWith("/ci-review.yml")),
+    scheduled.filter((file) => !file.endsWith("/security.yml")),
     (value) => {
       expect(value).toEqual(expected);
     },

@@ -1609,6 +1609,7 @@
     "scripts/preview-deployment-workflow.test.ts :: post-merge preview deployment workflow > isolates the manual protected storage probe from D1 and Worker deployment",
     "scripts/preview-deployment-workflow.test.ts :: post-merge preview deployment workflow > keeps migration and deployment output private and stops on provider failure",
     "scripts/preview-deployment-workflow.test.ts :: post-merge preview deployment workflow > preserves exact-SHA gates, safe ordering, and the no-seed boundary",
+    "scripts/preview-deployment-workflow.test.ts :: post-merge preview deployment workflow > rejects missing scan evidence and keeps checking independent scopes",
     "scripts/preview-deployment-workflow.test.ts :: post-merge preview deployment workflow > requires both pinned tools and a frozen web build before private configuration",
     "scripts/preview-deployment-workflow.test.ts :: post-merge preview deployment workflow > routes every concrete workflow job to disposable workers and gates deployment separately",
     "scripts/preview-deployment-workflow.test.ts :: post-merge preview deployment workflow > withholds provider export output on success and failure without hiding failure",
