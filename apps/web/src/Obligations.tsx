@@ -52,10 +52,11 @@ import {
   formatMoney,
   formatProbability,
 } from "./format";
-import { openPlaidLink } from "./plaid-link";
+import { openPlaidLink, PLAID_FLOW_KEY, returningToPlaid } from "./plaid-link";
 
-const LINK_TOKEN_STORAGE_KEY = "keel.liabilityLinkToken";
-const OAUTH_FLOW_STORAGE_KEY = "keel.plaidOauthFlow";
+const REDIRECT_STORAGE_KEY = "keel.liabilityLinkRedirect";
+const REDIRECT_ERROR = "The obligation connection could not be reopened.";
+const RECONNECT_ERROR = "Reconnect the institution to finish signing in.";
 const OAUTH_FLOW = "liabilities";
 
 type ReviewSelection = {
@@ -675,10 +676,9 @@ export function Obligations() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
-    return new URLSearchParams(window.location.search).has("oauth_state_id") &&
-      window.sessionStorage.getItem(OAUTH_FLOW_STORAGE_KEY) === OAUTH_FLOW &&
-      window.sessionStorage.getItem(LINK_TOKEN_STORAGE_KEY) === null
-      ? "Reconnect the institution to finish signing in."
+    return returningToPlaid(OAUTH_FLOW) &&
+      window.sessionStorage.getItem(REDIRECT_STORAGE_KEY) === null
+      ? RECONNECT_ERROR
       : null;
   });
   const oauthStarted = useRef(false);
@@ -686,7 +686,11 @@ export function Obligations() {
   const reload = useCallback(async (signal?: AbortSignal) => {
     const next = await loadLiabilities(signal);
     setState(next);
-    setError(null);
+    setError((current) =>
+      current === REDIRECT_ERROR || current === RECONNECT_ERROR
+        ? current
+        : null,
+    );
     return next;
   }, []);
 
@@ -727,8 +731,8 @@ export function Obligations() {
       setError(null);
       try {
         const next = await exchangeLiabilityPublicToken(publicToken);
-        window.sessionStorage.removeItem(LINK_TOKEN_STORAGE_KEY);
-        window.sessionStorage.removeItem(OAUTH_FLOW_STORAGE_KEY);
+        window.sessionStorage.removeItem(REDIRECT_STORAGE_KEY);
+        window.sessionStorage.removeItem(PLAID_FLOW_KEY);
         if (window.location.search.length > 0) {
           window.history.replaceState(null, "", window.location.pathname);
         }
@@ -750,7 +754,11 @@ export function Obligations() {
     async (linkToken: string, receivedRedirectUri?: string) => {
       await openPlaidLink({
         linkToken,
-        onExit: () => setBusyAction(null),
+        onExit: () => {
+          window.sessionStorage.removeItem(REDIRECT_STORAGE_KEY);
+          window.sessionStorage.removeItem(PLAID_FLOW_KEY);
+          setBusyAction(null);
+        },
         onSuccess: (publicToken) => {
           if (publicToken === null) {
             setBusyAction(null);
@@ -768,25 +776,33 @@ export function Obligations() {
   );
 
   useEffect(() => {
-    if (
-      oauthStarted.current ||
-      !new URLSearchParams(window.location.search).has("oauth_state_id") ||
-      window.sessionStorage.getItem(OAUTH_FLOW_STORAGE_KEY) !== OAUTH_FLOW
-    ) {
+    if (oauthStarted.current || !returningToPlaid(OAUTH_FLOW)) {
       return;
     }
-    const linkToken = window.sessionStorage.getItem(LINK_TOKEN_STORAGE_KEY);
-    if (linkToken === null) return;
+    const ticket = window.sessionStorage.getItem(REDIRECT_STORAGE_KEY);
+    if (ticket === null) return;
+    const redirectUri = window.location.href;
+    let active = true;
     const timer = window.setTimeout(() => {
       if (oauthStarted.current) return;
       oauthStarted.current = true;
       setBusyAction("connect");
-      void openLink(linkToken, window.location.href).catch(() => {
-        setBusyAction(null);
-        setError("The obligation connection could not be reopened.");
-      });
+      void createLiabilityLinkToken(ticket)
+        .then(({ linkToken }) => {
+          return active ? openLink(linkToken, redirectUri) : undefined;
+        })
+        .catch(() => {
+          if (!active) return;
+          setBusyAction(null);
+          window.sessionStorage.removeItem(REDIRECT_STORAGE_KEY);
+          window.sessionStorage.removeItem(PLAID_FLOW_KEY);
+          setError(REDIRECT_ERROR);
+        });
     }, 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [openLink]);
 
   const connect = async () => {
@@ -795,8 +811,8 @@ export function Obligations() {
     setError(null);
     try {
       const token = await createLiabilityLinkToken();
-      window.sessionStorage.setItem(LINK_TOKEN_STORAGE_KEY, token.linkToken);
-      window.sessionStorage.setItem(OAUTH_FLOW_STORAGE_KEY, OAUTH_FLOW);
+      window.sessionStorage.setItem(REDIRECT_STORAGE_KEY, token.redirectTicket);
+      window.sessionStorage.setItem(PLAID_FLOW_KEY, OAUTH_FLOW);
       await openLink(token.linkToken);
     } catch (connectError: unknown) {
       setBusyAction(null);

@@ -97,14 +97,14 @@ import {
   formatDate,
 } from "./format";
 import { useBoundedPolling } from "./use-bounded-polling";
-import { openPlaidLink } from "./plaid-link";
+import { openPlaidLink, PLAID_FLOW_KEY, returningToPlaid } from "./plaid-link";
 import {
   HOLDINGS_POSITION_PAGE_SIZE,
   isCashPosition,
   type HoldingsSearchMatches,
 } from "./collection-search";
 
-const INVESTMENT_LINK_TOKEN_STORAGE_KEY = "keel.investmentLinkToken";
+const INVESTMENT_REDIRECT_STORAGE_KEY = "keel.investmentLinkRedirect";
 const INVESTMENT_LINK_MODE_STORAGE_KEY = "keel.investmentLinkMode";
 const INVESTMENT_ADD_MODE = "add";
 const INVESTMENT_RECONNECT_PREFIX = "reconnect:";
@@ -139,18 +139,17 @@ function initialInvestmentError(): string | null {
   if (typeof window === "undefined") {
     return null;
   }
-  const returningFromOauth = new URLSearchParams(window.location.search).has(
-    "oauth_state_id",
-  );
-  return returningFromOauth &&
+  return returningToPlaid("investment") &&
     window.sessionStorage.getItem(INVESTMENT_LINK_MODE_STORAGE_KEY) !== null &&
-    window.sessionStorage.getItem(INVESTMENT_LINK_TOKEN_STORAGE_KEY) === null
+    window.sessionStorage.getItem(INVESTMENT_REDIRECT_STORAGE_KEY) === null
     ? INVESTMENT_OAUTH_RECONNECT_MESSAGE
     : null;
 }
 
 function clearStoredLink() {
-  window.sessionStorage.removeItem(INVESTMENT_LINK_TOKEN_STORAGE_KEY);
+  if (window.sessionStorage.getItem(PLAID_FLOW_KEY) === "investment")
+    window.sessionStorage.removeItem(PLAID_FLOW_KEY);
+  window.sessionStorage.removeItem(INVESTMENT_REDIRECT_STORAGE_KEY);
   window.sessionStorage.removeItem(INVESTMENT_LINK_MODE_STORAGE_KEY);
 }
 
@@ -2330,42 +2329,39 @@ export function InvestmentHoldings({
       setError("Automatic checks paused. Reload this page to check progress."),
   });
 
-  const acceptStatus = useCallback(
-    async (next: InvestmentConnectionStatus) => {
-      setConnectionState((current) => ({
-        version: 1,
-        configured: true,
-        connections: [
-          next,
-          ...(current?.connections.filter(
-            (connection) => connection.connectionId !== next.connectionId,
-          ) ?? []),
-        ],
-        errorCode: null,
-      }));
-      if (
-        next.latestImportId !== null &&
-        (next.latestAdjudication?.quarantinedCount ?? 0) > 0
-      ) {
-        setOpenSourceActivity({ id: next.connectionId, decisions: true });
-      } else if ((next.latestAdjudication?.autoAppliedCount ?? 0) > 0) {
-        const applied = next.latestAdjudication?.autoAppliedCount ?? 0;
-        setNotice(
-          `${next.institutionLabel}: ${applied} clear ${applied === 1 ? "position was" : "positions were"} applied.`,
-        );
-      } else {
-        setNotice(`${next.institutionLabel} was checked. No changes found.`);
-      }
-      try {
-        await reloadHoldings();
-      } catch {
-        setViewError(
-          "The institution update succeeded, but Keel could not refresh the reviewed position view.",
-        );
-      }
-    },
-    [reloadHoldings],
-  );
+  const acceptStatus = useCallback(async (next: InvestmentConnectionStatus) => {
+    setConnectionState((current) => ({
+      version: 1,
+      configured: true,
+      connections: [
+        next,
+        ...(current?.connections.filter(
+          (connection) => connection.connectionId !== next.connectionId,
+        ) ?? []),
+      ],
+      errorCode: null,
+    }));
+    if (
+      next.latestImportId !== null &&
+      (next.latestAdjudication?.quarantinedCount ?? 0) > 0
+    ) {
+      setOpenSourceActivity({ id: next.connectionId, decisions: true });
+    } else if ((next.latestAdjudication?.autoAppliedCount ?? 0) > 0) {
+      const applied = next.latestAdjudication?.autoAppliedCount ?? 0;
+      setNotice(
+        `${next.institutionLabel}: ${applied} clear ${applied === 1 ? "position was" : "positions were"} applied.`,
+      );
+    } else {
+      setNotice(`${next.institutionLabel} was checked. No changes found.`);
+    }
+    try {
+      await reloadHoldingsRef.current();
+    } catch {
+      setViewError(
+        "The institution update succeeded, but Keel could not refresh the reviewed position view.",
+      );
+    }
+  }, []);
 
   const exchangeToken = useCallback(
     async (publicToken: string | null) => {
@@ -2415,7 +2411,10 @@ export function InvestmentHoldings({
     async (linkToken: string, mode: string, receivedRedirectUri?: string) => {
       await openPlaidLink({
         linkToken,
-        onExit: () => setBusy(null),
+        onExit: () => {
+          clearStoredLink();
+          setBusy(null);
+        },
         onSuccess: (publicToken) => {
           if (mode.startsWith(INVESTMENT_RECONNECT_PREFIX)) {
             void finishReconnect(
@@ -2432,21 +2431,25 @@ export function InvestmentHoldings({
   );
 
   useEffect(() => {
-    if (
-      oauthStarted.current ||
-      !new URLSearchParams(window.location.search).has("oauth_state_id")
-    ) {
+    if (oauthStarted.current || !returningToPlaid("investment")) {
       return;
     }
-    const linkToken = window.sessionStorage.getItem(
-      INVESTMENT_LINK_TOKEN_STORAGE_KEY,
+    const ticket = window.sessionStorage.getItem(
+      INVESTMENT_REDIRECT_STORAGE_KEY,
     );
     const mode = window.sessionStorage.getItem(
       INVESTMENT_LINK_MODE_STORAGE_KEY,
     );
-    if (linkToken === null || mode === null) {
+    if (
+      ticket === null ||
+      mode === null ||
+      (mode !== INVESTMENT_ADD_MODE &&
+        !mode.startsWith(INVESTMENT_RECONNECT_PREFIX))
+    ) {
       return;
     }
+    const redirectUri = window.location.href;
+    let active = true;
     const timer = window.setTimeout(() => {
       if (oauthStarted.current) {
         return;
@@ -2458,12 +2461,30 @@ export function InvestmentHoldings({
           ? mode.slice(INVESTMENT_RECONNECT_PREFIX.length)
           : null,
       });
-      void openLinkForMode(linkToken, mode, window.location.href).catch(() => {
-        setBusy(null);
-        setError("The investment institution could not be reopened.");
-      });
+      const resume =
+        mode === INVESTMENT_ADD_MODE
+          ? createInvestmentLinkToken(ticket)
+          : createInvestmentReconnectLinkToken(
+              mode.slice(INVESTMENT_RECONNECT_PREFIX.length),
+              ticket,
+            );
+      void resume
+        .then(({ linkToken }) => {
+          return active
+            ? openLinkForMode(linkToken, mode, redirectUri)
+            : undefined;
+        })
+        .catch(() => {
+          if (!active) return;
+          setBusy(null);
+          clearStoredLink();
+          setError(INVESTMENT_OAUTH_RECONNECT_MESSAGE);
+        });
     }, 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [openLinkForMode]);
 
   const addInstitution = async () => {
@@ -2473,13 +2494,14 @@ export function InvestmentHoldings({
     try {
       const result = await createInvestmentLinkToken();
       window.sessionStorage.setItem(
-        INVESTMENT_LINK_TOKEN_STORAGE_KEY,
-        result.linkToken,
+        INVESTMENT_REDIRECT_STORAGE_KEY,
+        result.redirectTicket,
       );
       window.sessionStorage.setItem(
         INVESTMENT_LINK_MODE_STORAGE_KEY,
         INVESTMENT_ADD_MODE,
       );
+      window.sessionStorage.setItem(PLAID_FLOW_KEY, "investment");
       await openLinkForMode(result.linkToken, INVESTMENT_ADD_MODE);
     } catch (linkError) {
       setBusy(null);
@@ -2504,10 +2526,11 @@ export function InvestmentHoldings({
         const result = await createInvestmentReconnectLinkToken(connectionId);
         const mode = `${INVESTMENT_RECONNECT_PREFIX}${connectionId}`;
         window.sessionStorage.setItem(
-          INVESTMENT_LINK_TOKEN_STORAGE_KEY,
-          result.linkToken,
+          INVESTMENT_REDIRECT_STORAGE_KEY,
+          result.redirectTicket,
         );
         window.sessionStorage.setItem(INVESTMENT_LINK_MODE_STORAGE_KEY, mode);
+        window.sessionStorage.setItem(PLAID_FLOW_KEY, "investment");
         await openLinkForMode(result.linkToken, mode);
         return;
       }

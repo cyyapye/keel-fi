@@ -1,3 +1,25 @@
+export const PLAID_FLOW_KEY = "keel.plaidOauthFlow";
+
+export function returningToPlaid(flow: "cash" | "investment" | "liabilities") {
+  return (
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("oauth_state_id") &&
+    window.sessionStorage.getItem(PLAID_FLOW_KEY) === flow
+  );
+}
+
+// Discard cleartext left by an older tab on its first load of this bundle.
+// Never send a legacy value to the redirect endpoint.
+if (typeof window !== "undefined") {
+  try {
+    for (const product of ["cash", "liability", "investment"]) {
+      window.sessionStorage.removeItem(`keel.${product}LinkToken`);
+    }
+  } catch {
+    // Storage may be unavailable. Never fall back to persisting a raw token.
+  }
+}
+
 const PLAID_LINK_SCRIPT_URL =
   "https://cdn.plaid.com/link/v2/stable/link-initialize.js";
 

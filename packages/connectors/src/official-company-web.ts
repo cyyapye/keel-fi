@@ -687,10 +687,15 @@ export function discoverCompanyWebCandidatesFromMarkdown(
   const candidates: CompanyWebDiscoveryCandidate[] = [];
   const seen = new Set<string>();
 
-  for (const match of parsed.document.matchAll(
-    /\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)/g,
-  )) {
-    const href = match[1];
+  // Advance past each destination once, including incomplete links.
+  const labels = /\[[^[\]]*\]\(/gu;
+  while (labels.exec(parsed.document) !== null) {
+    const end = parsed.document.indexOf(")", labels.lastIndex);
+    if (end === -1) break;
+    const href = /^\S+/u.exec(
+      parsed.document.slice(labels.lastIndex, end),
+    )?.[0];
+    labels.lastIndex = end + 1;
     if (href === undefined) {
       continue;
     }
@@ -855,7 +860,7 @@ export function extractPublicCompanyEventsFromMarkdown(
   input: z.input<typeof CompanyWebEventDocumentInputSchema>,
 ): PublicCompanyEventObservation[] {
   const parsed = parseCompanyWebEventDocumentInput(input);
-  const titleMatch = /^#\s+(.+)$/m.exec(parsed.document);
+  const titleMatch = /^#[ \t]+(\S.*)$/mu.exec(parsed.document);
   const title =
     titleMatch?.[1] === undefined ? null : clipText(titleMatch[1], 500);
   if (title === null) {
@@ -1168,27 +1173,62 @@ function extractXmlTagText(xml: string, tag: string): string | null {
     : clipText(decodeSafeXmlText(match[1]), 500);
 }
 
-function decodeSafeXmlText(value: string): string {
-  return value
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&apos;/gi, "'");
+const entityText: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&apos;": "'",
+};
+
+function decodeEntities(text: string): string {
+  return text.replace(
+    /&(?:amp|lt|gt|quot|apos);/giu,
+    (entity) => entityText[entity.toLowerCase()]!,
+  );
 }
 
+function decodeSafeXmlText(value: string): string {
+  const parts: string[] = [];
+  let cursor = 0;
+  for (;;) {
+    const start = value.indexOf("<![CDATA[", cursor);
+    if (start < 0) break;
+    const end = value.indexOf("]]>", start + 9);
+    if (end < 0) break;
+    parts.push(
+      decodeEntities(value.slice(cursor, start)),
+      value.slice(start + 9, end),
+    );
+    cursor = end + 3;
+  }
+  parts.push(decodeEntities(value.slice(cursor)));
+  return parts.join("");
+}
+
+// Plain observation text only. Skip raw-text elements through their own
+// closing tag and discard an unterminated tail rather than treating it as news.
 function stripHtmlToText(html: string): string {
-  return decodeSafeXmlText(
-    html
-      .replace(
-        /<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)\s*>/gi,
-        " ",
-      )
-      .replace(/<[^>]+>/g, " "),
-  )
-    .replace(/\s+/g, " ")
-    .trim();
+  const parts: string[] = [];
+  const tags = /<[^<>]+>/gu;
+  let cursor = 0;
+  let tag;
+  while ((tag = tags.exec(html)) !== null) {
+    parts.push(html.slice(cursor, tag.index));
+    const raw = /^<(script|style)(?=[\s/>])/iu.exec(tag[0]);
+    if (raw) {
+      const close = new RegExp("</" + raw[1] + "(?=[\\s/>])[^<>]*>", "giu");
+      close.lastIndex = tags.lastIndex;
+      if (!close.exec(html)) {
+        cursor = html.length;
+        break;
+      }
+      tags.lastIndex = close.lastIndex;
+    }
+    cursor = tags.lastIndex;
+  }
+  parts.push(html.slice(cursor));
+  return decodeEntities(parts.join(" ")).replace(/\s+/gu, " ").trim();
 }
 
 function extractPublishedTimestamp(value: string | null): string | null {
