@@ -485,6 +485,8 @@ export class D1ProviderPortfolioAgentRepository implements ProviderPortfolioAgen
     const now = this.now();
     const timestamp = now.toISOString();
     const cutoff = new Date(now.getTime() - 24 * 60 * 60_000).toISOString();
+    // A failed capture can replace the agent's error without verifying the
+    // session. Check the renewal's own rejection here and at atomic admission.
     const due = await this.db
       .prepare(
         `SELECT agent_id, attempts, lease_token_sha256, last_failure_reason, refresh_expires_at,
@@ -492,6 +494,7 @@ export class D1ProviderPortfolioAgentRepository implements ProviderPortfolioAgen
           WHERE history.agent_id = renewal.agent_id AND history.attempted_at > ?) AS day_attempts
       FROM provider_session_renewals renewal
       WHERE agent_id = ? AND next_check_at <= ?
+        AND last_error_code IS NOT 'provider_sign_in_required'
         AND (lease_expires_at IS NULL OR lease_expires_at <= ?)`,
       )
       .bind(cutoff, agent.id, timestamp, timestamp)
@@ -508,7 +511,7 @@ export class D1ProviderPortfolioAgentRepository implements ProviderPortfolioAgen
       due.lease_token_sha256 === null &&
       ["transport", "unavailable"].includes(due.last_failure_reason ?? "") &&
       due.refresh_expires_at !== null &&
-      due.refresh_expires_at > timestamp;
+      Date.parse(due.refresh_expires_at) > now.getTime();
     if (due.attempts >= 3 && !recoverable) {
       if (due.lease_token_sha256 !== null) {
         await this.db.batch([
@@ -538,6 +541,8 @@ export class D1ProviderPortfolioAgentRepository implements ProviderPortfolioAgen
     const token = newLeaseToken();
     const digest = await sha256(token);
     const expiresAt = new Date(now.getTime() + LEASE_DURATION_MS).toISOString();
+    // Keep the counter at three until verification so every extended retry
+    // needs a completed transient failure and remaining refresh lifetime.
     await this.db.batch([
       this.db
         .prepare(
@@ -549,11 +554,12 @@ export class D1ProviderPortfolioAgentRepository implements ProviderPortfolioAgen
         .prepare(
           `UPDATE provider_session_renewals
       SET lease_token_sha256 = ?, lease_expires_at = ?,
-        attempts = CASE WHEN attempts = 3 THEN 1 ELSE attempts + 1 END,
+        attempts = MIN(attempts + 1, 3),
         next_check_at = ?
       WHERE agent_id = ? AND next_check_at <= ?
+        AND last_error_code IS NOT 'provider_sign_in_required'
         AND (attempts < 3 OR (attempts = 3 AND lease_token_sha256 IS NULL AND last_failure_reason IN ('transport', 'unavailable')
-          AND refresh_expires_at > ?))
+          AND julianday(refresh_expires_at) > julianday(?)))
         AND (SELECT COUNT(*) FROM provider_session_renewal_attempts history
           WHERE history.agent_id = provider_session_renewals.agent_id AND history.attempted_at > ?) < 9
         AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
