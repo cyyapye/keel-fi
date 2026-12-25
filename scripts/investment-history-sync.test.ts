@@ -184,7 +184,8 @@ it("bounds history discovery in the real sync path, retains lots and last succes
         expect(maximum.historyCost.rowsWritten).toBeLessThanOrEqual(
           maximum.reservation.bound,
         );
-        expect(maximum.reservation.reserved).toBeLessThanOrEqual(4000);
+        expect(maximum.reservation.reserved).toBeLessThanOrEqual(6000);
+        expect(maximum.reservation.allowed).toBe(250);
         console.info(
           JSON.stringify({
             investmentHistoryMaximumBudget: maximum.historyCost,
@@ -327,7 +328,7 @@ it("bounds history discovery in the real sync path, retains lots and last succes
             failed.historyCost,
             corrected.historyCost,
           ],
-          maximumAdditionalDailyWrites: 4000,
+          maximumAdditionalDailyWrites: 12000,
           additionalProviderCallsPerCapture: 3,
           maxCapturesPerUtcDay: 3,
         },
@@ -357,7 +358,7 @@ it("protects the daily history budget for both active brokerages in either sync 
         return response.json();
       };
       const first = result.parse(await sync(largeFirst));
-      expect(first.reservation.reserved).toBeLessThanOrEqual(2000);
+      expect(first.reservation.reserved).toBeLessThanOrEqual(6000);
       const sources = async () =>
         (await readSources(fixture.database, "hh_demo")).items;
       expect(
@@ -385,10 +386,13 @@ it("protects the daily history budget for both active brokerages in either sync 
           run.reservation.reserved,
         );
       }
-      const remaining =
-        4000 - first.reservation.bound - second.reservation.reserved;
-      expect(remaining).toBeGreaterThanOrEqual(0);
-      expect(remaining).toBeLessThan(20);
+      expect(
+        first.reservation.reserved + second.reservation.reserved,
+      ).toBeLessThanOrEqual(12000);
+      expect(second.reservation.reserved).toBeLessThanOrEqual(6000);
+      expect([large.reservation.allowed, small.reservation.allowed]).toEqual([
+        250, 250,
+      ]);
       const diagnostics = await sources();
       expect(
         diagnostics.find((s) => s.connectionId === first.connectionId),
@@ -472,7 +476,7 @@ it("counts only active connections and retains unsettled reservations under comp
         )
         .run();
       meter.reset();
-      expect(await claim(first, 1334)).toBeNull();
+      expect(await claim(first, 4001)).toBeNull();
       expect(meter.cost).toMatchObject({ roundTrips: 1, rowsWritten: 0 });
       denialReads.push(meter.cost.rowsRead);
     }
@@ -483,7 +487,7 @@ it("counts only active connections and retains unsettled reservations under comp
       [first, second, third].map((request) => claim(request)),
     );
     expect(results.map((r) => r?.transactionLimit).sort()).toEqual([
-      65, 66, 66,
+      199, 199, 199,
     ]);
     expect(meter.cost.roundTrips).toBe(3);
     expect(meter.cost.rowsRead).toBeLessThan(200);
@@ -497,14 +501,45 @@ it("counts only active connections and retains unsettled reservations under comp
       );
     const solo = await start("e");
     expect(await claim(solo)).toBeNull();
+    // Two unsettled reservations consume all writes, even with a third slot.
+    const nextDay = async (source: typeof solo) =>
+      repo.admit(
+        source.subject,
+        source.connectionId,
+        source.runId,
+        "2026-10-04T00:00:00Z",
+        { baseWriteCost: 1000, maxTransactions: 250 },
+      );
+    expect(await nextDay(solo)).toEqual({ transactionLimit: 250 });
+    const peer = await start("f");
+    expect(await nextDay(peer)).toEqual({ transactionLimit: 250 });
+    const spare = await start("0");
+    expect(await nextDay(spare)).toBeNull();
+    const overbook = (day: string, extra: number) =>
+      fixture.database
+        .prepare(
+          `INSERT INTO investment_history_admissions
+        (run_id, household_id, connection_id, utc_day, admitted_at, reserved_writes, transaction_limit, extra_reserved_writes)
+        VALUES(?, 'hh_demo', ?, ?, ?, 4000, 250, ?)`,
+        )
+        .bind(spare.runId, spare.connectionId, day, day + "T00:01:00Z", extra)
+        .run();
+    await expect(overbook("2026-10-04", 1000)).rejects.toThrow(
+      "write capacity exhausted",
+    );
+    await expect(overbook("2026-10-05", 2001)).rejects.toThrow(
+      "invalid investment history reservation",
+    );
+    await connections.disconnectConnection(peer.subject, peer.connectionId);
     expect(
       await repo.admit(
-        solo.subject,
-        solo.connectionId,
-        solo.runId,
-        "2026-10-04T00:00:00Z",
+        spare.subject,
+        spare.connectionId,
+        spare.runId,
+        "2026-10-05T00:02:00Z",
+        { baseWriteCost: 1020, maxTransactions: 250 },
       ),
-    ).toEqual({ transactionLimit: 199 });
+    ).toEqual({ transactionLimit: 249 });
   } finally {
     await fixture.close();
   }

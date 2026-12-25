@@ -73,7 +73,7 @@ const setupOperationSchema = z.discriminatedUnion("operation", [
             })
             .strict(),
         )
-        .length(40),
+        .length(30),
       start: z.iso.datetime(),
       completedAt: z.iso.datetime(),
     })

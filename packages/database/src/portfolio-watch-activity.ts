@@ -1,3 +1,4 @@
+import { MAX_PORTFOLIO_WATCH_JOB_BATCH } from "@keel/connectors";
 import { z } from "zod";
 import {
   PortfolioWatchActivitySchema,
@@ -50,6 +51,22 @@ const WATCH_SOURCE_JOINS_SQL = `LEFT JOIN portfolio_watch_source_sync_state sync
       LEFT JOIN portfolio_watch_checks checks ON checks.source_id = source.id AND checks.state IN ('queued', 'running')
       LEFT JOIN portfolio_watch_runs run ON run.id = checks.run_id`;
 
+// Both inserts evaluate the same ordered selection inside the D1 batch.
+// Completed, failed and outstanding checks all spend the UTC day's allowance.
+const selectedChecks = `WITH eligible AS (
+  SELECT json_extract(value,'$.messageId') message_id, json_extract(value,'$.runId') run_id,
+    source.household_id, source.id source_id, CAST(input.key AS INTEGER) ordinal,
+    ROW_NUMBER() OVER (PARTITION BY source.watch_target_id ORDER BY CAST(input.key AS INTEGER)) company_rank
+  FROM json_each(?) input CROSS JOIN portfolio_watch_sources source ON source.id=json_extract(value,'$.sourceId')
+  CROSS JOIN portfolio_watch_targets target ON target.id=source.watch_target_id
+    AND target.household_id=source.household_id AND target.company_id=source.company_id
+  WHERE source.status IN ('discovered','verified','active','degraded') AND target.status='active'
+    AND NOT EXISTS (SELECT 1 FROM portfolio_watch_checks checks WHERE checks.source_id=source.id AND checks.state IN ('queued','running'))
+), selected AS (
+  SELECT * FROM eligible WHERE company_rank<=2 ORDER BY ordinal
+  LIMIT (SELECT MAX(0,?-COUNT(*)) FROM portfolio_watch_checks WHERE requested_at>=? AND requested_at<?)
+)`;
+
 export class D1PortfolioWatchActivityRepository {
   public constructor(private readonly db: D1Database) {}
 
@@ -74,12 +91,16 @@ export class D1PortfolioWatchActivityRepository {
         .all<{ id: string; household_id: string }>()
     ).results;
     const runIds = new Map<string, string>();
-    const bySource = new Map(jobs.map((job) => [job.sourceId, job]));
-    const inputs = sources.map((source) => {
+    // Preserve scheduler priority when only part of the batch can fit.
+    const bySource = new Map(sources.map((source) => [source.id, source]));
+    const inputs = jobs.flatMap((job) => {
+      const source = bySource.get(job.sourceId);
+      if (!source) return [];
+      bySource.delete(job.sourceId);
       const runId = runIds.get(source.household_id) ?? crypto.randomUUID();
       runIds.set(source.household_id, runId);
       return {
-        ...bySource.get(source.id)!,
+        ...job,
         householdId: source.household_id,
         runId,
         messageId: crypto.randomUUID(),
@@ -87,6 +108,13 @@ export class D1PortfolioWatchActivityRepository {
     });
     if (inputs.length === 0) return [];
     const encoded = JSON.stringify(inputs);
+    const midnight = requestedAt.slice(0, 10) + "T00:00:00.000Z";
+    const selection = [
+      encoded,
+      MAX_PORTFOLIO_WATCH_JOB_BATCH,
+      midnight,
+      after(midnight, 86_400_000),
+    ];
     await this.db.batch([
       this.db
         .prepare(
@@ -111,31 +139,21 @@ export class D1PortfolioWatchActivityRepository {
         .bind(requestedAt, encoded, requestedAt),
       this.db
         .prepare(
-          `INSERT INTO portfolio_watch_runs (id, household_id, trigger_kind, requested_at, deadline_at)
-        SELECT DISTINCT json_extract(value, '$.runId'), json_extract(value, '$.householdId'), ?, ?, ?
-        FROM json_each(?) WHERE NOT EXISTS (SELECT 1 FROM portfolio_watch_checks checks
-          WHERE checks.source_id = json_extract(value, '$.sourceId') AND checks.state IN ('queued', 'running'))`,
+          `${selectedChecks} INSERT INTO portfolio_watch_runs (id, household_id, trigger_kind, requested_at, deadline_at)
+          SELECT DISTINCT run_id, household_id, ?, ?, ? FROM selected`,
         )
         .bind(
+          ...selection,
           trigger,
           requestedAt,
           after(requestedAt, WATCH_CHECK_DEADLINE_MS),
-          encoded,
         ),
       this.db
         .prepare(
-          `WITH eligible AS (
-          SELECT json_extract(value, '$.messageId') AS message_id, run.id AS admitted_run_id, source.id AS admitted_source_id,
-            ROW_NUMBER() OVER (PARTITION BY run.id, source.watch_target_id ORDER BY CAST(input.key AS INTEGER)) AS company_rank
-          FROM json_each(?) input JOIN portfolio_watch_runs run ON run.id = json_extract(value, '$.runId')
-          JOIN portfolio_watch_sources source ON source.id = json_extract(value, '$.sourceId')
-          JOIN portfolio_watch_targets target ON target.id = source.watch_target_id AND target.household_id = source.household_id AND target.company_id = source.company_id
-          WHERE source.status IN ('discovered', 'verified', 'active', 'degraded') AND target.status = 'active'
-            AND NOT EXISTS (SELECT 1 FROM portfolio_watch_checks checks WHERE checks.source_id = source.id AND checks.state IN ('queued', 'running'))
-        ) INSERT INTO portfolio_watch_checks (id, run_id, source_id, state, requested_at)
-          SELECT message_id, admitted_run_id, admitted_source_id, 'queued', ? FROM eligible WHERE company_rank <= 2`,
+          `${selectedChecks} INSERT INTO portfolio_watch_checks (id, run_id, source_id, state, requested_at)
+          SELECT message_id,run_id,source_id,'queued',? FROM selected`,
         )
-        .bind(encoded, requestedAt),
+        .bind(...selection, requestedAt),
     ]);
     const admitted = (
       await this.db

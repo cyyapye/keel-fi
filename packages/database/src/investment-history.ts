@@ -101,7 +101,7 @@ function pageCount(count: number) {
 export function historyReservation(
   accounts: number,
   counts: number[],
-  budget = 4000,
+  budget = 6000,
 ) {
   const fixed = 14 + accounts * 6 + counts.length * 4;
   let rows = Math.floor((budget - fixed) / 3);
@@ -280,7 +280,7 @@ export class D1InvestmentHistoryRepository {
     bounds = { baseWriteCost: 14, maxTransactions: 250 },
   ) {
     z.object({
-      baseWriteCost: z.number().int().min(14).max(4000),
+      baseWriteCost: z.number().int().min(14).max(6000),
       maxTransactions: z.number().int().min(0).max(250),
     }).parse(bounds);
     // Read the day and claim this run in one statement. Only two other
@@ -288,11 +288,12 @@ export class D1InvestmentHistoryRepository {
     const result = await this.db
       .prepare(
         `INSERT INTO investment_history_admissions
+          (run_id, household_id, connection_id, utc_day, admitted_at, reserved_writes, transaction_limit, extra_reserved_writes)
         WITH request AS (
           SELECT ? run_id, ? connection_id, ? utc_day, ? admitted_at,
             CAST(? AS INTEGER) base, CAST(? AS INTEGER) max_tx, ? subject
         ), today AS MATERIALIZED (
-          SELECT a.connection_id, COALESCE(c.write_cost_bound, a.reserved_writes) cost
+          SELECT a.connection_id, COALESCE(c.write_cost_bound, a.reserved_writes+COALESCE(a.extra_reserved_writes,0)) cost
           FROM investment_history_admissions a
           LEFT JOIN investment_history_captures c ON c.admission_run_id=a.run_id
           WHERE a.utc_day=(SELECT utc_day FROM request)
@@ -317,10 +318,10 @@ export class D1InvestmentHistoryRepository {
             AND connection_id NOT IN (SELECT connection_id FROM today)
           LIMIT 2
         ), pool AS (
-          SELECT 4000-COALESCE(SUM(cost),0) remaining, 3-COUNT(*) slots,
+          SELECT 12000-COALESCE(SUM(cost),0) remaining, 3-COUNT(*) slots,
             (SELECT COUNT(*) FROM waiting) peers FROM today
         ), share AS (
-          SELECT request.*, CAST(remaining/MIN(slots,1+peers) AS INTEGER) allowance
+          SELECT request.*, MIN(6000, CAST(remaining/MIN(slots,1+peers) AS INTEGER)) allowance
           FROM request CROSS JOIN pool
           WHERE slots>0 AND (peers=0 OR connection_id NOT IN (SELECT connection_id FROM today))
         ), priced AS (
@@ -328,7 +329,7 @@ export class D1InvestmentHistoryRepository {
           FROM share WHERE base<=allowance
         )
         SELECT p.run_id, r.household_id, p.connection_id, p.utc_day, p.admitted_at,
-          p.base+20*p.tx, p.tx
+          MIN(4000,p.base+20*p.tx), p.tx, CASE WHEN p.base+20*p.tx>4000 THEN p.base+20*p.tx-4000 END
         FROM priced p
         JOIN connector_sync_runs r ON r.id=p.run_id
         JOIN connector_sync_investment_connections scope ON scope.sync_run_id=r.id
