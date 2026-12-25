@@ -55,15 +55,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "1920f4c39dba4c3d4afc7cc494262b7152c78c08a2d54871c2c1a14b7962d2ed"
-PDF_PARTITION = "a4828e12cfd7500d0b376898b638943e59c1f8c01983d2ae466a748cbc25be01"
+UPGRADE_PARTITION = "1d5d003bb7fe7a07fb87ac26f742e1917fa421113c07889a48b5e7c644fd7da7"
+PDF_PARTITION = "47520ab3a4d9cae99b875a08d799f07462adf9037411ef86f731d17f694be09f"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "291f24b4aed7d28507d38f521e9476acfce9c888e06d8500528487b7e46c7312"
-SERVER_PARTITION = "705589b1774da0af760caaa38f2c9b8a5a076101a20343d4ee46a55e807cf845"
-MOCK_PARTITION = "1a66b28ff5afbb98db25f4aa0d65e87a91f388aab358d1f1356b2d1e2c68c1b5"
+APP_PARTITION = "43a5998572768b51c542fec4f72ada20a5b9027dc80e40b190ce3f9dbe66b584"
+SERVER_PARTITION = "dd4074608824d5d2aff039d7be42a7a6504c9567b7097c4657ea51fe56a83b83"
+MOCK_PARTITION = "84d0fb39cc2c40aae34aa39f2099ef3a5275eb8c78a5c116e83273d9986d561b"
 FEATURE_PARTITIONS = [
     "ff0508b15e6f821a0c8f5c45a19fe11aaef60ae1ba5aa34cfa93747c3cff2b08",
     "987bb65ec1409a68e2341fc8b456266083ee3887dc607ecb98f1856c30101eea",
@@ -108,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "f2f9f432ce2c815e3a9e9651f7dabba1cd34970c562aef4937c4b679d871b94c"
+PARTITION = "b1cbbbc9e6c66f90e358be17c233b28b58f49ed614070c88af0ede31da081adb"
 
 
 def require(condition, reason):
@@ -967,7 +967,7 @@ def main():
         require(plan == context(os.environ), "checkout changed during verification")
         validate(evidence, plan, os.environ["BASELINE"])
         if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and evidence["elapsed_ms"] >= 60_000:
-            print(f"::notice title=CI timing observation::{profile} verification alone reached the 60s PR target.")
+            print(f"::notice title=CI timing observation::{plan['profile']} verification alone reached the 60s PR target.")
         encoded = TRANSPORT["encode_receipt"](evidence)
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("receipt=impact-v1." + encoded, file=output)

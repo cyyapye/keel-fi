@@ -2,6 +2,7 @@
 import base64
 import fnmatch
 import importlib.util
+import io
 import json
 import os
 import runpy
@@ -2891,6 +2892,26 @@ class PerformanceTests(unittest.TestCase):
         new = dict(old, vitest=["new"])
         with patch.object(subprocess, "check_output", side_effect=[json.dumps(old), json.dumps(new)]):
             self.assertIn("1 vitest", self.perf["growth"]("a"*40, "b"*40))
+
+    def test_slow_scoped_pr_still_publishes_a_valid_receipt(self):
+        plan = dict(profile="docs", revision="a"*40, base="b"*40, tests=[], changes=["docs/product/roadmap.md"])
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp, "output")
+            with (patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request", PROFILE="docs", BASELINE="12/1",
+                             KEEL_SCREENSHOT_MODE="canonical", GITHUB_OUTPUT=str(output),
+                             GITHUB_STEP_SUMMARY=str(Path(tmp, "summary"))),
+                  patch.object(sys, "argv", ["ci-impact.py", "run"]), patch.object(sys, "platform", "linux"),
+                  patch.object(os, "uname", **{"return_value.machine": "x86_64"}),
+                  patch.object(impact, "context", return_value=plan),
+                  patch.object(impact, "registered", return_value={"vitest": []}),
+                  patch.object(impact, "execute", return_value=0),
+                  patch.object(impact.time, "monotonic", side_effect=[0, 59.9995]),
+                  patch.object(sys, "stdout", new_callable=io.StringIO) as messages):
+                impact.main()
+                self.assertIn("::notice title=CI timing observation::docs", messages.getvalue())
+                receipt = ci.decode_receipt(output.read_text().strip().removeprefix("receipt=impact-v1."))
+                self.assertEqual(receipt["elapsed_ms"], 60_000)
+                impact.validate(receipt, plan, "12/1")
 
 
 class ReceiptTransportTests(unittest.TestCase):

@@ -2191,6 +2191,7 @@
     "test_ci_verification.PerformanceTests.test_distinguishes_single_spikes_from_sustained_drift_and_route_misses",
     "test_ci_verification.PerformanceTests.test_early_observations_cover_real_hosts_and_detect_replaced_cases",
     "test_ci_verification.PerformanceTests.test_reviews_only_successful_premerge_attempts_and_includes_tugling_once",
+    "test_ci_verification.PerformanceTests.test_slow_scoped_pr_still_publishes_a_valid_receipt",
     "test_ci_verification.ReceiptTransportTests.test_browser_budget_rejects_a_late_success_after_original_verification",
     "test_ci_verification.ReceiptTransportTests.test_empty_output_cannot_reuse_previous_run_receipt",
     "test_ci_verification.ReceiptTransportTests.test_missing_malformed_tampered_and_oversized_outputs_fail",
