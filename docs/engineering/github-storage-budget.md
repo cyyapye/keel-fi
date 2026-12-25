@@ -122,7 +122,7 @@ totals. Do not raise the cap when an audit is refused.
 
 ## Preview backup storage outside GitHub
 
-Preview deployment uses a separate private R2 bucket with a **300 MiB** retained
+Preview deployment uses a separate private R2 bucket with a **320 MiB** retained
 object admission budget, including all names and objects awaiting lifecycle
 expiry. Its whole backup/manifest ceiling remains 16 MiB with 14-day retention;
 release records remain capped at 256 KiB with 90-day retention. Matching bucket
@@ -135,14 +135,14 @@ deployments reserve space for a 256 KiB release record. The existing R2
 lifecycle automatically expires backup pairs after 14 days and release records
 after 90 days. Do not create a second cleanup writer.
 
-A planning envelope of two migration deployments/day, each with a 5 MiB backup
-and a 20 KiB release record, retains about 144 MiB, leaving more than 150 MiB
-within the destination budget for manifests, lifecycle lag and retries. The
-maximum payload on every attempt can exceed that envelope; admission then fails
-closed. This is a destination budget, not an account-wide storage reservation.
-Preserve existing account spending controls and include other R2 workloads
-before increasing the cap or adding writers. GitHub quota and spending settings
-are unchanged.
+A synthetic planning example with two migrations per day, each with a 10 MiB
+backup pair and a 20 KiB release record, retains about 284 MiB. That leaves
+about 36 MiB for lifecycle lag and retries. The maximum payload on every attempt
+can exceed that allowance. Admission then fails closed. Reassess the temporary
+increase once backups from before the migration-only policy expire. The cap
+applies to this destination alone. Preserve existing account spending controls
+and include other R2 workloads before increasing the cap or adding writers.
+GitHub quota and spending settings are unchanged.
 
 `make ci-storage-test` exercises the real packager on success, failure,
 cancellation, partial output, repeat packaging, foreign files, links and 120

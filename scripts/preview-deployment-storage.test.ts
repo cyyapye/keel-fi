@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { prove } from "./test-support/prove";
 import { readMigrationSafetyRegistry } from "./d1-migration-safety";
 import {
   previewMigrationPlan,
@@ -310,12 +311,38 @@ describe("private preview deployment storage", () => {
     await expect(writeReleaseEvidence(env)).rejects.toThrow();
   });
 
-  it("reserves release capacity and verifies retention before either deployment path", async () => {
+  it("reserves release capacity and verifies retention before either deployment path", async ({
+    task,
+  }) => {
     const noRoom = () =>
       management(policies(), [
         page([{ key: "other", size: PREVIEW_STORAGE_LIMIT - 256 * 1024 }]),
       ]);
     const { env } = await fixture();
+    const backupBytes = 16 * 1024 ** 2;
+    const retained = 320 * 1024 ** 2 - backupBytes - 256 * 1024;
+    const reserve = (size: number) =>
+      admitPreviewStorage(
+        env,
+        backupBytes,
+        management(policies(), [page([{ key: "other", size }])]).request,
+        true,
+      );
+    const outcome = (size: number) =>
+      reserve(size).then(
+        () => "admitted",
+        (error: unknown) => publicStorageFailure(error).phase,
+      );
+    prove(
+      { task },
+      "The prior cap refuses a full backup and release that fit at 320 MiB",
+      "Storage admission sums the bucket inventory and both proposed objects",
+      [await outcome(retained), await outcome(retained + 1)],
+      ["storage-capacity", "storage-capacity"],
+      (result) => {
+        expect(result).toEqual(["admitted", "storage-capacity"]);
+      },
+    );
     const store = objectStore();
     await expect(
       authorizePreviewRelease(env, management().request),

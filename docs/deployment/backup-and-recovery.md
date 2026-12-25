@@ -101,7 +101,7 @@ Provision the destination in the same approved Cloudflare account:
 
 Every publication checks the bucket is private and has the expected retention
 locks and expiry rules. It inventories all retained objects, including foreign
-keys and objects awaiting expiry, under a 300 MiB destination budget. At most
+keys and objects awaiting expiry, under a 320 MiB destination budget. At most
 five 1,000-item pages are read. Missing cursor metadata uses ordered keyset
 continuation followed by an empty terminal page; a short page alone is not
 completion. Malformed, duplicate, truncated or over-budget inventory fails
