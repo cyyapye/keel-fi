@@ -1,5 +1,7 @@
 """Exchange bounded, public CI timings between Actions and the private reviewer."""
 import argparse
+import base64
+import hashlib
 from datetime import date, datetime, timedelta
 import json
 import os
@@ -13,7 +15,11 @@ CI = runpy.run_path(str(Path(__file__).with_name("ci-performance.py")))
 ROOT = "repos/" + CI["REPO"]
 WORKFLOW = "ci-review.yml"
 PACIFIC = ZoneInfo("America/Los_Angeles")
-TITLE = "Keel CI evidence v1"
+TITLE = "Keel CI evidence v2"
+# Runner notices truncate at 4096 characters. Leave room for the part header
+# and keep the whole sample within six notices in one step.
+PART = 2850
+LIMIT = 16000
 SHA = re.compile("[0-9a-f]{40}")
 PROBE = "workflow_dispatch"
 
@@ -33,6 +39,34 @@ def runs(read, event):
     return read(f"{ROOT}/actions/workflows/{WORKFLOW}/runs?branch=main&event={event}&per_page=10")["workflow_runs"]
 
 
+def notices(data):
+    raw = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
+    require(len(raw) < LIMIT, "oversize report")
+    digest = hashlib.sha256(raw).hexdigest()
+    parts = [raw[i:i+PART] for i in range(0, len(raw), PART)]
+    return [f"{i}/{len(parts)} {digest} " + base64.b64encode(part).decode("ascii")
+            for i, part in enumerate(parts, 1)]
+
+
+def assemble(annotations):
+    messages = [a["message"] for a in annotations if a["title"] == TITLE and a["annotation_level"] == "notice"]
+    require(1 <= len(messages) <= (LIMIT + PART - 1) // PART, "missing or too many notices")
+    parts = {}
+    digests = set()
+    for message in messages:
+        match = re.fullmatch(r"([1-6])/([1-6]) ([0-9a-f]{64}) ([a-zA-Z0-9+/=]{4,3800})", message)
+        require(match is not None, "malformed review notice")
+        index, count, digest, body = match.groups()
+        require(int(index) <= len(messages) == int(count) and int(index) not in parts,
+                "incomplete or duplicate review notices")
+        digests.add(digest)
+        parts[int(index)] = base64.b64decode(body, validate=True)
+    raw = b"".join(parts[i] for i in sorted(parts))
+    require(len(raw) < LIMIT and digests == {hashlib.sha256(raw).hexdigest()},
+            "inconsistent review notices")
+    return json.loads(raw)
+
+
 def receipt(read, run, day, event):
     probe = event == PROBE
     require(run["event"] == event and run["path"] == ".github/workflows/" + WORKFLOW
@@ -50,8 +84,7 @@ def receipt(read, run, day, event):
             "missing review step")
     annotations = read(f'{ROOT}/check-runs/{int(job["id"])}/annotations?per_page=100')
     require(len(annotations) < 100, "incomplete annotation listing")
-    message, = [a["message"] for a in annotations if a["title"] == TITLE and a["annotation_level"] == "notice"]
-    data = json.loads(message)
+    data = assemble(annotations)
     weekly = probe or day.weekday() == 0
     sample = date.fromisoformat(data["sample_date"])
     require(0 <= (day - sample).days <= day.weekday() and (not weekly or day == sample)
@@ -134,9 +167,8 @@ def main():
         tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
         result = produce(CI["GitHub"](False), now, os.environ, tree)
         if result is not None:
-            message = json.dumps(result, separators=(",", ":"), allow_nan=False)
-            require(len(message) < 16000, "oversize report")
-            print(f"::notice title={TITLE}::" + message.replace("%", "%25"))
+            for message in notices(result):
+                print(f"::notice title={TITLE}::" + message)
     else:
         event = PROBE if args.probe is not None else "schedule"
         run, = [r for r in runs(public_read, event) if created(r).date() == now.date()

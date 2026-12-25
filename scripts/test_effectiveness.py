@@ -135,7 +135,10 @@ class Controls(unittest.TestCase):
             self.assertEqual(calls, [])
             data = run(saturday)
             self.assertEqual(len(data["prs"]), 10)
-            messages.append(dict(message=json.dumps(data), title=review["TITLE"], annotation_level="notice"))
+            def publish(sample):
+                return [dict(message=m, title=review["TITLE"], annotation_level="notice")
+                        for m in review["notices"](sample)]
+            messages.extend(publish(data))
             history.append(sunday)
             calls.clear()
             idle = run(sunday)
@@ -161,7 +164,22 @@ class Controls(unittest.TestCase):
                   "Drive Pacific admission and report generation across a clock change",
                   [full["weekly"], len(full["prs"])], [False, 0],
                   lambda actual: self.assertEqual(actual, [True, 100]))
-            messages[0]["message"] = json.dumps(full)
+            # Model the actual runner cutoff with realistic identifier widths.
+            sample = dict(full, prs=[[n, 51000000000+n, 1, "full", 0.0, 111.0, 1150.0]
+                                    for n in range(1, 101)])
+            self.assertGreater(len(json.dumps(sample, separators=(",", ":"))), 4096)
+            wire = publish(sample)
+            observed = [dict(a, message=a["message"][:4096]) for a in reversed(wire)]
+            prove(self, "The hosted notice limit silently drops the last weekly PRs",
+                  "Round-trip the real wire format with a simulated runner cutoff",
+                  review["assemble"](observed)["prs"], sample["prs"][:60],
+                  lambda actual: self.assertEqual(actual, sample["prs"]))
+            for broken in (wire[:-1], [wire[0], *wire[:-1]],
+                           [dict(wire[0], message=wire[0]["message"][:-4]), *wire[1:]],
+                           [publish(dict(sample, head="f"*40))[0], *wire[1:]]):
+                with self.assertRaises(ValueError):
+                    review["assemble"](broken)
+            messages[:] = publish(full)
             job.update(run_id=4, conclusion="success")
             history.append(event(6, "2026-03-10T15:23:00Z"))
             recovered = run(history[-1])
