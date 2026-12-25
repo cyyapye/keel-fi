@@ -28,6 +28,38 @@
   "version_metadata": {
     "binding": "CF_VERSION_METADATA",
   },
+  "ratelimits": [
+    {
+      "name": "APP_ACCESS_LIMITER",
+      "namespace_id": "11094",
+      "simple": { "limit": 60, "period": 60 },
+    },
+    {
+      "name": "MACHINE_LIMITER",
+      "namespace_id": "11095",
+      "simple": { "limit": 120, "period": 60 },
+    },
+    {
+      "name": "READ_LIMITER",
+      "namespace_id": "11096",
+      "simple": { "limit": 300, "period": 60 },
+    },
+    {
+      "name": "WRITE_LIMITER",
+      "namespace_id": "11097",
+      "simple": { "limit": 30, "period": 60 },
+    },
+    {
+      "name": "TOKEN_LIMITER",
+      "namespace_id": "11098",
+      "simple": { "limit": 20, "period": 60 },
+    },
+    {
+      "name": "SENSITIVE_LIMITER",
+      "namespace_id": "11099",
+      "simple": { "limit": 5, "period": 60 },
+    },
+  ],
   "d1_databases": [
     {
       "binding": "DB",

@@ -230,6 +230,7 @@ export const errorBody = z.object({
     "unauthenticated",
     "forbidden",
     "not_found",
+    "rate_limited",
     "data_unavailable",
   ]),
   error: text,

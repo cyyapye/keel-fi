@@ -6,6 +6,11 @@ export interface Env {
   APP_ACCESS_WEB_ORIGIN?: string;
   APP_ACCESS_API_ORIGIN?: string;
   APP_ACCESS_LIMITER?: RateLimit;
+  MACHINE_LIMITER?: RateLimit;
+  READ_LIMITER?: RateLimit;
+  WRITE_LIMITER?: RateLimit;
+  TOKEN_LIMITER?: RateLimit;
+  SENSITIVE_LIMITER?: RateLimit;
   AGENT_GOAL_WRITE_SERVICE_SUBJECT?: string;
   AGENT_GOAL_WRITE_HOUSEHOLD_ID?: string;
   AGENT_READ_SERVICE_SUBJECT?: string;
