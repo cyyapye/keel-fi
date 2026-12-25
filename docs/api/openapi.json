@@ -2940,6 +2940,7 @@
               "unauthenticated",
               "forbidden",
               "not_found",
+              "rate_limited",
               "data_unavailable"
             ]
           },
@@ -4160,8 +4161,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -4227,8 +4242,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -4299,8 +4328,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -4372,8 +4415,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -4491,8 +4548,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -4581,8 +4652,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -4662,8 +4747,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -4739,8 +4838,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -4846,8 +4959,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -4911,8 +5038,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5031,8 +5172,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5109,8 +5264,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5187,8 +5356,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5259,8 +5442,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5331,8 +5528,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5409,8 +5620,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5481,8 +5706,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5553,8 +5792,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5625,8 +5878,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5697,8 +5964,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5738,8 +6019,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5796,8 +6091,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5870,8 +6179,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
@@ -5942,8 +6265,22 @@
               }
             }
           },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
           "503": {
-            "description": "Financial data could not be read",
+            "description": "Data or request admission unavailable",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }

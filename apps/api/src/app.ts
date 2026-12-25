@@ -288,6 +288,7 @@ import {
   registerAppAccessManagement,
   ownerBearer,
 } from "./app-access/routes";
+import { admitAuthenticated, admitMachine, admitSource } from "./rate-limits";
 import { registerMcp } from "./app-access/mcp";
 import type { Principal } from "./app-access/store";
 
@@ -1126,6 +1127,12 @@ export function createApp(options: AppOptions = {}) {
   );
 
   app.post("/webhooks/plaid", async (context) => {
+    const denied = await admitSource(
+      context,
+      context.env.MACHINE_LIMITER,
+      "plaid",
+    );
+    if (denied) return denied;
     if (!investmentsConfiguredFor(context.env)) {
       return context.body(null, 503, { "Cache-Control": "no-store" });
     }
@@ -1182,15 +1189,26 @@ export function createApp(options: AppOptions = {}) {
         "Access-Control-Allow-Methods",
         "GET, POST, PATCH, OPTIONS",
       );
-      context.header("Access-Control-Expose-Headers", "WWW-Authenticate, ETag");
+      context.header(
+        "Access-Control-Expose-Headers",
+        "WWW-Authenticate, ETag, Retry-After",
+      );
       if (context.req.method === "OPTIONS") return context.body(null, 204);
     }
-    if (appBearer || machineOwner) return ownerBearer(context, next);
+    if (appBearer || machineOwner) {
+      const denied = await admitMachine(context, "app");
+      if (denied) return denied;
+      return ownerBearer(context, next);
+    }
     if (context.req.path.startsWith("/api/v1/"))
       context.header("Cache-Control", "private, no-store");
     const target = machineRouteTarget(context.req.method, context.req.path);
     const authorization = context.req.header("Authorization");
-    if (target !== null && authorization !== undefined) {
+    if (
+      target !== null &&
+      (authorization !== undefined ||
+        context.env.MAC_AGENT_API_ORIGIN === new URL(context.req.url).origin)
+    ) {
       const expectedOrigin = macAgentApiOrigin(context.env, context.req.url);
       if (expectedOrigin === null) {
         return context.json(
@@ -1204,7 +1222,9 @@ export function createApp(options: AppOptions = {}) {
           "Cache-Control": "no-store",
         });
       }
-      const bearer = /^Bearer (.+)$/u.exec(authorization)?.[1] ?? "";
+      const denied = await admitMachine(context, "agent");
+      if (denied) return denied;
+      const bearer = /^Bearer (.+)$/u.exec(authorization ?? "")?.[1] ?? "";
       const parsedToken = MacAgentTokenSchema.safeParse(bearer);
       const accessSubject = parsedToken.success
         ? await macAgentCredentialRepositoryFor(context.env)
@@ -1295,7 +1315,7 @@ export function createApp(options: AppOptions = {}) {
     }
   });
 
-  app.use("/api/*", async (context, next) => {
+  app.use("/api/*", async (context: Context<AppEnvironment>, next) => {
     if (
       context.get("identity").kind !== "service" &&
       !context.get("appAccess") &&
@@ -1313,6 +1333,8 @@ export function createApp(options: AppOptions = {}) {
         { "Cache-Control": "no-store" },
       );
     }
+    const denied = await admitAuthenticated(context);
+    if (denied) return denied;
     await next();
     return;
   });

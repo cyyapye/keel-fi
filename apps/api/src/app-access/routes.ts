@@ -16,6 +16,7 @@ import {
 } from "@keel/domain/app-access";
 import type { AppEnvironment } from "../app";
 import type { Env } from "../types";
+import { admitSource } from "../rate-limits";
 import { openApi } from "../agent-api/spec";
 import {
   AppAccessError,
@@ -74,20 +75,16 @@ function error(c: C, e: unknown) {
   // Never serialize SQL, credentials, authorization codes or request bodies.
   return c.json({ error: "App access is temporarily unavailable." }, 503);
 }
-async function limited(c: C) {
-  if (!c.env.APP_ACCESS_LIMITER) {
-    if (c.env.ENVIRONMENT === "local") return;
+function appAdmission(
+  c: C,
+  bucket: string,
+  limiter = c.env.APP_ACCESS_LIMITER,
+) {
+  if (!limiter && c.env.ENVIRONMENT !== "local")
     throw new AppAccessError(503, "App access admission is unavailable.");
-  }
-  const success = await c.env.APP_ACCESS_LIMITER.limit({
-    key: "app-access:" + (c.req.header("CF-Connecting-IP") ?? "unknown"),
-  });
-  if (!success.success)
-    throw new AppAccessError(
-      503,
-      "Too many app access requests. Try again in a minute.",
-    );
+  return admitSource(c, limiter, bucket);
 }
+
 export async function appPrincipal(c: C): Promise<Principal | null> {
   const { api } = origins(c.env, c.req.url);
   if (new URL(c.req.url).origin !== api)
@@ -220,7 +217,7 @@ export function registerAppAccessPublic(parent: Hono<AppEnvironment>) {
     "/api/v1/openapi.json",
   ];
   for (const path of publicPaths)
-    app.use(path, async (c, next) => {
+    app.use(path, async (c: C, next) => {
       if (
         path === "/api/v1/openapi.json" &&
         c.env.APP_ACCESS_API_ORIGIN !== new URL(c.req.url).origin
@@ -236,8 +233,25 @@ export function registerAppAccessPublic(parent: Hono<AppEnvironment>) {
         "Authorization, Content-Type, MCP-Protocol-Version, If-Match, Idempotency-Key",
       );
       c.header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS");
-      c.header("Access-Control-Expose-Headers", "WWW-Authenticate, ETag");
+      c.header(
+        "Access-Control-Expose-Headers",
+        "WWW-Authenticate, ETag, Retry-After",
+      );
       if (c.req.method === "OPTIONS") return c.body(null, 204);
+      if (
+        c.req.method === "POST" &&
+        (path === "/oauth/register" || path === "/oauth/token")
+      ) {
+        const limiter =
+          path === "/oauth/register"
+            ? c.env.SENSITIVE_LIMITER
+            : c.env.TOKEN_LIMITER;
+        const denied = await appAdmission(c, path, limiter);
+        if (denied) return denied;
+      } else if (c.req.method === "GET") {
+        const denied = await admitSource(c, c.env.MACHINE_LIMITER, "discovery");
+        if (denied) return denied;
+      }
       return next();
     });
   for (const path of publicPaths) app.options(path, (c) => c.body(null, 204));
@@ -275,7 +289,6 @@ export function registerAppAccessPublic(parent: Hono<AppEnvironment>) {
       : next(),
   );
   app.post("/oauth/register", payloadLimit, async (c) => {
-    await limited(c);
     const input = registration.parse(await c.req.json().catch(() => null));
     const urls = input.redirect_uris.map((value) => new URL(value));
     if (
@@ -326,7 +339,6 @@ export function registerAppAccessPublic(parent: Hono<AppEnvironment>) {
     );
   });
   app.post("/oauth/token", payloadLimit, async (c) => {
-    await limited(c);
     const body = await c.req.text();
     const form = new URLSearchParams(body);
     if (new Set(form.keys()).size !== form.size)
@@ -477,7 +489,8 @@ export function registerAppAccessManagement(parent: Hono<AppEnvironment>) {
     const p = c.get("appAccess");
     if (!p || p.kind !== "key" || !p.agentRotation)
       throw new AppAccessError(403, "This key cannot rotate itself.");
-    await limited(c);
+    const denied = await appAdmission(c, "management");
+    if (denied) return denied;
     return c.json(
       KeyReceiptSchema.parse(
         await new AppAccessStore(c.env.DB).rotate(
@@ -545,7 +558,8 @@ export function registerAppAccessManagement(parent: Hono<AppEnvironment>) {
   });
   app.post("/api/app-access/keys", async (c) => {
     const owner = await browser(c);
-    await limited(c);
+    const denied = await appAdmission(c, "management");
+    if (denied) return denied;
     const input = KeyInputSchema.parse(await c.req.json().catch(() => null));
     const result = await new AppAccessStore(c.env.DB).createKey(
       owner,
@@ -568,7 +582,8 @@ export function registerAppAccessManagement(parent: Hono<AppEnvironment>) {
   });
   app.post("/api/app-access/:id/rotate", async (c) => {
     const owner = await browser(c);
-    await limited(c);
+    const denied = await appAdmission(c, "management");
+    if (denied) return denied;
     return c.json(
       KeyReceiptSchema.parse(
         await new AppAccessStore(c.env.DB).rotate(
@@ -607,7 +622,8 @@ export function registerAppAccessManagement(parent: Hono<AppEnvironment>) {
   });
   app.post("/api/app-access/authorize", async (c) => {
     const owner = await browser(c);
-    await limited(c);
+    const denied = await appAdmission(c, "management");
+    if (denied) return denied;
     const input = AuthorizationDecisionSchema.parse(
         await c.req.json().catch(() => null),
       ),
