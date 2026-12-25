@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
+import { prove } from "./test-support/prove";
 
 import {
   runPreviewDeploymentSmoke,
@@ -42,6 +43,17 @@ function successfulFetch(dashboardHtml = applicationHtml) {
       input instanceof Request ? input.url : input.toString(),
     );
     const headers = new Headers(init?.headers);
+    if (
+      url.pathname === "/webhooks/plaid" &&
+      (init?.method ?? "GET") === "GET" &&
+      [
+        "keel-preview-agents.example.com",
+        "keel-preview-webhooks.example.com",
+      ].includes(url.hostname)
+    )
+      return Promise.resolve(
+        new Response(null, { status: 403, headers: { "cf-ray": "synthetic" } }),
+      );
     if (url.hostname === "keel-preview-webhooks.example.com") {
       return Promise.resolve(
         new Response(null, {
@@ -146,7 +158,9 @@ function successfulFetch(dashboardHtml = applicationHtml) {
 }
 
 describe("preview deployment runtime verification", () => {
-  it("checks Access, dashboard assets, resources, and both exact Worker versions", async () => {
+  it("checks Access, dashboard assets, resources, and both exact Worker versions", async ({
+    task,
+  }) => {
     const fetchImplementation = successfulFetch();
     const directory = await mkdtemp(join(tmpdir(), "keel-smoke-"));
     try {
@@ -174,10 +188,85 @@ describe("preview deployment runtime verification", () => {
       await rm(directory, { recursive: true, force: true });
     }
 
-    expect(fetchImplementation).toHaveBeenCalledTimes(17);
+    const blockedHosts = fetchImplementation.mock.calls.flatMap(
+      ([input, init]) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        return url.pathname === "/webhooks/plaid" &&
+          (init?.method ?? "GET") === "GET" &&
+          !init?.headers &&
+          init?.redirect === "manual"
+          ? [url.hostname]
+          : [];
+      },
+    );
+    prove(
+      { task },
+      "The release misses a removed agent firewall rule",
+      "Only a real delegated smoke exercises both isolated hosts before authenticated checks",
+      blockedHosts,
+      ["keel-preview-webhooks.example.com"],
+      (hosts) => {
+        expect(hosts).toEqual([
+          "keel-preview-webhooks.example.com",
+          "keel-preview-agents.example.com",
+        ]);
+      },
+    );
     expect(fetchImplementation).toHaveBeenCalledWith(
       new URL("/assets/app.js", environment().KEEL_PREVIEW_URL),
       expect.any(Object),
+    );
+  });
+
+  it("refuses to authenticate after either missing edge block", async ({
+    task,
+  }) => {
+    const outcomes = [];
+    for (const [role, status] of [
+      ["agents", 404],
+      ["webhooks", 403],
+    ] as const) {
+      const base = successfulFetch();
+      const env = environment();
+      let authenticated = false;
+      const result = await runPreviewDeploymentSmoke(
+        env,
+        (input, init) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+          if (
+            new Headers(init?.headers).get("CF-Access-Client-Id") ===
+            env.KEEL_PREVIEW_ACCESS_CLIENT_ID
+          )
+            authenticated = true;
+          if (
+            url.hostname === "keel-preview-" + role + ".example.com" &&
+            url.pathname === "/webhooks/plaid" &&
+            !init?.method
+          )
+            return Promise.resolve(new Response(null, { status }));
+          return base(input, init);
+        },
+        () => Promise.resolve(),
+      ).then(
+        () => "passed",
+        (error: unknown) =>
+          error instanceof Error ? error.message : "unknown",
+      );
+      outcomes.push({ result, authenticated });
+    }
+    const denied = {
+      result: "Dedicated host firewall check failed.",
+      authenticated: false,
+    };
+    prove(
+      { task },
+      "A missing firewall rule goes unnoticed when the Worker itself rejects a request",
+      "Check both the edge response and release ordering before sending credentials",
+      outcomes,
+      [denied, { result: "passed", authenticated: true }],
+      (value) => {
+        expect(value).toEqual([denied, denied]);
+      },
     );
   });
 

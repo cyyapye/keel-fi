@@ -276,6 +276,17 @@ export async function runPreviewDeploymentSmoke(
     );
   }, delay);
 
+  // Two independent, credential-free GETs outside both allowlists. The web
+  // Worker itself returns 404 here. Require the edge to reject them first.
+  await checkPublicBatch(
+    [webhookUrl, new URL("/webhooks/plaid", agentApiOrigin)],
+    async (url) => {
+      const response = await requestHeaders(fetchImplementation, url);
+      if (response.status !== 403 || !response.headers.get("cf-ray"))
+        throw new Error("Dedicated host firewall check failed.");
+    },
+  );
+
   const authenticatedHeaders = accessHeaders(configuration);
   await eventually(async () => {
     const response = await request(

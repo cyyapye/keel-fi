@@ -1,0 +1,432 @@
+import { readFileSync } from "node:fs";
+import ts from "typescript";
+import { expect, it } from "vitest";
+import { z } from "zod";
+import { runSecurity } from "./cloudflare-security";
+import {
+  changes,
+  configuration,
+  fingerprint,
+  firewallRules,
+  Phase,
+  Rule,
+} from "./cloudflare-security-policy";
+import { workerRateLimits } from "./preview-deployment-config";
+import { prove } from "./test-support/prove";
+
+type LiveRule = z.infer<typeof Rule>;
+const sibling: LiveRule = {
+  id: "f".repeat(32),
+  description: "Unrelated app",
+  action: "block",
+  expression:
+    '(http.host eq "shop.example.com" and http.request.uri.path eq "/other")',
+  enabled: true,
+};
+const policies = [
+  { id: "allow", decision: "allow", include: [{ group: { id: "owners" } }] },
+  {
+    id: "service",
+    decision: "non_identity",
+    include: [{ service_token: { token_id: "synthetic" } }],
+  },
+];
+const id = (n: number) => String(n).padStart(32, "0");
+
+function zone(stage: "preview" | "production" = "preview") {
+  const prefix = "KEEL_" + stage.toUpperCase() + "_";
+  const label = stage === "preview" ? "keel-preview" : "keel";
+  const env: NodeJS.ProcessEnv = {
+    ENV: stage,
+    [prefix + "URL"]: "https://" + label + ".example.com",
+    [prefix + "ACCOUNT_ID"]: id(1),
+    [prefix + "ZONE_ID"]: id(2),
+    [prefix + "ACCESS_APP_ID"]: "11111111-1111-4111-8111-111111111111",
+    [prefix + "ACCESS_AUD"]: "synthetic-audience",
+    [prefix + "ACCESS_POLICY_SHA256"]: fingerprint(policies),
+    [prefix + "SECURITY_READ_TOKEN"]: "synthetic-read-token-for-tests",
+    [prefix + "SECURITY_WRITE_TOKEN"]: "synthetic-write-token-for-tests",
+  };
+  const t = configuration(env);
+  const rules: LiveRule[] = [
+    ...firewallRules(t).map(({ rule }, index) => ({
+      ...rule,
+      id: id(4 + index),
+    })),
+    { ...sibling },
+  ];
+  const account = "/accounts/" + t.account;
+  const root = "/zones/" + t.zoneId + "/rulesets";
+  const entry = root + "/phases/" + Phase + "/entrypoint";
+  const paths = root + "/" + id(3) + "/rules";
+  const domains = account + "/workers/domains?service=";
+  const scripts = account + "/workers/scripts/";
+  const app = account + "/access/apps/" + t.appId;
+  const limits = workerRateLimits(stage).map((b) => ({
+    ...b,
+    type: "ratelimit",
+  }));
+  const text = (name: string, value: string) => ({
+    name,
+    text: value,
+    type: "plain_text",
+  });
+  const attached = [t.hostname, t.agent, t.webhook].map((hostname) => ({
+    hostname,
+    service: t.web,
+    zone_name: t.zone,
+    zone_id: t.zoneId,
+    environment: "production",
+    enabled: true,
+    previews_enabled: false,
+  }));
+  const routes = [{ script: "shop", pattern: "shop.example.com/*" }];
+  const accessSecret = { type: "secret_text", name: "ACCESS_AUD" };
+  const data: Record<string, unknown> = {
+    [app]: { id: t.appId, type: "self_hosted", domain: t.hostname, aud: t.aud },
+    [app + "/policies"]: structuredClone(policies),
+    [domains + t.web]: attached,
+    [domains + t.api]: [],
+    [scripts + t.web + "/settings"]: {
+      bindings: [
+        { type: "service", name: "API", service: t.api },
+        text("MAC_AGENT_API_HOST", t.agent),
+        text("PLAID_WEBHOOK_HOST", t.webhook),
+      ],
+    },
+    [scripts + t.api + "/settings"]: {
+      bindings: [
+        accessSecret,
+        { type: "secret_text", name: "ACCESS_TEAM_DOMAIN" },
+        text("ENVIRONMENT", stage),
+        text("APP_ACCESS_WEB_ORIGIN", t.origin),
+        text("APP_ACCESS_API_ORIGIN", "https://" + t.agent),
+        text("MAC_AGENT_API_ORIGIN", "https://" + t.agent),
+        text("PLAID_WEBHOOK_URL", "https://" + t.webhook + "/webhooks/plaid"),
+        ...limits,
+      ],
+    },
+    [scripts + t.web + "/subdomain"]: {
+      enabled: false,
+      previews_enabled: false,
+    },
+    [scripts + t.api + "/subdomain"]: {
+      enabled: false,
+      previews_enabled: false,
+    },
+    ["/zones/" + t.zoneId + "/workers/routes"]: routes,
+    [root]: [],
+  };
+  const writes: string[] = [];
+  const state = { absent: false, concurrent: false, loseWrite: false };
+  const ok = (result: unknown) => Response.json({ success: true, result });
+  const send: typeof fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    expect(url.origin).toBe("https://api.cloudflare.com");
+    expect(init?.redirect).toBe("error");
+    const path = url.pathname.slice("/client/v4".length) + url.search;
+    const auth = new Headers(init?.headers).get("Authorization");
+    if (init?.method === "GET") {
+      expect(auth).toBe("Bearer " + t.readToken);
+      if (path === entry) {
+        if (state.absent)
+          return Response.json(
+            { success: false, result: null },
+            { status: 404 },
+          );
+        return ok({
+          phase: Phase,
+          kind: "zone",
+          id: id(3),
+          version: String(writes.length),
+          rules,
+        });
+      }
+      expect(Object.hasOwn(data, path)).toBe(true);
+      return ok(data[path]);
+    }
+    expect(auth).toBe("Bearer " + t.writeToken());
+    writes.push(init?.method + " " + path);
+    const body = z
+      .record(z.string(), z.unknown())
+      .parse(await new Response(init?.body).json());
+    if (!state.loseWrite) {
+      if (path === root && init?.method === "POST" && state.absent) {
+        expect(body).toMatchObject({ phase: Phase, kind: "zone" });
+        rules.push(
+          Rule.parse({
+            ...z
+              .array(z.record(z.string(), z.unknown()))
+              .length(1)
+              .parse(body.rules)[0],
+            id: id(7),
+          }),
+        );
+        state.absent = false;
+      } else if (path === paths && init?.method === "POST") {
+        rules.push(Rule.parse({ ...body, id: id(8) }));
+      } else if (path === paths + "/" + id(4) && init?.method === "PATCH") {
+        Object.assign(rules[0]!, body);
+      } else throw new Error("Unexpected shared-zone write");
+    }
+    if (state.concurrent)
+      rules.at(-1)!.description = "Sibling edited concurrently";
+    return ok({});
+  };
+  const run = (mode: string) => runSecurity(mode, env, send);
+  const approve = async () => {
+    const plan = await run("plan");
+    if (!("approval" in plan) || !plan.approval)
+      throw new Error("Missing approval");
+    env[prefix + "SECURITY_APPROVAL"] = plan.approval;
+  };
+  return {
+    run,
+    approve,
+    env,
+    rules,
+    t,
+    writes,
+    paths,
+    root,
+    limits,
+    attached,
+    routes,
+    accessSecret,
+    data,
+    app,
+    state,
+  };
+}
+
+it("recognizes the dashboard rules and keeps Worker limits separate across environments", async ({
+  task,
+}) => {
+  const z1 = zone();
+  // Independent allowlists read from the dashboard, using example hosts only.
+  const observed = [
+    '(http.host eq "keel-preview-webhooks.example.com" and not ( (http.request.method eq "POST" and http.request.uri.path eq "/webhooks/plaid") or (http.request.method eq "GET" and http.request.uri.path eq "/") or starts_with(http.request.uri.path, "/.well-known/acme-challenge/") or starts_with(http.request.uri.path, "/cdn-cgi/") ))',
+    '(http.host eq "keel-preview-agents.example.com" and not ( (http.request.method eq "GET" and http.request.uri.path eq "/") or (http.request.method in {"GET" "OPTIONS"} and http.request.uri.path in {"/.well-known/oauth-protected-resource" "/.well-known/oauth-protected-resource/mcp" "/.well-known/oauth-authorization-server"}) or (http.request.method in {"POST" "OPTIONS"} and http.request.uri.path in {"/oauth/register" "/oauth/token"}) or (http.request.method in {"GET" "POST" "OPTIONS"} and http.request.uri.path eq "/mcp") or (http.request.method in {"GET" "POST" "PATCH" "OPTIONS"} and starts_with(http.request.uri.path, "/api/v1/")) or (http.request.method eq "POST" and starts_with(lower(http.request.uri.path), "/api/automation/") and lower(http.request.uri.path) contains "/mac-agent/") or starts_with(http.request.uri.path, "/.well-known/acme-challenge/") or starts_with(http.request.uri.path, "/cdn-cgi/") ))',
+  ];
+  prove(
+    { task },
+    "Generated policy broadens the scope beyond a dedicated hostname",
+    "An independent allowlist catches routing errors shared by apply and verify",
+    z1.rules.slice(0, 2).map((r) => r.expression),
+    [sibling.expression, observed[1]!],
+    (value) => {
+      expect(value).toEqual(observed);
+    },
+  );
+  for (const r of z1.rules.slice(0, 2)) r.ref = r.id;
+  await expect(z1.run("verify")).resolves.toMatchObject({
+    firewall: "verified",
+  });
+  await z1.approve();
+  await z1.run("apply");
+  expect(z1.writes).toEqual([]);
+  const namespaces = new Set<string>();
+  for (const stage of ["preview", "production"] as const) {
+    const config =
+      stage === "preview" ? "wrangler.preview.example.jsonc" : "wrangler.jsonc";
+    const path = "apps/api/" + config;
+    const parsed = ts.parseConfigFileTextToJson(
+      path,
+      readFileSync(path, "utf8"),
+    );
+    expect(parsed.error).toBeUndefined();
+    expect(parsed.config.ratelimits).toEqual(workerRateLimits(stage));
+    for (const rule of workerRateLimits(stage)) {
+      expect(namespaces.has(rule.namespace_id)).toBe(false);
+      namespaces.add(rule.namespace_id);
+    }
+  }
+});
+
+it("limits writes to a reviewed Keel rule ID and appends a missing rule without replacing the zone", async ({
+  task,
+}) => {
+  const f = zone();
+  f.rules[0]!.enabled = false;
+  f.rules.splice(1, 1);
+  await expect(f.run("verify")).rejects.toThrow("Firewall drift");
+  await expect(f.run("apply")).rejects.toThrow("approval");
+  await f.approve();
+  f.rules[1]!.enabled = false;
+  await expect(f.run("apply")).rejects.toThrow("approval");
+  expect(f.writes).toEqual([]);
+  f.rules[1]!.enabled = true;
+  await f.run("apply");
+  prove(
+    { task },
+    "Updating Keel replaces an unrelated zone rule",
+    "The transport observes the specific resource and HTTP verb",
+    f.writes,
+    ["PUT " + f.root],
+    (v) => {
+      expect(v).toEqual(["PATCH " + f.paths + "/" + id(4), "POST " + f.paths]);
+    },
+  );
+  expect(f.rules[1]).toEqual(sibling);
+  await f.run("verify");
+  const fresh = zone("production");
+  fresh.rules.splice(0);
+  fresh.state.absent = true;
+  await fresh.approve();
+  await fresh.run("apply");
+  expect(fresh.writes).toEqual(["POST " + fresh.root, "POST " + fresh.paths]);
+  expect(fresh.rules.map((r) => r.expression.split('"')[1])).toEqual([
+    "keel-webhooks.example.com",
+    "keel-agents.example.com",
+  ]);
+});
+
+it("rejects shared-host collisions, approval races and unverified writes", async ({
+  task,
+}) => {
+  const f = zone();
+  const first = f.rules[0]!;
+  const snapshot: NonNullable<Parameters<typeof changes>[1]> = {
+    id: id(3),
+    kind: "zone" as const,
+    phase: Phase,
+    version: "1",
+    rules: f.rules,
+  };
+  const skip = {
+    ...sibling,
+    id: id(6),
+    action: "skip",
+    action_parameters: { ruleset: "current" },
+    expression: '(http.host eq "shop.example.com")',
+  };
+  f.rules.unshift(skip);
+  await f.run("verify");
+  skip.expression = "true";
+  await expect(f.run("verify")).rejects.toThrow("skip");
+  f.rules.shift();
+  const safe = first.expression;
+  first.expression = safe + " or " + sibling.expression;
+  const collision = () => changes(f.t, snapshot);
+  expect(collision).toThrow("Conflicting");
+  first.expression = safe.replace(
+    "))",
+    ')) or (http.request.method eq "POST" and (true ))',
+  );
+  expect(collision).toThrow("Conflicting");
+  first.expression = sibling.expression;
+  expect(collision).toThrow("Conflicting");
+  first.expression = safe;
+  f.rules.push({ ...first, id: id(9) });
+  expect(collision).toThrow("Ambiguous");
+  f.rules.pop();
+  f.rules.splice(
+    1,
+    1,
+    ...[11, 12, 13, 14].map((n) => ({ ...sibling, id: id(n) })),
+  );
+  expect(collision).toThrow("slots");
+  for (const fault of ["concurrent", "loseWrite"] as const) {
+    const fixture = zone();
+    fixture.rules[0]!.enabled = false;
+    fixture.rules.splice(1, 1);
+    await fixture.approve();
+    fixture.state[fault] = true;
+    await expect(fixture.run("apply")).rejects.toThrow(
+      fault === "concurrent" ? "Concurrent" : "did not verify",
+    );
+    expect(fixture.writes).toHaveLength(1);
+  }
+  const conflict = zone();
+  conflict.rules[0]!.expression = sibling.expression;
+  const failed = await conflict.run("plan").then(
+    () => "accepted",
+    (error: unknown) => (error instanceof Error ? error.message : "unknown"),
+  );
+  prove(
+    { task },
+    "A reused Keel description captures another app",
+    "A real plan must reject an unrelated host even with a known reference",
+    { result: failed },
+    { result: "accepted" },
+    (v) => {
+      expect(v).toEqual({
+        result:
+          "Conflicting name, role or host. Review the shared zone manually",
+      });
+    },
+  );
+});
+
+it("withholds approval on Worker, origin and Access drift without making a write", async ({
+  task,
+}) => {
+  const f = zone();
+  await f.approve();
+  for (const pattern of [
+    "*.example.com/*",
+    "https://keel-preview-agents.example.com/*",
+    "*example.com/*",
+  ]) {
+    f.routes[0]!.pattern = pattern;
+    await expect(f.run("apply")).rejects.toThrow("route");
+  }
+  f.routes[0]!.pattern = "shop.example.com/*";
+  f.attached[1]!.previews_enabled = true;
+  await expect(f.run("verify")).rejects.toThrow("ownership");
+  f.attached[1]!.previews_enabled = false;
+  f.attached[2]!.enabled = false;
+  await expect(f.run("verify")).rejects.toThrow("ownership");
+  f.attached[2]!.enabled = true;
+  f.accessSecret.name = "UNRELATED";
+  await expect(f.run("verify")).rejects.toThrow("bindings");
+  f.accessSecret.name = "ACCESS_AUD";
+  f.attached[0]!.service = "shop";
+  await expect(f.run("apply")).rejects.toThrow("ownership");
+  f.attached[0]!.service = f.t.web;
+  f.limits[0]!.simple.limit++;
+  const refused = await f.run("verify").then(
+    () => "accepted",
+    (error: unknown) => (error instanceof Error ? error.message : "unknown"),
+  );
+  prove(
+    { task },
+    "A changed deployed limit is reported as verified",
+    "Read back the actual binding allowance as well as its name",
+    { result: refused },
+    { result: "accepted" },
+    (v) => {
+      expect(v).toEqual({
+        result:
+          "Worker rate limit drift. Redeploy the reviewed Worker configuration",
+      });
+    },
+  );
+  f.limits[0]!.simple.limit--;
+  f.data[f.app + "/policies"] = [
+    ...policies,
+    { ...policies[0], id: "unexpected" },
+  ];
+  await expect(f.run("plan")).resolves.toMatchObject({
+    access: "review required",
+    approval: undefined,
+  });
+  await expect(f.run("apply")).rejects.toThrow("Access policy drift");
+  f.data[f.app + "/policies"] = [
+    ...policies,
+    { ...policies[0], id: "bypass", decision: "bypass" },
+  ];
+  await expect(f.run("verify")).rejects.toThrow("Access application");
+  for (const origin of [
+    "https://shop.example.com",
+    "https://keel.example.com",
+    "https://*.example.com",
+    "https://keel-preview.example.com:443",
+  ]) {
+    expect(() =>
+      configuration({ ...f.env, KEEL_PREVIEW_URL: origin }),
+    ).toThrow();
+  }
+  expect(() => configuration({ ...f.env, ENV: "production" })).toThrow();
+  expect(f.writes).toEqual([]);
+});

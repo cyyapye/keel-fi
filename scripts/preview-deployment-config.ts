@@ -253,6 +253,23 @@ export type PreviewDeploymentPaths = {
   webConfigPath: string;
 };
 
+// Keep namespace IDs stable across releases and separate across environments.
+export function workerRateLimits(environment: "preview" | "production") {
+  const limits = [
+    ["APP_ACCESS_LIMITER", "94", 60],
+    ["MACHINE_LIMITER", "95", 120],
+    ["READ_LIMITER", "96", 300],
+    ["WRITE_LIMITER", "97", 30],
+    ["TOKEN_LIMITER", "98", 20],
+    ["SENSITIVE_LIMITER", "99", 5],
+  ] as const;
+  return limits.map(([name, suffix, limit]) => ({
+    name,
+    namespace_id: (environment === "preview" ? "110" : "111") + suffix,
+    simple: { limit, period: 60 },
+  }));
+}
+
 function apiConfiguration(configuration: PreviewDeploymentEnvironment) {
   const webhookUrl = plaidWebhookUrl(configuration.KEEL_PREVIEW_URL);
   const agentApiOrigin = macAgentApiOrigin(configuration.KEEL_PREVIEW_URL);
@@ -320,38 +337,7 @@ function apiConfiguration(configuration: PreviewDeploymentEnvironment) {
             ]),
       ],
     },
-    ratelimits: [
-      {
-        name: "APP_ACCESS_LIMITER",
-        namespace_id: "11094",
-        simple: { limit: 60, period: 60 },
-      },
-      {
-        name: "MACHINE_LIMITER",
-        namespace_id: "11095",
-        simple: { limit: 120, period: 60 },
-      },
-      {
-        name: "READ_LIMITER",
-        namespace_id: "11096",
-        simple: { limit: 300, period: 60 },
-      },
-      {
-        name: "WRITE_LIMITER",
-        namespace_id: "11097",
-        simple: { limit: 30, period: 60 },
-      },
-      {
-        name: "TOKEN_LIMITER",
-        namespace_id: "11098",
-        simple: { limit: 20, period: 60 },
-      },
-      {
-        name: "SENSITIVE_LIMITER",
-        namespace_id: "11099",
-        simple: { limit: 5, period: 60 },
-      },
-    ],
+    ratelimits: workerRateLimits("preview"),
     version_metadata: { binding: "CF_VERSION_METADATA" },
     d1_databases: [
       {

@@ -24,6 +24,8 @@
 - [ ] Preview deployment contains no remote seed, reset, import, or restore
       command.
 - [ ] Encrypted pre-migration preview backup uploads before migrations begin.
+- [ ] The [environment security comparison](cloudflare-security.md) passes for
+      the deployed Workers, Access policy fingerprint and both exact-host rules.
 - [ ] Missing and invalid Access assertions return `401` in production mode.
 - [ ] Household authorization tests pass.
 - [ ] Secure headers and `no-store` financial responses are present.
