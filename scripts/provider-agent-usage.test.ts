@@ -207,14 +207,12 @@ async function leaseUpdate(authorization: MacAgentAuthorization) {
 }
 
 describe("provider agent operating budget", () => {
-  it("keeps recovery captures inside the renewal retry budget through the authenticated client path", async () => {
+  async function renewalFixture() {
     const { d1, clock, portfolios, authorizations, traffic, measured } =
       await fixture();
     await portfolios.configure(SUBJECT, "sydecar", { interval: "daily" });
     const authorization = authorizations.get("sydecar")!;
-    const renew = vi
-      .fn(() => Promise.resolve())
-      .mockRejectedValueOnce(new Error("Synthetic renewal failure"));
+    const renew = vi.fn(() => Promise.resolve());
     const useBrowser: Parameters<
       typeof __providerPortfolioMacAgentTest.checkSessionRenewal
     >[2] = (_provider, _origin, operation) => operation({} as never);
@@ -225,6 +223,8 @@ describe("provider agent operating budget", () => {
         useBrowser,
         renew,
       );
+    // Use the production completion statements between authenticated checks.
+    // Repository tests exercise the full capture completion separately.
     const capture = () =>
       d1.batch(
         recordProviderSessionVerification(
@@ -234,6 +234,84 @@ describe("provider agent operating budget", () => {
           new Date(clock.now),
         ),
       );
+    return {
+      clock,
+      portfolios,
+      authorization,
+      traffic,
+      measured,
+      renew,
+      check,
+      capture,
+    };
+  }
+
+  it("keeps a rejected renewal stopped when a later capture fails", async () => {
+    const { clock, portfolios, authorization, renew, check, capture } =
+      await renewalFixture();
+    await capture();
+    clock.now += 6 * 3_600_000;
+    renew.mockRejectedValueOnce(
+      new __providerPortfolioMacAgentTest.SessionRenewalFailure({
+        errorCode: "provider_sign_in_required",
+        reason: "authorization",
+      }),
+    );
+    await expect(check()).rejects.toThrow("provider_sign_in_required");
+
+    clock.now += 10 * 60_000;
+    await portfolios.requestRun(SUBJECT, "sydecar");
+    await expect(
+      __providerPortfolioMacAgentTest.pollOnce(
+        new URL(ORIGIN),
+        "sydecar",
+        authorization,
+        () => Promise.reject(new Error("Synthetic browser startup failure")),
+      ),
+    ).rejects.toThrow("unexpected_failure");
+    expect((await portfolios.getOverview(SUBJECT, "sydecar")).errorCode).toBe(
+      "unexpected_failure",
+    );
+    clock.now = START + 7 * 3_600_000;
+    await check();
+    expect(renew).toHaveBeenCalledOnce();
+
+    await capture();
+    clock.now += 6 * 3_600_000;
+    await check();
+    expect(renew).toHaveBeenCalledTimes(2);
+  });
+
+  it("rechecks expiry after a fourth transport failure before starting another renewal", async () => {
+    const { clock, renew, check, capture } = await renewalFixture();
+    await capture();
+    clock.now += 6 * 3_600_000;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      // Both offsets mean 10:00 UTC. Allow the fourth attempt at 09:00,
+      // then stop at exactly 10:00 regardless of the timestamp's spelling.
+      renew.mockRejectedValueOnce(
+        new __providerPortfolioMacAgentTest.SessionRenewalFailure({
+          errorCode: "unexpected_failure",
+          reason: "transport",
+          refreshExpiresAt:
+            attempt === 3
+              ? "2026-09-01T11:00:00+01:00"
+              : "2026-09-01T08:00:00-02:00",
+        }),
+      );
+      await expect(check()).rejects.toThrow("unexpected_failure");
+      clock.now += 3_600_000;
+    }
+    await check();
+    clock.now += 3_600_000;
+    await check();
+    expect(renew).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps recovery captures inside the renewal retry budget through the authenticated client path", async () => {
+    const { clock, traffic, measured, renew, check, capture } =
+      await renewalFixture();
+    renew.mockRejectedValueOnce(new Error("Synthetic renewal failure"));
     const before = measured.changes();
     await capture();
     clock.now = START + 6 * 3_600_000;
@@ -255,34 +333,12 @@ describe("provider agent operating budget", () => {
   });
 
   it("keeps renewal due after intervening captures through the authenticated client path", async () => {
-    const { d1, clock, portfolios, authorizations, traffic, measured } =
-      await fixture();
-    await portfolios.configure(SUBJECT, "sydecar", { interval: "daily" });
-    const authorization = authorizations.get("sydecar")!;
-    const renew = vi.fn(() => Promise.resolve());
-    const useBrowser: Parameters<
-      typeof __providerPortfolioMacAgentTest.checkSessionRenewal
-    >[2] = (_provider, _origin, operation) => operation({} as never);
-    const check = () =>
-      __providerPortfolioMacAgentTest.checkSessionRenewal(
-        new URL(ORIGIN),
-        authorization,
-        useBrowser,
-        renew,
-      );
+    const { clock, traffic, measured, renew, check, capture } =
+      await renewalFixture();
     const before = measured.changes();
-    // Use the production completion statements between real client/API/auth/SQL
-    // maintenance checks. Repository tests exercise complete() itself.
     for (const hours of [0, 4, 5]) {
       clock.now = START + hours * 3_600_000;
-      await d1.batch(
-        recordProviderSessionVerification(
-          d1,
-          "hh_demo",
-          "sydecar",
-          new Date(clock.now),
-        ),
-      );
+      await capture();
       await check();
       expect(renew).not.toHaveBeenCalled();
     }

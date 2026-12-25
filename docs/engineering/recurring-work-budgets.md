@@ -615,6 +615,14 @@ scheduled updates off disables maintenance. Authorization and revocation remain
 current on every request. Maintenance never creates an import or advances the
 portfolio's last/next capture time.
 
+The lease check and atomic update both consult the renewal's own rejection. A
+failed capture can change the reported capture error without reopening
+maintenance. The consecutive attempt counter stays at three during extended
+recovery, so every further lease requires a completed transport or service
+failure and a refresh expiry strictly after the check time. A crash during
+extended recovery stops further attempts. These guards add no requests, timers
+or database round trips.
+
 A separate indexed attempt history atomically enforces nine admitted renewals
 per agent in any rolling 24 hours, including concurrent callers, successful
 captures and reconnects that reset consecutive retries. The admission batch

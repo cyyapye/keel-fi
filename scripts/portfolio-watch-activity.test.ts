@@ -675,8 +675,19 @@ describe("saved Portfolio Watch activity", () => {
           1,
         );
         const [old] = await f.activity.admit(due, "manual", start);
-        const claim = await f.activity.claim(old!, start);
-        expect(typeof claim).toBe("object");
+        const first = await f.activity.claim(old!, start);
+        if (typeof first !== "object")
+          throw new Error("Expected a fresh claim");
+        const takeover = "2026-09-12T13:02:00.000Z";
+        const claim = await f.activity.claim(old!, takeover);
+        expect(claim).toMatchObject({ attempts: 2 });
+        // A replaced worker can still return before this run's deadline.
+        f.measured.reset();
+        await f.activity.finish(old!, first.token, takeover, "succeeded", null);
+        await f.activity.release(old!, first.token);
+        expect(f.measured.cost.rowsWritten).toBe(0);
+        expect(await f.activity.claim(old!, takeover)).toBe("busy");
+
         const later = "2026-09-12T13:16:00.000Z";
         f.measured.reset();
         const expired = await f.activity.read(
