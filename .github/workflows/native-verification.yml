@@ -53,7 +53,7 @@ env:
   KEEL_TEST_CHANGES: ${{ inputs.changes }}
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v60
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v61
 
 defaults:
   run:
@@ -112,7 +112,7 @@ jobs:
               tar --extract --gzip --no-same-owner --strip-components=1 -f "$name.tgz" -C "$name"
           }
           (
-            fetch node https://nodejs.org/dist/v22.13.0/node-v22.13.0-linux-x64.tar.gz 9a33e89093a0d946c54781dcb3ccab4ccf7538a7135286528ca41ca055e9b38f &
+            fetch node https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.gz 041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463 &
             node_pid=$!
             fetch pnpm https://registry.npmjs.org/pnpm/-/pnpm-11.9.0.tgz 2b567aa66026238078ac2e0a33bec3febd60e962987aac697456f3180819b287 &
             pnpm_pid=$!
@@ -201,7 +201,7 @@ jobs:
             ln -s "$KEEL_TOOLS/pnpm/bin/pnpm.mjs" "$tools/pnpm"
             ln -s "$KEEL_TOOLS/pnpm/bin/pnpx.mjs" "$tools/pnpx"
             export PATH="$tools:$PATH"
-            test "$(node --version)" = v22.13.0
+            test "$(node --version)" = v22.24.0
             test "$(pnpm --version)" = 11.9.0
             test "$(pnpm store path --silent)" = "$PNPM_HOME/store/v11"
             trap - ERR

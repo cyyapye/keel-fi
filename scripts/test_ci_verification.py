@@ -273,7 +273,7 @@ class DisposableSetupTests(unittest.TestCase):
                 timeout() { echo ok; [[ "${3##*/}" != "$FAIL_READ" ]] || return 124; }
                 git() { echo "$GITHUB_SHA"; }
                 python3() { echo "publish $*"; }
-                node() { echo v22.13.0; }
+                node() { echo v22.24.0; }
                 pnpm() { echo 11.9.0; }
             """
             receipt = (ci.ROOT / ".github/actions/verify-native-receipt/action.yml").read_text()
@@ -340,7 +340,7 @@ class DisposableSetupTests(unittest.TestCase):
                 (root / "pnpm/bin").mkdir(parents=True)
                 (root / "ready").write_text("ok\n")
                 node = binary / "node"
-                node.write_text("#!/bin/sh\necho v22.13.0\n")
+                node.write_text("#!/bin/sh\necho v22.24.0\n")
                 pnpm = root / "pnpm/bin/pnpm.mjs"
                 pnpm.write_text(textwrap.dedent("""\
                     #!/bin/sh
@@ -367,7 +367,13 @@ class DisposableSetupTests(unittest.TestCase):
                     env=dict(os.environ, KEEL_TOOLS=temp, GROUP=group, GITHUB_ENV=str(root / "env"), MODE=mode),
                     text=True,
                 )
-                self.assertEqual(observed.strip(), "ok" if mode in ("pass", "hint-error") else "failed")
+                if mode == "reject":
+                    runpy.run_path(str(ci.ROOT / "scripts/test-effectiveness.py"))["prove"](
+                        self, "Rejected lockfile policy releases the workspace",
+                        "The actual setup script controls the install barrier",
+                        observed.strip(), "ok", lambda value: self.assertEqual(value, "failed"))
+                else:
+                    self.assertEqual(observed.strip(), "ok" if mode in ("pass", "hint-error") else "failed")
                 self.assertEqual((source / "hinted").is_file(), group == "deadlines")
                 self.assertEqual(lock.read_text(), "synthetic")
 

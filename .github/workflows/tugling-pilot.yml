@@ -45,7 +45,7 @@ jobs:
         working-directory: keel
     env:
       KEEL_SCREENSHOT_MODE: canonical
-      TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v60
+      TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v61
       EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
     steps:
@@ -78,7 +78,7 @@ jobs:
           package_json_file: keel/package.json
       - uses: actions/setup-node@v5
         with:
-          node-version: 22.13.0
+          node-version: 22.24.0
           cache: pnpm
           cache-dependency-path: keel/pnpm-lock.yaml
       - name: Prepare locked dependencies, Chromium and disposable runtime
