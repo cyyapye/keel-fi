@@ -53,7 +53,7 @@ env:
   KEEL_TEST_CHANGES: ${{ inputs.changes }}
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node26.15.1-pnpm11.9.0-parallel-v63
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node26.15.1-pnpm11.9.0-parallel-v64
 
 defaults:
   run:

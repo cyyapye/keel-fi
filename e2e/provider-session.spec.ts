@@ -1,14 +1,16 @@
 import {
   clearSyntheticEndpoint,
+  syntheticChromeArguments,
   syntheticChromeEndpoint,
 } from "./synthetic-chrome";
+import assert from "node:assert/strict";
+import { prove } from "../scripts/test-support/prove";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { chromium, expect, test, type BrowserContext } from "@playwright/test";
 
-import { controlledChromeArguments } from "../scripts/browser-agent-runtime";
 import {
   __providerBrowserReconnectTest,
   type ProviderBrowserRuntimeOptions,
@@ -52,13 +54,7 @@ for (const [provider, persisted] of [
         }
         const child = spawn(
           chromium.executablePath(),
-          [
-            ...controlledChromeArguments(profile, "linux").filter(
-              (argument) => !headed || argument !== "--headless=new",
-            ),
-            // Only the synthetic test browser uses Playwright's sandbox setting.
-            "--no-sandbox",
-          ],
+          syntheticChromeArguments(profile, headed),
           { env: environment, stdio: "ignore" },
         );
         processes.push(child);
@@ -165,7 +161,18 @@ for (const [provider, persisted] of [
         } else {
           await expect(completion).rejects.toThrow("provider_sign_in_required");
         }
-        expect(completed).toBe(persisted);
+        prove<boolean>(
+          test.info(),
+          persisted
+            ? "A saved session is rejected after Chrome restarts"
+            : "A lost session is accepted after Chrome restarts",
+          "Cold profile recovery must gate the provider completion callback",
+          completed,
+          !persisted,
+          (result) => {
+            assert.equal(result, persisted);
+          },
+        );
         expect(interactive.child.exitCode).toBe(0);
       } finally {
         for (const { child, endpoint } of browsers) {

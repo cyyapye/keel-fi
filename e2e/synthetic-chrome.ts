@@ -3,6 +3,19 @@ import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { z } from "zod";
+import { controlledChromeArguments } from "../scripts/browser-agent-runtime";
+
+export function syntheticChromeArguments(profile: string, headed = false) {
+  return [
+    ...controlledChromeArguments(profile, "linux").filter(
+      (argument) => !headed || argument !== "--headless=new",
+    ),
+    // Match Playwright's test launches. Disposable macOS profiles must
+    // never need access to the user's Keychain to store synthetic cookies.
+    ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
+    "--no-sandbox",
+  ];
+}
 
 const endpointSchema = z
   .string()

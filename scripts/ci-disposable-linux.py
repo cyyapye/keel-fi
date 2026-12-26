@@ -738,8 +738,8 @@ def prepare_browser(packages, env, shell_only=True, *, capture=False):
 # Same standalone installer as the frozen workspace. Only the downloaded
 # browser files survive on this VM. The workspace CLI still verifies the
 # installation and OS dependencies before admitting a browser.
-CORE_VERSION = "1.62.0"
-CORE_INTEGRITY = "nsNRyq0r2zsG8AcRHWknc9QRA5XCueC7gWMrs+Gx2tlZn9hcl8zudfh00lhJPY1DE7NmZ6bDsT9g2yey8mXljA=="
+CORE_VERSION = "1.66.1"
+CORE_INTEGRITY = "lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=="
 
 
 def stage_browser(*, shell_only):
