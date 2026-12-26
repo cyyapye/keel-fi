@@ -2,8 +2,9 @@
 
 The holding detail answers three separate questions: what is owned now, what the
 broker reported happening, and which purchase lots the broker still reports.
-Activity never adds an asset to the current holdings total. Remaining lots are
-source observations, not a reconstruction from purchases and sales.
+Activity never adds an asset to the current holdings total. Reported lots retain
+their source meaning. The owner API and MCP expose separate plan estimates when
+supported by a reconciled statement.
 
 The approved synthetic proposal is `investment-history-v1`, SHA-256
 `4b5191c0375789bac9310b2bcb400779a7bda4d60b4a6e5d2d3e8a67a58d4d74`. The task
@@ -126,6 +127,36 @@ acknowledges submission. Check the new capture ending in the message ID, verify
 coverage and page through the account activity or position lots. On rejection or
 uncertain delivery inspect the current capture and private object before another
 attempt. Never blindly redrive a maintenance command.
+
+### Fidelity NetBenefits
+
+Use `netbenefits_csv` with the same account, position and snapshot selectors as
+a lot report. Provide the original single-plan Transaction History CSV and a
+separate top-level `statement` object on stdin. Confirm the account,
+`planNumber` (string), exact CSV `fund` label and matching `ticker` in
+NetBenefits. Verify the position started at zero. Enter `asOf`,
+`firstPurchaseOn` and `lastActivityOn` as ISO dates, `activityCount` for this
+fund, `quantityMicros` from Holding details and `costBasisMinor` from Investment
+Performance and Research, Balance Overview. Check the activity dates against the
+website. Use `dateOffsetDays` of 0 when they agree or 1 when this export is
+uniformly a calendar day early. Reject mixed offsets. The importer checks the
+endpoints, count, share total and basis independently.
+
+The private object holds the original UTF-8 text and controls together within 1
+MiB. The operator can use `--stage` instead of `--apply` for separate private
+queue delivery. This uploads the validated object and prints a short-lived
+command containing private selectors and the digest. Keep the command private
+and submit it once as JSON to the verified Preview ingestion queue.
+
+The projection accepts up to fifty acquisitions, including exchange-ins,
+contributions and reinvested dividends. A fee sale needs one same-day realized
+gain or loss. Acquisitions count before fees that day. Keel allocates the units
+sold proportionally to units held, and the basis removed (proceeds less realized
+gain) proportionally to remaining cost. Cumulative integer rounding preserves
+the totals. The estimates cannot establish which specific shares were sold.
+Ambiguous events, duplicate rows, unsupported activity or discrepancies block
+the entire report. The importer never duplicates plan activity in the broker
+transaction ledger.
 
 ## Verification
 

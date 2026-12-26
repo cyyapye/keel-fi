@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  NetBenefitsStatement,
+  estimateNetBenefits,
+} from "@keel/domain/investment-history";
 import { parseBoundedCsvRecords } from "./angellist-investments-csv";
 import {
   normalizePlaidTaxLot,
@@ -23,7 +27,7 @@ export const BrokerageHistoryJob = z.strictObject({
       sha256: digest,
     }),
     z.strictObject({
-      kind: z.literal("lots_csv"),
+      kind: z.enum(["lots_csv", "netbenefits_csv"]),
       accountId: key,
       positionId: key,
       snapshotId: key,
@@ -32,8 +36,12 @@ export const BrokerageHistoryJob = z.strictObject({
   ]),
 });
 export type BrokerageHistoryJob = z.infer<typeof BrokerageHistoryJob>;
-export function brokerageCsvKey(messageId: string) {
-  return "brokerage-csv/" + z.uuid().parse(messageId) + ".csv";
+export function brokerageCsvKey(messageId: string, netBenefits = false) {
+  return (
+    "brokerage-csv/" +
+    z.uuid().parse(messageId) +
+    (netBenefits ? ".json" : ".csv")
+  );
 }
 
 const native =
@@ -217,4 +225,40 @@ export function parseBrokerageLots(bytes: Uint8Array) {
       position_type: "LONG",
     });
   });
+}
+
+// NetBenefits date shifts are export-specific. Correct only the selected
+// fund after verifying the exact plan and independent statement controls.
+const netBenefitsHeader =
+  "Date,Plan name,Plan number,Transaction type,Transaction description,Investment,Source,Contributed by,Shares/units,Amount";
+export function parseNetBenefits(
+  bytes: Uint8Array,
+  evidenceId: string,
+  importedAt: string,
+) {
+  if (bytes.byteLength > 1024 * 1024)
+    throw new Error("Oversized private evidence.");
+  const { statement, csv } = z
+    .strictObject({ statement: NetBenefitsStatement, csv: z.string() })
+    .parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+  const { data } = rows(new TextEncoder().encode(csv), [netBenefitsHeader]);
+  if (
+    new Set(data.map((r) => r[1])).size !== 1 ||
+    data.some((r) => !r[1] || r[2] !== statement.planNumber || !r[5])
+  )
+    throw new Error("Unexpected plan scope.");
+  const selected = data.filter((r) => r[5] === statement.fund);
+  const activity = selected.map((r) => {
+    const on = new Date(date(r[0]!) + "T00:00:00Z");
+    on.setUTCDate(on.getUTCDate() + statement.dateOffsetDays);
+    const quantity = decimal(r[8]!, 6);
+    if (!quantity) throw new Error("Missing share quantity.");
+    return {
+      on: on.toISOString().slice(0, 10),
+      type: r[3],
+      quantityMicros: z.int().parse(scaled(quantity, 6, true)),
+      amountMinor: z.int().parse(scaled(r[9]!, 2, true)),
+    };
+  });
+  return estimateNetBenefits(statement, activity, evidenceId, importedAt);
 }

@@ -337,7 +337,7 @@ export function openApi() {
       "/tax-lots": {
         get: readOperation(
           "listTaxLots",
-          "Read remaining broker-reported lots. Missing lots are unavailable, not zero. Purchase price differs from adjusted basis; highest-basis sorting covers known comparable lots only.",
+          "Read remaining broker-reported lots. Missing lots are unavailable, not zero. Separate plan estimates carry an as-of date and cannot establish reported coverage or support sale previews. Highest-basis sorting covers reported comparable lots only.",
           "InvestmentTaxLots",
           [
             ...historyParameters(true),

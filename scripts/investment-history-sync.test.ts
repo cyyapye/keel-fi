@@ -725,3 +725,186 @@ it("checks the deployed Preview revision and private document binding before upl
     target(undefined, false, false, "b".repeat(40)),
   ).rejects.toThrow();
 });
+
+it("preserves calendar dates and exact remainders in unshifted plan exports", async ({
+  task,
+}) => {
+  const { parseNetBenefits } =
+    await import("../packages/connectors/src/brokerage-history");
+  const statement = {
+    planNumber: "sample",
+    fund: "Example",
+    ticker: "DEMO",
+    firstPurchaseOn: "2024-12-31",
+    lastActivityOn: "2025-01-02",
+    asOf: "2025-01-02",
+    quantityMicros: 2999999,
+    costBasisMinor: 299,
+    dateOffsetDays: 0,
+    activityCount: 4,
+  };
+  const input = [
+    "12/31/2024,Example,sample,Exchange In,,Example,,,1,1",
+    "1/1/2025,Example,sample,Contribution,,Example,,,2,2",
+    "1/2/2025,Example,sample,Fees,,Example,,,-0.000001,-0.02",
+    "1/2/2025,Example,sample,Realized Gain/Loss,,Example,,,0,0.01",
+  ];
+  const parse = (rows: string[]) =>
+    parseNetBenefits(
+      new TextEncoder().encode(
+        JSON.stringify({
+          statement,
+          csv: [
+            "Date,Plan name,Plan number,Transaction type,Transaction description,Investment,Source,Contributed by,Shares/units,Amount",
+            ...rows,
+          ].join("\n"),
+        }),
+      ),
+      "test",
+      "2025-01-03T00:00:00Z",
+    );
+  const report = parse(input);
+  prove(
+    { task },
+    "A correct CSV receives a second calendar shift",
+    "Date parsing must preserve an explicitly verified unshifted export",
+    report.lots[0]!.acquiredOn,
+    "2025-01-01",
+    (day) => {
+      expect(day).toBe("2024-12-31");
+    },
+  );
+  expect(report.lots).toMatchObject([
+    { quantityMicros: 1000000, costBasisMinor: 100 },
+    { quantityMicros: 1999999, costBasisMinor: 199 },
+  ]);
+  expect(parse([...input].reverse())).toEqual(report);
+  expect(() =>
+    parse(
+      input.map((r) =>
+        r.replace(
+          "1/2/2025,Example,sample,Fees",
+          "1/1/2025,Example,sample,Fees",
+        ),
+      ),
+    ),
+  ).toThrow(/pairing/);
+  expect(() =>
+    parse(input.map((r) => r.replace("0.000001", "0.0000011"))),
+  ).toThrow(/precision/);
+  expect(() =>
+    parse(input.map((r) => r.replace("Contribution", "Exchange Out"))),
+  ).toThrow();
+  expect(() => parse([...input, input[0]!])).toThrow();
+});
+
+it("reconciles plan statements separately from broker coverage and retains estimates only for the matching snapshot", async ({
+  task,
+}) => {
+  const fixture = await createCostDatabase(await bundle);
+  try {
+    const sync = async (mode: string) => {
+      const response = await fixture.dispatchFetch(
+        "https://synthetic-history-sync.invalid",
+        { method: "POST", body: JSON.stringify({ mode }) },
+      );
+      expect(response.status, await response.clone().text()).toBe(200);
+      return response.json();
+    };
+    const value = z
+      .object({
+        result: z.literal("applied"),
+        cost: z.object({
+          roundTrips: z.int(),
+          rowsRead: z.int(),
+          rowsWritten: z.int(),
+        }),
+        wrong: z.array(z.boolean()),
+        lots: InvestmentTaxLotsPageSchema,
+        bound: z.int(),
+        repeated: z.boolean(),
+      })
+      .parse(await sync("netbenefits"));
+    const { lots, cost, bound } = value;
+    console.info(JSON.stringify({ planImport: cost, bound }));
+    expect(value.wrong).toEqual([true, true, true, true]);
+    expect(value.repeated).toBe(true);
+    expect(cost.rowsWritten).toBeLessThanOrEqual(bound);
+    expect(cost.rowsRead).toBeLessThan(12000);
+    expect(cost.roundTrips).toBeLessThanOrEqual(4);
+    prove(
+      { task },
+      "Estimates passed as reported tax lots",
+      "Real capture and readback exercise the broker coverage projection",
+      lots.coverage.status,
+      "complete",
+      (s) => {
+        expect(s).toBe("unavailable");
+      },
+    );
+    expect(lots.items).toEqual([]);
+    expect(lots.estimate?.lots).toHaveLength(3);
+    expect(lots.estimate?.lots).toMatchObject([
+      {
+        origin: "estimated",
+        acquiredOn: "2024-03-01",
+        quantityMicros: 5400000,
+        costBasisMinor: 5400,
+      },
+      {
+        origin: "estimated",
+        acquiredOn: "2024-03-02",
+        quantityMicros: 3600000,
+        costBasisMinor: 3600,
+      },
+      {
+        origin: "estimated",
+        acquiredOn: "2024-03-04",
+        quantityMicros: 1000000,
+        costBasisMinor: 876,
+      },
+    ]);
+    const positionId = lots.context.positionId!;
+    const { currentPosition } =
+      await import("../apps/api/src/agent-api/resources");
+    const position = await currentPosition(
+      fixture.database,
+      "hh_demo",
+      positionId,
+    );
+    expect(position?.costBasisMinor).toBe(9876);
+    expect(position?.basisSupplement).toEqual(lots.estimate?.summary);
+    const preview = await new D1InvestmentHistoryRepository(
+      fixture.database,
+    ).lotsForPreview("hh_demo", { positionId });
+    expect(preview?.items).toEqual([]);
+    expect(preview).not.toHaveProperty("estimate");
+    const refreshed = InvestmentTaxLotsPageSchema.parse(
+      await new D1InvestmentHistoryRepository(fixture.database).taxLots(
+        "hh_demo",
+        { positionId },
+      ),
+    );
+    expect(refreshed.context.readContextId).not.toBe(
+      lots.context.readContextId,
+    );
+    expect(refreshed.estimate).toEqual(lots.estimate);
+    const replacement = InvestmentTaxLotsPageSchema.parse(
+      await sync("supersede-plan"),
+    );
+    expect(replacement.coverage.status).toBe("complete");
+    expect(replacement.estimate).toBeUndefined();
+    const after = InvestmentTaxLotsPageSchema.parse(
+      await new D1InvestmentHistoryRepository(fixture.database).taxLots(
+        "hh_demo",
+        { positionId },
+      ),
+    );
+    expect(after.context.readContextId).not.toBe(
+      replacement.context.readContextId,
+    );
+    expect(after.estimate).toBeUndefined();
+  } finally {
+    await fixture.close();
+  }
+}, 45000);

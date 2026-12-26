@@ -1617,7 +1617,15 @@ writes per UTC day using the weights above, including copies of existing
 position reports and lot pages. Normal sync admissions stay intact. The
 synthetic 321-event continuation over 120 securities plus cash uses seven D1
 round trips, 14,008 rows read and 2,132 writes against a bound of 3,281. Reject
-a stale or changed parent and verify the result through the owner API. See the
+a stale or changed parent and verify the result through the owner API.
+
+A NetBenefits statement and CSV share one verified 1 MiB object. The same manual
+allowance covers the import. A synthetic plan import over 120 securities plus
+cash took four trips, 9,230 reads and 851 writes against a bound of 865. The
+dated estimate is limited to fifty lots in one position projection. An unchanged
+snapshot can retain it through an indexed join on the preceding capture and
+position during the existing write. No new round trip, provider call, timer,
+reservation or object read is added to normal sync. See the
 [private operator instructions](../product/investment-history.md#private-operator-imports).
 
 HTTP/MCP collection pages remain projection-only, at most fifty rows, two

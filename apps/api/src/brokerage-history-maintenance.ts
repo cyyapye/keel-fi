@@ -4,6 +4,7 @@ import {
   brokerageCsvKey,
   parseBrokerageActivity,
   parseBrokerageLots,
+  parseNetBenefits,
   PlaidInvestmentsHoldingsResponseSchema,
   PlaidInvestmentTransactionsResponseSchema,
   plaidInvestmentSecurityIdentity,
@@ -390,7 +391,10 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
       (a) => "container:" + a.id === source.accountId,
     );
     if (!account) throw new Error("Unknown CSV account.");
-    const path = brokerageCsvKey(job.messageId);
+    const path = brokerageCsvKey(
+      job.messageId,
+      source.kind === "netbenefits_csv",
+    );
     const bytes = await verified(env, path, source.sha256);
     input.evidence.unshift({
       id,
@@ -401,10 +405,12 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
       parent,
       appliedAt: at,
     });
-    if (source.kind === "lots_csv") {
+    if (source.kind === "lots_csv" || source.kind === "netbenefits_csv") {
       const pos = await env.DB.prepare(
-        `SELECT x.position_id id,x.snapshot_id snapshotId,x.container_id containerId,s.quantity_micros quantityMicros,o.protected_position_key key
+        `SELECT x.position_id id,x.snapshot_id snapshotId,x.container_id containerId,s.quantity_micros quantityMicros,o.protected_position_key key, s.ticker, s.cost_basis_minor basis, p.currency, json_extract(x.lot_coverage_json,'$.estimate.summary.evidenceId') previousEstimate,
+ (SELECT container_kind FROM ownership_container_versions WHERE container_id=x.container_id ORDER BY version DESC LIMIT 1) accountKind
  FROM investment_history_positions x JOIN holding_position_snapshots s ON s.id=x.snapshot_id
+ JOIN holding_positions p ON p.id=x.position_id AND p.household_id=s.household_id
  JOIN holding_position_ownerships o ON o.position_id=x.position_id AND o.container_id=x.container_id
  WHERE x.capture_id=? AND x.position_id=? AND x.container_id=? AND x.snapshot_id=?
  AND json_extract(x.lot_coverage_json,'$.reason')='not_provided' AND json_extract(x.lot_coverage_json,'$.lotCount')=0
@@ -412,36 +418,69 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
  AND o.version=(SELECT MAX(version) FROM holding_position_ownerships WHERE position_id=x.position_id)`,
       )
         .bind(parent, source.positionId, account.id, source.snapshotId)
-        .first<{
-          id: string;
-          snapshotId: string;
-          containerId: string;
-          quantityMicros: number;
-          key: string;
-        }>();
-      if (!pos) throw new Error("Conflicting lot report.");
-      const lots = parseBrokerageLots(bytes).map((lot, i) => ({
-        ...lot,
-        id: id + ":" + pos.id + ":" + i,
-        evidenceId: id,
-        positionId: pos.id,
-        accountId: source.accountId,
-      }));
+        .first();
+      const {
+        ticker,
+        basis,
+        currency,
+        previousEstimate,
+        accountKind,
+        ...position
+      } = z
+        .object({
+          id: key,
+          snapshotId: key,
+          containerId: key,
+          quantityMicros: z.int().positive(),
+          key,
+          ticker: z.string().nullable(),
+          basis: z.int().nullable(),
+          currency: z.string(),
+          previousEstimate: key.nullable(),
+          accountKind: key.nullable(),
+        })
+        .parse(pos);
+      const estimate =
+        source.kind === "netbenefits_csv"
+          ? parseNetBenefits(bytes, id, at)
+          : null;
       if (
+        estimate &&
+        (!/\bfidelity\b/iu.test(row.label) ||
+          accountKind !== "retirement" ||
+          currency !== "USD" ||
+          ticker !== estimate.summary.ticker ||
+          basis !== null ||
+          previousEstimate !== null ||
+          estimate.summary.asOf > row.updated.slice(0, 10) ||
+          estimate.summary.quantityMicros !== position.quantityMicros)
+      )
+        throw new Error("Conflicting plan evidence.");
+      const lots = estimate
+        ? []
+        : parseBrokerageLots(bytes).map((lot, i) => ({
+            ...lot,
+            id: id + ":" + position.id + ":" + i,
+            evidenceId: id,
+            positionId: position.id,
+            accountId: source.accountId,
+          }));
+      if (
+        !estimate &&
         lots.reduce((sum, l) => sum + BigInt(l.quantityMicros!), 0n) !==
-        BigInt(pos.quantityMicros)
+          BigInt(position.quantityMicros)
       )
         throw new Error("Lot quantity mismatch.");
       scope.positions.push({
-        ...pos,
+        ...position,
         priceAsOf: null,
         acceptedImportId: row.importId,
       });
       input.positions.push({
-        ...pos,
+        ...position,
         lots,
-        lotsAvailable: true,
-        retainedReportAt: at,
+        lotsAvailable: !estimate,
+        ...(estimate ? { estimate } : { retainedReportAt: at }),
       });
     } else {
       const { entries, robinhood } = parseBrokerageActivity(bytes);

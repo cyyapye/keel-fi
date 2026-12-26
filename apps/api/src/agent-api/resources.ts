@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { publicPositionPageState } from "@keel/database";
-import { InvestmentTaxLotsPageSchema } from "@keel/domain/investment-history";
+import {
+  InvestmentTaxLotsPageSchema,
+  NetBenefitsSummary,
+} from "@keel/domain/investment-history";
 import { InvestmentTermsSchema } from "@keel/domain/investment-details";
 import {
   PurchaseReceiptSchema,
@@ -79,6 +82,9 @@ export const position = z.object({
     .describe(
       "Source-reported quantity in the latest accepted snapshot, in millionths of a security unit (1000000 = one share for equities). Null means unavailable, not zero. Closed positions retain historical quantities; exclude them from current ownership totals.",
     ),
+  basisSupplement: NetBenefitsSummary.optional().describe(
+    "Dated NetBenefits statement matched to this snapshot. Use its evidenceId and asOf for the reported aggregate. Estimated lots are separate.",
+  ),
   costBasisMinor: z
     .int()
     .nonnegative()
@@ -180,6 +186,7 @@ async function currentRows(db: D1Database, hh: string, raw: unknown[]) {
         );
       if (state?.hiddenIds.has(r.id)) r.ownership = "superseded";
     }
+    const lotData: unknown = r.lotData ? JSON.parse(r.lotData) : null;
     const lotReport =
       brokerage &&
       r.ownership === "recorded" &&
@@ -189,9 +196,7 @@ async function currentRows(db: D1Database, hh: string, raw: unknown[]) {
             capturedAt: r.capturedAt,
             providerUpdatedAt: r.providerUpdatedAt,
             coverage: r.lotData
-              ? InvestmentTaxLotsPageSchema.shape.coverage.parse(
-                  JSON.parse(r.lotData),
-                )
+              ? InvestmentTaxLotsPageSchema.shape.coverage.parse(lotData)
               : {
                   status: "not_synced",
                   reportedQuantityMicros: null,
@@ -201,7 +206,24 @@ async function currentRows(db: D1Database, hh: string, raw: unknown[]) {
                 },
           }
         : null;
-    return position.parse({ ...r, lotReport });
+    const supplement =
+      lotReport && r.lotData && r.costBasisMinor === null
+        ? z
+            .object({
+              estimate: z.object({ summary: NetBenefitsSummary }).optional(),
+            })
+            .parse(lotData).estimate?.summary
+        : undefined;
+    return position.parse({
+      ...r,
+      lotReport,
+      ...(supplement
+        ? {
+            basisSupplement: supplement,
+            costBasisMinor: supplement.costBasisMinor,
+          }
+        : {}),
+    });
   });
 }
 export async function currentPosition(db: D1Database, hh: string, id: string) {
@@ -497,7 +519,7 @@ export async function evidence(db: D1Database, hh: string, id: string) {
   const queries = [
     db
       .prepare(
-        "SELECT 'investment_history' sourceType,CASE json_extract(c.evidence_json,'$[0].source') WHEN 'activity_csv' THEN 'Brokerage activity CSV and retained history' WHEN 'lots_csv' THEN 'Brokerage remaining lots CSV and retained history' ELSE 'Broker-reported investment activity and lots' END label,CASE WHEN json_extract(c.evidence_json,'$[0].source') IN ('activity_csv','lots_csv') THEN NULL ELSE i.source_document_id END reference,NULL effectiveAt,COALESCE(json_extract(c.evidence_json,'$[0].appliedAt'),c.captured_at) capturedAt FROM investment_history_captures c JOIN holding_imports i ON i.id=c.import_id AND i.household_id=c.household_id WHERE c.id=? AND c.household_id=?",
+        "SELECT 'investment_history' sourceType,CASE json_extract(c.evidence_json,'$[0].source') WHEN 'activity_csv' THEN 'Brokerage activity CSV and retained history' WHEN 'lots_csv' THEN 'Brokerage remaining lots CSV and retained history' WHEN 'netbenefits_csv' THEN 'Fidelity NetBenefits reported basis and estimated lots' ELSE 'Broker-reported investment activity and lots' END label,CASE WHEN json_extract(c.evidence_json,'$[0].source') IN ('activity_csv','lots_csv','netbenefits_csv') THEN NULL ELSE i.source_document_id END reference,NULL effectiveAt,COALESCE(json_extract(c.evidence_json,'$[0].appliedAt'),c.captured_at) capturedAt FROM investment_history_captures c JOIN holding_imports i ON i.id=c.import_id AND i.household_id=c.household_id WHERE c.id=? AND c.household_id=?",
       )
       .bind(id, hh),
     db
