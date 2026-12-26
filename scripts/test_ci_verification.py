@@ -155,7 +155,6 @@ class PdfCleanupTests(unittest.TestCase):
             with patch.object(prune.time, "monotonic", side_effect=[0, 1, 9]), self.assertRaises(TimeoutError):
                 prune.prune(True, self.env, self.day)
             delete.assert_not_called()
-
             read.reset_mock()
             read.side_effect = [json.dumps(first), json.dumps(last)] * 2
             prune.prune(True, self.env, self.day)
