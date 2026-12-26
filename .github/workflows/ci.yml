@@ -127,7 +127,7 @@ jobs:
           test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
           echo 'ready=true' >> "$GITHUB_OUTPUT"
       - &checkout-merge
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         if: steps.public.outputs.ready != 'true'
         with:
           ref: ${{ github.sha }}
@@ -258,7 +258,7 @@ jobs:
             ${{ github.event.pull_request.commits <= 6 && 8 ||
             github.event.pull_request.commits <= 14 && 16 || 32 }}
         run: *public-fetch
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         if: steps.public.outputs.ready != 'true'
         with:
           ref: ${{ github.sha }}
@@ -328,7 +328,7 @@ jobs:
         if:
           github.event_name == 'pull_request' && steps.ancestry.outputs.complete
           != 'true'
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           filter:
@@ -545,7 +545,7 @@ jobs:
       contents: read
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0

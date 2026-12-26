@@ -57,7 +57,7 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: exit 1
       - name: Check out exact PR head or merge-queue candidate
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: keel
@@ -65,18 +65,18 @@ jobs:
       - name: Assert intended project revision
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
       - name: Check out reviewed candidate as a sibling
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           repository: cyyapye/tugling
           ref: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
           path: tugling-candidate
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           run_install: false
           version: 11.9.0
           package_json_file: keel/package.json
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22.24.0
           cache: pnpm
