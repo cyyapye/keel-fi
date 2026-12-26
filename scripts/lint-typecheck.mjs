@@ -1,6 +1,7 @@
 import { lintSources } from "./oxlint.mjs";
 import { ESLint } from "eslint";
-import { ts, tseslint, parser } from "../packages/config/legacy-lint.mjs";
+import parser from "@babel/eslint-parser";
+import { API, formatDiagnostics } from "typescript/sync";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
@@ -25,13 +26,6 @@ const emissionOptions = [
   "outDir",
 ];
 const typescriptFile = /\.[cm]?tsx?$/u;
-const diagnosticHost = {
-  getCurrentDirectory: ts.sys.getCurrentDirectory,
-  getNewLine: () => ts.sys.newLine,
-  getCanonicalFileName: (file) =>
-    ts.sys.useCaseSensitiveFileNames ? file : file.toLowerCase(),
-};
-
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
   if (value && typeof value === "object") {
@@ -80,27 +74,15 @@ function discoverContexts(cwd) {
 }
 
 function compilerContexts(cwd) {
+  using api = new API({ cwd });
   return new Map(
     discoverContexts(cwd).map((config) => {
       const path = resolve(cwd, config);
-      const syntax = ts.readConfigFile(path, ts.sys.readFile);
-      if (syntax.error) {
-        throw new Error(ts.formatDiagnostics([syntax.error], diagnosticHost));
-      }
-      const parsed = ts.getParsedCommandLineOfConfigFile(
-        path,
-        { noEmit: true },
-        {
-          ...ts.sys,
-          onUnRecoverableConfigFileDiagnostic(diagnostic) {
-            throw new Error(ts.formatDiagnostics([diagnostic], diagnosticHost));
-          },
-        },
-      );
-      if (!parsed) throw new Error(`Missing TypeScript configuration ${path}`);
-      if (parsed.errors.length) {
-        throw new Error(ts.formatDiagnostics(parsed.errors, diagnosticHost));
-      }
+      const syntax = api.readConfigFile(path);
+      if (syntax.error) throw new Error(formatDiagnostics([syntax.error], api));
+      const parsed = api.parseConfigFile(path);
+      if (parsed.errors?.length)
+        throw new Error(formatDiagnostics(parsed.errors, api));
       if (
         parsed.projectReferences?.length ||
         parsed.options.incremental ||
@@ -167,79 +149,93 @@ function runWorker(cwd, expected, group) {
   });
 }
 
+function nativeProjects(cwd, expected, required, results) {
+  using api = new API({ cwd });
+  using snapshot = api.createSnapshot({ openProjects: [...required] });
+  const checkedRoots = new Map();
+  if (snapshot.getProjects().length !== required.size)
+    throw new Error("Duplicate or foreign compiler results");
+  for (const key of required) {
+    const program = snapshot.getConfiguredProject(key)?.program;
+    if (!program) throw new Error("Missing TypeScript contexts " + key);
+    const known = expected.get(key);
+    const roots = [...program.getRootFileNames()].sort();
+    checkedRoots.set(key, new Set(roots));
+    if (JSON.stringify(roots) !== JSON.stringify(known.roots))
+      throw new Error("TypeScript root files differ for " + key);
+    if (
+      JSON.stringify(stable(program.getCompilerOptions())) !==
+      JSON.stringify(stable(known.options))
+    )
+      throw new Error("TypeScript compiler options differ for " + key);
+    if (
+      roots.some((path) => !typescriptFile.test(path)) ||
+      program
+        .getSourceFileNames()
+        .some((file) => !typescriptFile.test(file) && !file.endsWith(".json"))
+    )
+      throw new Error("Unsupported TypeScript source extension for " + key);
+    for (const config of program.getConfigFileNames()) {
+      const syntax = api.readConfigFile(config);
+      if (syntax.error) throw new Error(formatDiagnostics([syntax.error], api));
+    }
+  }
+  for (const { filePath } of results) {
+    if (
+      typescriptFile.test(filePath) &&
+      !checkedRoots.get(sourceProject(cwd, filePath))?.has(filePath)
+    )
+      throw new Error("Unexpected TypeScript source " + filePath);
+  }
+}
+
+// Invoke the same no-emit compiler used by standalone and scoped checks.
+// This includes roots lint ignores and files reached through imports.
+function diagnostics(cwd, required) {
+  let typeDiagnostics = 0;
+  let output = "";
+  for (const project of required) {
+    const native = spawnSync(
+      process.execPath,
+      [
+        resolve(import.meta.dirname, "../node_modules/typescript/bin/tsc"),
+        "--noEmit",
+        "--pretty",
+        "false",
+        "-p",
+        project,
+      ],
+      { cwd, encoding: "utf8", timeout: 120000, maxBuffer: 8 * 1024 * 1024 },
+    );
+    if (native.error) throw native.error;
+    const messages = native.stdout + native.stderr;
+    if (native.status !== 0 || messages) {
+      if (!messages) throw new Error("Native compiler failed for " + project);
+      output += messages;
+      typeDiagnostics += Math.max(
+        1,
+        messages.match(/error TS\d+:/gu)?.length ?? 0,
+      );
+    }
+  }
+  return { output, typeDiagnostics };
+}
+
+function sourceProject(cwd, path) {
+  let directory = dirname(path);
+  while (
+    directory !== cwd &&
+    !existsSync(resolve(directory, "tsconfig.json"))
+  ) {
+    const next = dirname(directory);
+    if (next === directory)
+      throw new Error("Foreign TypeScript source " + path);
+    directory = next;
+  }
+  return resolve(directory, "tsconfig.json");
+}
 async function lintProjects(cwd, expected, group) {
   const seen = new Set();
-  const programs = new WeakSet();
-  const diagnosticOutput = [];
-  let typeDiagnostics = 0;
-  const collector = {
-    meta: { schema: [] },
-    create(context) {
-      return {
-        Program() {
-          const program = context.sourceCode.parserServices?.program;
-          if (!program) return;
-          if (context.languageOptions.parser !== tseslint.parser) {
-            throw new Error("Unsupported ESLint parser in combined typecheck");
-          }
-          if (programs.has(program)) return;
-          programs.add(program);
-          const options = program.getCompilerOptions();
-          const key = options.configFilePath;
-          const known = expected.get(key);
-          if (!known) throw new Error(`Unexpected TypeScript context ${key}`);
-          if (
-            JSON.stringify(program.getRootFileNames().slice().sort()) !==
-            JSON.stringify(known.roots)
-          ) {
-            throw new Error(`TypeScript root files differ for ${key}`);
-          }
-          if (
-            program
-              .getRootFileNames()
-              .some((path) => !typescriptFile.test(path)) ||
-            program
-              .getSourceFiles()
-              .some(
-                (file) =>
-                  !typescriptFile.test(file.fileName) &&
-                  !file.fileName.endsWith(".json"),
-              )
-          ) {
-            throw new Error(
-              `Unsupported TypeScript source extension for ${key}`,
-            );
-          }
-          const actual = { ...options, noEmit: true };
-          if (actual.allowNonTsExtensions !== true) {
-            throw new Error(
-              `Unexpected TypeScript parser adapter options ${key}`,
-            );
-          }
-          delete actual.allowNonTsExtensions;
-          if (
-            JSON.stringify(stable(actual)) !==
-            JSON.stringify(stable(known.options))
-          ) {
-            throw new Error(`TypeScript compiler options differ for ${key}`);
-          }
-          if (seen.has(key))
-            throw new Error(`Replaced TypeScript program for ${key}`);
-          seen.add(key);
-          const diagnostics = ts.getPreEmitDiagnostics(program);
-          typeDiagnostics += diagnostics.length;
-          if (diagnostics.length) {
-            diagnosticOutput.push(
-              ts.formatDiagnostics(diagnostics, {
-                ...diagnosticHost,
-                getCurrentDirectory: () => cwd,
-              }),
-            );
-          }
-        },
-      };
-    },
-  };
   const directories = [...expected.keys()].map(
     (config) => relative(cwd, dirname(config)).split(sep).join("/") || ".",
   );
@@ -273,13 +269,6 @@ async function lintProjects(cwd, expected, group) {
       cwd,
       ignorePatterns: partition.ignorePatterns,
       errorOnUnmatchedPattern: false,
-      overrideConfig: [
-        {
-          files: ["**/*.{ts,tsx}"],
-          plugins: { "keel-types": { rules: { diagnostics: collector } } },
-          rules: { "keel-types/diagnostics": "error" },
-        },
-      ],
     });
     try {
       const batch = await eslint.lintFiles([partition.directory]);
@@ -297,18 +286,26 @@ async function lintProjects(cwd, expected, group) {
       const configurations = await Promise.all(
         batch.map((result) => eslint.calculateConfigForFile(result.filePath)),
       );
-      if (configurations.some((configuration) => configuration?.processor)) {
-        throw new Error("Unsupported ESLint processor in combined typecheck");
+      const config = resolve(cwd, partition.directory, "tsconfig.json");
+      for (const [i, result] of batch.entries()) {
+        const options = configurations[i];
+        if (options?.processor)
+          throw new Error("Unsupported ESLint processor in combined typecheck");
+        if (typescriptFile.test(result.filePath)) {
+          if (options?.languageOptions?.parser !== parser)
+            throw new Error("Unsupported ESLint parser in combined typecheck");
+          if (sourceProject(cwd, result.filePath) !== config)
+            throw new Error("Unexpected TypeScript context " + result.filePath);
+          seen.add(config);
+        }
       }
-      // ESLint result getters retain its instance and last typed Program.
+      // Materialize getters before retaining results across partitions.
       results.push(
         ...batch.map((result) => Object.fromEntries(Object.entries(result))),
       );
     } finally {
-      // A worker owns one checkout for its lifetime. Reuse its project
-      // service across partitions. Serial checks release each program.
-      if (!group) parser.clearCaches();
-      else if (
+      if (
+        group &&
         process.env.GITHUB_ACTIONS === "true" &&
         ["quality", "frontend"].includes(process.env.GROUP)
       )
@@ -321,7 +318,7 @@ async function lintProjects(cwd, expected, group) {
         );
     }
   }
-  return { results, seen, diagnosticOutput, typeDiagnostics };
+  return { results, seen };
 }
 
 async function performChecks(cwd, parallel, part) {
@@ -361,8 +358,7 @@ async function performChecks(cwd, parallel, part) {
           : runWorker(cwd, expected, batch),
       )
     : [lintProjects(cwd, expected)];
-  // Finish the local parser work before releasing the shared cache guard,
-  // even when a worker fails first.
+  // Join every worker, including when an earlier one failed.
   const reports = (await Promise.allSettled(groups)).map((result) => {
     if (result.status === "rejected") throw result.reason;
     return result.value;
@@ -377,11 +373,6 @@ async function performChecks(cwd, parallel, part) {
   ) {
     throw new Error("Duplicate or foreign compiler results");
   }
-  const diagnosticOutput = reports.flatMap((report) => report.diagnosticOutput);
-  const typeDiagnostics = reports.reduce(
-    (sum, report) => sum + report.typeDiagnostics,
-    0,
-  );
   const formatter = await new ESLint({ cwd }).loadFormatter("stylish");
   const lintOutput = formatter.format(results);
   let output = lintOutput;
@@ -393,7 +384,12 @@ async function performChecks(cwd, parallel, part) {
       stderr: `Missing TypeScript contexts ${missing.join(", ")}\n`,
     };
   }
-  output += diagnosticOutput.join("");
+  nativeProjects(cwd, expected, required, results);
+  const { output: compilerOutput, typeDiagnostics } = diagnostics(
+    cwd,
+    required,
+  );
+  output += compilerOutput;
   const lintErrors = results.reduce(
     (total, result) => total + result.errorCount,
     0,
@@ -407,30 +403,6 @@ async function performChecks(cwd, parallel, part) {
       cwd,
       results.map((result) => relative(cwd, result.filePath)),
     );
-  // Run the native CLI against every selected project, including files
-  // ignored by lint. Keep the legacy parser comparison during the transition.
-  if (!lintErrors && !warnings && !typeDiagnostics) {
-    for (const project of required) {
-      const native = spawnSync(
-        process.execPath,
-        [
-          resolve(import.meta.dirname, "../node_modules/typescript/bin/tsc"),
-          "--noEmit",
-          "--pretty",
-          "false",
-          "-p",
-          project,
-        ],
-        { cwd, encoding: "utf8", timeout: 120000, maxBuffer: 8 * 1024 * 1024 },
-      );
-      if (native.error) throw native.error;
-      if (native.status !== 0 || native.stderr || native.stdout)
-        throw new Error(
-          native.stdout + native.stderr ||
-            "Native compiler failed for " + project,
-        );
-    }
-  }
   const summary = {
     contexts: seen.size,
     lintFiles: results.length,
@@ -445,11 +417,6 @@ async function performChecks(cwd, parallel, part) {
   };
 }
 
-if (
-  parser.parseForESLint !== tseslint.parser.parseForESLint ||
-  typeof parser.clearCaches !== "function"
-)
-  throw new Error("Parser reset API differs");
 let running = false;
 export async function check(
   cwd = process.cwd(),
@@ -459,7 +426,6 @@ export async function check(
   if (running) throw new Error("Combined checks must run serially");
   running = true;
   try {
-    parser.clearCaches();
     return await performChecks(realpathSync(cwd), parallel, part);
   } catch (error) {
     return {
@@ -468,11 +434,7 @@ export async function check(
       stderr: (error instanceof Error ? error.message : String(error)) + "\n",
     };
   } finally {
-    try {
-      parser.clearCaches();
-    } finally {
-      running = false;
-    }
+    running = false;
   }
 }
 
@@ -483,7 +445,7 @@ async function main() {
     process.env.GITHUB_ACTIONS === "true" &&
     ["quality", "frontend"].includes(process.env.GROUP);
   if (process.env.KEEL_BROWSER_TYPECHECK === "1") {
-    // Two parsers peak near 6 GiB before Vite and other system work.
+    // Preserve the resource floor for pairing projects with the browser build.
     const memory = Math.min(
       totalmem(),
       process.constrainedMemory() || Infinity,

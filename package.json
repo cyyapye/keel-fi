@@ -29,7 +29,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint:css": "node scripts/lint-ui-css.mjs",
-    "lint": "pnpm lint:css && node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js . --max-warnings=0 && oxlint --type-aware --deny-warnings --disable-nested-config -c .oxlintrc.json .",
+    "lint": "pnpm lint:css && node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js . --max-warnings=0 && oxlint --type-aware --deny-warnings --disable-nested-config --no-ignore=vcs -c .oxlintrc.json .",
     "local:acceptance:apply": "tsx scripts/local-acceptance-profile.ts apply",
     "local:acceptance:clean": "tsx scripts/local-acceptance-profile.ts clean",
     "local:acceptance:invariants": "tsx scripts/local-acceptance-invariants.ts",
@@ -45,6 +45,8 @@
     "eval:owner:grade": "tsx scripts/grade-owner-answers.ts"
   },
   "devDependencies": {
+    "@babel/core": "8.1.9",
+    "@babel/eslint-parser": "8.1.8",
     "@cloudflare/workers-types": "5.20260728.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.62.0",

@@ -20,7 +20,17 @@
     "typescript/no-unsafe-declaration-merging": "error",
     "typescript/no-unsafe-function-type": "error",
     "typescript/no-unused-expressions": "error",
-    "typescript/no-unused-vars": "error",
+    "typescript/no-unused-vars": [
+      "error",
+      {
+        "vars": "all",
+        "args": "after-used",
+        "caughtErrors": "all",
+        "reportVarsOnlyUsedAsTypes": true,
+        "ignoreRestSiblings": false,
+        "ignoreUsingDeclarations": false
+      }
+    ],
     "typescript/no-wrapper-object-types": "error",
     "typescript/prefer-as-const": "error",
     "typescript/prefer-namespace-keyword": "error",
@@ -28,7 +38,7 @@
   },
   "overrides": [
     {
-      "files": ["**/*.ts", "**/*.tsx"],
+      "files": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
       "rules": {
         "typescript/await-thenable": "error",
         "typescript/no-array-delete": "error",
