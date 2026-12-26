@@ -35,6 +35,8 @@ export default tseslint.config(
         ...globals.node,
       },
       parserOptions: {
+        // Keep the project service and its compiler options identical on CI and locally.
+        disallowAutomaticSingleRunInference: true,
         projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },

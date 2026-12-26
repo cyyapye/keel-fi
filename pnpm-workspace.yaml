@@ -7,9 +7,3 @@ allowBuilds:
   esbuild: true
   sharp: false
   workerd: true
-
-# Remove when these consumers support patched minimatch directly.
-overrides:
-  "eslint>minimatch": "11.0.10"
-  "@eslint/config-array>minimatch": "11.0.10"
-  "@typescript-eslint/typescript-estree>minimatch": "11.0.10"

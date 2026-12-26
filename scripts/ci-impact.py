@@ -55,20 +55,20 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "3a0c9f0f2ef6c732c7029dff5fd65fe3d9721a9625424d7288a762cc5d457a59"
-PDF_PARTITION = "9442f963a895ad021e942f59783317e7a24f94f02c03cdca20150efa7d58545e"
+UPGRADE_PARTITION = "2b7920fd1ec0fe719f38379182fc6dda9de1b7ea6ae1b3c5e88b3eaba5cd2a7f"
+PDF_PARTITION = "61ddc07beda857d080d7ecb1fb9c43c3c88ab1e9f667b5a27ae8f076590beaa4"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "e9a2cbc175337a85e5c93b7936fb8b8b7b2b81749e197528a27ec6368fdb22bf"
-SERVER_PARTITION = "ab1a2dea91327695def7e7b6b5a6326fa2f9c2ea6d18194aeb74e4fecaee784e"
-MOCK_PARTITION = "5a075e0c7cdf79e814dff01e9c995c870eb223c4fc21acaeb2bb9356889a29ba"
+APP_PARTITION = "29d3b27dce5bf6819b0a160c2bc100e5d5be00c220abf8cfc3df16453b1e811c"
+SERVER_PARTITION = "439a62128879b5a3efa971f8184750ac62b599ce3847df09f4b658f7c0c91cab"
+MOCK_PARTITION = "c58a545fb72dd473e784333cf54c03660fb75c8e204087f7bad787c759c0855e"
 FEATURE_PARTITIONS = [
-    "c6b7938f13d586a3a03978b29a5257aba4bb7da6478ec46c2f91c5dc775ddcc3",
-    "770c4f31baf7138bf80335d1a93000c089c483cead85433e4bf6dd7144e5a478",
-    "d5b33ec20966d14dd2303977703a57944998819ab0ed652add5f1e8d07dab798",
-    "54b6f1d26107fb145e7aaee2080d07d179a25e41e668f6aeb842ac540c0a7454",
+    "80dca143232d73d29d7c85f2ae2a3161f7a88fdd3c444330a05101666f0914b5",
+    "2e66e6a4c80f2a82680973a60d652cda51c054f461b0fdfde147080328a61bc7",
+    "5218eb85070e97d64476cb81c80d4e239f1719ab123300a2a6272fce3d351783",
+    "3177c4799bf320ed5ed4f851b63d5769a4620150d96a9ceff9c14c95fb6396af",
 ]
 # The old five-base walk could use ten push requests, one audit listing
 # and two exact audit attempts per base. Spend that same worst-case budget
@@ -108,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "15dac353a818bf24124177cbe33b34e30fe9a4285323d685b2758452702652dc"
+PARTITION = "28e6ef13a4f2f37ae356e31cae8aec49a5e58051a168c22ba4f4a6b91141232b"
 
 
 def require(condition, reason):
@@ -123,7 +123,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "173031592cc2b12df6a5d2eba9ac34e41cf20285242acc78b38dca65f1a04455"
+SEED_INPUT = "1e6323d1d53a720d000e0ce447b30f747d4e38645111eb87763eb58b9bb7ccdf"
 SEED_DATABASE = "b90af6fde27988face196552c92d39a8d67a6c9dd523e4424f35e5f93556572e"
 
 
