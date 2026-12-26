@@ -899,7 +899,15 @@ describe("post-merge preview deployment workflow", () => {
       if (name === "security.yml") {
         expect(workflow.on).toEqual({
           schedule: [{ cron: "17 2 * * *" }],
-          workflow_dispatch: null,
+          workflow_dispatch: {
+            inputs: {
+              scheduled_day: {
+                description: "Reserved for the approved verification clock",
+                type: "string",
+                required: false,
+              },
+            },
+          },
         });
         expect(workflow.permissions).toEqual({ contents: "read" });
         expect(source).not.toMatch(
@@ -907,11 +915,16 @@ describe("post-merge preview deployment workflow", () => {
         );
         for (const [key, job] of Object.entries(workflow.jobs)) {
           expect(job).toMatchObject({
-            if: "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && github.run_attempt == '1'",
+            if: "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && github.run_attempt == '1' && ((github.event_name == 'schedule' && vars.KEEL_CLOCK_ACTOR_ID == '') || (github.event_name == 'workflow_dispatch' && ((inputs.scheduled_day == '' && github.actor_id != vars.KEEL_CLOCK_ACTOR_ID) || (inputs.scheduled_day != '' && vars.KEEL_CLOCK_ACTOR_ID != '' && github.actor_id == vars.KEEL_CLOCK_ACTOR_ID))))",
             "timeout-minutes": { dependencies: 4, containers: 35, code: 20 }[
               key
             ],
             steps: expect.arrayContaining([
+              expect.objectContaining({
+                if: "inputs.scheduled_day != ''",
+                env: { SLOT: "${{ inputs.scheduled_day }}" },
+                run: 'test "$SLOT" = "$(date -u +%F)"',
+              }),
               expect.objectContaining({
                 with: {
                   ref: "${{ github.sha }}",
@@ -944,7 +957,15 @@ describe("post-merge preview deployment workflow", () => {
         );
         expect(workflow.on).toEqual({
           schedule: [{ cron: "23 0 * * *", timezone: "America/Los_Angeles" }],
-          workflow_dispatch: null,
+          workflow_dispatch: {
+            inputs: {
+              scheduled_day: {
+                description: "Reserved for the approved verification clock",
+                type: "string",
+                required: false,
+              },
+            },
+          },
         });
         expect(workflow.permissions).toEqual({
           contents: "read",
@@ -955,7 +976,7 @@ describe("post-merge preview deployment workflow", () => {
         expect(workflow.jobs.evidence).not.toHaveProperty("permissions");
         expect(workflow.jobs.evidence).toMatchObject({
           "timeout-minutes": 10,
-          if: "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && github.run_attempt == '1' && ((github.event_name == 'schedule' && vars.KEEL_REVIEW_START_DATE != '') || (github.event_name == 'workflow_dispatch' && vars.KEEL_REVIEW_START_DATE == ''))",
+          if: "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && github.run_attempt == '1' && ((github.event_name == 'schedule' && vars.KEEL_REVIEW_START_DATE != '' && vars.KEEL_CLOCK_ACTOR_ID == '') || (github.event_name == 'workflow_dispatch' && ((vars.KEEL_REVIEW_START_DATE == '' && vars.KEEL_CLOCK_ACTOR_ID == '' && inputs.scheduled_day == '') || (vars.KEEL_REVIEW_START_DATE != '' && inputs.scheduled_day != '' && vars.KEEL_CLOCK_ACTOR_ID != '' && github.actor_id == vars.KEEL_CLOCK_ACTOR_ID))))",
         });
         expect(source).not.toMatch(
           /secrets\.|\bwrite(?:-all)?\b|upload-artifact|actions\/cache|continue-on-error/u,

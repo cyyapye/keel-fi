@@ -1857,6 +1857,7 @@
     "scripts/ui-guide.test.ts :: agent UI guide > rejects stale example and canonical rule references",
     "scripts/ui-guide.test.ts :: agent UI guide > routes actual exports and task phrases to current APIs, rules and live examples",
     "scripts/ui-guide.test.ts :: agent UI guide > ships the same searchable guide and standalone catalogue in the preview asset set",
+    "scripts/verification-clock/worker.test.ts :: admits one authenticated dispatch per slot across races and outages",
     "scripts/watchdog-removal.test.ts :: independent watchdog lifecycle proof > accepts delayed exit and removal notifications beyond the old polling window without retries",
     "scripts/watchdog-removal.test.ts :: independent watchdog lifecycle proof > cancels both waits when the caller proof itself fails",
     "scripts/watchdog-removal.test.ts :: independent watchdog lifecycle proof > cleans up when opening an observer throws synchronously",

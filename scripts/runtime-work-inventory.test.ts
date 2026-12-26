@@ -22,6 +22,7 @@ const roots = [
   "scripts/replay-preview-daily-prices.ts",
   "scripts/personal-price-sync.ts",
   "scripts/preview-deployment-smoke.ts",
+  "scripts/verification-clock/worker.ts",
 ];
 it("accounts for every runtime timer, network and queue call in the entrypoint graph", ({
   task,
@@ -104,6 +105,7 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
   for (const file of [
     "apps/api/wrangler.jsonc",
     "apps/web/wrangler.jsonc",
+    "scripts/verification-clock/wrangler.jsonc",
     ".github/workflows/ci-review.yml",
     ".github/workflows/full-verification.yml",
     ".github/workflows/security.yml",

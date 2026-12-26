@@ -23,6 +23,59 @@ run while the pause stays enabled. Do not assume the first day of a month is the
 account's reset date or that deletion immediately restores its accrued
 allowance.
 
+## Optional Cloudflare verification scheduler
+
+Keel runs without this Worker. It is an operator tool for this public
+repository. Leave `KEEL_CLOCK_ACTOR_ID` unset for native GitHub scheduling. Use
+only one active scheduler. The two time-critical checks feed personal reviews.
+On five consecutive nights GitHub created scheduled runs over six hours late,
+although the first jobs started within seconds. The collector missed a review
+window. Leave nightly main verification, privileged cache cleanup and the weekly
+Tugling contract on their existing triggers.
+
+The [standalone Worker](../../scripts/verification-clock/worker.ts) has no
+public fetch handler, application secrets, D1 binding or provider access. Its
+only targets are security at 02:17 UTC and evidence at 15:23 UTC (07:23 Pacific
+standard time or 08:23 daylight time). GitHub Actions remains responsible for
+all computation, permissions, receipts and releases. A dispatch response is only
+a submission receipt. See the
+[budget](../../docs/engineering/recurring-work-budgets.md#verification-scheduler).
+
+1. Obtain owner review of the account, included capacity and a dedicated private
+   GitHub App installed on this repository alone. Require only Actions write and
+   implicit metadata read. Actions write is repository-wide and can control
+   other workflow runs. Restrict access to this Worker and its signing key.
+   Never reuse a personal token or give the app contents or deployment access.
+   Confirm the numeric bot account ID separately from the app and installation
+   IDs. Keep them out of the public repository.
+2. Run the Worker tests and a Wrangler dry run from the verified revision using
+   `--config scripts/verification-clock/wrangler.jsonc`. Install it separately
+   on the reviewed account with no public routes. Set Worker secrets `APP_ID`,
+   `INSTALLATION_ID`, `APP_PRIVATE_KEY` (PKCS#8 PEM) and `START_DATE` (a future
+   UTC date) through the provider's secret interface. Protect the private key
+   throughout conversion. Check the deployment version, Durable Object binding,
+   migrations and both cron expressions before activation.
+3. After the last native slots and the private review finish, confirm no
+   outstanding runs. Before the first new UTC date, set the repository variable
+   `KEEL_CLOCK_ACTOR_ID` to the approved bot ID. Keep `KEEL_REVIEW_START_DATE`.
+   Configure the private reviewer to append `--clock-actor "$actor"` to its
+   receiver using that same approved ID. Update the health and security
+   reviewers to require the matching dispatch actor, day, branch, first attempt
+   and successful jobs. Ignore the intentionally skipped native cron jobs after
+   the switch. Ordinary manual scans and setup probes cannot stand in for the
+   two managed deliveries.
+4. Confirm the first two Worker invocations, corresponding dispatch run IDs,
+   actor and successful security and evidence steps. Check the 09:00 Pacific
+   receiver against the actual main tree and verify its private cursor. Inspect
+   the next Monday and unchanged-day handoffs. If the response was lost or the
+   job failed, preserve the claim and report the gap. Never replay an uncertain
+   dispatch or remove a claim to manufacture a successful review.
+5. To roll back, stop both Worker triggers and verify propagation and in-flight
+   work. Revoke the app installation if needed. Between dates remove the
+   repository variable, revert the private receiver and monitor settings to
+   native schedules and verify the next unclaimed day. Preserve the slot state
+   and private history. Never enable the two owners concurrently.
+
 ## Daily security
 
 [Daily security](security.yml) checks public main at 02:17 UTC and on manual
@@ -98,7 +151,7 @@ browser guard and successful job. Use a separate cloud rehearsal to read that
 exact dispatch and exercise the private ledger, frozen dependencies and a known
 fault without claiming the daily date. Never paste credentials in a task.
 
-The collector is scheduled at 00:23 Pacific to allow for several hours of
+The native collector is scheduled at 00:23 Pacific to allow for several hours of
 scheduler delay. It must start collection on the same Pacific date before 08:50
 and within 30 minutes of run creation. Check the first scheduled delivery and
 the private 09:00 review separately. If either fails, inspect the run time,

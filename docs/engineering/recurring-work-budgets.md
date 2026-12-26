@@ -67,6 +67,38 @@ under the [HTTP rate limits](#http-rate-limits). A single redirected sign-in
 therefore uses two of the five link-token requests per minute if both occur in
 the same window. A denied resume stops without starting a new session.
 
+## Verification scheduler
+
+The optional
+[Cloudflare operator Worker](../../.github/workflows/README.md#optional-cloudflare-verification-scheduler)
+replaces admission for the two morning review inputs only. Target a security
+scan before the 03:45 Pacific patch review and timing evidence before the 09:00
+Pacific test review. One UTC tick at 02:17 and one at 15:23 avoid a second
+delivery across a clock change. Reject an unknown, future, wrong-minute or
+ten-minute-old event. No retries or polling. Disable or revoke the app to stop
+future token grants. An already admitted workflow has its own deadline.
+
+When disabled by date, two ticks and two object calls per day add zero external
+calls or state writes. A useful day or failure day has at most two logical slot
+updates, two fresh repository-scoped installation token grants and two main
+workflow submissions. Each external request has a ten-second deadline. The
+single SQLite Durable Object admits each increasing date per workflow before
+network access and retains only two rows. Duplicates check the same keys and
+cannot dispatch. An outage or uncertain response consumes that slot. Stop on a
+rejected grant, unexpected scope, redirect or missing receipt. Require a new
+short-lived grant on each admitted tick. Never cache tokens. The two schedules
+replace the native jobs under exclusive actor selection and keep the security
+and CI collection limits below. There are no additional runner jobs, artifacts,
+provider calls, application requests, D1 operations, R2 objects or host
+sessions.
+
+Reserve at least four Worker and object invocations per day plus capacity for
+duplicate deliveries, two tiny indexed upserts, the object schema and storage
+overhead. Two GitHub submissions on distinct hours leave at least 4,999 of 5,000
+installation requests per hour for other work before any shared usage. Verify
+actual account headroom and hard spending stops before enabling. Keep the
+operator's cron slots and storage separate from app setup.
+
 ## Daily security
 
 GitHub Actions owns
