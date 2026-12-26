@@ -3,7 +3,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 import parser from "@babel/eslint-parser";
-import keelUi from "./scripts/eslint-keel-ui.mjs";
+import keelUi from "./scripts/oxlint-keel-ui.mjs";
 
 export default [
   {

@@ -1,67 +1,48 @@
-import { ESLint, type Linter } from "eslint";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { prove } from "./test-support/prove";
+import { lintFixtures } from "./test-support/oxlint";
 import { expect, it } from "vitest";
 
-type Plugin = NonNullable<Linter.Config["plugins"]>[string];
-const { default: plugin } = (await import(
-  pathToFileURL(resolve(import.meta.dirname, "eslint-keel-ui.mjs")).href
-)) as { default: Plugin };
-const repoLint = new ESLint();
-const config = (await repoLint.calculateConfigForFile(
-  "apps/web/src/App.tsx",
-)) as Linter.Config | undefined;
-if (!config?.languageOptions?.parser) throw new Error("Missing TSX parser");
-const lint = new ESLint({
-  overrideConfigFile: true,
-  overrideConfig: [
-    {
-      files: ["**/*.tsx"],
-      languageOptions: config.languageOptions,
-      plugins: { "keel-ui": plugin },
-      rules: {
-        "keel-ui/shared-controls": "error",
-        "keel-ui/no-inline-control-restyle": "error",
-      },
-    },
-  ],
-});
-async function messages(source: string) {
-  const [result] = await lint.lintText(source, { filePath: "consumer.tsx" });
-  return result!.messages;
+function messages(source: string, file = "apps/web/src/Consumer.tsx") {
+  const checks = lintFixtures([{ file, source }]).filter((d) =>
+    d.code.startsWith("keel-ui("),
+  );
+  for (const diagnostic of checks) {
+    expect(diagnostic.filename).toBe(file);
+    expect(diagnostic.severity).toBe("error");
+  }
+  return checks.map((d) => d.code);
 }
 
-it("rejects native interactive controls in application consumers", async ({
+it("rejects native interactive controls in application consumers", ({
   task,
 }) => {
-  const result = await messages(
+  const result = messages(
     "export const view = <><a /><button /><input /><select /><textarea /><details /></>;",
   );
   prove(
     { task },
     "A native control escapes application checks",
     "A real TSX consumer shows which interactive elements the plugin visits",
-    result.map((m) => m.ruleId),
-    result.slice(1).map((m) => m.ruleId),
+    result,
+    result.slice(1),
     (value) => {
-      expect(value).toEqual(Array(6).fill("keel-ui/shared-controls"));
+      expect(value).toEqual(Array(6).fill("keel-ui(shared-controls)"));
     },
   );
   // Exercise the repository config on a real catalogue consumer. A rule-only
-  // fixture cannot detect a regression in which paths ESLint actually checks.
-  const [journey] = await repoLint.lintText(
+  // fixture cannot detect a regression in which paths Oxlint actually checks.
+  const journey = messages(
     `import { Button } from "@keel/ui";
      export const preview = <details><summary>Source</summary><Button style={{ color: "red" }}>Reset</Button></details>;`,
-    { filePath: "e2e/ui-catalogue/evidence-walkthrough.tsx" },
+    "e2e/ui-catalogue/evidence-walkthrough.tsx",
   );
-  expect(journey!.messages.map((message) => message.ruleId)).toEqual([
-    "keel-ui/shared-controls",
-    "keel-ui/no-inline-control-restyle",
+  expect(journey).toEqual([
+    "keel-ui(shared-controls)",
+    "keel-ui(no-inline-control-restyle)",
   ]);
 });
 
-it("rejects appearance overrides through renamed and namespace UI imports", async ({
+it("rejects appearance overrides through renamed and namespace UI imports", ({
   task,
 }) => {
   for (const source of [
@@ -75,29 +56,29 @@ it("rejects appearance overrides through renamed and namespace UI imports", asyn
       { task },
       "A renamed shared control bypasses inline styling restrictions",
       "Parsing the import and JSX together is required for binding identity",
-      (await messages(source)).map((m) => m.ruleId),
+      messages(source),
       [],
       (value) => {
-        expect(value, source).toEqual(["keel-ui/no-inline-control-restyle"]);
+        expect(value, source).toEqual(["keel-ui(no-inline-control-restyle)"]);
       },
     );
   }
 });
 
-it("preserves documented variants, consumer placement and chart dimensions", async ({
+it("preserves documented variants, consumer placement and chart dimensions", ({
   task,
 }) => {
   prove(
     { task },
     "Valid chart placement is rejected",
     "The real rule must distinguish layout from appearance",
-    await messages(`
+    messages(`
       import { Button, ChartContainer } from "@keel/ui";
       <><Button tone="primary" className="page-action" style={{ gridColumn: "1 / -1", marginInlineStart: 8, width: "100%" }} />
       <ChartContainer style={{ height: height, width: "100%" }} />
       <div style={{ color: "var(--ink)", "--ratio": ratio }} /></>;
     `),
-    await messages(
+    messages(
       'import { Button } from "@keel/ui"; <Button style={{color:"red"}}/>;',
     ),
     (value) => {
@@ -106,18 +87,18 @@ it("preserves documented variants, consumer placement and chart dimensions", asy
   );
 });
 
-it("does not claim styling ownership of unrelated or shadowed local components", async ({
+it("does not claim styling ownership of unrelated or shadowed local components", ({
   task,
 }) => {
   prove(
     { task },
     "An unrelated component is mistaken for a shared control",
     "Only local scope resolution distinguishes an imported component from a shadowed binding",
-    await messages(`
+    messages(`
       import { Button } from "other-library";
       <Button style={{ color: "red" }} />;
     `),
-    await messages(
+    messages(
       'import { Button } from "@keel/ui"; <Button style={{color:"red"}}/>;',
     ),
     (value) => {
@@ -125,7 +106,7 @@ it("does not claim styling ownership of unrelated or shadowed local components",
     },
   );
   expect(
-    await messages(`
+    messages(`
       import { Button } from "@keel/ui";
       function local(Button) { return <Button style={{ color: "red" }} />; }
     `),

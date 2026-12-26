@@ -55,15 +55,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "e4a0093cd85e0510f515c3cb3cc286db6b70b30a75f7a748233328467a4909a7"
-PDF_PARTITION = "28bba7c4ff07fb3144ae6a5ceb08c99b3d053a4992cb7b8e8000d4be321aaf8b"
+UPGRADE_PARTITION = "2884f87496a2e47b46b3e23025c60f79829a695e9be13f3c9d60ffe50f94b3ca"
+PDF_PARTITION = "3da990fa1111a418908da7d60a2e4700a193baea5dde4ff9939491c20026b8f5"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "d4987ab8e8c025e1b1ff2cc26b4598e4c3b7dcce36f7a3666911caf0d9c14276"
-SERVER_PARTITION = "20ea0e220bbeba2f2e41c270172764dcfaf50919dbbfcbd346d17f2e9aae5f77"
-MOCK_PARTITION = "0acb5d090dc72ade64904f3534dcb86f6739da47bd244b23adcb30078938654e"
+APP_PARTITION = "449c1b49045d60b633708a951ded66639a55c7dda242c19bb23bac0f76d71a74"
+SERVER_PARTITION = "92a2aac4bdbfe1962a8f31d260d910bea00cc9c5cce48fb85909bb3aa88c0f66"
+MOCK_PARTITION = "ef262543c2fdfed6ccd51630a1bcda7ebf0e746eacf3ec6bc0b037c7c1d0d900"
 FEATURE_PARTITIONS = [
     "c8181dcb26bc35f695876750990eff5cd8255273f551467ee08346721f567901",
     "6c62b3c217b2eab1ae7f89ea473f1fe2995ff148d384c7ef0c8dbfffb09eb19b",
@@ -77,7 +77,7 @@ MAX_BASE_READS = 21
 CATALOGUE_VIEW = re.compile(r"e2e/ui-catalogue/[\w-]+\.(?:tsx|css)", re.ASCII)
 CATALOGUE_SPECS = ["e2e/ui-catalogue.visual.spec.ts", "e2e/ui-catalogue-pricing.visual.spec.ts"]
 CATALOGUE_CHECKS = sorted(f"scripts/{name}.test.ts" for name in (
-    "browser-test-lanes", "ci-owners", "eslint-keel-ui", "journey-spec", "lint-ui-css",
+    "browser-test-lanes", "ci-owners", "oxlint-keel-ui", "journey-spec", "lint-ui-css",
     "shared-ui-usage", "test-layering", "ui-guide"))
 BROWSER_SPEC = re.compile(r"e2e/([\w.-]+\.spec\.ts)(?:-snapshots/[\w.-]+\.png)?", re.ASCII)
 BROWSER_CHECKS = ["scripts/browser-test-lanes.test.ts", "scripts/test-layering.test.ts"]
@@ -103,12 +103,12 @@ WEB_CONSUMERS = {
     *WEB_D1_SUITES,
     "apps/api/src/legal-entity-export.test.ts",
     *(f"scripts/{name}.test.ts" for name in (
-        "browser-test-lanes", "ci-owners", "eslint-keel-ui", "journey-spec", "lint-ui-css",
+        "browser-test-lanes", "ci-owners", "oxlint-keel-ui", "journey-spec", "lint-ui-css",
         "position-link-suggestion", "preview-deployment-smoke", "runtime-work-inventory",
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "02dc187f8de0c39fadcae485b13e24a8c44916aa1b44e3b43063c5f6bb1caae6"
+PARTITION = "2f463c2c38d0d9d77a02d49909410d24aabc8777f73e732e9e9e4c491fa34da0"
 
 
 def require(condition, reason):

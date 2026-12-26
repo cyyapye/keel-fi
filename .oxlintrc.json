@@ -95,7 +95,9 @@
     "preserve-caught-error": "error",
     "require-yield": "error",
     "use-isnan": "error",
-    "valid-typeof": "error"
+    "valid-typeof": "error",
+    "keel/no-octal": "error",
+    "keel/no-react-compiler": "error"
   },
   "overrides": [
     {
@@ -190,6 +192,9 @@
       "env": {
         "browser": false,
         "node": true
+      },
+      "rules": {
+        "keel/no-dupe-args": "error"
       }
     },
     {
@@ -216,6 +221,13 @@
           }
         ]
       }
+    },
+    {
+      "files": ["apps/web/src/**/*.tsx", "e2e/ui-catalogue/**/*.tsx"],
+      "rules": {
+        "keel-ui/shared-controls": "error",
+        "keel-ui/no-inline-control-restyle": "error"
+      }
     }
   ],
   "ignorePatterns": [
@@ -232,5 +244,15 @@
     ".npm-cache/**",
     ".pnpm-store/**",
     ".corepack/**"
+  ],
+  "jsPlugins": [
+    {
+      "name": "keel",
+      "specifier": "./scripts/oxlint-keel.mjs"
+    },
+    {
+      "name": "keel-ui",
+      "specifier": "./scripts/oxlint-keel-ui.mjs"
+    }
   ]
 }
