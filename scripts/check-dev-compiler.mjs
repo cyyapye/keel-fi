@@ -1,6 +1,13 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { API } from "typescript/sync";
 import { parse } from "yaml";
@@ -22,6 +29,16 @@ assert.deepEqual(
   ),
   ["typescript@" + version],
 );
+
+// Neither a transitive install nor a leftover executable may retain
+// the retired lint engine in a development image.
+for (const name of [
+  ...Object.keys(lock.packages),
+  ...readdirSync(join(root, "node_modules/.pnpm")),
+]) {
+  assert.doesNotMatch(name, /eslint/iu);
+}
+assert.equal(existsSync(join(root, "node_modules/.bin/eslint")), false);
 
 // Exercise the actual platform binaries after copying into the final image.
 const dir = mkdtempSync(join(root, ".keel-compiler-"));

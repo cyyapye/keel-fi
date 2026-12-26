@@ -57,7 +57,7 @@ export const test = base.extend<
 >({
   publicSourceFixture: [
     // Playwright requires dependency destructuring even with no dependencies.
-    // eslint-disable-next-line no-empty-pattern
+    // oxlint-disable-next-line no-empty-pattern
     async ({}, use) => {
       const persist = process.env.KEEL_LOCAL_PERSIST_TO;
       if (

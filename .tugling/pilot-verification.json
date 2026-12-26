@@ -18,7 +18,6 @@
         "package.json",
         "scripts/check-public-data.mjs",
         "docs/engineering/ci-performance.md",
-        "eslint.config.mjs",
         ".oxlintrc.json",
         "scripts/oxlint.mjs",
         "scripts/oxlint-keel.mjs",
