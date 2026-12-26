@@ -2204,7 +2204,8 @@ class ImpactTests(unittest.TestCase):
     def test_browser_edits_require_the_build_and_every_source_check_before_launch(self):
         registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
         for catalogue, failed in ((True, "build"), (True, "lint-typecheck"), (False, "build"),
-                                  (False, "node_modules/eslint/bin/eslint.js"), (False, "node_modules/typescript/bin/tsc")):
+                                  (False, "node_modules/eslint/bin/eslint.js"), (False, "scripts/oxlint.mjs"),
+                                  (False, "node_modules/typescript/bin/tsc")):
             def command(*args, **kwargs):
                 if failed in args:
                     raise subprocess.CalledProcessError(1, args)
@@ -2217,6 +2218,11 @@ class ImpactTests(unittest.TestCase):
                     impact.verify_browser_edits(impact.CATALOGUE_SPECS, registry,
                                                 canonical=True, profile="catalogue" if catalogue else "browser-tests")
                 launch.assert_not_called()
+                if failed == "scripts/oxlint.mjs":
+                    runpy.run_path(str(ci.ROOT / "scripts/test-effectiveness.py"))["prove"](
+                        self, "Browser verification launches after a typed lint failure",
+                        "The scoped verifier decides whether Chromium may start",
+                        launch.call_count, 1, lambda count: self.assertEqual(count, 0))
 
         # A late provisioning failure still blocks Chromium after a clean
         # build. Local verification needs no hosted setup.
@@ -2679,7 +2685,7 @@ class ImpactTests(unittest.TestCase):
         checks = runpy.run_path(str(ci.ROOT / "scripts/ci-draft-checks.py"))
         path = "apps/api/src/example.test.ts"
         projects = ["apps/api/tsconfig.json", "packages/domain/tsconfig.json"]
-        owners = {"lint", *projects}
+        owners = {"lint", "oxlint", *projects}
         for failure in (*owners, "tests", None):
             done = set()
 
@@ -2693,13 +2699,19 @@ class ImpactTests(unittest.TestCase):
                 if "--max-warnings=0" in args:
                     self.assertIn(path, args)
                     complete("lint")
+                elif "scripts/oxlint.mjs" in args:
+                    self.assertIn(path, args)
+                    complete("oxlint")
                 else:
                     self.assertIn("--noEmit", args)
                     complete(args[args.index("-p") + 1])
 
             def test(*args, **options):
                 if failure is None:
-                    self.assertEqual(done, owners)
+                    runpy.run_path(str(ci.ROOT / "scripts/test-effectiveness.py"))["prove"](
+                        self, "An isolated workspace test starts before typed lint succeeds",
+                        "Only the workspace scheduler joins all compiler and lint processes",
+                        done.copy(), done - {"oxlint"}, lambda value: self.assertEqual(value, owners))
                 complete("tests")
                 return [path]
 

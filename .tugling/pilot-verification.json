@@ -19,6 +19,8 @@
         "scripts/check-public-data.mjs",
         "docs/engineering/ci-performance.md",
         "eslint.config.mjs",
+        ".oxlintrc.json",
+        "scripts/oxlint.mjs",
         "tsconfig.json",
         ".prettierignore",
         "e2e/ui-catalogue/tsconfig.json",

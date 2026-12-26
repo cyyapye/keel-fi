@@ -116,10 +116,13 @@ def check_workspace(source, projects, files, root, native, *, environment=None, 
     # Keep both complete compiler programs, with bounded V8 background work
     # while the isolated Vitest workers are running on a four-core host.
     node = ("node", "--v8-pool-size=1", "--max-old-space-size=4096", "--max-semi-space-size=48")
+    def lint_sources():
+        check(*node, "node_modules/eslint/bin/eslint.js", "--max-warnings=0", *source)
+        check(*node, "scripts/oxlint.mjs", *source)
+
     isolated = files and set(files).intersection(native["STRICT_VITEST_FILES"])
     with ThreadPoolExecutor(max_workers=2) as workers:
-        lint = workers.submit(check, *node, "node_modules/eslint/bin/eslint.js",
-                              "--max-warnings=0", *source) if source else None
+        lint = workers.submit(lint_sources) if source else None
         tests = workers.submit(units) if files and not isolated else None
         for project in projects:
             check(*node, "node_modules/typescript/bin/tsc", "--noEmit", "-p", project)

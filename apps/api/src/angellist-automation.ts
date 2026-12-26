@@ -350,9 +350,12 @@ async function readBoundedUtf8Body(
   let byteSize = 0;
   while (true) {
     const chunk = await reader.read();
-    if (chunk.done) {
-      break;
+    if (chunk.done) break;
+    if (!(chunk.value instanceof Uint8Array)) {
+      await reader.cancel().catch(() => undefined);
+      throw new AngelListAutomationError(errorCode);
     }
+
     byteSize += chunk.value.byteLength;
     if (byteSize > maximumBytes) {
       await reader.cancel().catch(() => undefined);

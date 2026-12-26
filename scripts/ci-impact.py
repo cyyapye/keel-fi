@@ -55,15 +55,15 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "20e979e962ad11c542250a6b53e667db9d26d7095c20fedc562f5a06fa897adf"
-PDF_PARTITION = "df998f4fcd4c35aace7cb7575668e1d0099bde019697924de529832cc146f04f"
+UPGRADE_PARTITION = "45f31e4d0abc69ed82b6ad5f2368f578d7b531c631464255108a8e769981e16d"
+PDF_PARTITION = "388c214c81957f7a3e772319b96cdc808b60f7fbdc81b4b92634c1b30e45fe00"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "a593252765e48412097e522ae83f4ff4f2466a382cad0fe2d886a3b8ffbb4efb"
-SERVER_PARTITION = "ad2b5917d8d134cd70d2a21b91a52719eb8091d8de51725de878de9779f85621"
-MOCK_PARTITION = "79a63b19d35bbbe72cc67a1c9fd52fa0a9f97be4c3cbf46a4d8b42a3f093bc96"
+APP_PARTITION = "1b66bdbc6aa2895b9446c5f42da894e35906d538d5f5f198d7fec69af963501e"
+SERVER_PARTITION = "0c5a3ba04ff0c8cabfe869daf366a3979e74e6c21e41c1fef381cd004a6c2de1"
+MOCK_PARTITION = "12cc8bdff52aac1f8fbc667ce78338efeb4349144497bcd9c716da901e54a5df"
 FEATURE_PARTITIONS = [
     "74c352f4567c7f11492aa441888247eaee79489d094ac7c59cf3f3950934e9d4",
     "4ae9aa1d9c985ddeee6e374f2495a38befc24845d0c0e257d8edd7c041cb2e53",
@@ -108,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "49c0784bbc6d3bead6c4266a06a37ff43bc5f959c4352098d976a57f6457b494"
+PARTITION = "43ed514e6ab90e74326d552f7c888effa4dba4ea70d589ec0cc0ecb9d8f52882"
 
 
 def require(condition, reason):
@@ -123,7 +123,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "2d96783e90df45466e972912fd7bd7d1f564a0b03126aeee5f2a867eb2df0f62"
+SEED_INPUT = "5cd8689db9ba974c5a47a8414abb4fd98bf57181ccbc5cc7803e22aa51e1027c"
 SEED_DATABASE = "b90af6fde27988face196552c92d39a8d67a6c9dd523e4424f35e5f93556572e"
 
 
@@ -828,6 +828,7 @@ def verify_browser_edits(paths, registry, *, canonical, profile="browser-tests")
             lint = pool.submit(command, *node, "node_modules/eslint/bin/eslint.js", "--max-warnings=0", *sources)
             command(*node, "node_modules/typescript/bin/tsc", "--noEmit", "-p", "tsconfig.json")
             lint.result()
+            command(*node, "scripts/oxlint.mjs", *sources)
         ready.result()
         if dependencies is not None:
             dependencies.result()

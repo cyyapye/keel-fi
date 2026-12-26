@@ -330,9 +330,12 @@ export async function fetchApprovedCompanySource(
     try {
       while (true) {
         const item = await reader.read();
-        if (item.done) {
-          break;
+        if (item.done) break;
+        if (!(item.value instanceof Uint8Array)) {
+          await reader.cancel().catch(() => undefined);
+          return failure("network_error", false, response);
         }
+
         if (!isWithinResponseByteLimit(bytesRead, item.value.byteLength)) {
           await reader.cancel();
           return failure("response_too_large", true, response);

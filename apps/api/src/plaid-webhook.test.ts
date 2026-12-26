@@ -1,3 +1,4 @@
+import { prove } from "../../../scripts/test-support/prove";
 import type { InvestmentConnectionsRepository } from "@keel/database";
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -230,7 +231,9 @@ describe("Plaid holdings webhooks", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("fails closed on a missing signature and an oversized body", async () => {
+  it("fails closed on a missing signature and an oversized body", async ({
+    task,
+  }) => {
     const send = vi.fn();
     const { verificationKey } = await signer();
     const input = {
@@ -262,6 +265,44 @@ describe("Plaid holdings webhooks", () => {
         }),
       }),
     ).rejects.toMatchObject({ status: 413, code: "body_too_large" });
+    const request = new Request(
+      "https://keel-webhooks.example/webhooks/plaid",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+    // A host-supplied stream can violate the Web Fetch byte contract.
+    let read = false;
+    const cancel = vi.fn();
+    Object.defineProperty(request, "body", {
+      value: new ReadableStream(
+        {
+          pull(controller) {
+            if (read) controller.close();
+            else {
+              read = true;
+              controller.enqueue(new Uint16Array([1]));
+            }
+          },
+          cancel,
+        },
+        { highWaterMark: 0 },
+      ),
+    });
+    await expect(
+      receivePlaidWebhook({ ...input, request }),
+    ).rejects.toMatchObject({ status: 400, code: "body_invalid" });
+    prove(
+      { task },
+      "A non-byte webhook stream remains open after rejection",
+      "Only a real stream exposes cancellation at the webhook boundary",
+      cancel.mock.calls.length,
+      0,
+      (count) => {
+        expect(count).toBe(1);
+      },
+    );
     expect(send).not.toHaveBeenCalled();
   });
 
