@@ -1427,6 +1427,7 @@
     "scripts/legal-document-extraction.test.ts :: local legal document extraction > uses the exact defined fund, not its uppercase cover, parent or administrator",
     "scripts/lint-typecheck.test.ts :: preserves compiler diagnostics and the complete lint failure contract",
     "scripts/lint-typecheck.test.ts :: refuses unsupported compiler hosts and emission modes",
+    "scripts/lint-typecheck.test.ts :: reports the JavaScript and React faults in the applicable source scopes",
     "scripts/lint-typecheck.test.ts :: requires every canonical workspace context and rejects command drift",
     "scripts/lint-ui-css.test.ts :: rejects new spacing and typography drift across app, catalogue and shared CSS",
     "scripts/lint-ui-css.test.ts :: retires repaired debt without transferring allowances between declarations or breakpoints",
