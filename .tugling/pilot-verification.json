@@ -36,6 +36,7 @@
         "scripts/lint-ui-css.test.ts",
         "docs/engineering/ui-style-debt.md",
         "scripts/lint-typecheck.test.ts",
+        "scripts/test-support/lint-contract.ts",
         "pnpm-workspace.yaml",
         "scripts/test-support/lint-typecheck-fixture.mjs",
         "scripts/pdf-sandbox-setup.ts"

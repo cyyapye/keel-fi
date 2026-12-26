@@ -854,3 +854,49 @@ it("refuses unsupported compiler hosts and emission modes", async ({
     },
   );
 }, 90_000);
+
+it("reports the JavaScript and React faults in the applicable source scopes", async ({
+  task,
+}) => {
+  const { ESLint } = await import("eslint");
+  const { lintFaults } = await import("./test-support/lint-contract");
+  const lint = new ESLint({ cwd: root });
+  const observed = await Promise.all(
+    lintFaults.map(async ({ file, source, rule }) => {
+      const [result] = await lint.lintText(source, { filePath: file });
+      const hit = result?.messages.find((m) => m.ruleId === rule);
+      return {
+        file,
+        line: hit?.line,
+        severity:
+          hit?.severity === 2
+            ? "error"
+            : hit?.severity === 1
+              ? "warn"
+              : "missing",
+      };
+    }),
+  );
+  prove(
+    { task },
+    "A JavaScript or React fault silently loses its diagnostic or severity",
+    "Run each synthetic source through the actual lint configuration for its path",
+    observed,
+    observed.filter(({ file }) => file !== "scripts/no-octal.cjs"),
+    (value) => {
+      expect(value).toEqual(
+        lintFaults.map(({ file, rule, severity }) => ({
+          file,
+          line: rule === "no-unexpected-multiline" ? 2 : 1,
+          severity,
+        })),
+      );
+    },
+  );
+  // The compiler configuration checks have no enabled compiler options here.
+  // Check that their coverage and the memoization safeguard stay enabled.
+  const configured = await lint.calculateConfigForFile("apps/web/src/View.tsx");
+  for (const name of ["config", "gating", "preserve-manual-memoization"]) {
+    expect(configured?.rules?.["react-hooks/" + name]).toEqual([2]);
+  }
+}, 20_000);
