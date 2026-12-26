@@ -2947,7 +2947,7 @@ function BrokerageSummary({
           <p>Cost basis</p>
           <strong className="holding-value-amount">
             {holding.costBasisMinor === null
-              ? "Not reported"
+              ? "Not in broker feed"
               : money(holding.costBasisMinor)}
           </strong>
           <p className="holding-metadata">

@@ -1,10 +1,10 @@
-# Investment activity and reported lots
+# Investment activity and tax lots
 
 The holding detail answers three separate questions: what is owned now, what the
 broker reported happening, and which purchase lots the broker still reports.
 Activity never adds an asset to the current holdings total. Reported lots retain
-their source meaning. The owner API and MCP expose separate plan estimates when
-supported by a reconciled statement.
+their source meaning. The Tax lots tab, owner API and MCP expose separate plan
+estimates when supported by a reconciled statement.
 
 The approved synthetic proposal is `investment-history-v1`, SHA-256
 `4b5191c0375789bac9310b2bcb400779a7bda4d60b4a6e5d2d3e8a67a58d4d74`. The task
@@ -157,6 +157,14 @@ the totals. The estimates cannot establish which specific shares were sold.
 Ambiguous events, duplicate rows, unsupported activity or discrepancies block
 the entire report. The importer never duplicates plan activity in the broker
 transaction ledger.
+
+When the broker omits lots and the statement matches the current holding, the
+Tax lots tab shows the dated Fidelity totals above the estimated lots. Each row
+shows approximate remaining shares and basis per share. Expand it for the lot
+basis and acquisition type, then open Source for the method and evidence.
+Sorting uses the unrounded ratios or acquisition order within the same report.
+The holding summary still uses the brokerage feed for performance. Estimated
+lots do not count toward broker coverage or sale previews.
 
 ## Verification
 

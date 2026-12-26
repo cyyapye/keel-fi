@@ -7,6 +7,7 @@ import {
   type InvestmentReconciliation,
   type InvestmentTaxLot,
   type InvestmentTransaction,
+  type NetBenefitsEstimate,
 } from "@keel/domain/investment-history";
 import {
   ActionGroup,
@@ -41,7 +42,7 @@ const HistoryPageSchema = z.union([
   InvestmentTaxLotsPageSchema,
   InvestmentTransactionsPageSchema,
 ]);
-const amount = (value: number | null, scale = 2, prefix = "$") => {
+const amount = (value: number | bigint | null, scale = 2, prefix = "$") => {
   if (value === null) return "Not supplied";
   const n = BigInt(value),
     abs = n < 0n ? -n : n,
@@ -408,6 +409,94 @@ function Lot({ record }: { record: InvestmentTaxLot }) {
   );
 }
 
+function EstimatedLots({
+  estimate: { lots, summary },
+  sort,
+}: {
+  estimate: NetBenefitsEstimate;
+  sort: string;
+}) {
+  // Keep the original acquisition order for ties. Compare the unrounded
+  // ratios, including lots whose displayed per-share amounts round alike.
+  const ordered = lots.map((lot, index) => ({
+    lot,
+    index,
+    basis: BigInt(lot.costBasisMinor),
+    units: BigInt(lot.quantityMicros),
+  }));
+  if (sort === "highest_basis")
+    ordered.sort((a, b) => {
+      const difference = b.basis * a.units - a.basis * b.units;
+      return difference > 0n ? 1 : difference < 0n ? -1 : 0;
+    });
+  return (
+    <>
+      <Text variant="supporting">
+        Keel estimated the remaining lots from plan activity. Sale previews
+        exclude these estimates.
+      </Text>
+      <RecordGroup layout="disclosures" aria-label="Estimated tax lots">
+        {ordered.map(({ lot, index, basis, units }) => {
+          const perShare = (basis * 1_000_000n + units / 2n) / units;
+          return (
+            <HistoryRecord
+              key={index}
+              label="Estimated tax lot"
+              backLabel="Lot details"
+              details={
+                <DataList className="investment-history__facts">
+                  <DataItem label="Estimated basis" value={amount(basis)} />
+                  <DataItem label="Acquisition" value={lot.acquisition} />
+                </DataList>
+              }
+              source={
+                <>
+                  <DataList className="investment-history__facts">
+                    <DataItem
+                      label="Plan activity"
+                      value="Fidelity NetBenefits"
+                    />
+                    <DataItem
+                      label="Imported"
+                      value={timestamp(summary.importedAt)}
+                    />
+                    <DataItem label="Evidence ID" value={summary.evidenceId} />
+                  </DataList>
+                  <Text variant="supporting">
+                    Fidelity reported the totals only.{" "}
+                    {summary.feeSales > 0
+                      ? "Keel allocated shares sold for fees and their cost basis proportionally across the lots held at each sale."
+                      : "Keel estimated the lots from each acquisition in the plan history."}
+                  </Text>
+                </>
+              }
+            >
+              <span className="investment-history__record-identity">
+                <Text as="span" variant="primary">
+                  ≈{shares(lot.quantityMicros)} shares
+                </Text>
+                <Text as="span" variant="supporting">
+                  Acquired {formatDate(lot.acquiredOn)}
+                </Text>
+              </span>
+              <Text
+                as="span"
+                variant="primary"
+                className="investment-history__record-value"
+              >
+                {perShare === 0n && basis > 0n
+                  ? "<$0.01"
+                  : "≈" + amount(perShare)}
+                /share
+              </Text>
+            </HistoryRecord>
+          );
+        })}
+      </RecordGroup>
+    </>
+  );
+}
+
 const headings: Partial<Record<InvestmentReconciliation["status"], string>> = {
   pending_snapshot: "Activity newer than holdings",
   unexplained_difference: "Unexplained share difference",
@@ -451,6 +540,7 @@ export function InvestmentHistory({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterTriggerId = useId();
   const [sort, setSort] = useState("highest_basis");
+  const [estimateSort, setEstimateSort] = useState("highest_basis");
   const [draft, setDraft] = useState({ from: "", through: "" });
   const [dates, setDates] = useState(draft);
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
@@ -508,6 +598,20 @@ export function InvestmentHistory({
     reconciliation?.context.holdingsSnapshotId &&
     snapshotId !== reconciliation.context.holdingsSnapshotId,
   );
+  const estimate =
+    lotsUnavailable &&
+    !staleHolding &&
+    lotPage.coverage.reason === "not_provided" &&
+    lotPage.context.positionId === positionId &&
+    lotPage.context.holdingsSnapshotId &&
+    lotPage.context.holdingsSnapshotId ===
+      reconciliation?.context.holdingsSnapshotId &&
+    lotPage.context.accountId === reconciliation.context.accountId &&
+    lotPage.estimate?.summary.quantityMicros ===
+      lotPage.coverage.reportedQuantityMicros
+      ? lotPage.estimate
+      : undefined;
+  const activeSort = estimate ? estimateSort : sort;
   const datesInvalid = Boolean(
     draft.from && draft.through && draft.from > draft.through,
   );
@@ -603,16 +707,19 @@ export function InvestmentHistory({
             <Collapsible open={filtersOpen} onOpenChange={setFiltersOpen}>
               <div className="investment-history__toolbar">
                 <Text variant="supporting">
-                  {tab === "lots"
-                    ? "Remaining lots · Reported basis/share"
-                    : "Posting dates · Cash movement"}
+                  {estimate
+                    ? `${estimate.lots.length} estimated ${estimate.lots.length === 1 ? "lot" : "lots"} · Basis/share`
+                    : tab === "lots"
+                      ? "Remaining lots · Reported basis/share"
+                      : "Posting dates · Cash movement"}
                 </Text>
                 {tab === "lots" ? (
-                  lotsUnavailable ? null : (
+                  lotsUnavailable && !estimate ? null : (
                     <Select
-                      value={sort}
+                      value={activeSort}
                       onValueChange={(value) => {
-                        setSort(
+                        const changeSort = estimate ? setEstimateSort : setSort;
+                        changeSort(
                           typeof value === "string" ? value : "highest_basis",
                         );
                         reset();
@@ -620,7 +727,7 @@ export function InvestmentHistory({
                     >
                       <SelectTrigger aria-label="Sort tax lots">
                         <SelectValue>
-                          {sort === "oldest"
+                          {activeSort === "oldest"
                             ? "Oldest acquisition"
                             : "Highest basis per share"}
                         </SelectValue>
@@ -744,13 +851,22 @@ export function InvestmentHistory({
               </CollapsibleContent>
             </Collapsible>
             <div className="investment-history__freshness">
-              {reconciliation.context.coverage.lastSuccessfulSyncAt && (
+              {estimate ? (
                 <Text variant="supporting">
-                  Updated{" "}
-                  {timestamp(
-                    reconciliation.context.coverage.lastSuccessfulSyncAt,
-                  )}
+                  Fidelity NetBenefits reported{" "}
+                  {shares(estimate.summary.quantityMicros)} shares and{" "}
+                  {amount(estimate.summary.costBasisMinor)} in total cost basis
+                  as of {formatDate(estimate.summary.asOf)}.
                 </Text>
+              ) : (
+                reconciliation.context.coverage.lastSuccessfulSyncAt && (
+                  <Text variant="supporting">
+                    Updated{" "}
+                    {timestamp(
+                      reconciliation.context.coverage.lastSuccessfulSyncAt,
+                    )}
+                  </Text>
+                )
               )}
               {tab === "activity" && partialCoverage && (
                 <Collapsible>
@@ -823,7 +939,9 @@ export function InvestmentHistory({
                   )}
                 </TabsContent>
                 <TabsContent value="lots">
-                  {lotPage?.coverage.status === "unavailable" ? (
+                  {estimate ? (
+                    <EstimatedLots estimate={estimate} sort={estimateSort} />
+                  ) : lotPage?.coverage.status === "unavailable" ? (
                     <EmptyState
                       compact
                       icon={null}
