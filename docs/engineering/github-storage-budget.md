@@ -257,14 +257,18 @@ therefore runs
 [a separate cleanup job](../../.github/workflows/full-verification.yml) on the
 first attempt on public main only. Preview the batch with
 `python3 -I scripts/ci-prune-pdf.py`. The job validates the full inventory
-before deleting by numeric ID. Only complete v1 or v2 PDF keys for main or PR
-merge refs qualify. The UTC key day and creation day must match and precede
-today. Keep current entries, other formats, other refs and unrelated caches.
-Reject ambiguous IDs, incomplete listings and batches above 4 GiB. Process at
-most 20 IDs per day, lowest first. A failure stops deletion. Inspect the next
-inventory and the scheduled job summary before any manual intervention. The job
-never downloads an archive or reads a PR checkout. PRs, manual runs, reruns and
-all verification jobs have no cache deletion permission.
+before deleting by numeric ID. Read in creation order, 100 entries per page.
+Stop above 500 entries or after eight seconds across all reads. For multiple
+pages require two identical passes over the IDs, keys, refs, creation times and
+sizes. Reject short pages and changing totals. Cache save limits stay unchanged.
+Only complete v1 or v2 PDF keys for main or PR merge refs qualify. The UTC key
+day and creation day must match and precede today. Keep current entries, other
+formats, other refs and unrelated caches. Reject ambiguous IDs, incomplete
+listings and batches above 4 GiB. Process at most 20 IDs per day, lowest first.
+A failure stops deletion. Inspect the next inventory and the scheduled job
+summary before any manual intervention. The job never downloads an archive or
+reads a PR checkout. PRs, manual runs, reruns and all verification jobs have no
+cache deletion permission.
 
 On an eligible cold run, the document host streams all three images by ID to the
 independent proof engine and retains the same bytes in the private candidate
