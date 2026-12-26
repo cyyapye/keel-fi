@@ -106,6 +106,14 @@ unverified revision or keep retrying a failed release.
 
 ## HTTP rate limits
 
+Each protected Preview release adds one unauthenticated GET per dedicated host
+to verify an edge block before sending real credentials. These two parallel
+checks have a 15-second deadline, no retries, no provider calls and no D1 or
+storage operations. Correct rules reject both before Worker execution. With
+missing rules the web Worker rejects both without calling the API. The
+[security operator commands](../deployment/cloudflare-security.md) run only on
+explicit invocation and add no idle-day traffic.
+
 The API Worker checks six native rate limit bindings before serving deployed
 HTTP traffic, including health checks. Quota decisions add no D1, R2, Queue or
 provider operations and no new timers, client retries or proxy hops. The

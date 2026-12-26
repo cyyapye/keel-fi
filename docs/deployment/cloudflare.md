@@ -26,10 +26,12 @@ team domains, or tokens.
 
 ## Isolating the firewall on a shared zone
 
-Use two custom Block rules. Put one exact hostname match outside each entire
-negated allowlist. Keep the browser host and sibling applications out of both
-rules. Leave the zone-wide Free rate rule unused because its path filter cannot
-distinguish hosts. The private API Worker owns the
+Use the [security provisioning runbook](cloudflare-security.md) to plan, apply
+and verify these controls. Use two custom Block rules. Put one exact hostname
+match outside each entire negated allowlist. Keep the browser host and sibling
+applications out of both rules. Leave the zone-wide Free rate rule unused
+because its path filter cannot distinguish hosts. The private API Worker owns
+the
 [request budgets](../engineering/recurring-work-budgets.md#http-rate-limits).
 Use separate limiter namespaces across environments and Keel-prefixed counters.
 Do not add a wildcard Worker route.
@@ -159,7 +161,9 @@ and return `404` for every other path on that hostname.
 3. Apply forward migrations to a preview database.
 4. Run synthetic/preview smoke tests and Access negative tests.
 5. Apply migrations to production.
-6. Deploy the private API Worker, then the web Worker and static assets.
+6. Deploy the private API Worker, then the web Worker and static assets. Follow
+   the [shared-zone security runbook](cloudflare-security.md) and require
+   `make security-verify ENV=production` before accepting traffic.
 7. Verify missing, malformed, and valid Access assertions.
 8. Verify the dashboard, evidence review, D1 writes, private R2 behavior, and
    Queue binding.

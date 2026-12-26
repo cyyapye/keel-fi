@@ -1,0 +1,135 @@
+# Recreating Keel's Cloudflare security controls
+
+The [policy](../../scripts/cloudflare-security-policy.ts) owns two exact-host
+Block rules for each environment. The
+[operator command](../../scripts/cloudflare-security.ts) reads Worker and Access
+settings and can change only these firewall rules. Creating a Worker, domain,
+Access application, credential or database is a separate
+[deployment](cloudflare.md#production-configuration). There is no scheduled
+reconciliation or automatic production deployment.
+
+## Set up an environment
+
+Use the existing private Preview resources or the separately approved production
+resources. In the following examples replace `example.com` with the managed zone
+privately. The host labels and service names are fixed by the policy.
+
+| Environment | Dashboard                  | Web Worker         | Private API        |
+| ----------- | -------------------------- | ------------------ | ------------------ |
+| Preview     | `keel-preview.example.com` | `keel-preview-web` | `keel-preview-api` |
+| Production  | `keel.example.com`         | `keel-web`         | `keel-api`         |
+
+1. Protect the exact dashboard hostname with one self-hosted Access app. Review
+   the owner's allow policies, identity requirements and deployment
+   service-token policy privately. Keep the companion apps and dedicated machine
+   hosts separate. No bypass or everyone grant is expected.
+2. Deploy the private API with the matching `ENVIRONMENT`, Access audience and
+   issuer. Use the
+   [six native limits](../engineering/recurring-work-budgets.md#http-rate-limits).
+   The generator and both Wrangler templates are tested together. Preview uses
+   namespaces 11094–11099 and production uses 11194–11199.
+3. Following the
+   [Preview generator](../../scripts/preview-deployment-config.ts), add
+   `-webhooks` and `-agents` to the first dashboard label. Bind exactly these
+   three custom domains to the web Worker. Disable `workers.dev` and preview
+   URLs on both Workers. Keep the API off public routes. Set the web `API`
+   service to the matching API Worker, `MAC_AGENT_API_HOST` to the agent
+   hostname and `PLAID_WEBHOOK_HOST` to the webhook hostname. Set API
+   `APP_ACCESS_WEB_ORIGIN` to the dashboard origin, `MAC_AGENT_API_ORIGIN` and
+   `APP_ACCESS_API_ORIGIN` to the agent origin, and `PLAID_WEBHOOK_URL` to the
+   webhook origin followed by `/webhooks/plaid`. Use HTTPS. Cloudflare calls the
+   live version of each separately named service its `production` environment,
+   including Preview.
+4. Check the live configuration as below before opening the environment to users
+   or connecting providers. These checks require the Workers and domains to
+   exist first. Keep normal authentication and the Worker allowlists enabled.
+
+## Private operator inputs
+
+Run from a reviewed checkout with the pinned project dependencies. Inject
+variables into a private process environment from a secret manager. Never put
+values in Git, command-line arguments, shared logs or the worktree. Prefix each
+suffix below with `KEEL_PREVIEW_` or `KEEL_PRODUCTION_` for the selected target.
+Use separate credentials and approvals. The command has no default environment.
+
+| Suffix                             | Required value                                                                                                          |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `URL`                              | Exact HTTPS dashboard origin                                                                                            |
+| `ACCOUNT_ID`, `ZONE_ID`            | Cloudflare account and zone IDs                                                                                         |
+| `ACCESS_APP_ID`, `ACCESS_AUD`      | Dashboard Access application UUID and audience                                                                          |
+| `SECURITY_READ_TOKEN`              | Read access to the target zone WAF and Worker routes, account Worker domains and settings, and Access apps and policies |
+| `ACCESS_POLICY_SHA256`             | Privately reviewed fingerprint of the dashboard application's policy list                                               |
+| `SECURITY_WRITE_TOKEN`             | Apply only, a distinct short-lived WAF write token scoped to that zone                                                  |
+| `SECURITY_APPROVAL`                | Apply only, the environment and digest from an approved plan                                                            |
+| `WEBHOOK_RULE_ID`, `AGENT_RULE_ID` | Optional private pins for existing dashboard-created rules                                                              |
+
+Keep the write credential out of regular deployments. Cloudflare permissions can
+cover other apps in the same zone. Review the plan and the code that will use
+the token. Do not run an untrusted checkout with live credentials.
+
+## Plan, apply and verify
+
+```sh
+make security-plan ENV=preview
+make security-verify ENV=preview
+```
+
+Both commands issue GETs only. On first setup, review the application, policy
+principals, groups, decisions and service tokens directly in Cloudflare before
+pinning the plan's `accessPolicyFingerprint` privately. Never automatically copy
+a changed fingerprint into the trusted configuration. The fingerprint covers the
+returned application policy objects, including their selectors. It cannot prove
+the membership of external groups or the configuration of an identity provider.
+A missing or different pin withholds approval and fails verification.
+
+Review the [exact expressions](../../scripts/cloudflare-security-policy.ts) and
+compare the plan's `keep`, `create` or `update` operations against the expected
+hosts. A clean verification exits zero. Treat an error, incomplete inventory,
+unexpected origin, changed limit or unresolved drift as a release blocker.
+Repair Access or Worker drift through its owning deployment. Re-run the plan
+after any repair.
+
+Only if a firewall change is approved, inject the exact plan's `approval` and
+the separate write credential for that invocation. Run the following commands
+and then remove both inputs from the process environment.
+
+```sh
+make security-apply ENV=preview
+make security-verify ENV=preview
+```
+
+For a future production release, use `ENV=production` with its own private
+inputs, reviewed plan and explicit production authorization. Never reuse the
+Preview plan, secrets or application audience.
+
+## Shared zone and recovery
+
+- A matching zone route, disabled custom domain, enabled preview URL or earlier
+  skip with ambiguous scope blocks the comparison. Check the Worker secret
+  binding names for the Access audience and issuer. The authenticated release
+  smoke checks the configured values in use.
+- Keep the Free path-only rate rule unused by Keel. The two environments
+  together use four custom rules. The tool counts unrelated rules against the
+  five-slot ceiling and never upgrades a plan.
+- Existing dashboard rules must have the matching description, Block action and
+  exact expression. Future updates to a changed allowlist require the managed
+  reference or the reviewed private ID of the legacy rule. An ambiguous match or
+  a different host scope stops the operation.
+- [New rules](https://developers.cloudflare.com/waf/custom-rules/create-api/)
+  are appended.
+  [Changes](https://developers.cloudflare.com/ruleset-engine/rulesets-api/update-rule/)
+  target one rule ID. A confirmed empty phase can be initialized with a new
+  entry point. No whole-zone replacement, reordering, deletion or wildcard
+  routing is performed.
+- Serialize operators. The API calls are separate, so concurrent changes and
+  partial success are possible. Every write gets a fresh preflight and readback.
+  On failure, inspect the zone, compare unrelated rules with the prior state and
+  generate a new plan. Do not replay the previous approval. For an outage,
+  disable only the affected Keel rule, retain Access and Worker authentication,
+  then restore the last reviewed policy under a new approval.
+- Preview releases independently test both disallowed GETs, expected root
+  responses, OAuth discovery, webhook and agent authentication, Access and the
+  exact Worker versions. This checks observable behavior without giving CI a WAF
+  credential. Run the authenticated configuration comparison at provisioning,
+  before sign-off and after policy changes. Repeat the same behavior checks for
+  an approved production deployment.

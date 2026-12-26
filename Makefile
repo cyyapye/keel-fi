@@ -1,6 +1,10 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
+.PHONY: security-plan security-verify security-apply
+security-plan security-verify security-apply:
+	@node --import tsx scripts/cloudflare-security.ts $(@:security-%=%)
+
 .PHONY: ui-review-prepare ui-review-check
 ui-review-prepare:
 	$(PNPM) exec tsx scripts/ui-design-review.ts prepare "$(BRIEF)" "$(OUT)"
