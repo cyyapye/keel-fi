@@ -73,6 +73,19 @@ Keep browser migrations in the
 rejects missing, ambiguous and unedited replacements. Never remove cases solely
 because they are slow or use similar descriptions.
 
+### Shared controls in Oxlint
+
+The four consumer checks moved to `scripts/oxlint-keel-ui.test.ts` with their
+original names and synthetic cases. Independent mutations confirmed that each
+replacement rejects its original defect. The cases catch shadowed imports
+treated as shared controls, rejected grid placement, missed aliases and native
+buttons escaping the rule.
+
+<!-- retain 6c100c30b01a33bf48342e3615dc319fb522531bcb8933c03d7e3819d0686e3e via c2f69160da33b3283b3dd95e10a33dd7474f1e7118faee41577c767475ff2068 -->
+<!-- retain c228d0d1b0403236a5e0ddcf56523dade6aecd8476f8830402cb7d1d7d6de4c0 via 60929abba4e5e65ba641313369fea45b6770aae77735451366725ee58f4d5065 -->
+<!-- retain b40e484733af289ad9551a50ae1d7a9f5bfe4854ca63a9fa1d8657b6182fa739 via e9d239167511316d1d863c0a75b96e3d9507f56c5d885dba3b6f87692af8ba0e -->
+<!-- retain a5edb8cc9088368d2a9d6a15e8b21860ccb5963542ac35cf92d895be232daabc via cf51f0aaebd097b2ce74c59b62131eb7fa9cc3fb530ccc03b599700d75f2d222 -->
+
 ## Existing test audit
 
 The independent daily cloud reviewer reads its private ledger outside the

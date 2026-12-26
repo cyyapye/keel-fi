@@ -35,7 +35,7 @@ COPY --from=dependencies /workspace ./
 
 # Verify the native tools against Wolfi before caching the source layers.
 COPY .oxlintrc.json ./
-COPY scripts/check-dev-compiler.mjs ./scripts/
+COPY scripts/check-dev-compiler.mjs scripts/oxlint-keel.mjs scripts/oxlint-keel-ui.mjs ./scripts/
 RUN node scripts/check-dev-compiler.mjs
 
 COPY apps ./apps
