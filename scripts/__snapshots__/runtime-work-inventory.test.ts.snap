@@ -2,7 +2,7 @@
 
 exports[`accounts for every runtime timer, network and queue call in the entrypoint graph 1`] = `
 [
-  ".github/workflows/ci-review.yml | deployment configuration | cfc372b3b6af2a56",
+  ".github/workflows/ci-review.yml | deployment configuration | 002340af3416e88b",
   ".github/workflows/full-verification.yml | deployment configuration | bc02dd96b685b09c",
   ".github/workflows/security.yml | deployment configuration | 77619744b4638506",
   ".github/workflows/tugling.yml | deployment configuration | 0c089899a96ad3db",

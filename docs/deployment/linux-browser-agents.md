@@ -50,7 +50,7 @@ user.
 
 Install:
 
-- Node.js 22.24 or newer and pnpm 11.9;
+- Node.js 26.15.1 or newer and pnpm 11.9;
 - the [rootless PDF sandbox](pdf-sandbox.md) for agreement-name extraction;
   native `poppler-utils` on the host is neither used nor a supported fallback;
 - Google Chrome Stable (preferred) or a supported Chromium package; and

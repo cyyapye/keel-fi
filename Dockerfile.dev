@@ -1,4 +1,4 @@
-FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS dependencies
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS dependencies
 
 ADD https://registry.npmjs.org/pnpm/-/pnpm-11.29.1.tgz /tmp/pnpm.tgz
 RUN echo "80db3c56a93e915268e9e0f44cf98df41be811a0014bc01bbb9c1a732fc211cf  /tmp/pnpm.tgz" | sha256sum -c - \

@@ -145,7 +145,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v62
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node26.15.1-pnpm11.9.0-parallel-v63
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")
@@ -280,7 +280,7 @@ jobs:
               tar --extract --gzip --no-same-owner --strip-components=1 -f "$name.tgz" -C "$name"
           }
           (
-            fetch node https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.gz 041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463 &
+            fetch node https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.gz 1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd &
             node_pid=$!
             fetch pnpm https://registry.npmjs.org/pnpm/-/pnpm-11.9.0.tgz 2b567aa66026238078ac2e0a33bec3febd60e962987aac697456f3180819b287 &
             pnpm_pid=$!
@@ -330,7 +330,7 @@ jobs:
             ln -s "$KEEL_TOOLS/pnpm/bin/pnpm.mjs" "$tools/pnpm"
             ln -s "$KEEL_TOOLS/pnpm/bin/pnpx.mjs" "$tools/pnpx"
             export PATH="$tools:$PATH"
-            test "$(node --version)" = v22.24.0
+            test "$(node --version)" = v26.15.1
             test "$(pnpm --version)" = 11.9.0
             test "$(pnpm store path --silent)" = "$PNPM_HOME/store/v11"
             policy="$KEEL_TOOLS/lock-check"

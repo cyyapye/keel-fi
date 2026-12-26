@@ -1919,13 +1919,13 @@ with native.native_lease('playwright'):
             self.assertNotIn("secrets.", entry)
             self.assertIn("persist-credentials: false", entry)
             self.assertIn("KEEL_SCREENSHOT_MODE: canonical", entry)
-            self.assertIn("keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v62", entry)
+            self.assertIn("keel-gh-ubuntu24-x64-node26.15.1-pnpm11.9.0-parallel-v63", entry)
         environment = action.split("TUGLING_VERIFICATION_ENVIRONMENT: ", 1)[1].splitlines()[0]
         load("controls", "test-effectiveness.py").prove(
             self, "The receipt consumer accepts a previous Node environment",
             "The composite action supplies the environment to the receipt verifier",
-            environment, "keel-gh-ubuntu24-x64-node22.13.0-pnpm11.9.0-parallel-v60",
-            lambda value: self.assertEqual(value, "keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v62"))
+            environment, "keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v62",
+            lambda value: self.assertEqual(value, "keel-gh-ubuntu24-x64-node26.15.1-pnpm11.9.0-parallel-v63"))
         self.assertEqual(workflow.count("make pilot-verify"), 1)
         isolated_browser = probe.split("      - name: Time the complete browser process\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn("timeout-minutes: 5", isolated_browser)

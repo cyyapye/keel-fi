@@ -4,7 +4,7 @@ Keep the Node and pnpm versions declared by the repository toolchain. Upgrade
 build, test and deployment dependencies without changing Workers compatibility
 dates, verification deadlines or registered behavior coverage.
 
-The isolated Compose image uses Node 22.24.0 and a checksum-verified pnpm
+The isolated Compose image uses Node 26.15.1 and a checksum-verified pnpm
 11.29.1 installer for the frozen lockfile. The installer warns on the host pin
 and stays on its patched version during the image build. Only the Node binary
 and installed workspace cross from the Debian builder into the Wolfi runtime.

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 
-const minimumNode = [22, 24, 0];
+const minimumNode = [26, 15, 1];
 const currentNode = process.versions.node.split(".").map(Number);
 const nodeIsSupported =
   minimumNode.some((minimumPart, index) => {
@@ -14,7 +14,7 @@ const nodeIsSupported =
 
 if (!nodeIsSupported) {
   console.error(
-    `Keel requires Node.js 22.24.0 or newer; found ${process.versions.node}.`,
+    `Keel requires Node.js 26.15.1 or newer; found ${process.versions.node}.`,
   );
   process.exit(1);
 }
