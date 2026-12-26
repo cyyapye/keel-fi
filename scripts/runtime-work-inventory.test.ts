@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
-import ts from "typescript";
+import { dirname, relative, resolve } from "node:path";
+import * as ts from "../packages/config/compiler";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
@@ -23,37 +23,21 @@ const roots = [
   "scripts/personal-price-sync.ts",
   "scripts/preview-deployment-smoke.ts",
 ];
-const configuration = ts.readConfigFile("tsconfig.json", (file) =>
-  ts.sys.readFile(file),
-);
-const options = ts.parseJsonConfigFileContent(
-  configuration.config,
-  ts.sys,
-  process.cwd(),
-).options;
-
 it("accounts for every runtime timer, network and queue call in the entrypoint graph", ({
   task,
 }) => {
-  const resolutionCache = ts.createModuleResolutionCache(
-    process.cwd(),
-    (file) => (ts.sys.useCaseSensitiveFileNames ? file : file.toLowerCase()),
-    options,
-  );
+  using api = new ts.API();
+  const config = api.parseConfigFile(resolve("tsconfig.json"));
+  expect(config.errors ?? []).toEqual([]);
+  using resolver = api.createModuleResolver(config.options);
   const visited = new Set<string>();
   const entries: string[] = [];
   function visitFile(file: string) {
     file = resolve(file);
     if (visited.has(file) || file.includes("/node_modules/")) return;
     visited.add(file);
-    const source = ts.createSourceFile(
-      file,
-      readFileSync(file, "utf8"),
-      ts.ScriptTarget.Latest,
-      false,
-    );
-    // Carry only the owning declaration needed by this inventory instead of
-    // allocating parent links for every node in the complete runtime graph.
+    using lease = api.createSourceFile(file, readFileSync(file, "utf8"));
+    const source = lease.sourceFile;
     function visit(node: ts.Node, owner: ts.Node = source) {
       if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node))
         owner = node;
@@ -62,12 +46,9 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
         node.moduleSpecifier &&
         ts.isStringLiteral(node.moduleSpecifier)
       ) {
-        const target = ts.resolveModuleName(
+        const target = resolver.resolveModuleName(
           node.moduleSpecifier.text,
-          file,
-          options,
-          ts.sys,
-          resolutionCache,
+          dirname(file),
         ).resolvedModule?.resolvedFileName;
         if (target && /\.tsx?$/u.test(target)) visitFile(target);
       }
@@ -77,12 +58,9 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
           node.arguments[0] &&
           ts.isStringLiteral(node.arguments[0])
         ) {
-          const target = ts.resolveModuleName(
+          const target = resolver.resolveModuleName(
             node.arguments[0].text,
-            file,
-            options,
-            ts.sys,
-            resolutionCache,
+            dirname(file),
           ).resolvedModule?.resolvedFileName;
           if (target && /\.tsx?$/u.test(target)) visitFile(target);
         }
@@ -117,7 +95,7 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
           );
         }
       }
-      ts.forEachChild(node, (child) => visit(child, owner));
+      node.forEachChild((child) => visit(child, owner));
     }
     visit(source);
   }

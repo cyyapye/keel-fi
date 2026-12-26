@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript";
+import * as ts from "../../packages/config/compiler";
 
 export type QuerySource = {
   file: string;
@@ -67,14 +67,11 @@ export function sourceQueries(file: string, contents: string): QuerySource[] {
 function queriesForSources(
   sources: readonly { file: string; contents: string }[],
 ): QuerySource[] {
+  using api = new ts.API();
   const queries: QuerySource[] = [];
   for (const { file, contents } of sources) {
-    const source = ts.createSourceFile(
-      file,
-      contents,
-      ts.ScriptTarget.Latest,
-      true,
-    );
+    using lease = api.createSourceFile(file, contents);
+    const source = lease.sourceFile;
     const declarations = new Map<string, ts.VariableDeclaration[]>();
     const collect = (node: ts.Node) => {
       if (
@@ -86,7 +83,7 @@ function queriesForSources(
         entries.push(node);
         declarations.set(node.name.text, entries);
       }
-      ts.forEachChild(node, collect);
+      node.forEachChild(collect);
     };
     collect(source);
     // Nullability may choose finite SQL fragments; arbitrary strings must never
@@ -100,7 +97,8 @@ function queriesForSources(
       values: Record<string, Value>,
       seen = new Set<string>(),
     ): Value => {
-      if (ts.isStringLiteralLike(node)) return node.text;
+      if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+        return node.text;
       if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
       if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
       if (node.kind === ts.SyntaxKind.NullKeyword) return nullableNull;
@@ -259,7 +257,7 @@ function queriesForSources(
           );
         for (const sql of variants) queries.push({ file, line, method, sql });
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
   }

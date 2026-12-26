@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import type ts from "typescript";
+import type * as ts from "../packages/config/compiler";
 import { groups } from "../e2e/ui-catalogue/catalogue-manifest";
 import {
   guidance,
@@ -21,29 +21,27 @@ const exportsPath = "packages/ui/src/index.tsx";
 // building the guide or resolving a reference, never on server startup.
 const requireFromGuide = createRequire(import.meta.url);
 function compiler() {
-  return requireFromGuide("typescript") as typeof ts;
+  return requireFromGuide("../packages/config/compiler.ts") as typeof ts;
 }
 
-function parse(path: string, root: string) {
-  const ts = compiler();
-  return ts.createSourceFile(
+function parse(api: ts.API, path: string, root: string) {
+  using lease = api.createSourceFile(
     path,
     readFileSync(join(root, path), "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
   );
+  return lease.sourceFile;
 }
 function location(file: ts.SourceFile, node: ts.Node) {
   return {
-    path: file.fileName,
+    path: relative(process.cwd(), file.fileName),
     line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1,
   };
 }
 
 export function readUiExports(root = repository) {
   const ts = compiler();
-  const file = parse(exportsPath, root);
+  using api = new ts.API();
+  const file = parse(api, exportsPath, root);
   return file.statements.flatMap((statement) => {
     if (
       !ts.isExportDeclaration(statement) ||
@@ -62,7 +60,7 @@ export function readUiExports(root = repository) {
         `${statement.moduleSpecifier.text}.tsx`,
       ),
     );
-    const source = parse(path, root);
+    const source = parse(api, path, root);
     return statement.exportClause.elements
       .filter((element) => !element.isTypeOnly)
       .map((element) => {
@@ -133,7 +131,7 @@ function readExample(spec: Guidance["examples"][number], file: ts.SourceFile) {
         parent = parent.parent;
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   if (spec.title) visit(owner);
   if (!selected)
@@ -176,9 +174,11 @@ export function buildUiGuide(root = repository) {
   )
     throw new Error("Agent guidance and catalogue groups have drifted.");
   const rules = readFileSync(join(root, contractPath), "utf8");
+  const ts = compiler();
+  using api = new ts.API();
   const examples = {
-    catalogue: parse(cataloguePath, root),
-    candidates: parse(candidatesPath, root),
+    catalogue: parse(api, cataloguePath, root),
+    candidates: parse(api, candidatesPath, root),
   };
   const entries = Object.entries({ ...guidance, ...compositionGuidance }).map(
     ([id, entry]) => {

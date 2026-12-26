@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { relative } from "node:path";
 import type { Reporter, Suite } from "@playwright/test/reporter";
-import type ts from "typescript";
+import type * as ts from "../packages/config/compiler";
 import { z } from "zod";
 
 const line = z.number().int().nonnegative();
@@ -49,15 +49,14 @@ function affected(
 ) {
   const ambiguous = !edits.length || cases.some((c) => !c.line);
   if (ambiguous && !replacements.size) return new Set(cases);
-  const compiler = createRequire(import.meta.url)("typescript") as typeof ts;
+  const compiler = createRequire(import.meta.url)(
+    "../packages/config/compiler.ts",
+  ) as typeof ts;
   const text = readFileSync(file, "utf8");
   const lines = text.split("\n");
-  const source = compiler.createSourceFile(
-    file,
-    text,
-    compiler.ScriptTarget.Latest,
-    true,
-  );
+  using api = new compiler.API();
+  using lease = api.createSourceFile(file, text);
+  const source = lease.sourceFile;
   const at = (pos: number) =>
     source.getLineAndCharacterOfPosition(pos).line + 1;
   const spans = new Map<number, { start: number; end: number }>();
@@ -86,7 +85,7 @@ function affected(
       for (let n = at(node.getStart(source)); n <= at(node.end); n++)
         supportImports.add(n);
     }
-    compiler.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(source);
   if (replacements.size) {
