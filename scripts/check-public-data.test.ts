@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { prove } from "./test-support/prove";
 
 const scannerPath = fileURLToPath(
   new URL("./check-public-data.mjs", import.meta.url),
@@ -337,52 +338,66 @@ describe("public-data safety scan", () => {
     });
   });
 
-  it.each([
-    {
-      tracked: true,
-      name: "tracked-source.pdf",
-      contents: "Synthetic source fixture.",
-      finding: "forbidden financial/source-document file type",
+  it.for(
+    [
+      {
+        tracked: true,
+        name: "tracked-source.pdf",
+        contents: "Synthetic source fixture.",
+        finding: "forbidden financial/source-document file type",
+      },
+      {
+        tracked: false,
+        name: "untracked-source.xlsx",
+        contents: "Synthetic source fixture.",
+        finding: "forbidden financial/source-document file type",
+      },
+      {
+        tracked: true,
+        name: "tracked-secret.md",
+        contents: syntheticSecret,
+        finding: "content resembles a secret or private key",
+      },
+      {
+        tracked: false,
+        name: "untracked-secret.md",
+        contents: syntheticSecret,
+        finding: "content resembles a secret or private key",
+      },
+      {
+        tracked: true,
+        name: "tracked\nsource.pdf",
+        contents: "Synthetic source fixture.",
+        finding: "forbidden financial/source-document file type",
+      },
+      {
+        tracked: false,
+        name: "untracked\nsecret.md",
+        contents: syntheticSecret,
+        finding: "content resembles a secret or private key",
+      },
+    ].map((file) => ({ ...file, title: file.name.replaceAll("\n", "\\n") })),
+  )(
+    "rejects retained '$title'",
+    ({ tracked, name, contents, finding }, { task }) => {
+      withRepository(({ git, write, scan }) => {
+        write(name, contents);
+        if (tracked) git("add", "--", name);
+        const result = scan();
+        prove(
+          { task },
+          "The publication scan permits retained private files",
+          "The real Git scan must reject both tracked and untracked paths",
+          result.status,
+          0,
+          (status) => {
+            expect(status).toBe(1);
+          },
+        );
+        expect(result.stderr).toContain(`${name}: ${finding}`);
+      });
     },
-    {
-      tracked: false,
-      name: "untracked-source.xlsx",
-      contents: "Synthetic source fixture.",
-      finding: "forbidden financial/source-document file type",
-    },
-    {
-      tracked: true,
-      name: "tracked-secret.md",
-      contents: syntheticSecret,
-      finding: "content resembles a secret or private key",
-    },
-    {
-      tracked: false,
-      name: "untracked-secret.md",
-      contents: syntheticSecret,
-      finding: "content resembles a secret or private key",
-    },
-    {
-      tracked: true,
-      name: "tracked\nsource.pdf",
-      contents: "Synthetic source fixture.",
-      finding: "forbidden financial/source-document file type",
-    },
-    {
-      tracked: false,
-      name: "untracked\nsecret.md",
-      contents: syntheticSecret,
-      finding: "content resembles a secret or private key",
-    },
-  ])("rejects retained $name", ({ tracked, name, contents, finding }) => {
-    withRepository(({ git, write, scan }) => {
-      write(name, contents);
-      if (tracked) git("add", "--", name);
-      const result = scan();
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain(`${name}: ${finding}`);
-    });
-  });
+  );
 
   it("does not suppress read errors for retained tracked paths", () => {
     withRepository(({ root, git, scan }) => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 
 import { normalizePlaidCashAccounts } from "./plaid-cash-accounts";
 
@@ -95,7 +96,7 @@ describe("normalizePlaidCashAccounts", () => {
     });
   });
 
-  it.each([
+  it.for([
     {
       name: "negative balance",
       balances: {
@@ -116,23 +117,35 @@ describe("normalizePlaidCashAccounts", () => {
       },
       issue: "Only USD cash balances are supported.",
     },
-  ])("keeps a $name explicit and unusable", async ({ balances, issue }) => {
-    const normalized = await normalizePlaidCashAccounts(
-      response([account({ balances })]),
-      {
-        institutionLabel: "First Synthetic Bank",
-        retrievedAt: observedAt,
-        accountKeyFor,
-      },
-    );
+  ])(
+    "keeps a '$name' explicit and unusable",
+    async ({ balances, issue }, { task }) => {
+      const normalized = await normalizePlaidCashAccounts(
+        response([account({ balances })]),
+        {
+          institutionLabel: "First Synthetic Bank",
+          retrievedAt: observedAt,
+          accountKeyFor,
+        },
+      );
 
-    expect(normalized.rows[0]).toMatchObject({
-      valueMinor: null,
-      valueState: "unsupported",
-      balanceSource: null,
-      issues: [issue],
-    });
-  });
+      prove(
+        { task },
+        "An unsupported cash balance becomes a spendable zero balance",
+        "Normalization determines whether an account supplies a usable amount",
+        normalized.rows[0]?.valueMinor,
+        0,
+        (amount) => {
+          expect(amount).toBe(null);
+        },
+      );
+      expect(normalized.rows[0]).toMatchObject({
+        valueState: "unsupported",
+        balanceSource: null,
+        issues: [issue],
+      });
+    },
+  );
 
   it("keeps a missing balance unknown", async () => {
     const normalized = await normalizePlaidCashAccounts(

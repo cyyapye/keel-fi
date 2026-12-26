@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 import { HoldingSchema, type Holding } from "@keel/domain";
 import { PositionValueAdjustmentSchema } from "@keel/domain/position-value";
 import { PrivatePositionValueEstimateSchema } from "@keel/domain/private-position-value-estimate";
@@ -137,19 +138,25 @@ const selections = [
 ];
 
 describe("position performance valuation", () => {
-  it.each(selections)(
-    "uses the $owner amount and its own date in precedence order",
-    ({ input, valueMinor, effectiveDate }) => {
-      expect(positionPerformanceValuation(input())).toEqual({
-        valueMinor,
-        effectiveDate,
-      });
+  it.for(selections)(
+    "uses the '$owner' amount and its own date in precedence order",
+    ({ input, valueMinor, effectiveDate }, { task }) => {
+      prove(
+        { task },
+        "A selected valuation is paired with the date of a different mark",
+        "The valuation selector owns amount and date precedence together",
+        positionPerformanceValuation(input()),
+        { valueMinor, effectiveDate: "2026-01-01" },
+        (selected) => {
+          expect(selected).toEqual({ valueMinor, effectiveDate });
+        },
+      );
     },
   );
 
-  it.each(selections)(
-    "keeps zero as the selected $owner amount",
-    ({ input, effectiveDate }) => {
+  it.for(selections)(
+    "keeps zero as the selected '$owner' amount",
+    ({ input, effectiveDate }, { task }) => {
       const source = input();
       const adjustment = source.positionValueContext?.acceptedAdjustment;
       if (adjustment) adjustment.valueMinor = 0;
@@ -158,10 +165,16 @@ describe("position performance valuation", () => {
       else if (source.administratorNavMinor !== null)
         source.administratorNavMinor = 0;
       else source.positionValueContext!.projectedEstimate!.valueMinor = 0;
-      expect(positionPerformanceValuation(source)).toEqual({
-        valueMinor: 0,
-        effectiveDate,
-      });
+      prove(
+        { task },
+        "An explicit zero valuation is discarded as missing",
+        "The valuation selector distinguishes zero from an absent source",
+        positionPerformanceValuation(source),
+        null,
+        (selected) => {
+          expect(selected).toEqual({ valueMinor: 0, effectiveDate });
+        },
+      );
     },
   );
 

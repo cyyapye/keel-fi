@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 import {
   PurchaseLotSchema,
   PurchaseReceiptSchema,
@@ -412,19 +413,30 @@ describe("independently reviewed distributions", () => {
     expect(Object.hasOwn(value.details, "investmentTerms")).toBe(false);
   });
 
-  it.each([
+  it.for([
     { inclusion: "all" as const, realizedValueMinor: 2500 },
     { inclusion: "none" as const, realizedValueMinor: 0 },
   ])(
-    "counts reviewed distributions once when provider inclusion is $inclusion",
-    ({ inclusion, realizedValueMinor }) => {
+    "counts reviewed distributions once when provider inclusion is '$inclusion'",
+    ({ inclusion, realizedValueMinor }, { task }) => {
       const value = distributionReceipt();
       value.details.distributionReview!.provider = {
         inclusion,
         sourceSnapshotId: "s",
         realizedValueMinor,
       };
-      expect(performance(value, realizedValueMinor)).toEqual({
+      const result = performance(value, realizedValueMinor);
+      prove(
+        { task },
+        "A reviewed distribution is added twice to total value",
+        "The performance calculation reconciles provider and reviewed proceeds",
+        result?.totalValueMinor,
+        21_000,
+        (total) => {
+          expect(total).toBe(18_500);
+        },
+      );
+      expect(result).toEqual({
         costBasisMinor: 10000,
         costBasisSource: "reviewed_spv_terms",
         totalValueMinor: 18500,

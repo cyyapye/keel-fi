@@ -7,6 +7,7 @@ import {
   type StatementSync,
 } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 
 import { D1WatchWebsiteRepository } from "./watch-website";
 import { __alphaRepositoryTest, D1AlphaRepository } from "./index";
@@ -1556,7 +1557,7 @@ describe("Portfolio Watch financing fact persistence", () => {
     });
   });
 
-  it.each([
+  it.for([
     {
       description: "after an earlier direct-value claim",
       financingCreatedAt: "2026-07-18T12:11:00-07:00",
@@ -1566,8 +1567,8 @@ describe("Portfolio Watch financing fact persistence", () => {
       financingCreatedAt: "2026-07-18T12:09:00-07:00",
     },
   ])(
-    "refuses direct application when financing terms are recorded $description",
-    async ({ financingCreatedAt }) => {
+    "refuses direct application when financing terms are recorded '$description'",
+    async ({ financingCreatedAt }, { task }) => {
       database = createTestDatabase();
       database.exec(`
         INSERT INTO evidence_claims (
@@ -1612,8 +1613,18 @@ describe("Portfolio Watch financing fact persistence", () => {
 
       expect(tableSnapshot(database, "marks")).toBe(marksBefore);
       expect(tableSnapshot(database, "review_decisions")).toBe(decisionsBefore);
-      expect(tableSnapshot(database, "evidence_applications")).toBe(
-        applicationsBefore,
+      prove(
+        { task },
+        "A rejected financing claim still creates an evidence application",
+        "Comparing the stored applications across the failing write detects partial persistence",
+        tableSnapshot(database, "evidence_applications"),
+        JSON.stringify([
+          ...(JSON.parse(applicationsBefore) as unknown[]),
+          { evidence_event_id: "evt_northstar_round" },
+        ]),
+        (applications) => {
+          expect(applications).toBe(applicationsBefore);
+        },
       );
     },
   );
