@@ -63,7 +63,7 @@ export async function readProviderGoogleAccount(
       error.code === "ENOENT"
     )
       return null;
-    // eslint-disable-next-line preserve-caught-error -- Private account data and paths must not escape through errors.
+    // oxlint-disable-next-line preserve-caught-error -- Private account data and paths must not escape through errors.
     throw new Error("Invalid private provider account binding.");
   }
 }

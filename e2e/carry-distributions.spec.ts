@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { prove } from "../scripts/test-support/prove";
 import { savingReviewImages } from "./stable-capture";
 import { pressVisible, waitForView } from "./stateful-view";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -13,7 +15,7 @@ import { carryOrigin, prepareCarryPosition } from "./carry-fixtures";
 test.use({
   timezoneId: "UTC",
   // Playwright requires fixture dependency destructuring.
-  // eslint-disable-next-line no-empty-pattern
+  // oxlint-disable-next-line no-empty-pattern
   baseURL: async ({}, use) => {
     await use(carryOrigin());
   },
@@ -513,7 +515,16 @@ test("source links tolerate unfinished typing and persist only valid URLs", asyn
     page.getByRole("textbox", { name: "Position total · $", exact: true }),
   ).toHaveValue("40000");
   expect(errors).toEqual([]);
-  expect(writes).toBe(0);
+  prove<number>(
+    test.info(),
+    "An incomplete source link posts a valuation",
+    "The browser observes writes during each unfinished keystroke",
+    writes,
+    1,
+    (value) => {
+      assert.equal(value, 0);
+    },
+  );
   expect(
     (await current(page, prepared.positionId)).purchaseContext!.receipt,
   ).toEqual(prepared.receipt);
@@ -905,7 +916,16 @@ test("stock distribution recalculates carry and persists correction, other edits
   expectPreserved(removed, preserved);
   expect(removed.details.distributionReview!.events).toEqual([]);
   const receipts = await history(page, prepared.positionId);
-  expect(receipts).toHaveLength(beforeHistory.length + 6);
+  prove<number>(
+    test.info(),
+    "A stock distribution correction overwrites a previous receipt",
+    "The history read after removal covers the complete sequence of edits",
+    receipts.length - beforeHistory.length,
+    5,
+    (value) => {
+      assert.equal(value, 6);
+    },
+  );
   expect(receipts.find((receipt) => receipt.id === first.id)).toEqual(first);
   expect(receipts.find((receipt) => receipt.id === corrected.id)).toEqual(
     corrected,
@@ -1056,7 +1076,16 @@ test("pending writes lock controls and real receipt conflicts retain drafts with
   await page
     .getByRole("button", { name: "Save distributions", exact: true })
     .click();
-  expect((await rejected).status()).toBe(409);
+  prove<number>(
+    test.info(),
+    "A stale distribution write succeeds after a concurrent receipt",
+    "Only the actual form response demonstrates conflict rejection",
+    (await rejected).status(),
+    201,
+    (value) => {
+      assert.equal(value, 409);
+    },
+  );
   await expect(workspace(page)).toContainText("reload this page");
   await expect(
     page.getByRole("textbox", { name: "Historical value · $", exact: true }),
@@ -1164,8 +1193,15 @@ test("cash receipts preserve unknown amounts and keep mixed-inclusion returns un
     "Mixed · only some included",
   );
   const mixed = await saveReview(page, prepared.positionId);
-  expect(mixed.details.distributionReview!.provider.inclusion).toBe(
-    "unsupported_mixed",
+  prove<string>(
+    test.info(),
+    "A mixed distribution total is saved as having no recorded distributions included",
+    "The browser choice must survive the saved receipt boundary",
+    mixed.details.distributionReview!.provider.inclusion,
+    "none",
+    (value) => {
+      assert.equal(value, "unsupported_mixed");
+    },
   );
   await confirmRemaining(page);
   await afterValue(page, "$36,200");
@@ -1264,7 +1300,16 @@ test("an accepted write retries only readback when the holding refresh fails", a
   ).toBeVisible();
   await expect(workspace(page)).toContainText(scopePrompt);
   await expect(workspace(page)).toContainText("Capital still to return$21,000");
-  expect(posts).toBe(1);
+  prove<number>(
+    test.info(),
+    "Retrying the holding refresh repeats an accepted write",
+    "The page request observer counts submissions through the failed reload and retry",
+    posts,
+    2,
+    (value) => {
+      assert.equal(value, 1);
+    },
+  );
   expect(await history(page, prepared.positionId)).toHaveLength(
     before.length + 1,
   );
@@ -1300,6 +1345,16 @@ test("an explicitly undated provider review stays undated in detail and collecti
   const model = HoldingsPageSchema.parse(await response.json());
   const projected = model.investmentHoldings.exposureView.positions.find(
     (position) => position.id === prepared.positionId,
+  );
+  prove<string | null | undefined>(
+    test.info(),
+    "A distribution edit invents a valuation date for an undated provider review",
+    "The collection projection after reload can diverge from the saved receipt",
+    projected?.valueEffectiveDate,
+    "2026-10-01",
+    (value) => {
+      assert.equal(value, null);
+    },
   );
   expect(projected).toMatchObject({
     valueMinor: 4_000_000,
@@ -1341,6 +1396,17 @@ for (const carryStatus of ["unknown", "after_carry"] as const)
     });
     const accepted = await saveReview(page, prepared.positionId);
     expectPreserved(accepted, prepared.receipt);
+    prove<string | undefined>(
+      test.info(),
+      `A distribution edit replaces the provider's ${carryStatus} carry classification`,
+      "Inspecting the accepted receipt distinguishes the original classification from a display fallback",
+      accepted.details.valuation?.records.find((record) => record.id === "gp")
+        ?.carryStatus,
+      "before_carry",
+      (value) => {
+        assert.equal(value, carryStatus);
+      },
+    );
     if (carryStatus === "after_carry") {
       expect(unrelatedReads).toBe(0);
       await page.unroute("**/api/alpha");
@@ -1443,8 +1509,15 @@ test("a reviewed remaining total is independent of carry classification and expi
   expect(accepted.details.distributionReview).toEqual(
     paid.details.distributionReview,
   );
-  expect(accepted.details.valuation?.distributionScope?.treatment).toBe(
-    "remaining_only",
+  prove<string | undefined>(
+    test.info(),
+    "Saving remaining value coverage loses its independent review",
+    "The browser must persist coverage separately from the unknown carry classification",
+    accepted.details.valuation?.distributionScope?.treatment,
+    "includes_distributions",
+    (value) => {
+      assert.equal(value, "remaining_only");
+    },
   );
   await page.reload();
   await waitForView(page, ".spv-holding");
