@@ -179,6 +179,8 @@ export function PositionEconomicsEditor({
           reportedTerms.setupFeePpm == null
         ? "Enter the missing setup fee, including zero if there is none."
         : "Confirm the fee term against the deal documents before accepting.";
+  // This timestamp belongs only to unsaved calculation previews.
+  const [draftStartedAt] = useState(() => new Date().toISOString());
   const [open, setOpen] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [annualFee, setAnnualFee] = useState(
@@ -257,7 +259,7 @@ export function PositionEconomicsEditor({
           acceptedAgainstSnapshotId: context.snapshotId,
           commitmentMinorAtAcceptance: context.committedMinor,
           fundedMinorAtAcceptance: context.fundedMinor,
-          acceptedAt: terms?.acceptedAt ?? new Date().toISOString(),
+          acceptedAt: terms?.acceptedAt ?? draftStartedAt,
         },
       }
     : null;

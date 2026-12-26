@@ -136,6 +136,7 @@ import {
   TextLink,
   Textarea,
 } from "@keel/ui";
+import { useUtcToday } from "@keel/ui/today";
 import {
   type CSSProperties,
   type ReactNode,
@@ -2395,10 +2396,9 @@ function PositionValueAdjustmentEditor({
   const [editing, setOpen] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [value, setValue] = useState("");
-  const initialDate = useRef(new Date().toISOString().slice(0, 10));
-  const [effectiveDate, setEffectiveDate] = useState(
-    new Date().toISOString().slice(0, "YYYY-MM-DD".length),
-  );
+  const today = useUtcToday();
+  const initialDate = useRef(today);
+  const [effectiveDate, setEffectiveDate] = useState(today);
   const [sourceKind, setSourceKind] =
     useState<PositionValueSourceKind>("gp_update");
   const [sourceLabel, setSourceLabel] = useState("");
@@ -2638,7 +2638,7 @@ function PositionValueAdjustmentEditor({
             <Field label="As of" variant="filled">
               <DatePicker
                 aria-label="As of"
-                max={new Date().toISOString().slice(0, "YYYY-MM-DD".length)}
+                max={today}
                 onValueChange={setEffectiveDate}
                 required
                 value={effectiveDate}

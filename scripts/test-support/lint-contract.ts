@@ -119,6 +119,18 @@ function cases(
   }));
 }
 export const lintFaults = [
+  {
+    file: "scripts/browser-globals.ts",
+    source: "AudioSession = null;",
+    rule: "no-global-assign",
+    severity: "error",
+  },
+  {
+    file: "scripts/node-scope.mjs",
+    source: "window.alert('test');",
+    rule: "no-undef",
+    severity: "error",
+  },
   ...cases(javascript, "mjs"),
   ...cases(commonjs, "cjs"),
   ...cases(typescript, "ts"),

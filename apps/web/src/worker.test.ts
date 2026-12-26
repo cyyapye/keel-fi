@@ -1,3 +1,4 @@
+import { prove } from "../../../scripts/test-support/prove";
 import { describe, expect, it, vi } from "vitest";
 
 import { handleRequest, type WebWorkerBindings } from "./worker";
@@ -23,9 +24,9 @@ function bindings() {
 }
 
 describe("web Worker routing", () => {
-  it.each(["/api", "/api/alpha", "/health"])(
+  it.for(["/api", "/api/alpha", "/health"])(
     "forwards %s to the private API service",
-    async (pathname) => {
+    async (pathname, { task }) => {
       const testBindings = bindings();
       const request = new Request(
         `https://keel-preview.example.com${pathname}`,
@@ -39,11 +40,17 @@ describe("web Worker routing", () => {
       expect(await response.text()).toBe("api");
       expect(testBindings.apiFetch).toHaveBeenCalledWith(request);
       expect(testBindings.assetsFetch).not.toHaveBeenCalled();
-      expect(
-        (testBindings.apiFetch.mock.calls[0]?.[0] as Request).headers.get(
-          "Cf-Access-Jwt-Assertion",
-        ),
-      ).toBe("synthetic-test-assertion");
+      const forwarded = testBindings.apiFetch.mock.calls[0]?.[0];
+      prove(
+        { task },
+        "A forwarded API request loses its Access assertion",
+        "The worker binding records the actual authentication header sent downstream",
+        forwarded?.headers.get("Cf-Access-Jwt-Assertion"),
+        null,
+        (value) => {
+          expect(value).toBe("synthetic-test-assertion");
+        },
+      );
     },
   );
 
