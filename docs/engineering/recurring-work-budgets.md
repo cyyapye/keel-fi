@@ -163,14 +163,20 @@ ready PR and compare them with the finished attempt.
 The [CI performance report](ci-performance.md#reviewing-ci-regressions) supports
 one cloud review at 09:00 America/Los_Angeles. The
 [Actions collector](../../.github/workflows/ci-review.yml) prepares the public
-timings at 08:23 Pacific using a job-scoped read-only token. The cloud task
-cannot authenticate the weekly GitHub reads or download the pinned browser.
-Actions already owns the native browser runs. Reuse that evidence and check the
-real browser guard on handoff only. Never send a token to the reviewer.
+timings on a 00:23 Pacific schedule using a job-scoped read-only token. The
+cloud task cannot authenticate the weekly GitHub reads or download the pinned
+browser. Actions already owns the native browser runs. Reuse that evidence and
+check the real browser guard on handoff only. Never send a token to the
+reviewer.
 
 One concurrency group serializes admission. Only attempt one on public main can
 collect. Check the run number against the first scheduled delivery of the
-Pacific date and reject late starts outside the 08:00 hour. Require yesterday's
+Pacific date. Allow delayed delivery from 00:23 until before 08:50 Pacific so
+the ten-minute job fits before review. Reject a future event or a queue wait of
+30 minutes or more using elapsed time across clock changes. Collection and
+delivery must share the date. The reviewer still requires today's successful
+report for the exact current main tree. A changed tree, duplicate delivery or
+missed deadline blocks review without a fallback request. Require yesterday's
 valid report to skip unchanged work. A missing or failed previous run needs a
 fresh sample. Monday replaces the daily sample even on unchanged main. An
 unchanged day costs one or two PR pages.

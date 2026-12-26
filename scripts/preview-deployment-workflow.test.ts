@@ -943,7 +943,7 @@ describe("post-merge preview deployment workflow", () => {
           },
         );
         expect(workflow.on).toEqual({
-          schedule: [{ cron: "23 8 * * *", timezone: "America/Los_Angeles" }],
+          schedule: [{ cron: "23 0 * * *", timezone: "America/Los_Angeles" }],
           workflow_dispatch: null,
         });
         expect(workflow.permissions).toEqual({

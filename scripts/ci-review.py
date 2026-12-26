@@ -2,7 +2,7 @@
 import argparse
 import base64
 import hashlib
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 import json
 import os
 from pathlib import Path
@@ -39,6 +39,18 @@ def runs(read, event):
     return read(f"{ROOT}/actions/workflows/{WORKFLOW}/runs?branch=main&event={event}&per_page=10")["workflow_runs"]
 
 
+def in_window(stamp):
+    # Leave the full ten-minute job allowance before the private 09:00 review.
+    return time(0, 23) <= stamp.time() < time(8, 50)
+
+
+def delivery(read, event, day, probe_id):
+    matches = [r for r in runs(read, event) if created(r).date() == day
+               and (probe_id is None or r["id"] == probe_id)]
+    require(len(matches) == 1, f"Expected one {event} delivery for {day} Pacific, found {len(matches)}")
+    return matches[0]
+
+
 def notices(data):
     raw = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
     require(len(raw) < LIMIT, "oversize report")
@@ -71,7 +83,8 @@ def receipt(read, run, day, event):
     probe = event == PROBE
     require(run["event"] == event and run["path"] == ".github/workflows/" + WORKFLOW
             and run["head_branch"] == "main" and run["repository"]["full_name"] == CI["REPO"]
-            and created(run).date() == day and run["run_attempt"] == 1 and SHA.fullmatch(run["head_sha"])
+            and created(run).date() == day and (probe or in_window(created(run)))
+            and run["run_attempt"] == 1 and SHA.fullmatch(run["head_sha"])
             and run["status"] == "completed" and run["conclusion"] == "success", "wrong review run")
     listing = read(f'{ROOT}/actions/runs/{int(run["id"])}/attempts/1/jobs?per_page=100')
     require(listing["total_count"] == 1, "ambiguous evidence jobs")
@@ -115,9 +128,12 @@ def produce(read, now, env, tree):
     history = runs(read, event)
     run_id = int(env["GITHUB_RUN_ID"])
     current, = [r for r in history if r["id"] == run_id]
-    require(created(current).date() == day and current["head_sha"] == env["GITHUB_SHA"]
-            and current["run_attempt"] == 1 and (probe or 8 == created(current).hour == now.hour),
-            "stale event")
+    stamp = created(current)
+    # GitHub can deliver the schedule hours late. Bound the actual queue wait
+    # separately in elapsed seconds, including across daylight-saving changes.
+    fresh = in_window(stamp) and in_window(now) and 0 <= now.timestamp() - stamp.timestamp() < 30 * 60
+    require(stamp.date() == day and current["head_sha"] == env["GITHUB_SHA"]
+            and current["run_attempt"] == 1 and (probe or fresh), "stale event")
     # The concurrency group serializes producers. Only the first scheduled
     # run number can collect, even when a previous delivery failed.
     weekly = probe or day.weekday() == 0
@@ -171,8 +187,7 @@ def main():
                 print(f"::notice title={TITLE}::" + message)
     else:
         event = PROBE if args.probe is not None else "schedule"
-        run, = [r for r in runs(public_read, event) if created(r).date() == now.date()
-                and (args.probe is None or r["id"] == args.probe)]
+        run = delivery(public_read, event, now.date(), args.probe)
         result = receipt(public_read, run, now.date(), event)
         require(result["tree"] == subprocess.check_output(["git", "write-tree"], text=True).strip(),
                 "source tree differs from the reviewed revision")

@@ -101,9 +101,9 @@ class Controls(unittest.TestCase):
             return dict(id=n, run_number=n, path=".github/workflows/ci-review.yml", created_at=stamp,
                         head_branch="main", head_sha="b"*40, event="schedule", run_attempt=1,
                         status="completed", conclusion="success", repository=dict(full_name="cyyapye/keel-fi"))
-        # Before and after spring forward, then Monday on the unchanged tip.
-        saturday = event(1, "2026-03-07T16:23:00Z")
-        sunday = event(3, "2026-03-08T15:23:00Z")
+        # On time, a six-hour delivery delay across spring forward, then Monday.
+        saturday = event(1, "2026-03-07T08:23:00Z")
+        sunday = event(3, "2026-03-08T14:23:00Z")
         monday = event(4, "2026-03-09T15:23:00Z")
         job = dict(name="Collect CI review evidence", id=5, run_id=1, head_sha="b"*40, run_attempt=1,
                    conclusion="success", steps=[dict(name="Collect bounded timing evidence", conclusion="success")])
@@ -120,8 +120,8 @@ class Controls(unittest.TestCase):
                 return messages
             self.fail(path)
 
-        def run(current, **overrides):
-            now = datetime.fromisoformat(current["created_at"]).astimezone(review["PACIFIC"])
+        def run(current, started=None, **overrides):
+            now = datetime.fromisoformat(started or current["created_at"]).astimezone(review["PACIFIC"])
             return review["produce"](read, now, dict(env, GITHUB_RUN_ID=str(current["id"])) | overrides, "c"*40)
 
         def collect(api, weekly, since):
@@ -133,6 +133,16 @@ class Controls(unittest.TestCase):
         with patch.dict(review["CI"], collect=collect):
             self.assertIsNone(run(saturday, FIRST_DATE="2026-03-08"))
             self.assertEqual(calls, [])
+            for stamp, start in (("2026-03-07T08:22:59Z", "2026-03-07T08:23:01Z"),
+                                 ("2026-03-07T08:23:00Z", "2026-03-07T08:53:00Z"),
+                                 ("2026-03-07T16:49:00Z", "2026-03-07T16:50:00Z"),
+                                 ("2026-03-07T16:49:00Z", "2026-03-07T16:48:00Z"),
+                                 ("2026-03-07T16:23:00Z", "2026-03-08T08:23:00Z"),
+                                 ("2026-11-01T08:23:00Z", "2026-11-01T09:23:00Z")):
+                history[:] = [event(1, stamp)]
+                with self.assertRaisesRegex(ValueError, "stale"):
+                    run(history[0], started=start)
+            history[:] = [saturday]
             data = run(saturday)
             self.assertEqual(len(data["prs"]), 10)
             def publish(sample):
@@ -142,11 +152,23 @@ class Controls(unittest.TestCase):
             history.append(sunday)
             calls.clear()
             idle = run(sunday)
+            prove(self, "A delayed same-day schedule loses the prior sample before review",
+                  "Drive the authenticated collector through the Pacific clock change",
+                  [idle["date"], idle["sample_date"]], ["2026-03-08", None],
+                  lambda actual: self.assertEqual(actual, ["2026-03-08", "2026-03-07"]))
             self.assertEqual(len(calls), 3)
             self.assertTrue(idle["unchanged"])
             self.assertEqual(idle["head"], "a"*40)
             self.assertEqual(idle["prs"], data["prs"])
             saturday_date = datetime.fromisoformat(data["date"]).date()
+            delivery = review["delivery"]
+            self.assertEqual(delivery(read, "schedule", saturday_date, None), saturday)
+            with self.assertRaisesRegex(ValueError, "found 0"):
+                delivery(read, "schedule", datetime.fromisoformat(monday["created_at"]).date(), None)
+            history.append(dict(saturday, id=8))
+            with self.assertRaisesRegex(ValueError, "found 2"):
+                delivery(read, "schedule", saturday_date, None)
+            history.pop()
             self.assertFalse(review["pending"](idle, saturday_date, "a"*40))
             self.assertTrue(review["pending"](idle, saturday_date, "d"*40))
             with self.assertRaisesRegex(ValueError, "cursor"):
