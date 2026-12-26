@@ -47,7 +47,7 @@ jobs:
       - uses: actions/setup-node@v5
         if: github.event_name == 'workflow_dispatch'
         with:
-          node-version: 22.13.0
+          node-version: 22.24.0
           package-manager-cache: false
       - name: Exercise browser guard
         if: github.event_name == 'workflow_dispatch'

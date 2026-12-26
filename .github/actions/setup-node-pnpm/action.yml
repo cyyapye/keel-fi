@@ -10,7 +10,7 @@ runs:
         version: 11.9.0
     - uses: actions/setup-node@v5
       with:
-        node-version: 22.13.0
+        node-version: 22.24.0
         cache: pnpm
     - name: Install dependencies
       shell: bash

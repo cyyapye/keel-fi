@@ -40,7 +40,7 @@ runs:
         ln -s "$KEEL_TOOLS/pnpm/bin/pnpx.mjs" "$tools/pnpx"
         export PNPM_HOME=/home/runner/setup-pnpm/node_modules/.bin
         export PATH="$tools:$PATH"
-        test "$(node --version)" = v22.13.0
+        test "$(node --version)" = v22.24.0
         test "$(pnpm --version)" = 11.9.0
         echo "PNPM_HOME=$PNPM_HOME" >> "$GITHUB_ENV"
         echo "$tools" >> "$GITHUB_PATH"

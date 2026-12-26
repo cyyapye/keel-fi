@@ -128,7 +128,9 @@ function deploymentSteps(workflow: string) {
 }
 
 describe("post-merge preview deployment workflow", () => {
-  it("requires both pinned tools and a frozen web build before private configuration", async () => {
+  it("requires both pinned tools and a frozen web build before private configuration", async ({
+    task,
+  }) => {
     const [workflow, native, pullRequest] = await Promise.all([
       readFile(".github/workflows/post-merge.yml", "utf8"),
       readFile(".github/workflows/native-verification.yml", "utf8"),
@@ -225,7 +227,7 @@ describe("post-merge preview deployment workflow", () => {
           'case "$dir" in node) cp "$RUNNER_TEMP/fake-node" node/bin/node ;; pnpm) cp "$RUNNER_TEMP/fake-pnpm" pnpm/bin/pnpm.mjs ;; esac',
         ].join("\n"),
         "fake-node":
-          'if test "$FAIL" = version; then echo v0; else echo v22.13.0; fi',
+          'if test "$FAIL" = version; then echo v0; else echo v22.24.0; fi',
         "fake-pnpm": [
           'case "$*" in',
           "  --version) echo 11.9.0 ;;",
@@ -301,7 +303,20 @@ describe("post-merge preview deployment workflow", () => {
         await expect(
           readFile(join(root, "unsafe-extraction")),
         ).rejects.toMatchObject({ code: "ENOENT" });
-        expect(result.stdout.includes("installed")).toBe(failure === "none");
+        if (failure === "version") {
+          prove(
+            { task },
+            "A mismatched Node version reaches the frozen install",
+            "The deployment shell must reject the shim before invoking install",
+            result.stdout.includes("installed"),
+            true,
+            (installed) => {
+              expect(installed).toBe(false);
+            },
+          );
+        } else {
+          expect(result.stdout.includes("installed")).toBe(failure === "none");
+        }
         expect(await readFile(join(root, "pnpm-lock.yaml"), "utf8")).toBe(
           "synthetic\n",
         );
