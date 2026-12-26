@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { planDecisions } from "./plan-refresh";
 import {
   InvestmentHistoryContextSchema,
   NetBenefitsEstimate,
@@ -156,6 +157,7 @@ export type InvestmentHistoryScope = {
 type Confirmation = { container: string; key: string; observation: string };
 export type InvestmentHistoryCapture = {
   confirmations?: Confirmation[];
+  planActivity?: { singleFund: Set<string>; records: { accountId: string }[] };
   maintenance?: {
     parent: string;
     day: string;
@@ -544,10 +546,25 @@ export class D1InvestmentHistoryRepository {
       throw new Error("Invalid history claim.");
     // A failed guard violates the non-null capture key and aborts this batch.
     // Check the exact heads before charging the smaller confirmation rate.
+    const contextsByAccount = new Map(
+      contexts.map((c) => [c.accountId.replace(/^container:/u, ""), c]),
+    );
+    const decisions = await planDecisions(
+      this.db,
+      scope.householdId,
+      input,
+      contextsByAccount,
+    );
     const statement = this.db
       .prepare(
         `INSERT INTO investment_history_captures
-      SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM json_each(?) j LEFT JOIN investment_transaction_heads h
+      SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM json_each(?) d
+        LEFT JOIN investment_history_account_heads h ON h.container_id=json_extract(d.value,'$.container')
+        LEFT JOIN holding_import_application_heads current ON current.position_id=json_extract(d.value,'$.id')
+        WHERE h.capture_id IS NOT json_extract(d.value,'$.parent') OR current.snapshot_id IS NOT json_extract(d.value,'$.snapshot')
+        OR COALESCE((SELECT version FROM public_holding_source_versions WHERE household_id=?),0)
+          IS NOT json_extract(d.value,'$.sourceVersion'))
+      AND NOT EXISTS(SELECT 1 FROM json_each(?) j LEFT JOIN investment_transaction_heads h
         ON h.container_id=json_extract(j.value,'$.container') AND h.transaction_key=json_extract(j.value,'$.key')
         WHERE h.observation_id IS NOT json_extract(j.value,'$.observation'))
       AND (? IS NULL OR (date('now')=? AND strftime('%Y-%m-%dT%H:%M:%fZ','now')<?
@@ -576,6 +593,18 @@ export class D1InvestmentHistoryRepository {
       ) ON CONFLICT(id) DO NOTHING`,
       )
       .bind(
+        JSON.stringify(
+          input.positions
+            .filter((p) => decisions.has(p.id))
+            .map((p) => ({
+              id: p.id,
+              container: p.containerId,
+              snapshot: p.snapshotId,
+              parent: decisions.get(p.id)!.parent,
+              sourceVersion: decisions.get(p.id)!.sourceVersion,
+            })),
+        ),
+        scope.householdId,
         JSON.stringify(confirmations),
         maintenance?.parent ?? null,
         maintenance?.day ?? null,
@@ -604,9 +633,6 @@ export class D1InvestmentHistoryRepository {
         scope.householdId,
       );
     const statements = [statement];
-    const contextsByAccount = new Map(
-      contexts.map((c) => [c.accountId.replace(/^container:/u, ""), c]),
-    );
     for (const context of contexts) {
       const account = context.accountId.replace(/^container:/u, "");
       if (!allowed.has(account) || context.readContextId !== input.id)
@@ -629,6 +655,7 @@ export class D1InvestmentHistoryRepository {
         ),
     );
     const accepted = new Map(scope.positions.map((p) => [p.id, p]));
+
     const positions = input.positions.map((p) => {
       const owned = accepted.get(p.id);
       if (
@@ -679,6 +706,7 @@ export class D1InvestmentHistoryRepository {
       if (
         estimate &&
         (!maintenance ||
+          estimate.refresh ||
           lots.length ||
           p.lotsAvailable ||
           estimate.summary.evidenceId !== input.id ||
@@ -689,6 +717,7 @@ export class D1InvestmentHistoryRepository {
       return {
         ...p,
         estimate,
+        decision: decisions.get(p.id),
         retainFromAccount:
           !maintenance &&
           !p.lotsAvailable &&
@@ -715,7 +744,9 @@ export class D1InvestmentHistoryRepository {
           `INSERT OR IGNORE INTO investment_history_positions
       SELECT ?,json_extract(value,'$.id'),json_extract(value,'$.containerId'),json_extract(value,'$.snapshotId'),
         json_extract(value,'$.reconciliation'),
-        CASE WHEN json_type(old.lot_coverage_json,'$.estimate')='object'
+        CASE WHEN json_extract(value,'$.decided') THEN json_extract(value,'$.coverage')
+          WHEN json_type(old.lot_coverage_json,'$.estimate')='object'
+            AND json_type(old.lot_coverage_json,'$.estimate.refresh') IS NULL
           THEN json_set(json_extract(value,'$.coverage'),'$.estimate',json_extract(old.lot_coverage_json,'$.estimate'))
           ELSE json_extract(value,'$.coverage') END
         FROM json_each(?) LEFT JOIN investment_history_account_heads prior
@@ -732,13 +763,16 @@ export class D1InvestmentHistoryRepository {
               containerId: p.containerId,
               snapshotId: p.snapshotId,
               retainFromAccount: p.retainFromAccount,
+              decided: Boolean(p.decision),
               reconciliation: JSON.stringify({
                 ...p.reconciliation,
                 context: undefined,
               }),
               coverage: JSON.stringify({
                 ...p.coverage,
-                estimate: p.estimate,
+                estimate: p.decision?.estimate ?? p.estimate,
+                estimateStatus: p.decision?.estimateStatus,
+                plan: p.decision?.plan,
                 retainedReportAt: p.retainedReportAt,
                 lotPages: pageCount(p.lots.length),
                 lotCount: p.lots.length,

@@ -4,6 +4,9 @@ export {
   NetBenefitsEstimate,
   NetBenefitsStatement,
   NetBenefitsSummary,
+  NetBenefitsRefresh,
+  PlanContinuity,
+  refreshPlan,
   estimateNetBenefits,
 } from "./netbenefits";
 
@@ -143,7 +146,7 @@ export const InvestmentTaxLotSchema = z.object({
 export type InvestmentTaxLot = z.infer<typeof InvestmentTaxLotSchema>;
 export const InvestmentTaxLotsPageSchema = z.object({
   estimate: NetBenefitsEstimate.optional().describe(
-    "Dated plan statement and proportional estimates. Separate from broker items, coverage and sale eligibility.",
+    "summary is the verified plan statement. refresh supplies current Plaid-based estimates when present. Separate from reported items, coverage and sale eligibility.",
   ),
   context: InvestmentHistoryContextSchema,
   coverage: z.object({
@@ -152,6 +155,7 @@ export const InvestmentTaxLotsPageSchema = z.object({
     coveredQuantityMicros: integer.nonnegative().nullable(),
     knownBasisMinor: integer.nonnegative().nullable(),
     allBasisKnown: z.boolean(),
+    estimateStatus: z.enum(["incomplete_activity", "needs_review"]).optional(),
     lotCount: z.int().nonnegative().optional(),
     allDatesKnown: z.boolean().optional(),
     retainedReportAt: InvestmentHistoryTimestampSchema.optional().describe(

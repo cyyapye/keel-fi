@@ -1351,6 +1351,7 @@ export async function executeInvestmentConnectionSync(
       accessToken: credential.accessToken,
       importId: staged.preview.id,
       holdings: holdings.parsed,
+      institutionLabel: run.connection.institutionLabel,
       reusedImport: !staged.created,
       capturedAt: retrievedAt,
       providerUpdatedAt: sourceUpdatedAt,

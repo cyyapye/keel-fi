@@ -123,6 +123,16 @@ export default {
           "capacity",
           "backfill",
           "netbenefits",
+          "plan-start",
+          "plan-price",
+          "plan-same",
+          "plan-same-outage",
+          "plan-rounded",
+          "plan-race",
+          "plan-grow",
+          "plan-outage",
+          "plan-second-fund",
+          "plan-mismatch",
           "supersede-plan",
           "resume",
         ]),
@@ -130,7 +140,7 @@ export default {
       })
       .parse(await request.json());
     const [status, other] =
-      source === "peer" ? [peer, primary] : [primary, peer];
+      source === "peer" ? [peer, primary] : [structuredClone(primary), peer];
     const { item_id, institution_id } = status.item;
     const holdings = { ...baseHoldings, item: { item_id, institution_id } };
     const currentHoldings =
@@ -199,7 +209,9 @@ export default {
       currentHoldings.holdings = [...currentHoldings.holdings];
       currentHoldings.holdings[1] = { ...holdings.holdings[1]!, tax_lots: [] };
     }
-    const plan = mode === "netbenefits" || mode === "supersede-plan";
+    const auto = mode.startsWith("plan-");
+    const year = new Date().getUTCFullYear() - 1;
+    const plan = auto || mode === "netbenefits" || mode === "supersede-plan";
     if (plan) {
       currentHoldings.holdings = [...currentHoldings.holdings];
       currentHoldings.holdings[1] = { ...holdings.holdings[1]!, tax_lots: [] };
@@ -207,6 +219,33 @@ export default {
       currentHoldings.accounts = [
         { ...holdings.accounts[0]!, subtype: "401k" },
       ];
+    }
+    if (auto) {
+      const unchanged = mode === "plan-start" || mode.startsWith("plan-same");
+      const holding = currentHoldings.holdings[1]!;
+      currentHoldings.holdings = unchanged
+        ? [holding, baseHoldings.holdings.at(-1)!]
+        : mode === "plan-second-fund"
+          ? [holding, baseHoldings.holdings[0]!, baseHoldings.holdings.at(-1)!]
+          : [holding];
+      holding.quantity =
+        mode === "plan-grow" ? 130 : mode === "plan-mismatch" ? 11 : 10;
+      if (mode === "plan-rounded") {
+        const cash = { ...baseHoldings.holdings.at(-1)! };
+        Object.assign(cash, { cost_basis: null });
+        currentHoldings.holdings.push(cash);
+        holding.quantity = 10.0000004;
+      }
+      holding.institution_value = unchanged
+        ? 100
+        : mode === "plan-price"
+          ? 110
+          : 1400;
+      const date =
+        year + "-09-" + (unchanged ? "01" : mode === "plan-grow" ? "03" : "02");
+      holding.institution_price_as_of = date;
+      status.status.investments.last_successful_update =
+        date + "T00:00:00.000Z";
     }
     const meter = measureD1(bindings.DB),
       repository = new D1InvestmentConnectionsRepository(meter.database);
@@ -282,7 +321,61 @@ export default {
       },
       getInvestmentTransactions(_token, query) {
         transactionRequests++;
-        if (mode === "outage")
+        if (auto && !mode.endsWith("outage")) {
+          const entry = (
+            on: string,
+            type: "cash" | "buy" | "fee",
+            subtype: string,
+            quantity: number,
+            amount: number,
+            id = subtype,
+          ) => ({
+            investment_transaction_id: "plan-" + id,
+            account_id: holdings.accounts[0]!.account_id,
+            security_id: null,
+            date: year + "-" + on,
+            transaction_datetime: null,
+            name: "Synthetic plan activity",
+            type,
+            subtype,
+            quantity,
+            amount,
+            price: 10,
+            fees: 0,
+            iso_currency_code: "USD",
+            unofficial_currency_code: null,
+          });
+          const rows = [
+            entry("03-01", "buy", "buy", 6, 60),
+            entry("03-02", "buy", "contribution", 4, 40),
+            entry("03-03", "fee", "miscellaneous fee", -1, 9.5),
+            entry("03-03", "cash", "withdrawal", 0, 0.5),
+            entry("03-04", "cash", "dividend", 1, -8.76),
+            ...(mode === "plan-grow"
+              ? Array.from({ length: 120 }, (_, i) =>
+                  entry(
+                    "09-03",
+                    "cash",
+                    "contribution",
+                    1,
+                    -(i + 1),
+                    "additional-" + i,
+                  ),
+                )
+              : []),
+          ].reverse();
+          const value = {
+            accounts: currentHoldings.accounts,
+            securities: [],
+            item: holdings.item,
+            request_id: "synthetic-plan-page",
+            total_investment_transactions: rows.length,
+            investment_transactions: rows,
+          };
+          rawPages.push(JSON.stringify(value));
+          return Promise.resolve({ bytes: bytes(value), parsed: value });
+        }
+        if (mode.endsWith("outage"))
           return Promise.reject(new Error("Synthetic activity outage"));
         const value = {
           accounts: currentHoldings.accounts,
@@ -410,6 +503,24 @@ export default {
         .run();
     }
     meter.reset();
+    if (mode === "plan-race") {
+      // Simulate the version advance of a concurrent identity review after
+      // reading the statement but before attempting the real D1 batch.
+      const batch = meter.database.batch.bind(meter.database);
+      meter.database.batch = async (statements) => {
+        if (
+          [...meter.byQuery.keys()].some((sql) =>
+            sql.includes("original.snapshot_id original"),
+          )
+        ) {
+          meter.database.batch = batch;
+          await bindings.DB.prepare(
+            "INSERT INTO public_holding_source_versions VALUES('hh_demo',1) ON CONFLICT(household_id) DO UPDATE SET version=version+1",
+          ).run();
+        }
+        return batch(statements);
+      };
+    }
     const runSync = () =>
       syncInvestmentConnection({
         env,
@@ -521,7 +632,7 @@ export default {
     const row = await bindings.DB.prepare(
       `SELECT a.id containerId,p.position_id positionId,s.quantity_micros quantity FROM ownership_containers a
     JOIN public_holding_security_heads p ON p.container_id=a.id JOIN holding_import_application_heads h ON h.position_id=p.position_id
-    JOIN holding_position_snapshots s ON s.id=h.snapshot_id WHERE a.connection_id=? AND lower(trim(s.instrument_type))<>'cash' ORDER BY p.position_id LIMIT 1`,
+    JOIN holding_position_snapshots s ON s.id=h.snapshot_id WHERE a.connection_id=? AND lower(trim(s.instrument_type))<>'cash' ORDER BY s.cost_basis_minor IS NULL DESC,p.position_id LIMIT 1`,
     )
       .bind(connection.connectionId)
       .first<{ containerId: string; positionId: string; quantity: number }>();
@@ -583,6 +694,25 @@ export default {
       next = page!.nextAfter;
     }
     let fullReportRejected = false;
+    if (auto && mode !== "plan-start") {
+      const lookup = [...meter.byQuery].find(([sql]) =>
+        sql.includes("original.snapshot_id original"),
+      );
+      if (!lookup) throw new Error("Expected a plan lookup.");
+      const explain = await bindings.DB.prepare(
+        "EXPLAIN QUERY PLAN " + lookup[0],
+      )
+        .bind("[]", "hh_demo", connection.connectionId)
+        .all<{ detail: string }>();
+      return Response.json({
+        historyCost,
+        reservation,
+        transactionRequests,
+        lookup: lookup[1],
+        explain: explain.results.map((r) => r.detail),
+        lots: await history.taxLots("hh_demo", { positionId: row.positionId }),
+      });
+    }
     if (mode === "backfill" || mode === "capacity" || plan) {
       const parent = activity!.context.readContextId,
         accountId = activity!.context.accountId;
@@ -625,6 +755,31 @@ export default {
           "03/01/2024,Demo,synthetic,Contribution,,Test Fund,,,4,40\n" +
           "02/29/2024,Demo,synthetic,Exchange In,,Test Fund,,,6,60\n" +
           "02/29/2024,Demo,synthetic,Exchange Out,,Other Fund,,,-7,-60";
+        if (auto) {
+          const result = await csv(
+            { ...selector, kind: "netbenefits_csv" },
+            JSON.stringify({
+              statement: {
+                ...statement,
+                firstPurchaseOn: year + "-03-01",
+                lastActivityOn: year + "-03-04",
+                asOf: year + "-03-05",
+                dateOffsetDays: 0,
+              },
+              csv: text
+                .replaceAll("03/03/2024", "03/04/" + year)
+                .replaceAll("03/02/2024", "03/03/" + year)
+                .replaceAll("03/01/2024", "03/02/" + year)
+                .replaceAll("02/29/2024", "03/01/" + year),
+            }),
+          );
+          return Response.json({
+            result,
+            lots: await history.taxLots("hh_demo", {
+              positionId: missing.positionId,
+            }),
+          });
+        }
         const apply = (changes: Partial<typeof statement>) =>
           csv(
             { ...selector, kind: "netbenefits_csv" },

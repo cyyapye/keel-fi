@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   normalizePlaidInvestmentTransaction,
   normalizePlaidTaxLot,
+  plaidInvestmentAccountPresentation,
+  quantityPrecision,
   PlaidInvestmentsHoldingsResponseSchema,
   plaidInvestmentSecurityIdentity,
   type PlaidInvestmentsHoldingsResponse,
@@ -42,6 +44,7 @@ export async function capturePlaidInvestmentHistory(input: {
   accessToken: string;
   importId: string;
   holdings: PlaidInvestmentsHoldingsResponse;
+  institutionLabel: string;
   reusedImport: boolean;
   capturedAt: string;
   providerUpdatedAt: string;
@@ -240,6 +243,33 @@ export async function capturePlaidInvestmentHistory(input: {
     });
   });
 
+  // Count the raw inventory, including positions that failed acceptance.
+  // Account-level activity cannot disambiguate simultaneous investments.
+  const planAccounts = new Set(
+    input.holdings.accounts
+      .filter(
+        (a) =>
+          /\bfidelity\b/iu.test(input.institutionLabel) &&
+          plaidInvestmentAccountPresentation({
+            institutionLabel: input.institutionLabel,
+            subtype: a.subtype,
+          }).containerKind === "retirement",
+      )
+      .map((a) => a.account_id),
+  );
+  const cash = new Set(
+    input.holdings.securities
+      .filter((s) => s.type?.trim().toLowerCase() === "cash")
+      .map((s) => s.security_id),
+  );
+  const holdingCounts = new Map<string, number>();
+  for (const h of holdings)
+    if (!cash.has(h.security_id))
+      holdingCounts.set(
+        h.account_id,
+        1 + (holdingCounts.get(h.account_id) ?? 0),
+      );
+  const singleFund = new Set<string>();
   const positions: InvestmentHistoryCapture["positions"] = [];
   for (const [index, holding] of input.holdings.holdings.entries()) {
     const key = keyByProvider.get(
@@ -282,6 +312,14 @@ export async function capturePlaidInvestmentHistory(input: {
       complete = false;
       unavailableReason = "invalid_evidence";
     }
+    if (
+      planAccounts.has(holding.account_id) &&
+      !cash.has(holding.security_id) &&
+      holdingCounts.get(holding.account_id) === 1 &&
+      holding.cost_basis === null &&
+      quantityPrecision(holding.quantity) === "exact_millionths"
+    )
+      singleFund.add(position.id);
     positions.push({
       id: position.id,
       containerId: account!.id,
@@ -343,6 +381,7 @@ export async function capturePlaidInvestmentHistory(input: {
     evidence,
     contexts,
     positions,
+    ...(planAccounts.size ? { planActivity: { singleFund, records } } : {}),
     confirmations: fitted.confirmations,
     transactions: fitted.changes.map((t) => ({
       ...t,

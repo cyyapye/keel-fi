@@ -102,13 +102,14 @@ source check. Daily admission and retry budgets remain unchanged.
 This is positions-only reconciliation. The admitted holdings sync separately
 captures bounded investment activity and broker-reported lots, with their own
 stable transaction IDs, coverage, corrections and retained evidence. It does not
-activate paid `/investments/refresh`, infer realized performance or reconstruct
-remaining lots. An admitted sync for an unchanged accepted import can recover
-broker lots from the same verified original when the current response supplies
-none. This creates a new history capture and preserves the accepted holdings.
-History capture uses only accounts in the current verified provider response,
-including reported empty accounts. Older account containers retain their prior
-history and do not consume the new report's account-write reservation. See
+activate paid `/investments/refresh` or infer realized performance. The separate
+plan policy below estimates remaining lots from verified evidence. An admitted
+sync for an unchanged accepted import can recover broker lots from the same
+verified original when the current response supplies none. This creates a new
+history capture and preserves the accepted holdings. History capture uses only
+accounts in the current verified provider response, including reported empty
+accounts. Older account containers retain their prior history and do not consume
+the new report's account-write reservation. See
 [investment history](../product/investment-history.md).
 
 The source comparison offers three direct choices using recorded facts: confirm
@@ -945,8 +946,28 @@ requires a Fidelity retirement account, an exact accepted USD position and
 snapshot with missing basis and missing lots, and matching ticker, shares,
 dates, activity count and aggregate cost. The reported total can fill the owner
 API basis for that snapshot. Individual lot estimates have their own provenance
-and do not establish broker coverage or eligibility for sale previews. A sync
-can retain the dated supplement only for the same account, position and
-unchanged snapshot with no broker lot report. A new snapshot or broker report
-supersedes that projection. No snapshot, activity head, cash, planning baseline
-or manual decision is rewritten.
+and do not establish broker coverage or eligibility for sale previews. An
+unchanged snapshot may retain the direct statement. A different snapshot cannot
+inherit reported cost. Broker lot evidence supersedes estimates.
+
+The admitted Plaid sync records a `single_fund_plan_v1` decision for an accepted
+Fidelity retirement position without broker basis or lots. It follows the
+preceding account head to the original statement on the same protected
+connection, account and position. The first complete replay must reproduce the
+statement dates, counts, totals and every estimated lot. The account must have
+one noncash investment. The ticker is a consistency check only. Identified
+predecessor activity through the opening exchange is excluded. Any other
+identified activity, unsupported cash movement, duplicate, correction, missing
+in-window event or share discrepancy withholds the refresh for review.
+
+Keel replays subsequent contributions, reinvested dividends and paired fee
+dispositions from the dated opening on each complete report. A same-day cash
+entry can offset a fee only after the opening statement confirms this pairing
+convention. A partial or failed report cannot extend the estimate. On the exact
+original snapshot, the dated statement remains available with a refresh warning.
+The capture stores the original evidence key and checked transaction
+fingerprints for recovery and rolling-window comparison. The batch checks the
+same parent, accepted snapshot and household source version before commit. A
+newer verified statement can replace a refreshed opening. Activity stays at
+account scope. The estimate cannot supply reported cost on a new snapshot,
+change sale eligibility, performance, cash, planning or any manual decision.

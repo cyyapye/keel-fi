@@ -148,7 +148,7 @@ queue delivery. This uploads the validated object and prints a short-lived
 command containing private selectors and the digest. Keep the command private
 and submit it once as JSON to the verified Preview ingestion queue.
 
-The projection accepts up to fifty acquisitions, including exchange-ins,
+The projection accepts up to 500 acquisitions, including exchange-ins,
 contributions and reinvested dividends. A fee sale needs one same-day realized
 gain or loss. Acquisitions count before fees that day. Keel allocates the units
 sold proportionally to units held, and the basis removed (proceeds less realized
@@ -165,6 +165,24 @@ basis and acquisition type, then open Source for the method and evidence.
 Sorting uses the unrounded ratios or acquisition order within the same report.
 The holding summary still uses the brokerage feed for performance. Estimated
 lots do not count toward broker coverage or sale previews.
+
+### Refresh from Plaid
+
+For a single-fund Fidelity retirement account, a complete sync checks the
+original NetBenefits statement against account activity. Keel can match an
+opening purchase, cash or purchase contributions, reinvested dividends and fee
+sales with a same-day gain or loss when the statement confirms that convention.
+It compares remaining shares to the accepted holding at full precision.
+Price-only changes do not change estimated lots.
+
+The Tax lots tab shows the latest estimated basis alongside the dated statement.
+Source identifies both records. Each additional group of fifty rows uses the
+same report and sort order. Incomplete activity waits for a complete sync. The
+original holding snapshot can still show the dated statement with a warning. A
+discrepancy, unsupported activity or an expired statement requires review.
+Import a newer verified statement when the two-year window no longer reaches the
+statement date. An initial match needs the opening acquisition as well. The
+limit is 500 activity rows per source and 500 remaining acquisitions.
 
 ## Verification
 

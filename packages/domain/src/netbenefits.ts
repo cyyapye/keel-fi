@@ -22,11 +22,26 @@ export const NetBenefitsSummary = controls.extend({
   source: z.literal("fidelity_netbenefits"),
   evidenceId: z.string().min(1).max(512),
   importedAt: z.iso.datetime(),
-  estimatedLotCount: z.int().min(1).max(50),
+  estimatedLotCount: z.int().min(1).max(500),
   method: z.literal("proportional_fee_sales_v1"),
   feeSales: z.int().nonnegative(),
 });
+// Keep the immutable statement separate even when a price change is the
+// only difference between accepted snapshots.
+export const NetBenefitsRefresh = z.strictObject({
+  source: z.literal("plaid_activity"),
+  policy: z.literal("single_fund_plan_v1"),
+  evidenceId: z.string().min(1).max(512),
+  asOf: z.iso.date(),
+  quantityMicros: z.int().positive(),
+  costBasisMinor: z.int().positive(),
+  estimatedLotCount: z.int().positive().max(500),
+  feeSales: z.int().nonnegative(),
+  additionalActivityCount: z.int().nonnegative().max(500),
+  matchesStatementSnapshot: z.boolean(),
+});
 export const NetBenefitsEstimate = z.strictObject({
+  refresh: NetBenefitsRefresh.optional(),
   summary: NetBenefitsSummary,
   lots: z
     .array(
@@ -39,7 +54,7 @@ export const NetBenefitsEstimate = z.strictObject({
       }),
     )
     .min(1)
-    .max(50),
+    .max(500),
 });
 export type NetBenefitsEstimate = z.infer<typeof NetBenefitsEstimate>;
 
@@ -85,8 +100,16 @@ export function estimateNetBenefits(
   evidenceId: string,
   importedAt: string,
 ): NetBenefitsEstimate {
-  const summary = controls.parse(statement);
-  const activity = z.array(NetBenefitsActivity).min(1).max(500).parse(rows);
+  return verifyStatement(
+    controls.parse(statement),
+    rows,
+    evidenceId,
+    importedAt,
+  );
+}
+
+function ordered(rows: unknown) {
+  const activity = z.array(NetBenefitsActivity).max(500).parse(rows);
   activity.sort(
     (a, b) =>
       a.on.localeCompare(b.on) ||
@@ -98,15 +121,48 @@ export function estimateNetBenefits(
           ? 1
           : 0),
   );
+  if (new Set(activity.map((r) => JSON.stringify(r))).size !== activity.length)
+    throw new Error("Duplicate plan activity.");
+  return activity;
+}
+
+function verifyStatement(
+  summary: z.infer<typeof controls>,
+  rows: unknown,
+  evidenceId: string,
+  importedAt: string,
+) {
+  const activity = ordered(rows);
   if (
     activity.length !== summary.activityCount ||
     activity[0]!.on !== summary.firstPurchaseOn ||
     activity.at(-1)!.on !== summary.lastActivityOn ||
-    summary.lastActivityOn > summary.asOf ||
-    new Set(activity.map((r) => JSON.stringify(r))).size !== activity.length
+    summary.lastActivityOn > summary.asOf
   )
     throw new Error("Check plan activity, date offset and duplicates.");
-  const lots: Estimate[] = [];
+  const { lots, feeSales } = allocate([], activity);
+  if (
+    lots.reduce((n, l) => n + BigInt(l.quantityMicros), 0n) !==
+      BigInt(summary.quantityMicros) ||
+    lots.reduce((n, l) => n + BigInt(l.costBasisMinor), 0n) !==
+      BigInt(summary.costBasisMinor)
+  )
+    throw new Error("Statement and reconstructed totals differ.");
+  return NetBenefitsEstimate.parse({
+    summary: {
+      ...summary,
+      source: "fidelity_netbenefits",
+      method: "proportional_fee_sales_v1",
+      feeSales,
+      estimatedLotCount: lots.length,
+      evidenceId,
+      importedAt,
+    },
+    lots,
+  });
+}
+
+function allocate(lots: Estimate[], activity: Activity[]) {
   let feeSales = 0;
   const byDate = new Map<string, Activity[]>();
   for (const row of activity) {
@@ -121,7 +177,7 @@ export function estimateNetBenefits(
       throw new Error("Ambiguous fee and gain pairing.");
     for (const r of day) {
       if (r.type === "Fees" || r.type === "Realized Gain/Loss") continue;
-      if (r.quantityMicros <= 0 || r.amountMinor <= 0 || lots.length >= 50)
+      if (r.quantityMicros <= 0 || r.amountMinor <= 0 || lots.length >= 500)
         throw new Error("Unsupported acquisition or report size.");
       lots.push({
         origin: "estimated",
@@ -149,23 +205,177 @@ export function estimateNetBenefits(
       feeSales++;
     }
   }
+  return { lots, feeSales };
+}
+
+// Private capture metadata. Fingerprints bind the original account activity,
+// including transaction identity, without copying the ledger into a read API.
+export const PlanContinuity = z.strictObject({
+  statementId: z.string().min(1).max(512),
+  checked: z
+    .array(z.tuple([z.iso.date(), z.string().regex(/^[a-f0-9]{64}$/u)]))
+    .max(500)
+    .optional(),
+});
+export type PlanContinuity = z.infer<typeof PlanContinuity>;
+
+const planTransaction = z.object({
+  postedOn: z.iso.date(),
+  type: z.string(),
+  subtype: z.string(),
+  quantityMicros: z.int(),
+  quantityPrecision: z.literal("exact_millionths"),
+  feesMinor: z.literal(0).nullable(),
+  cashDeltaMinor: z.int(),
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+  currency: z.literal("USD"),
+  securityId: z.string().nullable(),
+  positionId: z.string().nullable(),
+});
+
+function planEvent(
+  t: z.infer<typeof planTransaction>,
+  opening: boolean,
+): Activity {
+  const { postedOn: on, quantityMicros: q, cashDeltaMinor: c } = t;
+  const event = (type: Activity["type"], amountMinor = c) => ({
+    type,
+    on,
+    quantityMicros: q,
+    amountMinor,
+  });
+  if (t.type === "buy" && c < 0 && q > 0) {
+    if (t.subtype === "buy" && opening) return event("Exchange In", -c);
+    if (t.subtype === "contribution") return event("Contribution", -c);
+  }
+  if (t.type === "cash") {
+    if (t.subtype === "contribution" && q > 0 && c > 0)
+      return event("Contribution");
+    if (t.subtype === "dividend" && q > 0 && c > 0) return event("Dividend");
+    if (
+      q === 0 &&
+      ((t.subtype === "deposit" && c > 0) ||
+        (t.subtype === "withdrawal" && c < 0))
+    )
+      return event("Realized Gain/Loss");
+  }
+  if (t.type === "fee" && t.subtype === "miscellaneous fee" && q < 0 && c < 0)
+    return event("Fees");
+  throw new Error("Unrecognized plan activity.");
+}
+
+// The caller supplies one accepted single-fund retirement account and its
+// complete current report. Always replay from the statement, never compound
+// an earlier estimate or assign account transactions to the position ledger.
+export function refreshPlan(input: {
+  statement: NetBenefitsEstimate;
+  prior: PlanContinuity;
+  transactions: unknown[];
+  from: string;
+  asOf: string;
+  evidenceId: string;
+  quantityMicros: number;
+  sameSnapshot: boolean;
+}) {
+  const { statement, prior, asOf, from } = input;
+  const { summary } = statement;
+  if (
+    statement.refresh ||
+    prior.statementId !== summary.evidenceId ||
+    from > summary.asOf ||
+    asOf < summary.asOf ||
+    (!prior.checked && from > summary.firstPurchaseOn)
+  )
+    throw new Error("Statement outside the verified window.");
+
+  const rows = z.array(planTransaction).max(500).parse(input.transactions);
+  const prefix: Activity[] = [],
+    later: Activity[] = [];
+  const checked: NonNullable<PlanContinuity["checked"]> = [];
+  const seen = new Set<string>();
+  for (const t of rows) {
+    if (t.postedOn > asOf || t.postedOn < from)
+      throw new Error("Unsettled plan report.");
+    // Identified activity in the predecessor investment can coexist with
+    // the opening exchange. Never ignore other securities after the statement.
+    if (
+      t.securityId !== null &&
+      t.positionId === null &&
+      t.postedOn <= summary.firstPurchaseOn
+    )
+      continue;
+    if (
+      t.securityId !== null ||
+      t.positionId !== null ||
+      t.postedOn < summary.firstPurchaseOn ||
+      seen.has(t.fingerprint)
+    )
+      throw new Error("Ambiguous plan activity.");
+    const opening = t.postedOn <= summary.asOf;
+    const row = planEvent(t, opening);
+    (opening ? prefix : later).push(row);
+    checked.push([t.postedOn, t.fingerprint]);
+    seen.add(t.fingerprint);
+  }
+
+  // Every previously used observation still in the window must be unchanged.
+  // A missing fee pair or a correction with unchanged units can change basis.
+  const previous = new Set<string>();
+  for (const [date, hash] of prior.checked ?? []) {
+    if (date >= from && !seen.has(hash))
+      throw new Error("Plan observation changed.");
+    previous.add(hash);
+  }
+  if (from <= summary.firstPurchaseOn) {
+    const replay = verifyStatement(
+      controls.parse(summary),
+      prefix,
+      summary.evidenceId,
+      summary.importedAt,
+    );
+    if (
+      replay.summary.feeSales !== summary.feeSales ||
+      JSON.stringify(replay.lots) !== JSON.stringify(statement.lots)
+    )
+      throw new Error("Statement replay mismatch.");
+  } else if (
+    checked.some(([day, hash]) => day <= summary.asOf && !previous.has(hash))
+  ) {
+    throw new Error("Unverified change before statement.");
+  }
+  // Only reuse the fee cash convention after a complete replay has proved
+  // it against a disposition in this plan's original statement.
+  if (!summary.feeSales && later.some((r) => r.type === "Realized Gain/Loss"))
+    throw new Error("No statement precedent for fee cash.");
+  const { lots, feeSales } = allocate(
+    statement.lots.map((l) => ({ ...l })),
+    ordered(later),
+  );
   if (
     lots.reduce((n, l) => n + BigInt(l.quantityMicros), 0n) !==
-      BigInt(summary.quantityMicros) ||
-    lots.reduce((n, l) => n + BigInt(l.costBasisMinor), 0n) !==
-      BigInt(summary.costBasisMinor)
+    BigInt(input.quantityMicros)
   )
-    throw new Error("Statement and reconstructed totals differ.");
-  return NetBenefitsEstimate.parse({
-    summary: {
-      ...summary,
-      source: "fidelity_netbenefits",
-      method: "proportional_fee_sales_v1",
-      feeSales,
-      estimatedLotCount: lots.length,
-      evidenceId,
-      importedAt,
-    },
+    throw new Error("Plan units differ from accepted holding.");
+  const estimate = NetBenefitsEstimate.parse({
     lots,
+    summary,
+    refresh: {
+      policy: "single_fund_plan_v1",
+      source: "plaid_activity",
+      asOf,
+      evidenceId: input.evidenceId,
+      quantityMicros: input.quantityMicros,
+      costBasisMinor: Number(
+        lots.reduce((n, l) => n + BigInt(l.costBasisMinor), 0n),
+      ),
+      additionalActivityCount: later.length,
+      estimatedLotCount: lots.length,
+      feeSales: summary.feeSales + feeSales,
+      matchesStatementSnapshot: input.sameSnapshot && later.length === 0,
+    },
   });
+  return {
+    estimate,
+    plan: PlanContinuity.parse({ statementId: prior.statementId, checked }),
+  };
 }
