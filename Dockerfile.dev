@@ -33,6 +33,11 @@ COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
 WORKDIR /workspace
 COPY --from=dependencies /workspace ./
 
+# Verify the native tools against Wolfi before caching the source layers.
+COPY .oxlintrc.json ./
+COPY scripts/check-dev-compiler.mjs ./scripts/
+RUN node scripts/check-dev-compiler.mjs
+
 COPY apps ./apps
 COPY packages ./packages
 COPY scripts ./scripts

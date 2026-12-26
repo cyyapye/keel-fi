@@ -14,6 +14,12 @@ by the command wrappers and the glibc runtime required by Node and workerd. The
 fix for CVE-2026-5450 in glibc 2.43-r7. Keep the APK database in the image so
 the scanner can identify installed packages.
 
+The final Wolfi build runs `node scripts/check-dev-compiler.mjs`. It checks the
+locked and installed compiler versions, loads the native TypeScript API and
+verifies that the compiler and type-aware Oxlint accept a valid file. The
+compiler must then reject an invalid assignment and Oxlint must report an
+unhandled promise. Repeat this check in both running services after a rebuild.
+
 When refreshing the image, verify the pinned manifest and library versions on
 both arm64 and amd64. Rebuild the Compose services, check the synthetic seed,
 web proxy and catalogue, and scan the final images. Confirm Grype identifies
