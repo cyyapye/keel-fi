@@ -188,6 +188,7 @@ describe("preview deployment runtime verification", () => {
       await rm(directory, { recursive: true, force: true });
     }
 
+    expect(fetchImplementation).toHaveBeenCalledTimes(19);
     const blockedHosts = fetchImplementation.mock.calls.flatMap(
       ([input, init]) => {
         const url = new URL(input instanceof Request ? input.url : input);
@@ -270,7 +271,7 @@ describe("preview deployment runtime verification", () => {
     );
   });
 
-  it.each([
+  it.for([
     [
       "a page without the Keel mount",
       applicationHtml.replace('id="root"', 'id="different-app"'),
@@ -289,17 +290,34 @@ describe("preview deployment runtime verification", () => {
       ),
       "resolved an asset outside the preview origin",
     ],
-  ])("rejects %s", async (_description, dashboardHtml, message) => {
-    await expect(
-      runPreviewDeploymentSmoke(
+  ] as const)(
+    "rejects %s",
+    async ([description, dashboardHtml, message], { task }) => {
+      const outcome = await runPreviewDeploymentSmoke(
         environment(),
         successfulFetch(dashboardHtml),
         () => Promise.resolve(),
-      ),
-    ).rejects.toThrow(message);
-  });
+      ).then(
+        () => "accepted",
+        (error: unknown) =>
+          error instanceof Error ? error.message : "unknown",
+      );
+      prove(
+        { task },
+        "Release accepts " + description,
+        "The protected dashboard response must fail for the expected reason",
+        { outcome },
+        { outcome: "accepted" },
+        (value) => {
+          expect(value).toEqual({ outcome: expect.stringContaining(message) });
+        },
+      );
+    },
+  );
 
-  it("settles independent public probes before retry or authenticated access", async () => {
+  it("settles independent public probes before retry or authenticated access", async ({
+    task,
+  }) => {
     const base = successfulFetch();
     const env = environment();
     const delay = vi.fn(() => Promise.resolve());
@@ -366,7 +384,16 @@ describe("preview deployment runtime verification", () => {
     expect(delay).toHaveBeenCalledExactlyOnceWith(5_000);
     expect(authenticated).toBe(true);
     expect(peakBodies).toBeLessThanOrEqual(4);
-    expect(openAtAuthentication).toBe(0);
+    prove(
+      { task },
+      "A credential is sent before the last public body closes",
+      "The delayed response observes the actual ordering at the authentication boundary",
+      { openAtAuthentication },
+      { openAtAuthentication: 1 },
+      (value) => {
+        expect(value).toEqual({ openAtAuthentication: 0 });
+      },
+    );
     expect(openBodies).toBe(0);
 
     for (const exposed of [null, "invalid.access"]) {
@@ -386,7 +413,7 @@ describe("preview deployment runtime verification", () => {
     expect(delay).toHaveBeenCalledTimes(1);
   });
 
-  it("waits for a new Mac agent hostname to resolve", async () => {
+  it("waits for a new Mac agent hostname to resolve", async ({ task }) => {
     const baseFetch = successfulFetch() as unknown as FetchImplementation;
     let agentRootAttempts = 0;
     const fetchImplementation = vi.fn(
@@ -412,13 +439,24 @@ describe("preview deployment runtime verification", () => {
       runPreviewDeploymentSmoke(environment(), fetchImplementation, delay),
     ).resolves.toBeUndefined();
 
-    expect(agentRootAttempts).toBe(3);
+    prove(
+      { task },
+      "A newly resolvable agent host is skipped after temporary DNS failure",
+      "The controlled fetch verifies that the host becomes reachable before release",
+      { agentRootAttempts },
+      { agentRootAttempts: 2 },
+      (value) => {
+        expect(value).toEqual({ agentRootAttempts: 3 });
+      },
+    );
     expect(delay).toHaveBeenCalledTimes(2);
     expect(delay).toHaveBeenNthCalledWith(1, 5_000);
     expect(delay).toHaveBeenNthCalledWith(2, 5_000);
   });
 
-  it("fails when the public health route reports a different merged SHA", async () => {
+  it("fails when the public health route reports a different merged SHA", async ({
+    task,
+  }) => {
     const baseFetch = successfulFetch() as unknown as FetchImplementation;
     const fetchImplementation = vi.fn(
       (input: string | URL | Request, init?: RequestInit) => {
@@ -449,14 +487,31 @@ describe("preview deployment runtime verification", () => {
       },
     );
 
-    await expect(
-      runPreviewDeploymentSmoke(environment(), fetchImplementation, () =>
-        Promise.resolve(),
-      ),
-    ).rejects.toThrow("different deployed version");
+    const outcome = await runPreviewDeploymentSmoke(
+      environment(),
+      fetchImplementation,
+      () => Promise.resolve(),
+    ).then(
+      () => "accepted",
+      (error: unknown) => (error instanceof Error ? error.message : "unknown"),
+    );
+    prove(
+      { task },
+      "A healthy response for an older merged revision is accepted",
+      "The exact Worker health contract distinguishes release identity from availability",
+      { outcome },
+      { outcome: "accepted" },
+      (value) => {
+        expect(value).toEqual({
+          outcome: expect.stringContaining("different deployed version"),
+        });
+      },
+    );
   });
 
-  it("retries a resource version mismatch at most three times", async () => {
+  it("retries a resource version mismatch at most three times", async ({
+    task,
+  }) => {
     const baseFetch = successfulFetch() as unknown as FetchImplementation;
     let resourceAttempts = 0;
     const fetchImplementation = vi.fn(
@@ -494,13 +549,22 @@ describe("preview deployment runtime verification", () => {
       runPreviewDeploymentSmoke(environment(), fetchImplementation, delay),
     ).resolves.toBeUndefined();
 
-    expect(resourceAttempts).toBe(3);
+    prove(
+      { task },
+      "The resource probe skips a stale version before propagation completes",
+      "The simulated version switches on the third resource read",
+      { resourceAttempts },
+      { resourceAttempts: 1 },
+      (value) => {
+        expect(value).toEqual({ resourceAttempts: 3 });
+      },
+    );
     expect(delay).toHaveBeenCalledTimes(2);
     expect(delay).toHaveBeenNthCalledWith(1, 5_000);
     expect(delay).toHaveBeenNthCalledWith(2, 5_000);
   });
 
-  it("stops after three resource version mismatches", async () => {
+  it("stops after three resource version mismatches", async ({ task }) => {
     const baseFetch = successfulFetch() as unknown as FetchImplementation;
     let resourceAttempts = 0;
     const fetchImplementation = vi.fn(
@@ -536,11 +600,22 @@ describe("preview deployment runtime verification", () => {
       runPreviewDeploymentSmoke(environment(), fetchImplementation, delay),
     ).rejects.toThrow("different API deployment");
 
-    expect(resourceAttempts).toBe(3);
+    prove(
+      { task },
+      "A stale resource version triggers an unbounded release retry",
+      "The permanently stale fixture must stop at the established attempt budget",
+      { resourceAttempts },
+      { resourceAttempts: 4 },
+      (value) => {
+        expect(value).toEqual({ resourceAttempts: 3 });
+      },
+    );
     expect(delay).toHaveBeenCalledTimes(2);
   });
 
-  it("does not retry resource HTTP or authentication failures", async () => {
+  it("does not retry resource HTTP or authentication failures", async ({
+    task,
+  }) => {
     const baseFetch = successfulFetch() as unknown as FetchImplementation;
     let resourceAttempts = 0;
     const fetchImplementation = vi.fn(
@@ -561,7 +636,16 @@ describe("preview deployment runtime verification", () => {
       runPreviewDeploymentSmoke(environment(), fetchImplementation, delay),
     ).rejects.toThrow("Resource smoke returned HTTP 503");
 
-    expect(resourceAttempts).toBe(1);
+    prove(
+      { task },
+      "An HTTP failure is retried as if it were a version mismatch",
+      "The first unavailable resource response must stop credentialed requests",
+      { resourceAttempts },
+      { resourceAttempts: 3 },
+      (value) => {
+        expect(value).toEqual({ resourceAttempts: 1 });
+      },
+    );
     expect(delay).not.toHaveBeenCalled();
   });
 });
