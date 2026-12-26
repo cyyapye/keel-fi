@@ -4,6 +4,7 @@
     "declaration": true,
     "emitDeclarationOnly": false,
     "outDir": "dist",
+    "rootDir": "src",
     "types": []
   },
   "exclude": ["src/**/*.test.ts"]

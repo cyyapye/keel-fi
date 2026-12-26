@@ -14,6 +14,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, expect, it, vi } from "vitest";
+import { prove } from "./test-support/prove";
 
 const root = resolve(import.meta.dirname, "..");
 const command = resolve(root, "scripts/lint-typecheck.mjs");
@@ -199,7 +200,9 @@ async function refusesWorker(
   expect(() => process.kill(pid!, 0)).toThrow();
 }
 
-it("preserves compiler diagnostics and the complete lint failure contract", async () => {
+it("preserves compiler diagnostics and the complete lint failure contract", async ({
+  task,
+}) => {
   await withFixture(
     {
       source: "export const titles = new Map<string, string>();\n",
@@ -230,7 +233,16 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
   const bad = await run({
     source: "export const value: string = 1;\n",
   });
-  expect(bad.status, bad.output).toBe(1);
+  prove(
+    { task },
+    "The serial typecheck accepts an invalid assignment in the root project",
+    "The verifier must return a failure even when only the root compiler reports it",
+    bad.status,
+    0,
+    (status) => {
+      expect(status, bad.output).toBe(1);
+    },
+  );
   expect(bad.output).toMatch(/(?:^|\n)main\.ts\(\d+,\d+\): error TS2322:/u);
   for (const [fixture, failure] of [
     [
@@ -255,7 +267,7 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
         source: 'import "./absent"; export const value = 1;\n',
         options: { noUncheckedSideEffectImports: true },
       },
-      "TS2307",
+      "TS2882",
     ],
     [{ files: { "failure.js": "syntheticMissing();\n" } }, "no-undef"],
     [
