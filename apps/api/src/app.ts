@@ -206,6 +206,7 @@ import {
 } from "@keel/domain/position-value";
 import { ReviewInputSchema } from "@keel/evidence";
 import { Hono, type Context } from "hono";
+import { matchedRoutes } from "hono/route";
 import { NONCE, secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 
@@ -1094,7 +1095,7 @@ export function createApp(options: AppOptions = {}) {
     }),
   );
 
-  app.use("*", async (context, next) => {
+  app.use("*", async (context: Context<AppEnvironment>, next) => {
     const startedAt = Date.now();
     const requestId =
       context.req.header("Cf-Ray") ??
@@ -1109,7 +1110,11 @@ export function createApp(options: AppOptions = {}) {
         event: "request_complete",
         requestId,
         method: context.req.method,
-        route: context.req.routePath || "unmatched",
+        // A wildcard middleware can match after the endpoint. Keep the
+        // registered endpoint template and never fall back to the raw URL.
+        route:
+          matchedRoutes(context).findLast((route) => route.method !== "ALL")
+            ?.path ?? "unmatched",
         status: context.res.status,
         durationMs: Date.now() - startedAt,
       }),

@@ -98,6 +98,7 @@
     "apps/api/src/app.test.ts :: Keel API > loads the accepted runway plan",
     "apps/api/src/app.test.ts :: Keel API > loads the reviewed-holdings portfolio baseline state",
     "apps/api/src/app.test.ts :: Keel API > logs a bounded reconnect diagnostic while preserving the generic error response",
+    "apps/api/src/app.test.ts :: Keel API > logs endpoint templates for rejected API requests without path or query values",
     "apps/api/src/app.test.ts :: Keel API > preserves staged source evidence if automatic reconciliation needs a retry",
     "apps/api/src/app.test.ts :: Keel API > records a validated review without applying the proposed fact",
     "apps/api/src/app.test.ts :: Keel API > rejects a machine token sent through the user origin",
