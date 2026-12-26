@@ -117,7 +117,6 @@ def check_workspace(source, projects, files, root, native, *, environment=None, 
     # while the isolated Vitest workers are running on a four-core host.
     node = ("node", "--v8-pool-size=1", "--max-old-space-size=4096", "--max-semi-space-size=48")
     def lint_sources():
-        check(*node, "node_modules/eslint/bin/eslint.js", "--max-warnings=0", *source)
         check(*node, "scripts/oxlint.mjs", *source)
 
     isolated = files and set(files).intersection(native["STRICT_VITEST_FILES"])

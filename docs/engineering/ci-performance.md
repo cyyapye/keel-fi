@@ -823,8 +823,8 @@ gate fell from 828.915 to 812.540 seconds and missed the 750-second trial
 cutoff. The map restores the previous order.
 
 The native source flow uses `make lint-typecheck` to run the native TypeScript
-compiler on the original project files. ESLint applies the JavaScript, React and
-shared control checks. Type-aware Oxlint checks the same selected files. A
+compiler on the original project files. Type-aware Oxlint checks JavaScript,
+TypeScript, React and shared controls in a single pass over those files. A
 missing file, warning or diagnostic fails verification. The flow retains every
 active root, workspace and catalogue context, their lint files and rules, and
 the zero-warning limit. Standalone `make lint` and `make typecheck` remain
@@ -840,7 +840,7 @@ hide diagnostics from the original source. It creates no persistent cache or
 receipt.
 
 Compiler contexts now define disjoint directory partitions. Each keeps the
-repository's ESLint configuration and root working directory. Ancestors exclude
+repository's Oxlint configuration and root working directory. Ancestors exclude
 only literal descendant context directories, so root JavaScript, new files and
 workspace files retain an owner. Duplicate or foreign paths fail. Empty or
 ignored partitions still fail the complete-context check. Every program keeps
@@ -849,9 +849,9 @@ the existing full-root, compiler-option, parser and processor validations.
 Compiler discovery reads every configuration with the TypeScript API. After
 linting, a fresh native snapshot must match the discovered options and roots.
 Each linted TypeScript file must belong to its expected project. The pinned CLI
-then checks each selected project with no emit, including ignored roots. A
-separate typed lint run must report the full selected file count. All processes
-finish before a success result is returned.
+then checks each selected project with no emit, including ignored roots. A typed
+lint run must report the full selected file count. All processes finish before a
+success result is returned.
 
 Five alternating private macOS pairs preserved the exact nine-context, 613-file
 result with zero diagnostics or lint findings. Median child CPU fell from 70.6

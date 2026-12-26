@@ -446,20 +446,20 @@ improvement. The native main-unit two-worker trial failed the complete budget
 and is reverted. Native main and standalone units use three workers; strict
 preflight uses one.
 
-Native source checks reuse typed ESLint's compiler programs instead of starting
-separate compiler checks for the same contexts. Each required context still
-produces complete pre-emit diagnostics, including sources ignored by ESLint.
-Context discovery, options, roots and configuration errors remain enforced, as
-do JavaScript lint errors and the zero-warning limit. Unsupported source types,
-parsers/processors, project references, incremental/composite builds and
-emission modes fail the combined command. Standalone lint and typecheck remain
-available. The retained synthetic controls exercise compiler errors and missing
-coverage rather than only checking the helper's structure. No new compiler,
-persistent cache or receipt protocol is introduced.
+Native source checks run TypeScript on the original project files. Each required
+context produces complete compiler diagnostics with emission disabled, including
+sources ignored by Oxlint. Context discovery, options, roots and configuration
+errors remain enforced, as do JavaScript lint errors and the zero-warning limit.
+Unsupported source types, parsers/processors, project references,
+incremental/composite builds and emission modes fail the combined command.
+Standalone lint and typecheck remain available. The retained synthetic controls
+exercise compiler errors and missing coverage rather than only checking the
+helper's structure. No new compiler, persistent cache or receipt protocol is
+introduced.
 
 Compiler regression fixtures share loaded modules in one owned child per case,
-with a fresh compiler operation for each input. The operation clears parser and
-project-service caches before and after checking. A retained same-path mutation
+with a fresh compiler operation for each input. Each operation uses a new
+compiler snapshot and a separate Oxlint process. A retained same-path mutation
 control catches the stale-source false acceptance observed without that reset.
 All 34 original predicates and the three case identities remain, with real CLI
 smokes. The parent retains each fixture's 20-second limit and aggregate one-MiB

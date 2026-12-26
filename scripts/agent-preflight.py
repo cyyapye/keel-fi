@@ -138,7 +138,7 @@ def dependencies(scope):
     if scope.name != "docs":
         tools += ["vitest", "tsx"]
     if scope.name in ("full", "ui", "changed"):
-        tools += ["tsc", "eslint", "oxlint", "tsgolint"]
+        tools += ["tsc", "oxlint", "tsgolint"]
     if scope.name == "migration" or scope.database:
         tools += ["wrangler"]
     if scope.browser:

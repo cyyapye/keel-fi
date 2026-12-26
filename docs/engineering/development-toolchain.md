@@ -47,12 +47,14 @@ Remove it after proving precise Node and Workers types coexist without
 suppressing typed lint.
 
 TypeScript 7 provides the native compiler, syntax trees and symbol checker.
-Oxlint with oxlint-tsgolint owns the TypeScript rules. ESLint retains the
-JavaScript, React and Keel rules and parses TypeScript syntax through Babel.
-Every warning fails verification. Keep nested configurations and local Git
-ignores from changing the source set. When updating a parser, compare source
-inventories and ignore decisions, run the synthetic lint and compiler fixtures,
-and run both hosted partitions with their CI settings.
+Oxlint checks JavaScript, TypeScript, React and Keel rules with oxlint-tsgolint
+providing type information. The local plugins enforce shared control use,
+CommonJS parameter and literal safety and review of React Compiler opt-ins. The
+compiler is currently disabled. Every warning fails verification. Keep nested
+configurations and local Git ignores from changing the source set. When updating
+a parser, compare source inventories and ignore decisions, run the synthetic
+lint and compiler fixtures, and run both hosted partitions with their CI
+settings.
 
 Wrangler 4.177.0 and Miniflare 5.20261217.1 share workerd and use the patched ws
 line. Later releases can require a higher Node floor. Check the declared engines

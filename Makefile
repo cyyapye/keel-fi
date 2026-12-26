@@ -81,7 +81,7 @@ help:
 	@echo "  make ui-handoff PACKET=... REVIEW=... CHECKS=... REVIEW_RECORD=...   Gate material UI handoff"
 	@echo "  make ui-review-prepare BRIEF=... OUT=...   Package current design-review evidence"
 	@echo "  make ui-review-check PACKET=... REVIEW=... Validate review coverage and freshness"
-	@echo "  make lint          Check UI stylesheets and run ESLint"
+	@echo "  make lint          Check UI stylesheets and run type-aware Oxlint"
 	@echo "  make typecheck     Run TypeScript checks"
 	@echo "  make test          Run unit/API tests (optional TEST_ARGS=...)"
 	@echo "  make db-seed       Prepare a named D1 scenario (SCENARIO=default)"
