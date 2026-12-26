@@ -727,7 +727,8 @@ h1,
 }
 
 .portfolio-chart__value-label {
-  fill: var(--ink);
+  /* Keep the value color over Recharts 3.11's inline text fill. */
+  fill: var(--ink) !important;
   font-size: 8px;
   font-weight: 720;
 }

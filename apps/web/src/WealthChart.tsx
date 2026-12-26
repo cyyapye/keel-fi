@@ -257,6 +257,7 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
                       r: 3,
                       strokeWidth: 2,
                       fill: "var(--canvas)",
+                      fillOpacity: 0.6,
                       stroke: "var(--ink)",
                     }
                   : false

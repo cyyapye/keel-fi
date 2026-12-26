@@ -893,6 +893,7 @@ function Display() {
               dot={{
                 r: 4,
                 fill: "var(--canvas)",
+                fillOpacity: 0.6,
                 stroke: "var(--ink)",
                 strokeWidth: 2,
               }}
