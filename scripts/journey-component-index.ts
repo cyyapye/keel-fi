@@ -72,6 +72,28 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
     types: [],
   });
   const checker = program.getProject().checker;
+  // A symbol lookup crosses the native compiler boundary. Resolve the
+  // identifiers in each reached file together and reuse them only for
+  // this program. Traversal and prop bindings still belong to each state.
+  const symbols = new Map<ts.Node, ts.Symbol | undefined>();
+  function symbolAt(node: ts.Node) {
+    const file = node.getSourceFile();
+    if (!symbols.has(file)) {
+      const nodes: ts.Node[] = [file];
+      function collect(child: ts.Node) {
+        if (ts.isIdentifier(child)) nodes.push(child);
+        child.forEachChild(collect);
+      }
+      collect(file);
+      const batch = checker.getSymbolAtLocation(nodes);
+      if (batch.length !== nodes.length)
+        throw new Error("Incomplete TypeScript symbol batch");
+      nodes.forEach((entry, i) => symbols.set(entry, batch[i]));
+    }
+    if (!symbols.has(node))
+      symbols.set(node, checker.getSymbolAtLocation(node));
+    return symbols.get(node);
+  }
   const marked = new Map<
     ts.Node,
     { ids: string[]; state: string; screen: boolean; subset?: string[] }
@@ -144,7 +166,7 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
         return true;
       if (ts.isIdentifier(node)) {
         if (node.text === "undefined") return false;
-        const symbol = checker.getSymbolAtLocation(node);
+        const symbol = symbolAt(node);
         return symbol && ctx.bindings.get(symbol);
       }
       if (
@@ -204,7 +226,7 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
         for (const field of parameter.elements) {
           if (field.dotDotDotToken) continue;
           if (!field.name) throw new Error("Missing destructured prop name");
-          const key = checker.getSymbolAtLocation(field.name);
+          const key = symbolAt(field.name);
           const value = prop(
             open,
             (field.propertyName ?? field.name).getText(),
@@ -219,7 +241,7 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
       activeCalls.delete(owner);
     }
     function follow(id: ts.Identifier, ctx: Context, open?: Opening) {
-      const symbol = checker.getSymbolAtLocation(id);
+      const symbol = symbolAt(id);
       const declaration = (
         symbol?.valueDeclaration ?? symbol?.declarations?.[0]
       )?.resolve();
@@ -256,7 +278,7 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
           spec.text + ".tsx",
         ),
       );
-      const module = file && checker.getSymbolAtLocation(file);
+      const module = file && symbolAt(file);
       const owner =
         module &&
         checker
