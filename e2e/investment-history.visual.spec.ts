@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { prove } from "../scripts/test-support/prove";
 import { waitForView } from "./stateful-view";
 import type { Locator } from "@playwright/test";
 import { test, expect, type Page } from "./api-mocked-test";
@@ -313,6 +315,16 @@ test("inspects source-backed activity, remaining lots and account-only events wi
   await expect(source).toBeFocused();
   expect(await sourceAnchor(source)).toEqual(anchor);
   expect(calls.length).toBe(readsBeforeSource);
+  prove(
+    testInfo,
+    "Returning from Source reloads transactions for the same holding",
+    "The browser observes all requests during disclosure navigation",
+    calls.length - readsBeforeSource,
+    1,
+    (extraReads) => {
+      assert.equal(extraReads, 0);
+    },
+  );
   await feature.getByRole("button", { name: "Filter", exact: true }).click();
   await feature.getByRole("combobox", { name: "Activity type" }).click();
   await page.getByRole("option", { name: "Purchases", exact: true }).click();
@@ -515,6 +527,20 @@ test("separates dated plan estimates from broker lots and rejects a different sn
   await expect(rows.first()).toContainText("Acquired May 1, 2026");
   await expect(rows.first()).toContainText("≈$150.00/share");
   // Both remaining rows display the same price. Order by the exact ratio.
+  prove(
+    testInfo,
+    "Rounding basis before sorting leaves the older lower-basis lot ahead",
+    "The rendered acquisition dates distinguish equal displayed prices",
+    await rows.getByText(/^Acquired /).allTextContents(),
+    ["Acquired May 1, 2026", "Acquired Feb 1, 2026", "Acquired Oct 11, 2026"],
+    (dates) => {
+      assert.deepEqual(dates, [
+        "Acquired May 1, 2026",
+        "Acquired Oct 11, 2026",
+        "Acquired Feb 1, 2026",
+      ]);
+    },
+  );
   await expect(rows.nth(1)).toContainText("Oct 11, 2026");
   const capture = async (state: string, target = feature) => {
     await mobileGeometry(
@@ -679,6 +705,16 @@ test("shows incomplete lot coverage and recovers an expired read without retry l
   // Exercise delayed retries too. Draft filters must stay local until Apply.
   await page.clock.runFor(1_000);
   expect(activityRequests).toHaveLength(1);
+  prove(
+    testInfo,
+    "An expired history read silently retries before user recovery",
+    "The browser clock exposes delayed requests after the conflict",
+    activityRequests.length,
+    2,
+    (attempts) => {
+      assert.equal(attempts, 1);
+    },
+  );
   await feature.getByRole("button", { name: "Filter", exact: true }).click();
   await feature.getByRole("combobox", { name: "Activity type" }).click();
   await page.getByRole("option", { name: "Purchases", exact: true }).click();
