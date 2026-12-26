@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   InvestmentHistoryContextSchema,
+  NetBenefitsEstimate,
   InvestmentReconciliationSchema,
   InvestmentTaxLotSchema,
   InvestmentTaxLotsPageSchema,
@@ -175,7 +176,8 @@ export type InvestmentHistoryCapture = {
     byteSize: number;
     objectKey: string;
     lotReportSha256?: string;
-    source?: "retained_activity" | "activity_csv" | "lots_csv";
+    source?:
+      "retained_activity" | "activity_csv" | "lots_csv" | "netbenefits_csv";
     parent?: string;
     appliedAt?: string;
   }[];
@@ -187,6 +189,7 @@ export type InvestmentHistoryCapture = {
     quantityMicros: number | null;
     lots: InvestmentTaxLot[];
     lotsAvailable: boolean;
+    estimate?: NetBenefitsEstimate;
     retainedReportAt?: string;
     lotsComplete?: boolean;
     lotsUnavailableReason?: "not_provided" | "invalid_evidence";
@@ -625,27 +628,6 @@ export class D1InvestmentHistoryRepository {
           ),
         ),
     );
-    statements.push(
-      this.db
-        .prepare(
-          `INSERT INTO investment_history_account_heads
-      SELECT json_extract(value,'$.accountId'),? FROM json_each(?) WHERE 1
-      ON CONFLICT(container_id) DO UPDATE SET capture_id=excluded.capture_id
-      WHERE (SELECT provider_updated_at FROM investment_history_captures WHERE id=excluded.capture_id)>=
-        (SELECT provider_updated_at FROM investment_history_captures WHERE id=investment_history_account_heads.capture_id)
-      AND (SELECT sequence FROM investment_history_captures WHERE id=excluded.capture_id)>
-        (SELECT sequence FROM investment_history_captures WHERE id=investment_history_account_heads.capture_id)`,
-        )
-        .bind(
-          input.id,
-          JSON.stringify(
-            contexts.map((c) => ({
-              accountId: c.accountId.replace(/^container:/u, ""),
-            })),
-          ),
-        ),
-    );
-
     const accepted = new Map(scope.positions.map((p) => [p.id, p]));
     const positions = input.positions.map((p) => {
       const owned = accepted.get(p.id);
@@ -693,8 +675,27 @@ export class D1InvestmentHistoryRepository {
         )
       )
         throw new Error("Lot scope mismatch.");
+      const estimate = p.estimate && NetBenefitsEstimate.parse(p.estimate);
+      if (
+        estimate &&
+        (!maintenance ||
+          lots.length ||
+          p.lotsAvailable ||
+          estimate.summary.evidenceId !== input.id ||
+          estimate.summary.quantityMicros !== p.quantityMicros ||
+          input.evidence[0]?.source !== "netbenefits_csv")
+      )
+        throw new Error("Invalid estimate scope.");
       return {
         ...p,
+        estimate,
+        retainFromAccount:
+          !maintenance &&
+          !p.lotsAvailable &&
+          !lots.length &&
+          (p.lotsUnavailableReason ?? "not_provided") === "not_provided"
+            ? p.containerId
+            : null,
         lots,
         reconciliation,
         coverage: lotCoverage(
@@ -706,25 +707,38 @@ export class D1InvestmentHistoryRepository {
         ),
       };
     });
+    // Resolve the actual predecessor before advancing the account heads in
+    // this batch. A maintenance report can land after scope() and before PUT.
     statements.push(
       this.db
         .prepare(
           `INSERT OR IGNORE INTO investment_history_positions
       SELECT ?,json_extract(value,'$.id'),json_extract(value,'$.containerId'),json_extract(value,'$.snapshotId'),
-        json_extract(value,'$.reconciliation'),json_extract(value,'$.coverage') FROM json_each(?)`,
+        json_extract(value,'$.reconciliation'),
+        CASE WHEN json_type(old.lot_coverage_json,'$.estimate')='object'
+          THEN json_set(json_extract(value,'$.coverage'),'$.estimate',json_extract(old.lot_coverage_json,'$.estimate'))
+          ELSE json_extract(value,'$.coverage') END
+        FROM json_each(?) LEFT JOIN investment_history_account_heads prior
+          ON prior.container_id=json_extract(value,'$.retainFromAccount')
+        LEFT JOIN investment_history_positions old
+          ON old.capture_id=prior.capture_id AND old.position_id=json_extract(value,'$.id')
+          AND old.container_id=json_extract(value,'$.containerId') AND old.snapshot_id=json_extract(value,'$.snapshotId')`,
         )
         .bind(
           input.id,
           JSON.stringify(
             positions.map((p) => ({
-              ...p,
-              lots: undefined,
+              id: p.id,
+              containerId: p.containerId,
+              snapshotId: p.snapshotId,
+              retainFromAccount: p.retainFromAccount,
               reconciliation: JSON.stringify({
                 ...p.reconciliation,
                 context: undefined,
               }),
               coverage: JSON.stringify({
                 ...p.coverage,
+                estimate: p.estimate,
                 retainedReportAt: p.retainedReportAt,
                 lotPages: pageCount(p.lots.length),
                 lotCount: p.lots.length,
@@ -736,6 +750,27 @@ export class D1InvestmentHistoryRepository {
           ),
         ),
     );
+    statements.push(
+      this.db
+        .prepare(
+          `INSERT INTO investment_history_account_heads
+      SELECT json_extract(value,'$.accountId'),? FROM json_each(?) WHERE 1
+      ON CONFLICT(container_id) DO UPDATE SET capture_id=excluded.capture_id
+      WHERE (SELECT provider_updated_at FROM investment_history_captures WHERE id=excluded.capture_id)>=
+        (SELECT provider_updated_at FROM investment_history_captures WHERE id=investment_history_account_heads.capture_id)
+      AND (SELECT sequence FROM investment_history_captures WHERE id=excluded.capture_id)>
+        (SELECT sequence FROM investment_history_captures WHERE id=investment_history_account_heads.capture_id)`,
+        )
+        .bind(
+          input.id,
+          JSON.stringify(
+            contexts.map((c) => ({
+              accountId: c.accountId.replace(/^container:/u, ""),
+            })),
+          ),
+        ),
+    );
+
     const lots = positions.flatMap((p) => {
       const oldest = [...p.lots].sort(
         (a, b) =>
@@ -1150,8 +1185,14 @@ export class D1InvestmentHistoryRepository {
       pages === undefined
         ? records.length > 50
         : typeof rank === "number" && rank + 1 < pages;
+    const estimate =
+      !all && matching && scope.lots
+        ? InvestmentTaxLotsPageSchema.pick({ estimate: true }).parse(metadata)
+            .estimate
+        : undefined;
     const page = {
       context: scope.context,
+      ...(estimate ? { estimate } : {}),
       coverage:
         scope.lots && matching
           ? InvestmentTaxLotsPageSchema.shape.coverage.parse(metadata)

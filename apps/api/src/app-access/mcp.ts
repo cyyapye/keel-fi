@@ -179,7 +179,7 @@ const goalWrite =
 const goalRevision = "Use latest ifMatch on edits/archives.";
 const paperGain = " A paper gain proves neither a distribution nor a return.";
 const positionUnits =
-  " quantityMicros uses millionths of a unit (1000000 = one equity share). costBasisMinor is total reported cost in position currency minor units. Exclude closed, superseded and unresolved positions. Count only recorded positions. Check lotReport for coverage and missing dates.";
+  " quantityMicros uses millionths of a unit (1000000 = one equity share). costBasisMinor is total reported cost in position currency minor units. Exclude closed, superseded and unresolved positions. Count only recorded positions. Check lotReport for coverage and missing dates. Cite basisSupplement.asOf and evidenceId for a separately reported basis.";
 function description(op: Operation) {
   switch (op.operationId) {
     case "getOutlook":
@@ -243,7 +243,7 @@ function description(op: Operation) {
     case "listTaxLots":
       return (
         op.summary +
-        " Check lot coverage. Never estimate lots. purchasePriceMicros and basisPerUnitMicros use millionths of USD, totals USD cents."
+        " Check broker coverage. Label estimate.lots as proportional estimates, separate from reported items. Never estimate lots from activity yourself. purchasePriceMicros and basisPerUnitMicros use millionths of USD, totals USD cents."
       );
     case "createGoal":
       return op.summary + ". " + goalWrite;

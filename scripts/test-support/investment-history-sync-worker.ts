@@ -122,6 +122,8 @@ export default {
           "bounded",
           "capacity",
           "backfill",
+          "netbenefits",
+          "supersede-plan",
           "resume",
         ]),
         retiredAccounts: z.union([z.literal(12), z.literal(120)]).default(12),
@@ -197,13 +199,25 @@ export default {
       currentHoldings.holdings = [...currentHoldings.holdings];
       currentHoldings.holdings[1] = { ...holdings.holdings[1]!, tax_lots: [] };
     }
+    const plan = mode === "netbenefits" || mode === "supersede-plan";
+    if (plan) {
+      currentHoldings.holdings = [...currentHoldings.holdings];
+      currentHoldings.holdings[1] = { ...holdings.holdings[1]!, tax_lots: [] };
+      Object.assign(currentHoldings.holdings[1], { cost_basis: null });
+      currentHoldings.accounts = [
+        { ...holdings.accounts[0]!, subtype: "401k" },
+      ];
+    }
     const meter = measureD1(bindings.DB),
       repository = new D1InvestmentConnectionsRepository(meter.database);
     const objects = new Map<string, Uint8Array>();
+    let duringUpload: (() => Promise<void>) | undefined;
     const bucket = {
       put(key: string, value: Uint8Array) {
         objects.set(key, new Uint8Array(value));
-        return Promise.resolve(null);
+        return duringUpload && key.startsWith("investment-history/")
+          ? duringUpload().then(() => null)
+          : Promise.resolve(null);
       },
       get(key: string) {
         const value = objects.get(key);
@@ -245,7 +259,11 @@ export default {
         throw new Error("Unused synthetic link request");
       },
       exchangeInvestmentToken() {
-        return Promise.resolve(credential(status));
+        return Promise.resolve(
+          plan
+            ? { ...credential(status), institutionLabel: "Synthetic Fidelity" }
+            : credential(status),
+        );
       },
       async removeItem() {},
       async updateItemWebhook() {},
@@ -392,14 +410,70 @@ export default {
         .run();
     }
     meter.reset();
-    await syncInvestmentConnection({
-      env,
-      repository,
-      client,
-      accessSubject: COST_SUBJECT,
-      connectionId: connection.connectionId,
-      holdingImports: new D1HoldingImportRepository(meter.database),
-    });
+    const runSync = () =>
+      syncInvestmentConnection({
+        env,
+        repository,
+        client,
+        accessSubject: COST_SUBJECT,
+        connectionId: connection.connectionId,
+        holdingImports: new D1HoldingImportRepository(meter.database),
+      });
+    const history = new D1InvestmentHistoryRepository(bindings.DB);
+    const gitSha = "a".repeat(40),
+      preview = {
+        ...env,
+        ENVIRONMENT: "preview" as const,
+        DEPLOYED_GIT_SHA: gitSha,
+      };
+    const report =
+      "lot_id,acquired_at,quantity,purchase_price_usd,adjusted_basis_usd\nsynthetic,,10,1,10";
+    const submitCsv = async (
+      accountId: string,
+      source: Record<string, string>,
+      text: string,
+    ) => {
+      const messageId = crypto.randomUUID(),
+        content = new TextEncoder().encode(text);
+      const current = await history.transactions("hh_demo", { accountId });
+      const sha256 = [
+        ...new Uint8Array(await crypto.subtle.digest("SHA-256", content)),
+      ]
+        .map((n) => n.toString(16).padStart(2, "0"))
+        .join("");
+      objects.set(
+        brokerageCsvKey(messageId, source.kind === "netbenefits_csv"),
+        content,
+      );
+      return maintainBrokerageHistory(preview, {
+        type: "brokerage_history_maintenance",
+        gitSha,
+        requestedAt: new Date().toISOString(),
+        connectionId: connection.connectionId,
+        parent: current!.context.readContextId,
+        messageId,
+        source: { ...source, accountId, sha256 },
+      });
+    };
+    if (mode === "supersede-plan") {
+      const position = await bindings.DB.prepare(
+        "SELECT x.position_id positionId,x.snapshot_id snapshotId,'container:'||x.container_id accountId FROM investment_history_positions x JOIN investment_history_account_heads h ON h.capture_id=x.capture_id AND h.container_id=x.container_id WHERE json_type(x.lot_coverage_json,'$.estimate')='object' LIMIT 1",
+      ).first<{ positionId: string; snapshotId: string; accountId: string }>();
+      if (!position) throw new Error("Expected a plan supplement.");
+      const { accountId, positionId, snapshotId } = position;
+      let replaced: unknown;
+      duringUpload = async () => {
+        await submitCsv(
+          accountId,
+          { kind: "lots_csv", positionId, snapshotId },
+          report,
+        );
+        replaced = await history.taxLots("hh_demo", { positionId });
+      };
+      await runSync();
+      return Response.json(replaced);
+    }
+    await runSync();
     const syncCost = { ...meter.cost };
     const accountLookup = [...meter.byQuery].find(([sql]) =>
       sql.includes("a.protected_account_key key,prior.context_json"),
@@ -472,7 +546,6 @@ export default {
           }),
       );
     }
-    const history = new D1InvestmentHistoryRepository(bindings.DB);
     const activity = await history.transactions("hh_demo", {
       accountId: "container:" + row.containerId,
     });
@@ -510,13 +583,7 @@ export default {
       next = page!.nextAfter;
     }
     let fullReportRejected = false;
-    if (mode === "backfill" || mode === "capacity") {
-      const gitSha = "a".repeat(40),
-        preview = {
-          ...env,
-          ENVIRONMENT: "preview" as const,
-          DEPLOYED_GIT_SHA: gitSha,
-        };
+    if (mode === "backfill" || mode === "capacity" || plan) {
       const parent = activity!.context.readContextId,
         accountId = activity!.context.accountId;
       const command = {
@@ -528,31 +595,82 @@ export default {
         messageId: crypto.randomUUID(),
         source: { kind: "retained_activity" },
       };
-      const csv = async (source: Record<string, string>, text: string) => {
-        const messageId = crypto.randomUUID(),
-          content = new TextEncoder().encode(text);
-        const current = await history.transactions("hh_demo", { accountId });
-        const sha256 = [
-          ...new Uint8Array(await crypto.subtle.digest("SHA-256", content)),
-        ]
-          .map((n) => n.toString(16).padStart(2, "0"))
-          .join("");
-        objects.set(brokerageCsvKey(messageId), content);
-        return maintainBrokerageHistory(preview, {
-          ...command,
-          parent: current!.context.readContextId,
-          messageId,
-          source: { ...source, accountId, sha256 },
-        });
-      };
+      const csv = (source: Record<string, string>, text: string) =>
+        submitCsv(accountId, source, text);
       const missing = await bindings.DB.prepare(
         "SELECT position_id positionId,snapshot_id snapshotId FROM investment_history_positions WHERE capture_id=? AND json_extract(lot_coverage_json,'$.reason')='not_provided' AND position_id IN (SELECT position_id FROM holding_position_snapshots WHERE quantity_micros=10000000) LIMIT 1",
       )
         .bind(parent)
         .first<{ positionId: string; snapshotId: string }>();
       const selector = { kind: "lots_csv", ...missing };
-      const report =
-        "lot_id,acquired_at,quantity,purchase_price_usd,adjusted_basis_usd\nsynthetic,,10,1,10";
+      if (plan) {
+        if (!missing) throw new Error("Missing test plan position.");
+        const statement = {
+          planNumber: "synthetic",
+          fund: "Test Fund",
+          ticker: "SYN1",
+          firstPurchaseOn: "2024-03-01",
+          lastActivityOn: "2024-03-04",
+          asOf: "2024-03-05",
+          quantityMicros: 10000000,
+          costBasisMinor: 9876,
+          dateOffsetDays: 1,
+          activityCount: 5,
+        };
+        const text =
+          "Date,Plan name,Plan number,Transaction type,Transaction description,Investment,Source,Contributed by,Shares/units,Amount\n" +
+          "03/03/2024,Demo,synthetic,Dividend,,Test Fund,,,1,8.76\n" +
+          "03/02/2024,Demo,synthetic,Realized Gain/Loss,,Test Fund,,,0,-0.50\n" +
+          "03/02/2024,Demo,synthetic,Fees,,Test Fund,,,-1,-9.50\n" +
+          "03/01/2024,Demo,synthetic,Contribution,,Test Fund,,,4,40\n" +
+          "02/29/2024,Demo,synthetic,Exchange In,,Test Fund,,,6,60\n" +
+          "02/29/2024,Demo,synthetic,Exchange Out,,Other Fund,,,-7,-60";
+        const apply = (changes: Partial<typeof statement>) =>
+          csv(
+            { ...selector, kind: "netbenefits_csv" },
+            JSON.stringify({
+              statement: { ...statement, ...changes },
+              csv: text,
+            }),
+          );
+        const rejects = (changes: Partial<typeof statement>) =>
+          apply(changes).then(
+            () => false,
+            () => true,
+          );
+        const wrong = [
+          await rejects({ ticker: "OTHER" }),
+          await rejects({ dateOffsetDays: 0 }),
+          await rejects({ costBasisMinor: 9877 }),
+          await rejects({ planNumber: "other" }),
+        ];
+        // Import after the in-flight sync resolved its scope, but before it
+        // commits. The new head must see this statement on the same snapshot.
+        let imported: unknown;
+        duringUpload = async () => {
+          meter.reset();
+          const result = await apply({});
+          const cost = { ...meter.cost };
+          const lots = await history.taxLots("hh_demo", {
+            positionId: missing.positionId,
+          });
+          const bound = await bindings.DB.prepare(
+            "SELECT write_cost_bound FROM investment_history_captures WHERE id=?",
+          )
+            .bind(lots!.context.readContextId)
+            .first<number>("write_cost_bound");
+          imported = {
+            result,
+            cost,
+            wrong,
+            lots,
+            bound,
+            repeated: await rejects({}),
+          };
+        };
+        await runSync();
+        return Response.json(imported);
+      }
       if (mode === "capacity") {
         fullReportRejected = await csv(selector, report).then(
           () => false,

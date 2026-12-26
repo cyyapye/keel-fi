@@ -1,4 +1,11 @@
 import { z } from "zod";
+import { NetBenefitsEstimate } from "./netbenefits";
+export {
+  NetBenefitsEstimate,
+  NetBenefitsStatement,
+  NetBenefitsSummary,
+  estimateNetBenefits,
+} from "./netbenefits";
 
 const id = z.string().min(1).max(512);
 const integer = z.number().int().safe();
@@ -135,6 +142,9 @@ export const InvestmentTaxLotSchema = z.object({
 });
 export type InvestmentTaxLot = z.infer<typeof InvestmentTaxLotSchema>;
 export const InvestmentTaxLotsPageSchema = z.object({
+  estimate: NetBenefitsEstimate.optional().describe(
+    "Dated plan statement and proportional estimates. Separate from broker items, coverage and sale eligibility.",
+  ),
   context: InvestmentHistoryContextSchema,
   coverage: z.object({
     status: z.enum(["complete", "partial", "unavailable", "not_synced"]),

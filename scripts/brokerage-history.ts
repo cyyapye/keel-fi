@@ -9,6 +9,7 @@ import {
   brokerageCsvKey,
   parseBrokerageActivity,
   parseBrokerageLots,
+  parseNetBenefits,
 } from "../packages/connectors/src/brokerage-history";
 
 // Check the deployed Preview bindings before sending any private data.
@@ -75,7 +76,11 @@ export async function previewHistoryTarget(
 // Read private selectors on stdin. No optional destination or provider credentials.
 async function main() {
   const { values } = parseArgs({
-    options: { file: { type: "string" }, apply: { type: "boolean" } },
+    options: {
+      file: { type: "string" },
+      apply: { type: "boolean" },
+      stage: { type: "boolean" },
+    },
   });
   let json = "";
   for await (const chunk of process.stdin.setEncoding("utf8")) {
@@ -88,8 +93,15 @@ async function main() {
       connectionId: z.string(),
       parent: z.string(),
       source: z.record(z.string(), z.string()),
+      statement: z.unknown().optional(),
     })
     .parse(JSON.parse(json));
+  const netBenefits = request.source.kind === "netbenefits_csv";
+  if (
+    netBenefits !== (request.statement !== undefined) ||
+    (values.stage && (values.apply || !netBenefits))
+  )
+    throw new Error();
   let csv: Buffer | undefined;
   let count: number | undefined;
   if (values.file !== undefined) {
@@ -107,10 +119,23 @@ async function main() {
     } finally {
       await file.close();
     }
-    count =
-      request.source.kind === "lots_csv"
-        ? parseBrokerageLots(csv).length
-        : parseBrokerageActivity(csv).entries.length;
+    if (netBenefits) {
+      csv = Buffer.from(
+        JSON.stringify({
+          statement: request.statement,
+          csv: new TextDecoder("utf-8", {
+            fatal: true,
+            ignoreBOM: true,
+          }).decode(csv),
+        }),
+      );
+      count = parseNetBenefits(csv, "validation", new Date().toISOString())
+        .summary.activityCount;
+    } else
+      count =
+        request.source.kind === "lots_csv"
+          ? parseBrokerageLots(csv).length
+          : parseBrokerageActivity(csv).entries.length;
   }
   if (
     (request.source.kind === "retained_activity") === Boolean(csv) ||
@@ -118,7 +143,9 @@ async function main() {
   )
     throw new Error();
   const job = BrokerageHistoryJob.parse({
-    ...request,
+    connectionId: request.connectionId,
+    parent: request.parent,
+    gitSha: request.gitSha,
     type: "brokerage_history_maintenance",
     messageId: randomUUID(),
     requestedAt: new Date().toISOString(),
@@ -129,7 +156,7 @@ async function main() {
         : {}),
     },
   });
-  if (!values.apply) {
+  if (!values.apply && !values.stage) {
     console.log(JSON.stringify({ validated: job.source.kind, rows: count }));
     return;
   }
@@ -164,13 +191,21 @@ async function main() {
       "/r2/buckets/" +
         bucket +
         "/objects/" +
-        encodeURIComponent(brokerageCsvKey(job.messageId)),
+        encodeURIComponent(brokerageCsvKey(job.messageId, netBenefits)),
       {
         method: "PUT",
-        headers: { "Content-Type": "text/csv" },
+        headers: {
+          "Content-Type": netBenefits ? "application/json" : "text/csv",
+        },
         body: new Uint8Array(csv),
       },
     );
+  }
+  if (values.stage) {
+    // Only for an already authorized operator with separate dashboard delivery.
+    // The queue command contains identifiers and a digest, never statement data.
+    console.log(JSON.stringify(job));
+    return;
   }
   await call("/queues/" + target.queueId + "/messages", {
     method: "POST",

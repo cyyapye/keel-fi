@@ -938,3 +938,15 @@ revises accepted holdings, assigns basis by inference, updates the provider
 clock or changes a planning choice. The new immutable capture records evidence
 digests, source, parent and processing time. See
 [operator imports](../product/investment-history.md#private-operator-imports).
+
+The NetBenefits supplement records the private export, operator-verified
+statement controls and deterministic `proportional_fee_sales_v1` decision. It
+requires a Fidelity retirement account, an exact accepted USD position and
+snapshot with missing basis and missing lots, and matching ticker, shares,
+dates, activity count and aggregate cost. The reported total can fill the owner
+API basis for that snapshot. Individual lot estimates have their own provenance
+and do not establish broker coverage or eligibility for sale previews. A sync
+can retain the dated supplement only for the same account, position and
+unchanged snapshot with no broker lot report. A new snapshot or broker report
+supersedes that projection. No snapshot, activity head, cash, planning baseline
+or manual decision is rewritten.

@@ -209,6 +209,11 @@ prove zero shares; a transaction absent from a complete report does not confirm
 cancellation. Quantity is in millionths of a unit, per-unit prices are in
 millionths of USD, and total money is USD cents. Posting and order-initiation
 dates do not establish exact execution time. Broker-reported lots are available
-only when supplied and accepted; estimated lots and order management are absent.
+only when supplied and accepted. A dated Fidelity NetBenefits statement can
+supply missing position `costBasisMinor`. Cite `basisSupplement.asOf` and
+`basisSupplement.evidenceId` for that total. On the matching tax-lots page,
+`estimate.lots` holds proportional estimates in acquisition order with calendar
+dates, microshares and USD cents. They never contribute to reported `items`,
+coverage or sale previews. Do not add them to holdings or infer a lot election.
 See [the product contract](../product/investment-history.md) for first-release
 capture bounds and unestablished reconciliation cases.
