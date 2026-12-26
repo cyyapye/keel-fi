@@ -54,6 +54,7 @@ import {
   CollapsibleContent,
   DisclosureIndicator,
 } from "@keel/ui";
+import { useUtcToday } from "@keel/ui/today";
 import {
   createDocumentInvestment,
   loadInvestmentReview,
@@ -522,7 +523,7 @@ function ParticipationReview({
     participationStatus: status,
     closure,
   });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useUtcToday();
   const invalidDate =
     closure?.endedOn != null &&
     (closure.endedOn > today ||

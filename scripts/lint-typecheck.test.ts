@@ -899,4 +899,67 @@ it("reports the JavaScript and React faults in the applicable source scopes", as
   for (const name of ["config", "gating", "preserve-manual-memoization"]) {
     expect(configured?.rules?.["react-hooks/" + name]).toEqual([2]);
   }
+  // Keep both engines on the same synthetic inputs while comparing their
+  // behavior. The remaining CommonJS rules still run in the baseline above.
+  const native = lintFaults.filter(
+    ({ rule }) => rule !== "no-dupe-args" && rule !== "no-octal",
+  );
+  const cwd = mkdtempSync(join(tmpdir(), "keel-rule-coverage-"));
+  try {
+    for (const { file, source } of native) {
+      const target = join(cwd, file);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, source);
+    }
+    writeFileSync(
+      join(cwd, ".oxlintrc.json"),
+      readFileSync(join(root, ".oxlintrc.json")),
+    );
+    const ox = spawnSync(
+      process.execPath,
+      [
+        join(root, "node_modules/oxlint/bin/oxlint"),
+        "--deny-warnings",
+        "--disable-nested-config",
+        "--no-ignore",
+        "-c",
+        ".oxlintrc.json",
+        "-f",
+        "json",
+        ...native.map((f) => f.file),
+      ],
+      { cwd, encoding: "utf8", timeout: 10000, maxBuffer: 1024 * 1024 },
+    );
+    expect(ox.error).toBeUndefined();
+    expect(ox.status, ox.stderr).toBe(1);
+    const report = JSON.parse(ox.stdout) as {
+      number_of_files: number;
+      diagnostics: {
+        filename: string;
+        code?: string;
+        severity: string;
+        labels: { span: { line: number } }[];
+      }[];
+    };
+    expect(report.number_of_files).toBe(native.length);
+    for (const { file, rule, severity } of native) {
+      const name = rule.split("/").at(-1)!;
+      const scope = ["rules-of-hooks", "exhaustive-deps"].includes(name)
+        ? "react-hooks"
+        : rule.includes("/")
+          ? "react"
+          : "eslint";
+      const actual = report.diagnostics.find(
+        (d) => d.filename === file && d.code === scope + "(" + name + ")",
+      );
+      expect(actual?.severity, file).toBe(
+        severity === "warn" ? "warning" : "error",
+      );
+      expect(actual?.labels[0]?.span.line, file).toBe(
+        rule === "no-unexpected-multiline" ? 2 : 1,
+      );
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 }, 20_000);

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 
+import { useLocalToday } from "../lib/today";
 import { cn } from "../lib/utils";
 import { TextLink } from "./text-link";
 
@@ -129,12 +130,7 @@ export function DatePicker({
   const selectedDate = parseIsoDate(value);
   const minDate = parseIsoDate(min);
   const maxDate = parseIsoDate(max);
-  const now = new Date();
-  const actualToday = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-  );
+  const actualToday = useLocalToday();
   const today = clampDate(actualToday, minDate, maxDate);
   const initialDate = selectedDate ?? today;
   const [open, setOpen] = useState(false);

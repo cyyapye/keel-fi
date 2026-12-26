@@ -509,9 +509,10 @@ function ManualObligationForm({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState<ManualLiabilityInput["kind"]>("credit_card");
-  const today = new Date().toISOString().slice(0, 10);
   const [dueDate, setDueDate] = useState("");
-  const [effectiveDate, setEffectiveDate] = useState(today);
+  const [effectiveDate, setEffectiveDate] = useState(() =>
+    new Date().toISOString().slice(0, 10),
+  );
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

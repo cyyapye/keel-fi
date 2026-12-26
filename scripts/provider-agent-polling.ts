@@ -27,8 +27,11 @@ export async function runProviderAgentPolling(
       new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
   let nextUpdateCheckAt = 0;
   let nextSessionCheckAt = 0;
-  let reconnectRetryMs = PROVIDER_AGENT_IDLE_INTERVAL_MS;
-  let updateRetryMs = PROVIDER_AGENT_IDLE_INTERVAL_MS;
+  // Each operation carries its own delay across consecutive failed attempts.
+  const retryMs = {
+    reconnect: PROVIDER_AGENT_IDLE_INTERVAL_MS,
+    update: PROVIDER_AGENT_IDLE_INTERVAL_MS,
+  };
   const failureDelay = (error: unknown, interval: number) =>
     options.onError(error) === "authorization"
       ? PROVIDER_AGENT_MAX_RETRY_INTERVAL_MS
@@ -40,10 +43,10 @@ export async function runProviderAgentPolling(
     let reconnect: "idle" | "connected" | "handled";
     try {
       reconnect = await options.checkReconnect();
-      reconnectRetryMs = PROVIDER_AGENT_IDLE_INTERVAL_MS;
+      retryMs.reconnect = PROVIDER_AGENT_IDLE_INTERVAL_MS;
     } catch (error) {
-      const delay = failureDelay(error, reconnectRetryMs);
-      reconnectRetryMs = increaseDelay(delay);
+      const delay = failureDelay(error, retryMs.reconnect);
+      retryMs.reconnect = increaseDelay(delay);
       if (!options.signal?.aborted) await sleep(delay);
       continue;
     }
@@ -54,11 +57,11 @@ export async function runProviderAgentPolling(
       try {
         await options.checkUpdates();
         nextUpdateCheckAt = now() + options.updateIntervalMs;
-        updateRetryMs = PROVIDER_AGENT_IDLE_INTERVAL_MS;
+        retryMs.update = PROVIDER_AGENT_IDLE_INTERVAL_MS;
       } catch (error) {
-        const delay = failureDelay(error, updateRetryMs);
+        const delay = failureDelay(error, retryMs.update);
         nextUpdateCheckAt = now() + delay;
-        updateRetryMs = increaseDelay(delay);
+        retryMs.update = increaseDelay(delay);
       }
     }
     if (

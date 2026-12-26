@@ -31,6 +31,7 @@ import {
   Spinner,
   TextLink,
 } from "@keel/ui";
+import { useUtcToday } from "@keel/ui/today";
 import {
   HoldingDate,
   HoldingInput,
@@ -105,6 +106,7 @@ export function HoldingValuationEditor({
   const receipt = context.receipt;
   const saved = receipt?.details.valuation;
   const [evidence, setEvidence] = useState<Evidence | null>(null);
+  const today = useUtcToday();
   const [loadError, setLoadError] = useState(false);
   const [reload, setReload] = useState(0);
   const [source, setSource] = useState(
@@ -165,9 +167,7 @@ export function HoldingValuationEditor({
       totalMinor: null,
       priceMicros: null,
       priceDate: null,
-      effectiveDate: holding.manualContext
-        ? ""
-        : new Date().toISOString().slice(0, 10),
+      effectiveDate: holding.manualContext ? "" : today,
       shareClass: receipt?.details.lots[0]?.shareClass ?? null,
       carryStatus:
         holding.manualContext || distributions ? "unknown" : "before_carry",

@@ -434,6 +434,8 @@ function InvestmentDetailsEditor({
   const [coversPosition, setCoversPosition] = useState(
     receipt?.details.coversPosition ?? false,
   );
+  // This timestamp belongs only to unsaved calculation previews.
+  const [draftStartedAt] = useState(() => new Date().toISOString());
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const externalReceiptId = useRef(context.receipt?.id);
@@ -625,7 +627,7 @@ function InvestmentDetailsEditor({
         positionId: holding.id,
         snapshotId: context.snapshotId,
         currency: context.currency,
-        acceptedAt: new Date().toISOString(),
+        acceptedAt: draftStartedAt,
         details: parsed.data.details,
       }
     : null;
@@ -2289,7 +2291,7 @@ function InvestmentDetailsEditor({
                 positionId: holding.id,
                 snapshotId: context.snapshotId,
                 currency: "USD",
-                acceptedAt: new Date().toISOString(),
+                acceptedAt: draftStartedAt,
                 details: parsed.data.details,
               })!}
               reportedValueMinor={reportedValueMinor}

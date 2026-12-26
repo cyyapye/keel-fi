@@ -8,6 +8,7 @@
   ],
   "exports": {
     ".": "./src/index.tsx",
+    "./today": "./src/lib/today.ts",
     "./money": "./src/lib/money.ts",
     "./text-search": "./src/lib/text-search.ts",
     "./styles.css": "./src/styles.css"
