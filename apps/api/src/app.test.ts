@@ -25,6 +25,7 @@ import type {
 } from "@keel/domain";
 import { describe, expect, it, vi } from "vitest";
 
+import { prove } from "../../../scripts/test-support/prove";
 import { createApp } from "./app";
 import type { Env } from "./types";
 
@@ -495,6 +496,55 @@ function providerBrowserSessionRepository(
 }
 
 describe("Keel API", () => {
+  it("logs endpoint templates for rejected API requests without path or query values", async ({
+    task,
+  }) => {
+    const app = createApp();
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      const history = await app.request(
+        "/api/investment-positions/synthetic-position/history?start=synthetic-start",
+        {},
+        testEnv("production"),
+      );
+      const rotate = await app.request(
+        "/api/v1/key/rotate",
+        { method: "POST" },
+        testEnv("production"),
+      );
+      prove(
+        { task },
+        "The nested API guard allows an unauthenticated key rotation",
+        "The router must reject both nested reads and writes before dispatch",
+        [history.status, rotate.status],
+        [401, 200],
+        (statuses) => {
+          expect(statuses).toEqual([401, 401]);
+        },
+      );
+      const logs = info.mock.calls.map(([message]) => String(message));
+      expect(logs.join(" ")).not.toMatch(/synthetic-position|synthetic-start/);
+      expect(logs.map((message): unknown => JSON.parse(message))).toMatchObject(
+        [
+          {
+            event: "request_complete",
+            method: "GET",
+            route: "/api/investment-positions/:positionId/history",
+            status: 401,
+          },
+          {
+            event: "request_complete",
+            method: "POST",
+            route: "/api/v1/key/rotate",
+            status: 401,
+          },
+        ],
+      );
+    } finally {
+      info.mockRestore();
+    }
+  });
+
   it("validates public source decisions and keeps both comparison and acceptance authenticated", async () => {
     const app = createApp();
     const path =
