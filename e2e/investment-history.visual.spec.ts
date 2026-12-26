@@ -8,6 +8,7 @@ import {
 } from "./holdings-detail-fixtures";
 import { investmentHoldingsViewFor } from "./investment-holdings-fixtures";
 import { routeHoldingsPage } from "./holdings-page-fixtures";
+import { expectStableCapture, saveReviewImage } from "./stable-capture";
 import {
   historyPositionId,
   historyReconciliation,
@@ -50,7 +51,7 @@ async function mobileGeometry(
   ).toBe(true);
 }
 
-async function openHolding(page: Page) {
+async function openHolding(page: Page, plan = false) {
   await page.clock.setFixedTime(new Date("2026-11-12T12:00:00Z"));
   const original = alphaFixture.holdings.find(
     (h) => h.id === historyPositionId,
@@ -62,7 +63,8 @@ async function openHolding(page: Page) {
       realizedValueMinor: 90000,
       reportedValueObservedOn: "2026-11-09",
       quantityMicros: 110_000_000,
-      costBasisMinor: 1300000,
+      costBasisMinor: plan ? null : 1300000,
+      ownerLabel: plan ? "Demo retirement plan" : original.ownerLabel,
       effectiveDate: "2026-11-10",
       retrievedAt: "2026-11-11T06:00:00Z",
     },
@@ -412,6 +414,160 @@ test("inspects source-backed activity, remaining lots and account-only events wi
     ),
   ).toBe(true);
   await expect(page.locator(".holding-summary")).toHaveText(initialSummary!);
+});
+
+test("separates dated plan estimates from broker lots and rejects a different snapshot", async ({
+  page,
+}, testInfo) => {
+  const context = {
+    ...historyLots.context,
+    holdingsSnapshotId: "synthetic-plan-snapshot",
+  };
+  await page.route("**/api/v1/investment-reconciliation?*", (route) =>
+    route.fulfill({ json: { ...historyReconciliation, context } }),
+  );
+  await page.route("**/api/v1/investment-transactions?*", (route) =>
+    route.fulfill({ json: { ...historyActivity, context, items: [] } }),
+  );
+  let reads = 0;
+  await page.route("**/api/v1/tax-lots?*", (route) => {
+    expect(
+      new URL(route.request().url()).searchParams.get("readContextId"),
+    ).toBe(context.readContextId);
+    reads++;
+    return route.fulfill({
+      json: {
+        context:
+          reads === 1
+            ? context
+            : { ...context, holdingsSnapshotId: "earlier-snapshot" },
+        nextAfter: null,
+        items: [],
+        coverage: {
+          status: "unavailable",
+          reason: "not_provided",
+          reportedQuantityMicros: 110_000_000,
+          coveredQuantityMicros: null,
+          knownBasisMinor: null,
+          allBasisKnown: false,
+        },
+        estimate: {
+          summary: {
+            source: "fidelity_netbenefits",
+            ticker: "SYN",
+            asOf: "2026-11-10",
+            firstPurchaseOn: "2026-02-01",
+            lastActivityOn: "2026-11-06",
+            dateOffsetDays: 1,
+            activityCount: 5,
+            feeSales: 1,
+            estimatedLotCount: 3,
+            quantityMicros: 110_000_000,
+            costBasisMinor: 1_295_617,
+            evidenceId: "synthetic-plan-statement",
+            importedAt: "2026-11-12T05:00:00Z",
+            method: "proportional_fee_sales_v1",
+          },
+          lots: [
+            {
+              origin: "estimated",
+              acquisition: "Exchange In",
+              acquiredOn: "2026-02-01",
+              quantityMicros: 60_000_000,
+              costBasisMinor: 599_999,
+            },
+            {
+              origin: "estimated",
+              acquisition: "Contribution",
+              acquiredOn: "2026-05-01",
+              quantityMicros: 39_123_456,
+              costBasisMinor: 586_852,
+            },
+            {
+              origin: "estimated",
+              acquisition: "Dividend",
+              acquiredOn: "2026-10-11",
+              quantityMicros: 10_876_544,
+              costBasisMinor: 108_766,
+            },
+          ],
+        },
+      },
+    });
+  });
+  const feature = await openHolding(page, true);
+  const summary = page.getByRole("region", { name: "Position summary" });
+  await expect(summary).toContainText("Not in broker feed");
+  const tab = feature.getByRole("tab", { name: "Tax lots", exact: true });
+  await tab.click();
+  const list = feature.getByRole("list", { name: "Estimated tax lots" });
+  const rows = list.getByRole("listitem", { name: "Estimated tax lot" });
+  await expect(rows).toHaveCount(3);
+  await expect(feature).toContainText("3 estimated lots");
+  await expect(feature).toContainText(
+    "Fidelity NetBenefits reported 110 shares and $12,956.17 in total cost basis as of Nov 10, 2026.",
+  );
+  await expect(feature).toContainText("Sale previews exclude these estimates.");
+  await expect(feature).not.toContainText("Reported basis");
+  await expect(feature).not.toContainText("covered by lots");
+  await expectAlternatingSummaries(list);
+  await expect(rows.first()).toContainText("≈39.123456 shares");
+  await expect(rows.first()).toContainText("Acquired May 1, 2026");
+  await expect(rows.first()).toContainText("≈$150.00/share");
+  // Both remaining rows display the same price. Order by the exact ratio.
+  await expect(rows.nth(1)).toContainText("Oct 11, 2026");
+  const capture = async (state: string, target = feature) => {
+    await mobileGeometry(
+      page,
+      feature,
+      testInfo.project.name === "mobile-chromium",
+    );
+    await expectStableCapture(target);
+    await saveReviewImage(target, {
+      path: testInfo.outputPath(`plan-${state}.png`),
+      style: ".topbar, .mobile-nav { visibility: hidden !important; }",
+      animations: "disabled",
+      scale: "css",
+    });
+  };
+  await capture("summary", summary);
+  await capture("lots");
+  const first = rows.first().getByRole("button", { name: /39.123456 shares/ });
+  for (
+    let i = 0;
+    i < 5 && !(await first.evaluate((e) => e === document.activeElement));
+    i++
+  )
+    await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(rows.first()).toContainText("Estimated basis");
+  await expect(rows.first()).toContainText("$5,868.52");
+  await expect(rows.first()).toContainText("Contribution");
+  await capture("details");
+  const source = rows.first().getByRole("button", { name: "Source" });
+  await source.click();
+  await expect(
+    rows.first().getByText(/Keel allocated shares sold for fees/),
+  ).toBeVisible();
+  await expect(
+    rows.first().getByText("synthetic-plan-statement"),
+  ).toBeVisible();
+  await capture("source");
+  await rows.first().getByRole("button", { name: "Lot details" }).click();
+  await expect(rows.first().getByText("$5,868.52")).toBeVisible();
+  await feature.getByRole("combobox", { name: "Sort tax lots" }).click();
+  await page.getByRole("option", { name: "Oldest acquisition" }).click();
+  await expect(rows.first()).toContainText("Feb 1, 2026");
+  await expect(rows.nth(1).getByText("$5,868.52")).toBeVisible();
+  expect(reads).toBe(1);
+  await feature.getByRole("tab", { name: "Activity", exact: true }).click();
+  await tab.click();
+  await expect(
+    feature.getByText("The broker did not provide tax lots."),
+  ).toBeVisible();
+  await expect(list).toHaveCount(0);
+  await expect(feature).not.toContainText("$12,956.17");
 });
 
 test("shows incomplete lot coverage and recovers an expired read without retry loops", async ({
