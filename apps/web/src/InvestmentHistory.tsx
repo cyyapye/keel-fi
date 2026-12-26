@@ -410,12 +410,13 @@ function Lot({ record }: { record: InvestmentTaxLot }) {
 }
 
 function EstimatedLots({
-  estimate: { lots, summary },
+  estimate: { lots, summary, refresh },
   sort,
 }: {
   estimate: NetBenefitsEstimate;
   sort: string;
 }) {
+  const [limit, setLimit] = useState(50);
   // Keep the original acquisition order for ties. Compare the unrounded
   // ratios, including lots whose displayed per-share amounts round alike.
   const ordered = lots.map((lot, index) => ({
@@ -436,7 +437,7 @@ function EstimatedLots({
         exclude these estimates.
       </Text>
       <RecordGroup layout="disclosures" aria-label="Estimated tax lots">
-        {ordered.map(({ lot, index, basis, units }) => {
+        {ordered.slice(0, limit).map(({ lot, index, basis, units }) => {
           const perShare = (basis * 1_000_000n + units / 2n) / units;
           return (
             <HistoryRecord
@@ -453,18 +454,29 @@ function EstimatedLots({
                 <>
                   <DataList className="investment-history__facts">
                     <DataItem
-                      label="Plan activity"
+                      label={refresh ? "Statement" : "Plan activity"}
                       value="Fidelity NetBenefits"
                     />
                     <DataItem
                       label="Imported"
                       value={timestamp(summary.importedAt)}
                     />
-                    <DataItem label="Evidence ID" value={summary.evidenceId} />
+                    <DataItem
+                      label="Statement evidence"
+                      value={summary.evidenceId}
+                    />
+                    {refresh && (
+                      <DataItem
+                        label="Plaid evidence"
+                        value={refresh.evidenceId}
+                      />
+                    )}
                   </DataList>
                   <Text variant="supporting">
-                    Fidelity reported the totals only.{" "}
-                    {summary.feeSales > 0
+                    {refresh
+                      ? "Keel checked the statement against Plaid account activity and applied any later contributions, dividends and fees."
+                      : "Fidelity reported the totals only."}{" "}
+                    {(refresh?.feeSales ?? summary.feeSales) > 0
                       ? "Keel allocated shares sold for fees and their cost basis proportionally across the lots held at each sale."
                       : "Keel estimated the lots from each acquisition in the plan history."}
                   </Text>
@@ -473,7 +485,8 @@ function EstimatedLots({
             >
               <span className="investment-history__record-identity">
                 <Text as="span" variant="primary">
-                  ≈{shares(lot.quantityMicros)} shares
+                  ≈{shares(lot.quantityMicros)}{" "}
+                  {lot.quantityMicros === 1_000_000 ? "share" : "shares"}
                 </Text>
                 <Text as="span" variant="supporting">
                   Acquired {formatDate(lot.acquiredOn)}
@@ -493,6 +506,11 @@ function EstimatedLots({
           );
         })}
       </RecordGroup>
+      {limit < ordered.length && (
+        <Button tone="secondary" onClick={() => setLimit((n) => n + 50)}>
+          Show more estimated lots
+        </Button>
+      )}
     </>
   );
 }
@@ -607,10 +625,16 @@ export function InvestmentHistory({
     lotPage.context.holdingsSnapshotId ===
       reconciliation?.context.holdingsSnapshotId &&
     lotPage.context.accountId === reconciliation.context.accountId &&
-    lotPage.estimate?.summary.quantityMicros ===
+    (lotPage.estimate?.refresh ?? lotPage.estimate?.summary)?.quantityMicros ===
       lotPage.coverage.reportedQuantityMicros
       ? lotPage.estimate
       : undefined;
+  const planIssue =
+    lotPage?.coverage.estimateStatus === "incomplete_activity"
+      ? "Plaid activity is incomplete. Keel will check again at the next sync."
+      : lotPage?.coverage.estimateStatus === "needs_review"
+        ? "Keel couldn't reconcile the plan activity with this holding. Check the latest NetBenefits statement."
+        : undefined;
   const activeSort = estimate ? estimateSort : sort;
   const datesInvalid = Boolean(
     draft.from && draft.through && draft.from > draft.through,
@@ -710,7 +734,9 @@ export function InvestmentHistory({
                   {estimate
                     ? `${estimate.lots.length} estimated ${estimate.lots.length === 1 ? "lot" : "lots"} · Basis/share`
                     : tab === "lots"
-                      ? "Remaining lots · Reported basis/share"
+                      ? lotPage?.coverage.estimateStatus
+                        ? "Fidelity NetBenefits · Plan activity"
+                        : "Remaining lots · Reported basis/share"
                       : "Posting dates · Cash movement"}
                 </Text>
                 {tab === "lots" ? (
@@ -851,12 +877,30 @@ export function InvestmentHistory({
               </CollapsibleContent>
             </Collapsible>
             <div className="investment-history__freshness">
+              {estimate && planIssue && (
+                <Text variant="primary">
+                  Showing the statement estimate only. {planIssue}
+                </Text>
+              )}
+              {estimate?.refresh && (
+                <Text variant="primary">
+                  Estimated cost basis {amount(estimate.refresh.costBasisMinor)}{" "}
+                  for {shares(estimate.refresh.quantityMicros)}{" "}
+                  {estimate.refresh.quantityMicros === 1_000_000
+                    ? "share"
+                    : "shares"}{" "}
+                  · Plaid activity through {formatDate(estimate.refresh.asOf)}
+                </Text>
+              )}
               {estimate ? (
                 <Text variant="supporting">
                   Fidelity NetBenefits reported{" "}
-                  {shares(estimate.summary.quantityMicros)} shares and{" "}
-                  {amount(estimate.summary.costBasisMinor)} in total cost basis
-                  as of {formatDate(estimate.summary.asOf)}.
+                  {shares(estimate.summary.quantityMicros)}{" "}
+                  {estimate.summary.quantityMicros === 1_000_000
+                    ? "share"
+                    : "shares"}{" "}
+                  and {amount(estimate.summary.costBasisMinor)} in total cost
+                  basis as of {formatDate(estimate.summary.asOf)}.
                 </Text>
               ) : (
                 reconciliation.context.coverage.lastSuccessfulSyncAt && (
@@ -941,6 +985,14 @@ export function InvestmentHistory({
                 <TabsContent value="lots">
                   {estimate ? (
                     <EstimatedLots estimate={estimate} sort={estimateSort} />
+                  ) : !staleHolding && planIssue ? (
+                    <EmptyState
+                      compact
+                      icon={null}
+                      title="Estimated lots unavailable"
+                    >
+                      {planIssue}
+                    </EmptyState>
                   ) : lotPage?.coverage.status === "unavailable" ? (
                     <EmptyState
                       compact

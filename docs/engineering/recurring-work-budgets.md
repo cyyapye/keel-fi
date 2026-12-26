@@ -1622,14 +1622,27 @@ a stale or changed parent and verify the result through the owner API.
 A NetBenefits statement and CSV share one verified 1 MiB object. The same manual
 allowance covers the import. A synthetic plan import over 120 securities plus
 cash took four trips, 9,230 reads and 851 writes against a bound of 865. The
-dated estimate is limited to fifty lots in one position projection. An unchanged
+dated estimate is limited to 500 lots in one position projection. An unchanged
 snapshot can retain it through an indexed join on the preceding capture and
 position during the existing write. No new round trip, provider call, timer,
 reservation or object read is added to normal sync. See the
 [private operator instructions](../product/investment-history.md#private-operator-imports).
 
-HTTP/MCP collection pages remain projection-only, at most fifty rows, two
-repository round trips and zero writes. The 120-item holdout with a separate
+The existing admitted sync owns plan refresh. No new timer, retries,
+authentication, provider request, object access or D1 write. Idle cost is zero.
+One indexed batch lookup per eligible capture resolves the prior statement. Only
+the existing position JSON changes, bounded by 500 activity fingerprints per
+complete report and 500 estimated acquisitions per plan. The synthetic lookup
+measured 12 reads and zero writes for one fund, 16 reads with accompanying cash.
+The entire synthetic history capture used 112 reads and 58 writes for a price
+change or share mismatch, 69 reads and 18 writes in an outage and 839 reads and
+1,378 writes for recovery with 120 new acquisitions against a 2,524-write bound.
+Parent, snapshot and source version guards share the write batch. At most three
+attempts share the same 12,000 writes per UTC day, including failures. No budget
+increase.
+
+HTTP/MCP collection pages remain projection-only, at most fifty reported rows,
+two repository round trips and zero writes. The 120-item holdout with a separate
 household and repeated full-date ties reads 495 D1 rows at both 12 and 24
 captures per item. Each read is revision-bound; stale pagination or related
 reads return 409. An explicit sale preview reads up to 200 ordered pages for a

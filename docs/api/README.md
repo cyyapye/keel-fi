@@ -215,5 +215,10 @@ supply missing position `costBasisMinor`. Cite `basisSupplement.asOf` and
 `estimate.lots` holds proportional estimates in acquisition order with calendar
 dates, microshares and USD cents. They never contribute to reported `items`,
 coverage or sale previews. Do not add them to holdings or infer a lot election.
-See [the product contract](../product/investment-history.md) for first-release
-capture bounds and unestablished reconciliation cases.
+After an automatic refresh, `estimate.summary` still describes the original
+statement. Use `estimate.refresh` for the latest estimated quantity, total
+basis, lot count, date and Plaid evidence. Position `estimatedBasis` carries the
+same estimate. A new snapshot cannot use that estimate as `costBasisMinor`.
+Check `coverage.estimateStatus` when incomplete activity or a discrepancy
+prevents a refresh. See [the product contract](../product/investment-history.md)
+for first-release capture bounds and unestablished reconciliation cases.

@@ -3,6 +3,7 @@ import { publicPositionPageState } from "@keel/database";
 import {
   InvestmentTaxLotsPageSchema,
   NetBenefitsSummary,
+  NetBenefitsRefresh,
 } from "@keel/domain/investment-history";
 import { InvestmentTermsSchema } from "@keel/domain/investment-details";
 import {
@@ -82,6 +83,9 @@ export const position = z.object({
     .describe(
       "Source-reported quantity in the latest accepted snapshot, in millionths of a security unit (1000000 = one share for equities). Null means unavailable, not zero. Closed positions retain historical quantities; exclude them from current ownership totals.",
     ),
+  estimatedBasis: NetBenefitsRefresh.optional().describe(
+    "Keel estimate from Plaid activity and a verified NetBenefits statement. See listTaxLots for the dated statement and individual estimates.",
+  ),
   basisSupplement: NetBenefitsSummary.optional().describe(
     "Dated NetBenefits statement matched to this snapshot. Use its evidenceId and asOf for the reported aggregate. Estimated lots are separate.",
   ),
@@ -210,17 +214,24 @@ async function currentRows(db: D1Database, hh: string, raw: unknown[]) {
       lotReport && r.lotData && r.costBasisMinor === null
         ? z
             .object({
-              estimate: z.object({ summary: NetBenefitsSummary }).optional(),
+              estimate: z
+                .object({
+                  summary: NetBenefitsSummary,
+                  refresh: NetBenefitsRefresh.optional(),
+                })
+                .optional(),
             })
-            .parse(lotData).estimate?.summary
+            .parse(lotData).estimate
         : undefined;
     return position.parse({
       ...r,
       lotReport,
-      ...(supplement
+      ...(supplement?.refresh ? { estimatedBasis: supplement.refresh } : {}),
+      ...(supplement &&
+      (!supplement.refresh || supplement.refresh.matchesStatementSnapshot)
         ? {
-            basisSupplement: supplement,
-            costBasisMinor: supplement.costBasisMinor,
+            basisSupplement: supplement.summary,
+            costBasisMinor: supplement.summary.costBasisMinor,
           }
         : {}),
     });

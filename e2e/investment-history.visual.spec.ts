@@ -447,10 +447,13 @@ test("separates dated plan estimates from broker lots and rejects a different sn
       new URL(route.request().url()).searchParams.get("readContextId"),
     ).toBe(context.readContextId);
     reads++;
+    const refreshed = reads === 3 || reads === 6;
+    const extra = reads === 6 ? 120 : 1;
+    const blocked = reads === 4 || reads === 5;
     return route.fulfill({
       json: {
         context:
-          reads === 1
+          reads !== 2
             ? context
             : { ...context, holdingsSnapshotId: "earlier-snapshot" },
         nextAfter: null,
@@ -458,52 +461,89 @@ test("separates dated plan estimates from broker lots and rejects a different sn
         coverage: {
           status: "unavailable",
           reason: "not_provided",
-          reportedQuantityMicros: 110_000_000,
+          reportedQuantityMicros: refreshed
+            ? 110_000_000 + extra * 1_000_000
+            : 110_000_000,
+          estimateStatus:
+            blocked || reads === 7
+              ? reads === 4
+                ? "needs_review"
+                : "incomplete_activity"
+              : undefined,
           coveredQuantityMicros: null,
           knownBasisMinor: null,
           allBasisKnown: false,
         },
-        estimate: {
-          summary: {
-            source: "fidelity_netbenefits",
-            ticker: "SYN",
-            asOf: "2026-11-10",
-            firstPurchaseOn: "2026-02-01",
-            lastActivityOn: "2026-11-06",
-            dateOffsetDays: 1,
-            activityCount: 5,
-            feeSales: 1,
-            estimatedLotCount: 3,
-            quantityMicros: 110_000_000,
-            costBasisMinor: 1_295_617,
-            evidenceId: "synthetic-plan-statement",
-            importedAt: "2026-11-12T05:00:00Z",
-            method: "proportional_fee_sales_v1",
-          },
-          lots: [
-            {
-              origin: "estimated",
-              acquisition: "Exchange In",
-              acquiredOn: "2026-02-01",
-              quantityMicros: 60_000_000,
-              costBasisMinor: 599_999,
+        estimate: blocked
+          ? undefined
+          : {
+              refresh: refreshed
+                ? {
+                    source: "plaid_activity",
+                    policy: "single_fund_plan_v1",
+                    asOf: "2026-11-16",
+                    evidenceId: "synthetic-plaid-activity",
+                    quantityMicros: 110_000_000 + extra * 1_000_000,
+                    costBasisMinor: Number(
+                      1_295_617n +
+                        10_000n * BigInt(extra) +
+                        (BigInt(extra) * BigInt(extra - 1)) / 2n,
+                    ),
+                    estimatedLotCount: 3 + extra,
+                    feeSales: 1,
+                    additionalActivityCount: extra,
+                    matchesStatementSnapshot: false,
+                  }
+                : undefined,
+              summary: {
+                source: "fidelity_netbenefits",
+                ticker: "SYN",
+                asOf: "2026-11-10",
+                firstPurchaseOn: "2026-02-01",
+                lastActivityOn: "2026-11-06",
+                dateOffsetDays: 1,
+                activityCount: 5,
+                feeSales: 1,
+                estimatedLotCount: 3,
+                quantityMicros: 110_000_000,
+                costBasisMinor: 1_295_617,
+                evidenceId: "synthetic-plan-statement",
+                importedAt: "2026-11-12T05:00:00Z",
+                method: "proportional_fee_sales_v1",
+              },
+              lots: [
+                {
+                  origin: "estimated",
+                  acquisition: "Exchange In",
+                  acquiredOn: "2026-02-01",
+                  quantityMicros: 60_000_000,
+                  costBasisMinor: 599_999,
+                },
+                {
+                  origin: "estimated",
+                  acquisition: "Contribution",
+                  acquiredOn: "2026-05-01",
+                  quantityMicros: 39_123_456,
+                  costBasisMinor: 586_852,
+                },
+                {
+                  origin: "estimated",
+                  acquisition: "Dividend",
+                  acquiredOn: "2026-10-11",
+                  quantityMicros: 10_876_544,
+                  costBasisMinor: 108_766,
+                },
+                ...(refreshed
+                  ? Array.from({ length: extra }, (_, index) => ({
+                      origin: "estimated",
+                      acquisition: "Contribution",
+                      acquiredOn: "2026-11-15",
+                      quantityMicros: 1_000_000,
+                      costBasisMinor: Number(10_000n + BigInt(index)),
+                    }))
+                  : []),
+              ],
             },
-            {
-              origin: "estimated",
-              acquisition: "Contribution",
-              acquiredOn: "2026-05-01",
-              quantityMicros: 39_123_456,
-              costBasisMinor: 586_852,
-            },
-            {
-              origin: "estimated",
-              acquisition: "Dividend",
-              acquiredOn: "2026-10-11",
-              quantityMicros: 10_876_544,
-              costBasisMinor: 108_766,
-            },
-          ],
-        },
       },
     });
   });
@@ -594,6 +634,57 @@ test("separates dated plan estimates from broker lots and rejects a different sn
   ).toBeVisible();
   await expect(list).toHaveCount(0);
   await expect(feature).not.toContainText("$12,956.17");
+  const reopen = async () => {
+    await feature.getByRole("tab", { name: "Activity", exact: true }).click();
+    await tab.click();
+  };
+  await reopen();
+  await expect(rows).toHaveCount(4);
+  await expect(feature).toContainText(
+    "Estimated cost basis $13,056.17 for 111 shares",
+  );
+  await expect(feature).toContainText(
+    "Fidelity NetBenefits reported 110 shares",
+  );
+  await expect(feature).toContainText("Plaid activity through Nov 16, 2026");
+  await capture("refresh");
+  await rows.last().getByRole("button").click();
+  await rows.last().getByRole("button", { name: "Source" }).click();
+  await expect(rows.last().getByText("synthetic-plaid-activity")).toBeVisible();
+  await expect(rows.last().getByText("synthetic-plan-statement")).toBeVisible();
+  await capture("updated-source");
+  await reopen();
+  await expect(feature).toContainText(
+    "Check the latest NetBenefits statement.",
+  );
+  await expect(list).toHaveCount(0);
+  await expect(feature).not.toContainText("$13,056.17");
+  await capture("review");
+  await reopen();
+  await expect(feature).toContainText("Plaid activity is incomplete");
+  await capture("incomplete");
+  await reopen();
+  await expect(feature).toContainText("123 estimated lots");
+  await expect(rows).toHaveCount(50);
+  const more = feature.getByRole("button", {
+    name: "Show more estimated lots",
+  });
+  await more.click();
+  await expect(rows).toHaveCount(100);
+  await more.click();
+  await expect(rows).toHaveCount(123);
+  await expect(more).toHaveCount(0);
+  await reopen();
+  await expect(feature).toContainText(
+    "Showing the statement estimate only. Plaid activity is incomplete",
+  );
+  await expect(feature).toContainText(
+    "Fidelity NetBenefits reported 110 shares",
+  );
+  await expect(feature).not.toContainText("Plaid activity through");
+  await expect(rows).toHaveCount(3);
+  await capture("retained");
+  expect(reads).toBe(7);
 });
 
 test("shows incomplete lot coverage and recovers an expired read without retry loops", async ({

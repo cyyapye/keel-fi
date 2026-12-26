@@ -1310,6 +1310,10 @@
                 ]
               },
               "allBasisKnown": { "type": "boolean" },
+              "estimateStatus": {
+                "type": "string",
+                "enum": ["incomplete_activity", "needs_review"]
+              },
               "lotCount": {
                 "type": "integer",
                 "minimum": 0,
@@ -2208,6 +2212,10 @@
                               ]
                             },
                             "allBasisKnown": { "type": "boolean" },
+                            "estimateStatus": {
+                              "type": "string",
+                              "enum": ["incomplete_activity", "needs_review"]
+                            },
                             "lotCount": {
                               "type": "integer",
                               "minimum": 0,
@@ -2289,6 +2297,66 @@
                   ],
                   "description": "Source-reported quantity in the latest accepted snapshot, in millionths of a security unit (1000000 = one share for equities). Null means unavailable, not zero. Closed positions retain historical quantities; exclude them from current ownership totals."
                 },
+                "estimatedBasis": {
+                  "description": "Keel estimate from Plaid activity and a verified NetBenefits statement. See listTaxLots for the dated statement and individual estimates.",
+                  "type": "object",
+                  "properties": {
+                    "source": { "type": "string", "const": "plaid_activity" },
+                    "policy": {
+                      "type": "string",
+                      "const": "single_fund_plan_v1"
+                    },
+                    "evidenceId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "asOf": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "quantityMicros": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "costBasisMinor": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "estimatedLotCount": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 500
+                    },
+                    "feeSales": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "additionalActivityCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 500
+                    },
+                    "matchesStatementSnapshot": { "type": "boolean" }
+                  },
+                  "required": [
+                    "source",
+                    "policy",
+                    "evidenceId",
+                    "asOf",
+                    "quantityMicros",
+                    "costBasisMinor",
+                    "estimatedLotCount",
+                    "feeSales",
+                    "additionalActivityCount",
+                    "matchesStatementSnapshot"
+                  ],
+                  "additionalProperties": false
+                },
                 "basisSupplement": {
                   "description": "Dated NetBenefits statement matched to this snapshot. Use its evidenceId and asOf for the reported aggregate. Estimated lots are separate.",
                   "type": "object",
@@ -2350,7 +2418,7 @@
                     "estimatedLotCount": {
                       "type": "integer",
                       "minimum": 1,
-                      "maximum": 50
+                      "maximum": 500
                     },
                     "method": {
                       "type": "string",
@@ -2502,6 +2570,10 @@
                         ]
                       },
                       "allBasisKnown": { "type": "boolean" },
+                      "estimateStatus": {
+                        "type": "string",
+                        "enum": ["incomplete_activity", "needs_review"]
+                      },
                       "lotCount": {
                         "type": "integer",
                         "minimum": 0,
@@ -2579,6 +2651,63 @@
             ],
             "description": "Source-reported quantity in the latest accepted snapshot, in millionths of a security unit (1000000 = one share for equities). Null means unavailable, not zero. Closed positions retain historical quantities; exclude them from current ownership totals."
           },
+          "estimatedBasis": {
+            "description": "Keel estimate from Plaid activity and a verified NetBenefits statement. See listTaxLots for the dated statement and individual estimates.",
+            "type": "object",
+            "properties": {
+              "source": { "type": "string", "const": "plaid_activity" },
+              "policy": { "type": "string", "const": "single_fund_plan_v1" },
+              "evidenceId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "asOf": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "quantityMicros": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "costBasisMinor": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "estimatedLotCount": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 500
+              },
+              "feeSales": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "additionalActivityCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 500
+              },
+              "matchesStatementSnapshot": { "type": "boolean" }
+            },
+            "required": [
+              "source",
+              "policy",
+              "evidenceId",
+              "asOf",
+              "quantityMicros",
+              "costBasisMinor",
+              "estimatedLotCount",
+              "feeSales",
+              "additionalActivityCount",
+              "matchesStatementSnapshot"
+            ],
+            "additionalProperties": false
+          },
           "basisSupplement": {
             "description": "Dated NetBenefits statement matched to this snapshot. Use its evidenceId and asOf for the reported aggregate. Estimated lots are separate.",
             "type": "object",
@@ -2634,7 +2763,7 @@
               "estimatedLotCount": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 50
+                "maximum": 500
               },
               "method": {
                 "type": "string",
@@ -3570,9 +3699,68 @@
         "type": "object",
         "properties": {
           "estimate": {
-            "description": "Dated plan statement and proportional estimates. Separate from broker items, coverage and sale eligibility.",
+            "description": "summary is the verified plan statement. refresh supplies current Plaid-based estimates when present. Separate from reported items, coverage and sale eligibility.",
             "type": "object",
             "properties": {
+              "refresh": {
+                "type": "object",
+                "properties": {
+                  "source": { "type": "string", "const": "plaid_activity" },
+                  "policy": {
+                    "type": "string",
+                    "const": "single_fund_plan_v1"
+                  },
+                  "evidenceId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "asOf": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "quantityMicros": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "costBasisMinor": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "estimatedLotCount": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 500
+                  },
+                  "feeSales": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "additionalActivityCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500
+                  },
+                  "matchesStatementSnapshot": { "type": "boolean" }
+                },
+                "required": [
+                  "source",
+                  "policy",
+                  "evidenceId",
+                  "asOf",
+                  "quantityMicros",
+                  "costBasisMinor",
+                  "estimatedLotCount",
+                  "feeSales",
+                  "additionalActivityCount",
+                  "matchesStatementSnapshot"
+                ],
+                "additionalProperties": false
+              },
               "summary": {
                 "type": "object",
                 "properties": {
@@ -3633,7 +3821,7 @@
                   "estimatedLotCount": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 50
+                    "maximum": 500
                   },
                   "method": {
                     "type": "string",
@@ -3665,7 +3853,7 @@
               },
               "lots": {
                 "minItems": 1,
-                "maxItems": 50,
+                "maxItems": 500,
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -3935,6 +4123,10 @@
                 ]
               },
               "allBasisKnown": { "type": "boolean" },
+              "estimateStatus": {
+                "type": "string",
+                "enum": ["incomplete_activity", "needs_review"]
+              },
               "lotCount": {
                 "type": "integer",
                 "minimum": 0,

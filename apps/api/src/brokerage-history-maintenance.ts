@@ -407,9 +407,13 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
     });
     if (source.kind === "lots_csv" || source.kind === "netbenefits_csv") {
       const pos = await env.DB.prepare(
-        `SELECT x.position_id id,x.snapshot_id snapshotId,x.container_id containerId,s.quantity_micros quantityMicros,o.protected_position_key key, s.ticker, s.cost_basis_minor basis, p.currency, json_extract(x.lot_coverage_json,'$.estimate.summary.evidenceId') previousEstimate,
+        `SELECT x.position_id id,x.snapshot_id snapshotId,x.container_id containerId,s.quantity_micros quantityMicros,o.protected_position_key key, s.ticker, s.cost_basis_minor basis, p.currency, COALESCE(json_extract(x.lot_coverage_json,'$.estimate.summary.asOf'),
+    json_extract(original.lot_coverage_json,'$.estimate.summary.asOf')) previousEstimate,
+ json_extract(x.lot_coverage_json,'$.plan.statementId') priorStatement,
  (SELECT container_kind FROM ownership_container_versions WHERE container_id=x.container_id ORDER BY version DESC LIMIT 1) accountKind
  FROM investment_history_positions x JOIN holding_position_snapshots s ON s.id=x.snapshot_id
+ LEFT JOIN investment_history_positions original ON original.capture_id=json_extract(x.lot_coverage_json,'$.plan.statementId')
+   AND original.position_id=x.position_id AND original.container_id=x.container_id
  JOIN holding_positions p ON p.id=x.position_id AND p.household_id=s.household_id
  JOIN holding_position_ownerships o ON o.position_id=x.position_id AND o.container_id=x.container_id
  WHERE x.capture_id=? AND x.position_id=? AND x.container_id=? AND x.snapshot_id=?
@@ -424,6 +428,7 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
         basis,
         currency,
         previousEstimate,
+        priorStatement,
         accountKind,
         ...position
       } = z
@@ -437,6 +442,7 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
           basis: z.int().nullable(),
           currency: z.string(),
           previousEstimate: key.nullable(),
+          priorStatement: key.nullable(),
           accountKind: key.nullable(),
         })
         .parse(pos);
@@ -451,7 +457,8 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
           currency !== "USD" ||
           ticker !== estimate.summary.ticker ||
           basis !== null ||
-          previousEstimate !== null ||
+          (previousEstimate !== null &&
+            (!priorStatement || estimate.summary.asOf <= previousEstimate)) ||
           estimate.summary.asOf > row.updated.slice(0, 10) ||
           estimate.summary.quantityMicros !== position.quantityMicros)
       )

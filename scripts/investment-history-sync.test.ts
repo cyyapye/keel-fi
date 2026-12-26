@@ -354,7 +354,9 @@ it("bounds history discovery in the real sync path, retains lots and last succes
   }
 }, 45_000);
 
-it("protects the daily history budget for both active brokerages in either sync order", async () => {
+it("protects the daily history budget for both active brokerages in either sync order", async ({
+  task,
+}) => {
   for (const largeFirst of [true, false]) {
     const fixture = await createCostDatabase(await bundle);
     try {
@@ -401,9 +403,16 @@ it("protects the daily history budget for both active brokerages in either sync 
           run.reservation.reserved,
         );
       }
-      expect(
+      prove(
+        { task },
+        "Two admitted brokerages exceed the shared daily allowance",
+        "Sum the actual reservations in both sync orders before accepting another capture",
         first.reservation.reserved + second.reservation.reserved,
-      ).toBeLessThanOrEqual(12000);
+        12001,
+        (total) => {
+          expect(total).toBeLessThanOrEqual(12000);
+        },
+      );
       expect(second.reservation.reserved).toBeLessThanOrEqual(6000);
       expect([large.reservation.allowed, small.reservation.allowed]).toEqual([
         250, 250,
@@ -433,7 +442,9 @@ it("protects the daily history budget for both active brokerages in either sync 
   }
 }, 45_000);
 
-it("counts only active connections and retains unsettled reservations under competing history claims", async () => {
+it("counts only active connections and retains unsettled reservations under competing history claims", async ({
+  task,
+}) => {
   const fixture = await createCostDatabase();
   try {
     const other = "synthetic-other-subject";
@@ -529,7 +540,16 @@ it("counts only active connections and retains unsettled reservations under comp
     const peer = await start("f");
     expect(await nextDay(peer)).toEqual({ transactionLimit: 250 });
     const spare = await start("0");
-    expect(await nextDay(spare)).toBeNull();
+    prove(
+      { task },
+      "A third admission spends an unsettled reservation",
+      "Require D1 to refuse another claim while two unfinalized runs hold all writes",
+      await nextDay(spare),
+      { transactionLimit: 1 },
+      (claim) => {
+        expect(claim).toBeNull();
+      },
+    );
     const overbook = (day: string, extra: number) =>
       fixture.database
         .prepare(
@@ -729,6 +749,8 @@ it("checks the deployed Preview revision and private document binding before upl
 it("preserves calendar dates and exact remainders in unshifted plan exports", async ({
   task,
 }) => {
+  const { refreshPlan } =
+    await import("../packages/domain/src/investment-history");
   const { parseNetBenefits } =
     await import("../packages/connectors/src/brokerage-history");
   const statement = {
@@ -778,6 +800,133 @@ it("preserves calendar dates and exact remainders in unshifted plan exports", as
     { quantityMicros: 1000000, costBasisMinor: 100 },
     { quantityMicros: 1999999, costBasisMinor: 199 },
   ]);
+  // Same-day fee gains and zero-quantity account cash must stay paired.
+  const event = (
+    index: number,
+    postedOn: string,
+    type: string,
+    subtype: string,
+    quantityMicros: number,
+    cashDeltaMinor: number,
+  ) => ({
+    postedOn,
+    type,
+    subtype,
+    quantityMicros,
+    cashDeltaMinor,
+    fingerprint: index.toString(16).padStart(64, "0"),
+    feesMinor: 0,
+    quantityPrecision: "exact_millionths",
+    currency: "USD",
+    securityId: null,
+    positionId: null,
+  });
+  const opening = [
+    event(1, "2024-12-31", "buy", "buy", 1000000, -100),
+    event(2, "2025-01-01", "cash", "contribution", 2000000, 200),
+    event(3, "2025-01-02", "fee", "miscellaneous fee", -1, -2),
+    event(4, "2025-01-02", "cash", "deposit", 0, 1),
+  ];
+  const received = {
+    statement: report,
+    transactions: opening,
+    from: "2024-01-01",
+    asOf: "2025-01-03",
+    evidenceId: "sync",
+    prior: { statementId: "test" },
+    sameSnapshot: true,
+    quantityMicros: 2999999,
+  };
+  const verified = refreshPlan(received);
+  expect(verified.estimate.refresh?.matchesStatementSnapshot).toBe(true);
+  expect(verified.estimate.lots).toEqual(report.lots);
+  const later = [
+    event(5, "2025-01-04", "cash", "dividend", 1000000, 180),
+    event(6, "2025-01-04", "fee", "miscellaneous fee", -10, -8),
+    event(7, "2025-01-04", "cash", "withdrawal", 0, -2),
+  ];
+  const rolled = {
+    ...received,
+    prior: verified.plan,
+    from: "2025-01-01",
+    asOf: "2025-01-04",
+    transactions: [...opening.slice(1), ...later].reverse(),
+    quantityMicros: 3999989,
+    sameSnapshot: false,
+  };
+  const extended = refreshPlan(rolled);
+  expect(() =>
+    refreshPlan({
+      ...rolled,
+      statement: { ...report, summary: { ...report.summary, feeSales: 0 } },
+    }),
+  ).toThrow("No statement precedent");
+  expect(extended.estimate.refresh).toMatchObject({
+    costBasisMinor: 469,
+    feeSales: 2,
+    additionalActivityCount: 3,
+  });
+  expect(refreshPlan({ ...rolled, prior: extended.plan })).toEqual(extended);
+  expect(() => refreshPlan({ ...rolled, prior: received.prior })).toThrow(
+    /window/,
+  );
+  expect(() => refreshPlan({ ...rolled, from: "2025-01-03" })).toThrow(
+    /window/,
+  );
+  expect(() =>
+    refreshPlan({ ...rolled, transactions: rolled.transactions.slice(0, -1) }),
+  ).toThrow(/changed/);
+  expect(() =>
+    refreshPlan({ ...rolled, transactions: rolled.transactions.slice(1) }),
+  ).toThrow(/pairing/);
+  expect(() =>
+    refreshPlan({
+      ...rolled,
+      transactions: [
+        ...rolled.transactions,
+        event(8, "2025-01-02", "cash", "deposit", 0, 1),
+      ],
+    }),
+  ).toThrow(/Unverified/);
+  expect(() =>
+    refreshPlan({
+      ...rolled,
+      transactions: [
+        ...rolled.transactions,
+        { ...later[0], securityId: "second" },
+      ],
+    }),
+  ).toThrow(/Ambiguous/);
+  expect(() =>
+    refreshPlan({
+      ...received,
+      transactions: [
+        { ...opening[0], cashDeltaMinor: -110 },
+        ...opening.slice(1),
+      ],
+    }),
+  ).toThrow(/totals/);
+  expect(() =>
+    refreshPlan({ ...received, transactions: [...opening, ...opening] }),
+  ).toThrow(/Ambiguous/);
+  expect(() =>
+    refreshPlan({
+      ...received,
+      transactions: [
+        ...opening,
+        event(9, "2025-01-03", "sell", "sell", -10, 20),
+      ],
+    }),
+  ).toThrow(/Unrecognized/);
+  expect(() =>
+    refreshPlan({
+      ...received,
+      transactions: [
+        ...opening,
+        event(9, "2025-01-04", "cash", "dividend", 10, 20),
+      ],
+    }),
+  ).toThrow(/Unsettled/);
   expect(parse([...input].reverse())).toEqual(report);
   expect(() =>
     parse(
@@ -906,5 +1055,152 @@ it("reconciles plan statements separately from broker coverage and retains estim
     expect(after.estimate).toBeUndefined();
   } finally {
     await fixture.close();
+  }
+}, 45000);
+
+it("replays a verified retirement statement on price changes and withholds ambiguous or incomplete refreshes", async ({
+  task,
+}) => {
+  const { currentPosition } =
+    await import("../apps/api/src/agent-api/resources");
+  const cost = z.object({ rowsRead: z.int(), rowsWritten: z.int() });
+  for (const mode of [
+    "plan-price",
+    "plan-same",
+    "plan-rounded",
+    "plan-race",
+    "plan-outage",
+    "plan-mismatch",
+    "plan-second-fund",
+  ]) {
+    const db = await createCostDatabase(await bundle);
+    try {
+      const sync = async (mode: string) => {
+        const r = await db.dispatchFetch(
+          "https://synthetic-history-sync.invalid",
+          { method: "POST", body: JSON.stringify({ mode }) },
+        );
+        expect(r.status, await r.clone().text()).toBe(200);
+        return r.json();
+      };
+      const initial = z
+        .object({
+          result: z.literal("applied"),
+          lots: InvestmentTaxLotsPageSchema,
+        })
+        .parse(await sync("plan-start")).lots;
+      const subsequent = async (mode: string) => {
+        const r = z
+          .object({
+            lots: InvestmentTaxLotsPageSchema,
+            transactionRequests: z.literal(1),
+            historyCost: cost,
+            reservation: z.object({ bound: z.int(), reserved: z.int() }),
+            lookup: cost.extend({ calls: z.literal(1) }),
+            explain: z.array(z.string()),
+          })
+          .parse(await sync(mode));
+        console.info(
+          JSON.stringify({
+            mode,
+            cost: r.historyCost,
+            lookup: r.lookup,
+            bound: r.reservation.bound,
+          }),
+        );
+        expect(r.lookup.rowsWritten).toBe(0);
+        expect(r.lookup.rowsRead).toBeLessThan(30);
+        expect(
+          r.explain.filter(
+            (l) => l.includes("SCAN ") && !l.includes("VIRTUAL TABLE"),
+          ),
+        ).toEqual([]);
+        expect(r.historyCost.rowsWritten).toBeLessThanOrEqual(
+          r.reservation.bound,
+        );
+        expect(r.reservation.bound).toBeLessThanOrEqual(r.reservation.reserved);
+        expect(
+          r.lots.context.holdingsSnapshotId ===
+            initial.context.holdingsSnapshotId,
+        ).toBe(mode.startsWith("plan-same"));
+        expect(r.lots.items).toEqual([]);
+        return r.lots;
+      };
+      const next = await subsequent(mode);
+      if (mode === "plan-race") {
+        expect(next.context.readContextId).toBe(initial.context.readContextId);
+        expect(next.estimate).toBeUndefined();
+        continue;
+      }
+      if (mode === "plan-same") {
+        expect(next.estimate?.refresh?.matchesStatementSnapshot).toBe(true);
+        const retained = await subsequent("plan-same-outage");
+        expect(retained.context.lastAttemptStatus).toBe("failed");
+        expect(retained.estimate).toEqual(initial.estimate);
+        expect(retained.coverage.estimateStatus).toBe("incomplete_activity");
+        const owner = await currentPosition(
+          db.database,
+          "hh_demo",
+          initial.context.positionId!,
+        );
+        expect(owner?.basisSupplement).toEqual(initial.estimate?.summary);
+        expect(owner?.costBasisMinor).toBe(9876);
+        expect(owner?.estimatedBasis).toBeUndefined();
+        continue;
+      }
+      if (mode === "plan-price") {
+        prove(
+          { task },
+          "Price changes discard validated statement lots",
+          "Real sync replays all acquisitions and the fee against the immutable statement",
+          next.estimate?.lots,
+          undefined,
+          (value) => {
+            expect(value).toEqual(initial.estimate!.lots);
+          },
+        );
+        expect(next.estimate?.refresh).toMatchObject({
+          costBasisMinor: 9876,
+          evidenceId: next.context.readContextId,
+          additionalActivityCount: 0,
+        });
+      } else {
+        expect(next.estimate).toBeUndefined();
+        expect(next.coverage.estimateStatus).toBe(
+          mode === "plan-outage" ? "incomplete_activity" : "needs_review",
+        );
+      }
+      if (mode === "plan-second-fund") {
+        // A missing-cash inventory can retain the second holding even when
+        // the provider omits it. Account-level activity stays ambiguous.
+        const ambiguous = await subsequent("plan-grow");
+        expect(ambiguous.estimate).toBeUndefined();
+        expect(ambiguous.coverage.estimateStatus).toBe("needs_review");
+        continue;
+      }
+      const grown = await subsequent("plan-grow");
+      expect(grown.estimate?.lots).toHaveLength(123);
+      expect(grown.estimate?.summary).toEqual(initial.estimate?.summary);
+      expect(grown.estimate?.refresh).toMatchObject({
+        costBasisMinor: 735876,
+        quantityMicros: 130000000,
+        additionalActivityCount: 120,
+      });
+      const owner = await currentPosition(
+        db.database,
+        "hh_demo",
+        initial.context.positionId!,
+      );
+      expect(owner?.estimatedBasis).toEqual(grown.estimate?.refresh);
+      expect(owner?.basisSupplement).toBeUndefined();
+      expect(owner?.costBasisMinor).toBeNull();
+      const preview = await new D1InvestmentHistoryRepository(
+        db.database,
+      ).lotsForPreview("hh_demo", { positionId: initial.context.positionId! });
+      expect(preview?.items).toEqual([]);
+      expect(preview).not.toHaveProperty("estimate");
+    } finally {
+      await db.close();
+    }
   }
 }, 45000);
