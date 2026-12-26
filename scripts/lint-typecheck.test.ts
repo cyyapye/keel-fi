@@ -203,6 +203,127 @@ async function refusesWorker(
 it("preserves compiler diagnostics and the complete lint failure contract", async ({
   task,
 }) => {
+  // Keep one intentional fault per line. An unrelated error on the same
+  // source must never satisfy the expected diagnostic.
+  const faults = {
+    "triple-slash-reference": '/// <reference path="./extra.ts" />',
+    "await-thenable": "await 42;",
+    "ban-ts-comment": "// @ts-ignore",
+    "no-array-constructor": "Array(1, 2);",
+    "no-array-delete": "delete values[0];",
+    "no-base-to-string": "String({});",
+    "no-duplicate-enum-values": "export enum Same { A = 1, B = 1 }",
+    "no-duplicate-type-constituents":
+      "export type Duplicate = string | string;",
+    "no-empty-object-type": "export type Empty = {};",
+    "no-explicit-any": "export type Anything = any;",
+    "no-extra-non-null-assertion": "export const twice = values[0]!!;",
+    "no-floating-promises": "Promise.resolve(1);",
+    "no-for-in-array": "for (const key in values) consume(key);",
+    "no-implied-eval": "setTimeout('run()', 1);",
+    "no-misused-new": "export interface Wrong { new(): Wrong }",
+    "no-misused-promises":
+      "values.forEach(async () => await Promise.resolve());",
+    "no-namespace": "export namespace Legacy { export const v = 1; }",
+    "no-non-null-asserted-optional-chain":
+      "export const asserted = maybe?.length!;",
+    "no-redundant-type-constituents": "export type Redundant = string | 'a';",
+    "no-require-imports": "require('synthetic');",
+    "no-this-alias":
+      "export function alias(this: object) { const self = this; return self; }",
+    "no-unnecessary-type-assertion": "consume(text as string);",
+    "no-unnecessary-type-constraint":
+      "export type Loose<T extends unknown> = T;",
+    "no-unsafe-argument": "consume(JSON.parse(text));",
+    "no-unsafe-assignment": "export const unsafe = JSON.parse(text);",
+    "no-unsafe-call": "JSON.parse(text)();",
+    "no-unsafe-declaration-merging":
+      "export interface Mixed { a: number } export class Mixed {}",
+    "no-unsafe-enum-comparison": "export const equal = Same.A === 1;",
+    "no-unsafe-function-type": "export type Callable = Function;",
+    "no-unsafe-member-access": "consume(JSON.parse(text).field);",
+    "no-unsafe-return": "export function parse() { return JSON.parse(text); }",
+    "no-unsafe-unary-minus": "export const minus = -text;",
+    "no-unused-expressions": "42;",
+    "no-unused-vars": "const abandoned = 1;",
+    "no-wrapper-object-types": "export type Box = String;",
+    "only-throw-error": "export function fail() { throw text; }",
+    "prefer-as-const": "export const literal = 'value' as 'value';",
+    "prefer-namespace-keyword": "export module Old { export const x = 1; }",
+    "prefer-promise-reject-errors": "void Promise.reject(text);",
+    "require-await": "export async function sync() { return 1; }",
+    "restrict-plus-operands": "export const plus = text + values;",
+    "restrict-template-expressions": "export const label = `${values}`;",
+    "unbound-method": "export const detached = instance.action;",
+    "consistent-type-imports": "import { Label } from './extra';",
+  };
+  const source = [
+    ...Object.values(faults),
+    "export type Alias = Label;",
+    "declare const text: string, values: string[], maybe: string | undefined;",
+    "declare function consume(value: string): void;",
+    "declare const instance: { action(): void };",
+  ].join("\n");
+  const exempt = new Set([
+    "no-unsafe-assignment",
+    "no-unsafe-argument",
+    "no-unsafe-member-access",
+  ]);
+  await withFixture(
+    {
+      source,
+      options: { lib: ["ES2023", "DOM"] },
+      rootFiles: ["main.ts", "main.test.ts", "extra.ts"],
+      files: {
+        "main.test.ts": source,
+        "extra.ts": "export type Label = string;\n",
+      },
+    },
+    (cwd) => {
+      const lint = spawnSync(
+        process.execPath,
+        [
+          join(root, "node_modules/eslint/bin/eslint.js"),
+          "--format",
+          "json",
+          "main.ts",
+          "main.test.ts",
+        ],
+        { cwd, encoding: "utf8", timeout: 20000, maxBuffer: 1024 * 1024 },
+      );
+      expect(lint.error).toBeUndefined();
+      expect(lint.status, lint.stderr).toBe(1);
+      const reports = JSON.parse(lint.stdout) as {
+        filePath: string;
+        messages: { line: number; ruleId: string | null; severity: number }[];
+      }[];
+      for (const name of ["main.ts", "main.test.ts"]) {
+        const report = reports.find((r) => r.filePath.endsWith("/" + name));
+        expect(report).toBeDefined();
+        const detected = Object.keys(faults).filter((rule, index) =>
+          report?.messages.some(
+            (message) =>
+              message.line === index + 1 &&
+              message.ruleId === "@typescript-eslint/" + rule &&
+              message.severity === 2,
+          ),
+        );
+        const expected = Object.keys(faults).filter(
+          (rule) => name === "main.ts" || !exempt.has(rule),
+        );
+        prove(
+          { task },
+          "Typed lint overlooks a floating promise in " + name,
+          "The configured linter must identify the specific fault at its source line",
+          detected,
+          detected.filter((rule) => rule !== "no-floating-promises"),
+          (value) => {
+            expect(value).toEqual(expected);
+          },
+        );
+      }
+    },
+  );
   await withFixture(
     {
       source: "export const titles = new Map<string, string>();\n",
