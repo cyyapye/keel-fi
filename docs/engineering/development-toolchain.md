@@ -56,3 +56,24 @@ release-age exception.
 Run both `pnpm audit --prod` and `pnpm audit` when changing dependencies. A
 clean audit covers known version advisories; runtime, migration, native
 accounting and browser verification remain separate requirements.
+
+## Lint migration baseline
+
+With TypeScript 6.0.3, ESLint 10.17.0 and typescript-eslint 8.77.0, the
+production configuration enabled 44 TypeScript rules, 23 requiring type
+information. Test files, Playwright configuration and end-to-end TypeScript
+scripts exempted unsafe argument, assignment and member access checks. Keep
+those exceptions confined to their original paths. Retain the JavaScript, React
+Hooks, Fast Refresh, shared control and CSS checks and reject warnings.
+
+Run `make test TEST_ARGS=scripts/lint-typecheck.test.ts` to check synthetic
+faults against their expected rule, location and severity in production and test
+sources. The compiler checks also cover ignored files, stale content, invalid
+options and isolated browser projects. A clean repository alone cannot
+demonstrate continued failure detection.
+
+For a local timing comparison, run `/usr/bin/time -l make lint-typecheck` on
+macOS with the pinned toolchain and no other verification running. One arm64
+baseline run took 37.78 seconds with a maximum resident set size of
+3,753,541,632 bytes. All nine contexts and 776 linted files passed with zero
+diagnostics or warnings. Timings are illustrative.
