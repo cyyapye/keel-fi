@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import * as ts from "../packages/config/compiler";
+import { afterAll, describe, expect, it } from "vitest";
+import { prove } from "./test-support/prove";
 
 const webSourceDirectory = resolve(import.meta.dirname, "../apps/web/src");
 
@@ -16,14 +17,11 @@ function reactSourceFiles(directory: string): string[] {
   });
 }
 
+const api = new ts.API();
+afterAll(() => api.close());
 function sourceFacts(source: string) {
-  const file = ts.createSourceFile(
-    "screen.tsx",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  using lease = api.createSourceFile("screen.tsx", source);
+  const file = lease.sourceFile;
   const inputs = new Set<string>();
   for (const statement of file.statements) {
     if (
@@ -106,7 +104,7 @@ function sourceFacts(source: string) {
             file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1,
         });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(file);
   return {
@@ -126,8 +124,35 @@ const webSources = reactSourceFiles(webSourceDirectory).map((path) => {
   };
 });
 
+function verifyUsage(
+  owner: Parameters<typeof prove>[0],
+  failure: string,
+  source: string,
+  inspect: (entry: (typeof webSources)[number]) => string[],
+) {
+  const example = {
+    relativePath: "InvestmentHoldings.tsx",
+    source,
+    ...sourceFacts(source),
+  };
+  const counterexample = inspect(example);
+  expect(counterexample.length, failure).toBeGreaterThan(0);
+  prove(
+    owner,
+    failure,
+    "Apply the same source inspection to the app and a TSX regression",
+    webSources.flatMap(inspect),
+    counterexample,
+    (value) => {
+      expect(value).toEqual([]);
+    },
+  );
+}
+
 describe("shared UI usage", () => {
-  it("recognizes native dates through shared inputs without rejecting other controls", () => {
+  it("recognizes native dates through shared inputs without rejecting other controls", ({
+    task,
+  }) => {
     for (const [source, component] of [
       ['import { Input } from "@keel/ui"; <Input type="date" />', "Input"],
       ['import { Input } from "@keel/ui"; <Input type={"date"} />', "Input"],
@@ -138,9 +163,16 @@ describe("shared UI usage", () => {
       ['import * as Ui from "@keel/ui"; <Ui.Input type="date" />', "Ui.Input"],
       ['import { Input } from "@keel/ui"; <Input type={`date`} />', "Input"],
     ] as const) {
-      expect(sourceFacts(source).nativeDateInputs, source).toEqual([
-        { component, line: 1 },
-      ]);
+      prove(
+        { task },
+        "A shared input with a native date is missed",
+        "Parse named, aliased and namespace imports with literal JSX attributes",
+        sourceFacts(source).nativeDateInputs,
+        [],
+        (value) => {
+          expect(value, source).toEqual([{ component, line: 1 }]);
+        },
+      );
     }
     for (const source of [
       'import { DatePicker } from "@keel/ui"; <DatePicker value="" />',
@@ -156,18 +188,22 @@ describe("shared UI usage", () => {
     }
   });
 
-  it("routes app date selection through DatePicker", () => {
-    const violations = webSources.flatMap(
+  it("routes app date selection through DatePicker", ({ task }) => {
+    verifyUsage(
+      { task },
+      "A date field bypasses DatePicker",
+      'import { Input } from "@keel/ui"; <Input type="date"/>',
       ({ relativePath, nativeDateInputs }) =>
         nativeDateInputs.map(
           ({ component, line }) =>
             `${relativePath}:${line}: ${component} type=date must use DatePicker`,
         ),
     );
-    expect(violations).toEqual([]);
   });
 
-  it("keeps the integrated catalogue controls in the shared library", () => {
+  it("keeps the integrated catalogue controls in the shared library", ({
+    task,
+  }) => {
     for (const name of ["LegalEntities.tsx", "HoldingImportOutcome.tsx"]) {
       const rawChoices = webSources
         .find(({ relativePath }) => relativePath === name)
@@ -176,7 +212,16 @@ describe("shared UI usage", () => {
             component === "Input" &&
             ["checkbox", "radio"].includes(attributes.get("type") ?? ""),
         );
-      expect(rawChoices, name).toEqual([]);
+      prove(
+        { task },
+        "A catalogue consumer falls back to raw choice inputs",
+        "Inspect JSX input type literals in integrated screens",
+        rawChoices,
+        sourceFacts('<Input type="radio"/>').elements,
+        (value) => {
+          expect(value, name).toEqual([]);
+        },
+      );
     }
     const examples = readFileSync(
       resolve(
@@ -191,7 +236,9 @@ describe("shared UI usage", () => {
     expect(examples).not.toContain("@base-ui/react");
   });
 
-  it("routes app disclosures through the shared Collapsible composition", () => {
+  it("routes app disclosures through the shared Collapsible composition", ({
+    task,
+  }) => {
     expect(
       sourceFacts(
         '<><CollapsibleTrigger><DisclosureIndicator /></CollapsibleTrigger><TextLink href="/details"><DisclosureIndicator /></TextLink></>',
@@ -200,7 +247,10 @@ describe("shared UI usage", () => {
       disclosureIndicatorCounts: [1],
       navigationIndicators: 1,
     });
-    const violations = webSources.flatMap(
+    verifyUsage(
+      { task },
+      "A disclosure omits its indicator",
+      "<Collapsible><CollapsibleTrigger/><CollapsibleContent/></Collapsible>",
       ({
         relativePath,
         source,
@@ -227,44 +277,49 @@ describe("shared UI usage", () => {
             ];
       },
     );
-
-    expect(violations).toEqual([]);
   });
 
-  it("routes reusable action rows through ActionGroup", () => {
-    const violations = webSources.flatMap(({ relativePath, source }) => {
-      const elements = source.matchAll(
-        /<([A-Za-z][\w.]*)\b[^>]*\bclassName="([^"]+)"/gsu,
-      );
-      return Array.from(elements).flatMap((match) => {
-        const [, component = "", className = ""] = match;
-        const isActionRow = className
-          .split(/\s+/u)
-          .some((token) => token.endsWith("actions"));
-        return isActionRow && component !== "ActionGroup"
-          ? [`${relativePath}: <${component} className="${className}">`]
-          : [];
-      });
-    });
-
-    expect(violations).toEqual([]);
-  });
-
-  it("keeps toggle filters from using link-styled buttons", () => {
-    const violations = webSources.flatMap(({ relativePath, elements }) =>
-      elements.flatMap(({ component, attributes }) =>
-        component === "Button" &&
-        attributes.has("aria-pressed") &&
-        attributes.get("tone") === "quiet"
-          ? [`${relativePath}: quiet toggle button`]
-          : [],
-      ),
+  it("routes reusable action rows through ActionGroup", ({ task }) => {
+    verifyUsage(
+      { task },
+      "An action row bypasses ActionGroup",
+      '<div className="card-actions"/>',
+      ({ relativePath, source }) => {
+        const elements = source.matchAll(
+          /<([A-Za-z][\w.]*)\b[^>]*\bclassName="([^"]+)"/gsu,
+        );
+        return Array.from(elements).flatMap((match) => {
+          const [, component = "", className = ""] = match;
+          const isActionRow = className
+            .split(/\s+/u)
+            .some((token) => token.endsWith("actions"));
+          return isActionRow && component !== "ActionGroup"
+            ? [`${relativePath}: <${component} className="${className}">`]
+            : [];
+        });
+      },
     );
-
-    expect(violations).toEqual([]);
   });
 
-  it("routes approved structural headings through SectionHeader", () => {
+  it("keeps toggle filters from using link-styled buttons", ({ task }) => {
+    verifyUsage(
+      { task },
+      "A toggle uses a quiet link style",
+      '<Button aria-pressed={true} tone="quiet"/>',
+      ({ relativePath, elements }) =>
+        elements.flatMap(({ component, attributes }) =>
+          component === "Button" &&
+          attributes.has("aria-pressed") &&
+          attributes.get("tone") === "quiet"
+            ? [`${relativePath}: quiet toggle button`]
+            : [],
+        ),
+    );
+  });
+
+  it("routes approved structural headings through SectionHeader", ({
+    task,
+  }) => {
     const structuralHeadingClassesByFile: Record<string, readonly string[]> = {
       "InvestmentHoldings.tsx": [
         "cash-holdings__heading",
@@ -275,27 +330,30 @@ describe("shared UI usage", () => {
       "PlanActualMonitoring.tsx": ["plan-monitoring__header"],
       "RouteShells.tsx": ["investment-views__heading"],
     };
-    const violations = webSources.flatMap(({ relativePath, source }) => {
-      const structuralHeadingClasses =
-        structuralHeadingClassesByFile[relativePath] ?? [];
-      const elements = source.matchAll(
-        /<([A-Za-z][\w.]*)\b[^>]*\bclassName="([^"]+)"/gsu,
-      );
-      return Array.from(elements).flatMap((match) => {
-        const [, component = "", className = ""] = match;
-        const isStructuralHeading = className
-          .split(/\s+/u)
-          .some((token) => structuralHeadingClasses.includes(token));
-        return isStructuralHeading && component !== "SectionHeader"
-          ? [`${relativePath}: <${component} className="${className}">`]
-          : [];
-      });
-    });
-
-    expect(violations).toEqual([]);
+    verifyUsage(
+      { task },
+      "A structural heading bypasses SectionHeader",
+      '<div className="cash-holdings__heading"/>',
+      ({ relativePath, source }) => {
+        const structuralHeadingClasses =
+          structuralHeadingClassesByFile[relativePath] ?? [];
+        const elements = source.matchAll(
+          /<([A-Za-z][\w.]*)\b[^>]*\bclassName="([^"]+)"/gsu,
+        );
+        return Array.from(elements).flatMap((match) => {
+          const [, component = "", className = ""] = match;
+          const isStructuralHeading = className
+            .split(/\s+/u)
+            .some((token) => structuralHeadingClasses.includes(token));
+          return isStructuralHeading && component !== "SectionHeader"
+            ? [`${relativePath}: <${component} className="${className}">`]
+            : [];
+        });
+      },
+    );
   });
 
-  it("routes audited compact empty states through EmptyState", () => {
+  it("routes audited compact empty states through EmptyState", ({ task }) => {
     const emptyStateClassesByFile: Record<string, readonly string[]> = {
       "InvestmentHoldings.tsx": [
         "investment-institution__empty",
@@ -305,44 +363,53 @@ describe("shared UI usage", () => {
       "PortfolioSnapshot.tsx": ["portfolio-movers__empty"],
       "PortfolioWatchMonitor.tsx": ["watch-updates-empty"],
     };
-    const violations = webSources.flatMap(({ relativePath, elements }) => {
-      const emptyStateClasses = emptyStateClassesByFile[relativePath] ?? [];
-      return elements.flatMap(({ component, attributes }) => {
-        const className = attributes.get("className") ?? "";
-        const isAuditedEmptyState = className
-          .split(/\s+/u)
-          .some((token) => emptyStateClasses.includes(token));
-        return isAuditedEmptyState &&
-          (component !== "EmptyState" ||
-            attributes.get("compact") !== "true" ||
-            attributes.get("icon") !== "null")
-          ? [
-              `${relativePath}: ${className} requires compact EmptyState without an icon`,
-            ]
-          : [];
-      });
-    });
-
-    expect(violations).toEqual([]);
+    verifyUsage(
+      { task },
+      "A compact empty state displays an icon",
+      '<EmptyState compact icon={icon} className="investment-views__empty"/>',
+      ({ relativePath, elements }) => {
+        const emptyStateClasses = emptyStateClassesByFile[relativePath] ?? [];
+        return elements.flatMap(({ component, attributes }) => {
+          const className = attributes.get("className") ?? "";
+          const isAuditedEmptyState = className
+            .split(/\s+/u)
+            .some((token) => emptyStateClasses.includes(token));
+          return isAuditedEmptyState &&
+            (component !== "EmptyState" ||
+              attributes.get("compact") !== "true" ||
+              attributes.get("icon") !== "null")
+            ? [
+                `${relativePath}: ${className} requires compact EmptyState without an icon`,
+              ]
+            : [];
+        });
+      },
+    );
   });
 
-  it("routes alert feedback through shared components", () => {
-    const violations = webSources.flatMap(({ relativePath, source }) => {
-      return source.includes('role="alert"') ? [relativePath] : [];
-    });
-
-    expect(violations).toEqual([]);
+  it("routes alert feedback through shared components", ({ task }) => {
+    verifyUsage(
+      { task },
+      "A raw alert bypasses the shared component",
+      '<div role="alert"/>',
+      ({ relativePath, source }) => {
+        return source.includes('role="alert"') ? [relativePath] : [];
+      },
+    );
   });
 
-  it("routes description lists through DataList", () => {
-    const violations = webSources.flatMap(({ relativePath, source }) => {
-      return source.includes("<dl") ? [relativePath] : [];
-    });
-
-    expect(violations).toEqual([]);
+  it("routes description lists through DataList", ({ task }) => {
+    verifyUsage(
+      { task },
+      "A description list bypasses DataList",
+      "<dl/>",
+      ({ relativePath, source }) => {
+        return source.includes("<dl") ? [relativePath] : [];
+      },
+    );
   });
 
-  it("routes reusable metric groups through StatGroup", () => {
+  it("routes reusable metric groups through StatGroup", ({ task }) => {
     const reusableMetricGroups = [
       "cash-flow__comparison",
       "cash-flow__months",
@@ -358,21 +425,24 @@ describe("shared UI usage", () => {
       "position-economics__values",
       "scenario-summary",
     ];
-    const violations = webSources.flatMap(({ relativePath, source }) => {
-      const elements = source.matchAll(
-        /<([A-Za-z][\w.]*)\b[^>]*\bclassName="([^"]+)"/gsu,
-      );
-      return Array.from(elements).flatMap((match) => {
-        const [, component = "", className = ""] = match;
-        const isReusableMetricGroup = className
-          .split(/\s+/u)
-          .some((token) => reusableMetricGroups.includes(token));
-        return isReusableMetricGroup && component !== "StatGroup"
-          ? [`${relativePath}: <${component} className="${className}">`]
-          : [];
-      });
-    });
-
-    expect(violations).toEqual([]);
+    verifyUsage(
+      { task },
+      "A reusable metric group bypasses StatGroup",
+      '<div className="cash-flow__months"/>',
+      ({ relativePath, source }) => {
+        const elements = source.matchAll(
+          /<([A-Za-z][\w.]*)\b[^>]*\bclassName="([^"]+)"/gsu,
+        );
+        return Array.from(elements).flatMap((match) => {
+          const [, component = "", className = ""] = match;
+          const isReusableMetricGroup = className
+            .split(/\s+/u)
+            .some((token) => reusableMetricGroups.includes(token));
+          return isReusableMetricGroup && component !== "StatGroup"
+            ? [`${relativePath}: <${component} className="${className}">`]
+            : [];
+        });
+      },
+    );
   });
 });

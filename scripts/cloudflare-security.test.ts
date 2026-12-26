@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import ts from "typescript";
+import * as ts from "../packages/config/compiler";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { runSecurity } from "./cloudflare-security";
@@ -230,12 +230,16 @@ it("recognizes the dashboard rules and keeps Worker limits separate across envir
     const config =
       stage === "preview" ? "wrangler.preview.example.jsonc" : "wrangler.jsonc";
     const path = "apps/api/" + config;
-    const parsed = ts.parseConfigFileTextToJson(
+    using api = new ts.API();
+    const parsed = api.parseConfigFileTextToJson(
       path,
       readFileSync(path, "utf8"),
     );
     expect(parsed.error).toBeUndefined();
-    expect(parsed.config.ratelimits).toEqual(workerRateLimits(stage));
+    expect(
+      z.object({ ratelimits: z.array(z.unknown()) }).parse(parsed.config)
+        .ratelimits,
+    ).toEqual(workerRateLimits(stage));
     for (const rule of workerRateLimits(stage)) {
       expect(namespaces.has(rule.namespace_id)).toBe(false);
       namespaces.add(rule.namespace_id);

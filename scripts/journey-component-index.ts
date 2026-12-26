@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { createRequire } from "node:module";
-import type ts from "typescript";
+import type * as ts from "../packages/config/compiler";
 import { groups } from "../e2e/ui-catalogue/catalogue-manifest";
 import { steps } from "../e2e/ui-catalogue/journey-spec";
 import { taskJourneys } from "../e2e/ui-catalogue/task-journey-spec";
@@ -57,18 +57,21 @@ const routes = new Set([
  * at the shared UI export so implementation details stay with its own entry. */
 export function buildJourneyComponentIndex(): JourneyComponentIndex {
   // Preview serves the prebuilt index without loading the compiler.
-  const ts = createRequire(import.meta.url)("typescript") as Compiler;
+  const ts = createRequire(import.meta.url)(
+    "../packages/config/compiler.ts",
+  ) as Compiler;
   const files = [
     ...tsxFiles(catalogue),
     ...tsxFiles(join(root, "apps/web/src")),
   ];
-  const program = ts.createProgram(files, {
+  using api = new ts.API();
+  using program = api.createProgram(files, {
     jsx: ts.JsxEmit.ReactJSX,
     noResolve: true,
     noLib: true,
     types: [],
   });
-  const checker = program.getTypeChecker();
+  const checker = program.getProject().checker;
   const marked = new Map<
     ts.Node,
     { ids: string[]; state: string; screen: boolean; subset?: string[] }
@@ -86,7 +89,7 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
         ts.isJsxFragment(node)
       )
         starts.set(node.getStart(file), node);
-      ts.forEachChild(node, locate);
+      node.forEachChild(locate);
     }
     locate(file);
     for (const m of file.text.matchAll(
@@ -169,6 +172,7 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
       if (
         name === "children" &&
         ts.isJsxOpeningElement(open) &&
+        ts.isJsxElement(open.parent) &&
         open.parent.children.length
       )
         return true;
@@ -199,6 +203,7 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
       if (parameter && ts.isObjectBindingPattern(parameter)) {
         for (const field of parameter.elements) {
           if (field.dotDotDotToken) continue;
+          if (!field.name) throw new Error("Missing destructured prop name");
           const key = checker.getSymbolAtLocation(field.name);
           const value = prop(
             open,
@@ -215,7 +220,9 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
     }
     function follow(id: ts.Identifier, ctx: Context, open?: Opening) {
       const symbol = checker.getSymbolAtLocation(id);
-      const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+      const declaration = (
+        symbol?.valueDeclaration ?? symbol?.declarations?.[0]
+      )?.resolve();
       if (!declaration) return;
       if (
         ts.isFunctionDeclaration(declaration) ||
@@ -226,7 +233,10 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
       }
       if (!ts.isImportSpecifier(declaration)) return;
       const imported = declaration.propertyName?.text ?? declaration.name.text;
-      const spec = declaration.parent.parent.parent.moduleSpecifier;
+      const ownerImport = declaration.parent.parent.parent;
+      if (!ts.isImportDeclaration(ownerImport))
+        throw new Error("Missing import owner");
+      const spec = ownerImport.moduleSpecifier;
       if (!ts.isStringLiteral(spec)) return;
       if (spec.text === "@keel/ui") {
         if (open && shared.has(imported)) {
@@ -249,8 +259,10 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
       const module = file && checker.getSymbolAtLocation(file);
       const owner =
         module &&
-        checker.getExportsOfModule(module).find((s) => s.name === imported)
-          ?.valueDeclaration;
+        checker
+          .getExportsOfModule(module)
+          .find((s) => s.name === imported)
+          ?.valueDeclaration?.resolve();
       if (owner) enter(owner, open, ctx);
     }
     function visit(node: ts.Node, ctx: Context) {
@@ -296,7 +308,7 @@ export function buildJourneyComponentIndex(): JourneyComponentIndex {
         return;
       if (ts.isIdentifier(node) && !ts.isTypeNode(node.parent))
         follow(node, ctx);
-      ts.forEachChild(node, (child) => visit(child, ctx));
+      node.forEachChild((child) => visit(child, ctx));
     }
     visit(start, { bindings: new Map(), seen: new Set() });
     return [...names].sort();
