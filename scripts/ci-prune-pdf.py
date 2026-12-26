@@ -5,11 +5,14 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 REPO = "cyyapye/keel-fi"
 ENDPOINT = f"repos/{REPO}/actions/caches"
 MAIN = "refs/heads/main"
 GIB = 1024 ** 3
+PAGE = 100
+MAX_ENTRIES = 5 * PAGE
 HASH = r"[a-f0-9]{64}"
 KEY = re.compile(
     r"keel-pdf-ubuntu24-x64-v[12]-([0-9]{4}-[0-9]{2}-[0-9]{2})-"
@@ -17,10 +20,47 @@ KEY = re.compile(
 )
 
 
+def snapshot(deadline):
+    # Last access can change while the job runs. Page by creation time instead.
+    rows = []
+    total = None
+    while total is None or len(rows) < total:
+        url = f"{ENDPOINT}?sort=created_at&direction=asc&per_page={PAGE}&page={len(rows) // PAGE + 1}"
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Cache inventory deadline exceeded")
+        page = json.loads(subprocess.check_output(["gh", "api", url], timeout=remaining))
+        count, entries = page["total_count"], page["actions_caches"]
+        if (type(count) is not int or not 0 <= count <= MAX_ENTRIES
+                or (total is not None and count != total)
+                or not isinstance(entries, list) or len(entries) != min(PAGE, count - len(rows))):
+            raise ValueError("Incomplete cache inventory")
+        total = count
+        rows.extend(entries)
+    return dict(total_count=total, actions_caches=rows)
+
+
+def inventory():
+    deadline = time.monotonic() + 8
+    listing = snapshot(deadline)
+    if listing["total_count"] > PAGE:
+        # Offset pagination has no snapshot token. Reject even equal-count
+        # replacements across reads. Access times do not affect eligibility.
+        def identity(data):
+            return json.dumps([[row[k] for k in ("id", "key", "ref", "created_at", "size_in_bytes")]
+                               for row in data["actions_caches"]])
+
+        if identity(listing) != identity(snapshot(deadline)):
+            raise ValueError("Unstable cache inventory")
+    if time.monotonic() > deadline:
+        raise TimeoutError("Cache inventory deadline exceeded")
+    return listing
+
+
 def plan(listing, today):
     rows = listing["actions_caches"]
     if (not isinstance(rows, list) or type(listing["total_count"]) is not int
-            or listing["total_count"] != len(rows) or len(rows) > 100):
+            or listing["total_count"] != len(rows) or len(rows) > MAX_ENTRIES):
         raise ValueError("Incomplete cache inventory")
     seen, expired = set(), {}
     for row in rows:
@@ -51,8 +91,7 @@ def prune(apply, env, today):
         and env.get("GITHUB_WORKFLOW_REF") == f"{REPO}/.github/workflows/full-verification.yml@{MAIN}"
     ):
         raise ValueError("Only the first scheduled main attempt may prune")
-    listing = json.loads(subprocess.check_output(["gh", "api", ENDPOINT + "?per_page=100"], timeout=8))
-    batch = plan(listing, today)
+    batch = plan(inventory(), today)
     if sum(batch.values()) > 4 * GIB:
         raise ValueError("PDF cleanup exceeds the storage budget")
     print(f"Expired PDF batch before {today} UTC: {len(batch)} entries, {sum(batch.values())} bytes", flush=True)

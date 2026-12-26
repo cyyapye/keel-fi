@@ -231,13 +231,14 @@ Actions job records after merge.
 On that same schedule only, GitHub Actions owns one independent two-minute PDF
 cleanup job. Target removal by the first daily cycle after UTC expiry. A private
 repository, manual run or rerun adds no cleanup work. On public main the first
-attempt checks out only the exact cleanup script, lists at most 100 cache
-entries once (eight seconds) and makes zero writes when idle. A useful or
+attempt checks out only the exact cleanup script. It reads one page for up to
+100 entries or two matching passes of up to five pages each for larger
+inventories, all within eight seconds. There are no idle writes. A useful or
 failing day adds at most 20 cache ID deletions (four seconds each) with no
-retries. Stop on the first failure. The 21 cache requests and five audit lookups
-leave ample headroom within the repository token's hourly allowance. No deployed
-application, D1, R2, provider or artifact calls are added. Check the deletion
-count and remaining inventory after the first scheduled run.
+retries. Stop on the first failure. The 30 cache requests and five audit lookups
+leave 965 of the repository token's 1,000 hourly requests for other work. No
+deployed application, D1, R2, provider or artifact calls are added. Check the
+deletion count and remaining inventory after the first scheduled run.
 
 Each hosted selection has at most 21 read-only requests within 24 seconds, with
 an eight-second limit per call and no retries. It indexes 30 main pushes and 30

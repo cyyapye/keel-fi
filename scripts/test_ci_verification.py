@@ -141,7 +141,31 @@ class PdfCleanupTests(unittest.TestCase):
                 read.return_value = json.dumps(invalid)
                 with self.assertRaises(ValueError):
                     prune.prune(True, self.env, self.day)
+            first = dict(self.listing(*[dict(key="other")]*100), total_count=101)
+            last = dict(total_count=101, actions_caches=[dict(self.old, id=101)])
+            repeated = dict(last, actions_caches=[dict(self.old, id=1)])
+            replaced = dict(last, actions_caches=[dict(self.old, id=102)])
+            for pages in ([dict(first, total_count=501)], [first, dict(last, total_count=102)],
+                          [first, dict(last, actions_caches=[])], [first, repeated, first, repeated],
+                          [first, last, first, replaced]):
+                read.side_effect = list(map(json.dumps, pages))
+                with self.assertRaises(ValueError):
+                    prune.prune(True, self.env, self.day)
+            read.side_effect = [json.dumps(first)]
+            with patch.object(prune.time, "monotonic", side_effect=[0, 1, 9]), self.assertRaises(TimeoutError):
+                prune.prune(True, self.env, self.day)
             delete.assert_not_called()
+            read.reset_mock()
+            read.side_effect = [json.dumps(first), json.dumps(last)] * 2
+            prune.prune(True, self.env, self.day)
+            self.assertEqual([call.args[0][-1].split("&page=")[-1] for call in read.call_args_list],
+                             ["1", "2", "1", "2"])
+            runpy.run_path(str(ci.ROOT / "scripts/test-effectiveness.py"))["prove"](
+                self, "Cleanup misses the only expired archive on the final page",
+                "The scheduled command must plan from all pages before issuing a deletion",
+                [call.args[0] for call in delete.call_args_list], [],
+                lambda value: self.assertEqual(value, [
+                    ["gh", "api", "--method", "DELETE", "repos/cyyapye/keel-fi/actions/caches/101"]]))
 
     def test_pdf_cleanup_limits_deletes_to_scheduled_main_ids(self):
         listing = self.listing(*[{}]*21)
