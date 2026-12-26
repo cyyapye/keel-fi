@@ -19,7 +19,7 @@
     "@keel/connectors": "workspace:*",
     "@keel/domain": "workspace:*",
     "@keel/evidence": "workspace:*",
-    "drizzle-orm": "^0.45.2",
+    "drizzle-orm": "^0.45.4",
     "zod": "^4.6.6"
   },
   "devDependencies": {
