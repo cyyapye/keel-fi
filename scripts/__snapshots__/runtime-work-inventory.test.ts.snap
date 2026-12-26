@@ -2,10 +2,10 @@
 
 exports[`accounts for every runtime timer, network and queue call in the entrypoint graph 1`] = `
 [
-  ".github/workflows/ci-review.yml | deployment configuration | ff69b8cc8bf5260d",
-  ".github/workflows/full-verification.yml | deployment configuration | 93c4f0b1d7315573",
-  ".github/workflows/security.yml | deployment configuration | 9d195ae8859887ed",
-  ".github/workflows/tugling.yml | deployment configuration | 6a6a96312e532b42",
+  ".github/workflows/ci-review.yml | deployment configuration | cfc372b3b6af2a56",
+  ".github/workflows/full-verification.yml | deployment configuration | bc02dd96b685b09c",
+  ".github/workflows/security.yml | deployment configuration | 77619744b4638506",
+  ".github/workflows/tugling.yml | deployment configuration | 0c089899a96ad3db",
   "apps/api/src/app.ts | createApp | queue | context.env.INGESTION_QUEUE.sendBatch | 667187b3e793d3ae",
   "apps/api/src/app.ts | discardPrivateObject | storage | bucket.delete | 984b4f530e6644a4",
   "apps/api/src/app.ts | stageAngelListUpload | storage | env.DOCUMENTS.put | 561ebb7c0a9a6413",

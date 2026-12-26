@@ -127,7 +127,7 @@ jobs:
           test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
           echo 'ready=true' >> "$GITHUB_OUTPUT"
       - &checkout-merge
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.public.outputs.ready != 'true'
         with:
           ref: ${{ github.sha }}
@@ -258,7 +258,7 @@ jobs:
             ${{ github.event.pull_request.commits <= 6 && 8 ||
             github.event.pull_request.commits <= 14 && 16 || 32 }}
         run: *public-fetch
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.public.outputs.ready != 'true'
         with:
           ref: ${{ github.sha }}
@@ -328,7 +328,7 @@ jobs:
         if:
           github.event_name == 'pull_request' && steps.ancestry.outputs.complete
           != 'true'
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter:
@@ -349,7 +349,7 @@ jobs:
           BASE_SHA:
             ${{ github.event.pull_request.base.sha ||
             github.event.merge_group.base_sha || github.event.before }}
-          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v61
+          TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v62
         run: |
           set -euo pipefail
           dir=$(mktemp -d "$RUNNER_TEMP/keel-route.XXXXXXXX")
@@ -487,7 +487,7 @@ jobs:
         id: scope
         env:
           ANCHOR: ${{ steps.partition.outputs.anchor }}
-          TUGLING_VERIFICATION_ENVIRONMENT: &scope-environment keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v61
+          TUGLING_VERIFICATION_ENVIRONMENT: &scope-environment keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v62
         run: |
           set -euo pipefail
           test -n "$ANCHOR"
@@ -545,7 +545,7 @@ jobs:
       contents: read
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0

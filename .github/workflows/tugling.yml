@@ -23,11 +23,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out Keel
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check out accepted Tugling revision
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: cyyapye/tugling
           ref: 2c4f93263e4d99ad4b8a0cb32093161b45264be4
@@ -48,11 +48,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out Keel
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check out Tugling stable
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: cyyapye/tugling
           ref: stable
