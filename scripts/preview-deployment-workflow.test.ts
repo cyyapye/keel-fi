@@ -153,7 +153,11 @@ describe("post-merge preview deployment workflow", () => {
       "git --no-replace-objects -c credential.helper= checkout",
     );
     expect(
-      steps.find((step) => step.uses === "actions/checkout@v5"),
+      steps.find(
+        (step) =>
+          step.uses ===
+          "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      ),
     ).toMatchObject({
       if: "steps.public.outputs.ready != 'true'",
       with: {
@@ -776,7 +780,7 @@ describe("post-merge preview deployment workflow", () => {
               },
             },
             {
-              uses: "actions/checkout@v5",
+              uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
               if: "steps.public.outputs.ready != 'true'",
               with: { ref: "${{ github.sha }}", "persist-credentials": false },
             },
@@ -996,7 +1000,7 @@ describe("post-merge preview deployment workflow", () => {
           "timeout-minutes": 2,
           steps: [
             {
-              uses: "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+              uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
               with: {
                 ref: "${{ github.sha }}",
                 "persist-credentials": false,

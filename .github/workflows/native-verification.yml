@@ -53,7 +53,7 @@ env:
   KEEL_TEST_CHANGES: ${{ inputs.changes }}
   KEEL_SCREENSHOT_MODE: canonical
   TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v61
+  TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v62
 
 defaults:
   run:
@@ -161,7 +161,7 @@ jobs:
           fi
           test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
           echo 'ready=true' >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.public.outputs.ready != 'true'
         with:
           ref: ${{ github.sha }}
@@ -265,7 +265,7 @@ jobs:
       # Read the existing setup-node v5 store. A miss uses the same frozen
       # install. Only the regular setup-node jobs populate the cache.
       - name: Restore locked pnpm store
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: node-cache-Linux-x64-pnpm-${{ hashFiles('keel/pnpm-lock.yaml') }}
           path: /home/runner/setup-pnpm/node_modules/.bin/store/v11
@@ -319,7 +319,7 @@ jobs:
       - name: Restore exact PDF archive
         id: archive
         if: startsWith(steps.images.outputs.key, 'keel-pdf-')
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.images.outputs.key }}
           path: keel/.keel-local/ci-pdf-images.tar
@@ -328,7 +328,7 @@ jobs:
         if:
           env.GROUP != 'sources' && startsWith(steps.images.outputs.archive_key,
           'keel-web-v2-')
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.images.outputs.archive_key }}
           path: keel/.keel-local/web-build.zlib
@@ -390,7 +390,7 @@ jobs:
         run: python3 -I scripts/ci-web-build.py save
       - name: Save verified web build ${{ steps.assets.outputs.binding }}
         if: steps.assets.outputs.key != ''
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.assets.outputs.key }}
           path: keel/.keel-local/web-build.zlib
@@ -406,7 +406,7 @@ jobs:
         run: python3 -I scripts/ci-pdf-images.py save
       - name: Save daily PDF images ${{ steps.bundle.outputs.binding }}
         if: steps.bundle.outputs.key != ''
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.bundle.outputs.key }}
           path: keel/.keel-local/ci-pdf-images.tar
@@ -704,7 +704,7 @@ jobs:
         shell: bash
         run: *download-tools
       - *public-event
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.public.outputs.ready != 'true'
         with:
           ref: ${{ github.sha }}
@@ -762,7 +762,7 @@ jobs:
           test "$ELIGIBLE_DRAFT" = true
           test "$(git --no-replace-objects show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA"
           git --no-replace-objects diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- scripts/ci-draft-plan.py scripts/ci-draft-checks.py scripts/tugling-pilot.py
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.scope.outputs.profile == 'full'
         with:
           repository: cyyapye/tugling

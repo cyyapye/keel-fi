@@ -28,7 +28,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       if:
         ${{ inputs.parallel != 'true' && !startsWith(inputs.receipt,
         'impact-v1.') }}
@@ -48,7 +48,7 @@ runs:
         BASELINE: ${{ inputs.baseline }}
         NATIVE_RECEIPT: ${{ inputs.receipt }}
         TUGLING_PILOT_SOURCE: ${{ github.workspace }}/tugling-candidate
-        TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v61
+        TUGLING_VERIFICATION_ENVIRONMENT: keel-gh-ubuntu24-x64-node22.24.0-pnpm11.9.0-parallel-v62
       run: |
         set -euo pipefail
         test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
