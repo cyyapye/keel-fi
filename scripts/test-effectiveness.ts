@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { relative } from "node:path";
 import type { Reporter, Suite } from "@playwright/test/reporter";
-import type * as ts from "../packages/config/compiler";
+import type * as ts from "./compiler";
 import { z } from "zod";
 
 const line = z.number().int().nonnegative();
@@ -49,9 +49,7 @@ function affected(
 ) {
   const ambiguous = !edits.length || cases.some((c) => !c.line);
   if (ambiguous && !replacements.size) return new Set(cases);
-  const compiler = createRequire(import.meta.url)(
-    "../packages/config/compiler.ts",
-  ) as typeof ts;
+  const compiler = createRequire(import.meta.url)("./compiler.ts") as typeof ts;
   const text = readFileSync(file, "utf8");
   const lines = text.split("\n");
   using api = new compiler.API();

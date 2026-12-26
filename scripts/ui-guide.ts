@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import type * as ts from "../packages/config/compiler";
+import type * as ts from "./compiler";
 import { groups } from "../e2e/ui-catalogue/catalogue-manifest";
 import {
   guidance,
@@ -21,7 +21,7 @@ const exportsPath = "packages/ui/src/index.tsx";
 // building the guide or resolving a reference, never on server startup.
 const requireFromGuide = createRequire(import.meta.url);
 function compiler() {
-  return requireFromGuide("../packages/config/compiler.ts") as typeof ts;
+  return requireFromGuide("./compiler.ts") as typeof ts;
 }
 
 function parse(api: ts.API, path: string, root: string) {

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import * as ts from "../packages/config/compiler";
+import * as ts from "./compiler";
 import { afterAll, describe, expect, it } from "vitest";
 import { prove } from "./test-support/prove";
 

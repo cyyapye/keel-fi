@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
-import * as ts from "../packages/config/compiler";
+import * as ts from "./compiler";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
