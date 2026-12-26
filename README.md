@@ -311,7 +311,7 @@ Focused targets are available while iterating:
 | Command          | Scope                                                      |
 | ---------------- | ---------------------------------------------------------- |
 | `make check`     | Data scan, formatting, lint, types, unit tests, and builds |
-| `make lint`      | ESLint only                                                |
+| `make lint`      | UI CSS and type-aware Oxlint                               |
 | `make typecheck` | TypeScript only                                            |
 | `make test`      | Unit and API tests only                                    |
 | `make db-verify` | Fresh selected seed scenario and D1 invariants             |

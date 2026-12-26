@@ -1,6 +1,4 @@
 import { lintSources } from "./oxlint.mjs";
-import { ESLint } from "eslint";
-import parser from "@babel/eslint-parser";
 import { API, formatDiagnostics } from "typescript/sync";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
@@ -108,8 +106,7 @@ function compilerContexts(cwd) {
   );
 }
 
-// Assign whole compiler projects, including every typed rule. The React
-// checks alone occupy about as much time as several smaller projects.
+// Assign whole compiler projects, including every typed rule.
 // The root group also owns every newly discovered workspace by default.
 function groupFor(directory) {
   if (["apps/web", "packages/ui"].includes(directory)) return "react";
@@ -130,10 +127,10 @@ function hostFor(owner) {
   return ["react", "contracts"].includes(owner) ? "frontend" : "quality";
 }
 
-function runWorker(cwd, expected, group) {
+function runWorker(cwd, expected, files, group) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
-      workerData: { cwd, expected, group },
+      workerData: { cwd, expected, files, group },
     });
     let report;
     worker.once("error", reject);
@@ -234,90 +231,97 @@ function sourceProject(cwd, path) {
   }
   return resolve(directory, "tsconfig.json");
 }
-async function lintProjects(cwd, expected, group) {
-  const seen = new Set();
-  const directories = [...expected.keys()].map(
-    (config) => relative(cwd, dirname(config)).split(sep).join("/") || ".",
+const lintSource = /\.(?:[cm]?[jt]s|tsx)$/u;
+
+// Directory ownership is literal, including workspace names with brackets.
+// Never apply .gitignore, which can vary from machine to machine.
+function inventory(cwd) {
+  const config = JSON.parse(
+    readFileSync(resolve(cwd, ".oxlintrc.json"), "utf8"),
   );
-  const partitions = directories
-    .map((directory) => ({
-      directory,
-      ignorePatterns: directories
-        .filter(
-          (other) =>
-            other !== directory &&
-            (directory === "." || other.startsWith(directory + "/")),
-        )
-        .map((other) => other.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&") + "/**"),
-    }))
-    .sort((left, right) =>
-      left.directory === "."
-        ? 1
-        : right.directory === "."
-          ? -1
-          : left.directory.localeCompare(right.directory),
-    );
-  const ownership = [...partitions].sort(
-    (left, right) => right.directory.length - left.directory.length,
-  );
-  const results = [];
-  const seenFiles = new Set();
-  for (const partition of partitions) {
-    if (group && !group.includes(groupFor(partition.directory))) continue;
-    const start = performance.now();
-    const eslint = new ESLint({
-      cwd,
-      ignorePatterns: partition.ignorePatterns,
-      errorOnUnmatchedPattern: false,
-    });
-    try {
-      const batch = await eslint.lintFiles([partition.directory]);
-      for (const result of batch) {
-        const path = relative(cwd, result.filePath).split(sep).join("/");
-        const owner = ownership.find(
-          ({ directory }) =>
-            directory === "." || path.startsWith(directory + "/"),
-        );
-        if (owner !== partition || seenFiles.has(path)) {
-          throw new Error(`Duplicate or foreign lint file ${path}`);
-        }
-        seenFiles.add(path);
-      }
-      const configurations = await Promise.all(
-        batch.map((result) => eslint.calculateConfigForFile(result.filePath)),
-      );
-      const config = resolve(cwd, partition.directory, "tsconfig.json");
-      for (const [i, result] of batch.entries()) {
-        const options = configurations[i];
-        if (options?.processor)
-          throw new Error("Unsupported ESLint processor in combined typecheck");
-        if (typescriptFile.test(result.filePath)) {
-          if (options?.languageOptions?.parser !== parser)
-            throw new Error("Unsupported ESLint parser in combined typecheck");
-          if (sourceProject(cwd, result.filePath) !== config)
-            throw new Error("Unexpected TypeScript context " + result.filePath);
-          seen.add(config);
-        }
-      }
-      // Materialize getters before retaining results across partitions.
-      results.push(
-        ...batch.map((result) => Object.fromEntries(Object.entries(result))),
-      );
-    } finally {
+  for (const item of [config, ...config.overrides]) {
+    if ("processor" in item) throw new Error("Unsupported lint processor");
+    if (
+      "parser" in item ||
+      "parserOptions" in item ||
+      "languageOptions" in item
+    )
+      throw new Error("Unsupported lint parser");
+    if ("extends" in item || (item !== config && "ignorePatterns" in item))
+      throw new Error("Unsupported lint configuration inheritance");
+  }
+  const ignored = config.ignorePatterns.map((pattern) => {
+    // Only the repository's simple relative paths and directory exclusions
+    // are supported. Never reinterpret a glob or negation as an exclusion.
+    if (!/^(?:\*\*\/)?[\w.-]+(?:\/[\w.-]+)*(?:\/\*\*)?$/u.test(pattern))
+      throw new Error("Unsupported lint exclusion " + pattern);
+    const tree = pattern.endsWith("/**");
+    const any = pattern.startsWith("**/");
+    const name = pattern.slice(any ? 3 : 0, tree ? -3 : undefined);
+    return (path, directory) =>
+      directory === tree &&
+      (name === path || (any && path.endsWith("/" + name)));
+  });
+  const files = [];
+  function visit(directory) {
+    for (const entry of readdirSync(resolve(cwd, directory), {
+      withFileTypes: true,
+    })) {
+      const path = directory ? directory + "/" + entry.name : entry.name;
       if (
-        group &&
-        process.env.GITHUB_ACTIONS === "true" &&
-        ["quality", "frontend"].includes(process.env.GROUP)
+        entry.name === ".git" ||
+        ignored.some((skip) =>
+          skip(path, entry.isDirectory() || entry.isSymbolicLink()),
+        )
       )
-        console.error(
-          JSON.stringify({
-            compilerGroup: group.join("+"),
-            project: partition.directory,
-            elapsedMs: Math.round(performance.now() - start),
-          }),
-        );
+        continue;
+      if (entry.isSymbolicLink())
+        throw new Error("Unsupported linked lint input " + path);
+      if (entry.isDirectory()) visit(path);
+      else if (lintSource.test(path)) {
+        if (!entry.isFile()) throw new Error("Unsupported lint input " + path);
+        files.push(path);
+      }
     }
   }
+  visit("");
+  return files.sort();
+}
+
+async function lintProjects(cwd, expected, files, group) {
+  const seen = new Set();
+  const directories = [...expected.keys()]
+    .map((config) => relative(cwd, dirname(config)).split(sep).join("/") || ".")
+    .sort((a, b) => b.length - a.length);
+  const results = [];
+  const start = performance.now();
+  for (const path of files) {
+    const directory = directories.find(
+      (dir) => dir === "." || path.startsWith(dir + "/"),
+    );
+    if (!directory) throw new Error("Unowned lint file " + path);
+    if (group && !group.includes(groupFor(directory))) continue;
+    const filePath = resolve(cwd, path);
+    if (typescriptFile.test(filePath)) {
+      const config = resolve(cwd, directory, "tsconfig.json");
+      if (sourceProject(cwd, filePath) !== config)
+        throw new Error("Unexpected TypeScript context " + filePath);
+      seen.add(config);
+    }
+    results.push({ filePath });
+  }
+  if (
+    group &&
+    process.env.GITHUB_ACTIONS === "true" &&
+    ["quality", "frontend"].includes(process.env.GROUP)
+  )
+    console.error(
+      JSON.stringify({
+        compilerGroup: group.join("+"),
+        inventoryFiles: results.length,
+        elapsedMs: Math.round(performance.now() - start),
+      }),
+    );
   return { results, seen };
 }
 
@@ -351,13 +355,14 @@ async function performChecks(cwd, parallel, part) {
     parallel === "paired"
       ? [...Map.groupBy(owners, hostFor).values()]
       : [...owners].map((owner) => [owner]);
+  const files = inventory(cwd);
   const groups = parallel
     ? batches.map((batch) =>
         batch.includes("root")
-          ? lintProjects(cwd, expected, batch)
-          : runWorker(cwd, expected, batch),
+          ? lintProjects(cwd, expected, files, batch)
+          : runWorker(cwd, expected, files, batch),
       )
-    : [lintProjects(cwd, expected)];
+    : [lintProjects(cwd, expected, files)];
   // Join every worker, including when an earlier one failed.
   const reports = (await Promise.allSettled(groups)).map((result) => {
     if (result.status === "rejected") throw result.reason;
@@ -373,36 +378,38 @@ async function performChecks(cwd, parallel, part) {
   ) {
     throw new Error("Duplicate or foreign compiler results");
   }
-  const formatter = await new ESLint({ cwd }).loadFormatter("stylish");
-  const lintOutput = formatter.format(results);
-  let output = lintOutput;
   const missing = [...required].filter((key) => !seen.has(key));
-  if (missing.length) {
-    return {
-      status: 1,
-      stdout: output,
-      stderr: `Missing TypeScript contexts ${missing.join(", ")}\n`,
-    };
-  }
+  if (missing.length)
+    throw new Error("Missing TypeScript contexts " + missing.join(", "));
+  const selected = results.map((result) => relative(cwd, result.filePath));
+  const assigned = part
+    ? files.filter(
+        (file) =>
+          hostFor(
+            groupFor(
+              relative(cwd, dirname(sourceProject(cwd, resolve(cwd, file))))
+                .split(sep)
+                .join("/") || ".",
+            ),
+          ) === part,
+      )
+    : files;
+  const returned = new Set(selected);
+  if (
+    returned.size !== assigned.length ||
+    assigned.some((file) => !returned.has(file))
+  )
+    throw new Error("Incomplete lint inventory");
+  const findings = lintSources(cwd, selected);
   nativeProjects(cwd, expected, required, results);
   const { output: compilerOutput, typeDiagnostics } = diagnostics(
     cwd,
     required,
   );
-  output += compilerOutput;
-  const lintErrors = results.reduce(
-    (total, result) => total + result.errorCount,
-    0,
-  );
-  const warnings = results.reduce(
-    (total, result) => total + result.warningCount,
-    0,
-  );
-  if (!lintErrors && !warnings && !typeDiagnostics)
-    lintSources(
-      cwd,
-      results.map((result) => relative(cwd, result.filePath)),
-    );
+  const warnings = findings.filter((d) => d.severity === "warning").length;
+  const lintErrors = findings.length - warnings;
+  const output =
+    (findings.length ? JSON.stringify(findings) + "\n" : "") + compilerOutput;
   const summary = {
     contexts: seen.size,
     lintFiles: results.length,
@@ -469,8 +476,8 @@ if (
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
   if (!isMainThread) {
-    const { cwd, expected, group } = workerData;
-    parentPort.postMessage(await lintProjects(cwd, expected, group));
+    const { cwd, expected, files, group } = workerData;
+    parentPort.postMessage(await lintProjects(cwd, expected, files, group));
   } else
     main().catch((error) => {
       console.error(error instanceof Error ? error.message : String(error));

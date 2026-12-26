@@ -55,20 +55,20 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "2884f87496a2e47b46b3e23025c60f79829a695e9be13f3c9d60ffe50f94b3ca"
-PDF_PARTITION = "3da990fa1111a418908da7d60a2e4700a193baea5dde4ff9939491c20026b8f5"
+UPGRADE_PARTITION = "c7246ed3b93dceec21942b7d816a4cb64d276169782b5d2f8c923370e0542a89"
+PDF_PARTITION = "17228d00b5893ed9b8e8d7a42137ef2e17bc6196faac9ec10c6d227e1a54844b"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "449c1b49045d60b633708a951ded66639a55c7dda242c19bb23bac0f76d71a74"
-SERVER_PARTITION = "92a2aac4bdbfe1962a8f31d260d910bea00cc9c5cce48fb85909bb3aa88c0f66"
-MOCK_PARTITION = "ef262543c2fdfed6ccd51630a1bcda7ebf0e746eacf3ec6bc0b037c7c1d0d900"
+APP_PARTITION = "eec0098b17703587d6f431eac11f35e1874012e05fe534dcf21736ea1ed0cea1"
+SERVER_PARTITION = "63be659d8c1a2a3ba8c692fb6c4cac536d010d835145c6e76bda2b5e7bec9942"
+MOCK_PARTITION = "73d592981a0338d9d1a7eabe8e96f678e7d4f9bed99287c68ff9e8c11581c781"
 FEATURE_PARTITIONS = [
-    "c8181dcb26bc35f695876750990eff5cd8255273f551467ee08346721f567901",
-    "6c62b3c217b2eab1ae7f89ea473f1fe2995ff148d384c7ef0c8dbfffb09eb19b",
-    "00143a34c2d6a6d425529f3d411681e3b684bda996008e4c7aa0d879eb6ba27c",
-    "607733018c8e5d9681a7511da500de1cbcb17c68b669cd000f002b4ba1741001",
+    "f3428cb110ac5132259bb7e745174411c16898b919b911d60e58e5cb93281cf4",
+    "e93f24e1440176def57a30dcb936cf34543afec896aa4fe6537bae9fe2ec52ac",
+    "75b8c80478c795a88fffc096375a3745ff32d11ec2afe2eed498bb1d4d8ebb35",
+    "c5e8464d5300919b9ef9f4e13e26a5de2a16761172638d02ee9c0b25cfde90b9",
 ]
 # The old five-base walk could use ten push requests, one audit listing
 # and two exact audit attempts per base. Spend that same worst-case budget
@@ -108,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "2f463c2c38d0d9d77a02d49909410d24aabc8777f73e732e9e9e4c491fa34da0"
+PARTITION = "d4acf44ba39465c374c5399ff125225f4df5dec8f993a03266ca3371d519abfb"
 
 
 def require(condition, reason):
@@ -123,7 +123,7 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "9118aa34e67cee98acce5029758857e736302448d4ce086cf92e67b53b6a2581"
+SEED_INPUT = "7c9516b2340245f88a4d6a933147a9f3e7063b4d6b2f7839dd5b5cfeac4c92da"
 SEED_DATABASE = "b90af6fde27988face196552c92d39a8d67a6c9dd523e4424f35e5f93556572e"
 
 
@@ -188,7 +188,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "1d5c399f7fdbd2623d82232766f1965837aff31a2410224ccfb9b6bf057784cd"
+CATALOGUE_PARTITION = "c527c3d5ec89f1fc6147025b5438dc2b1c1e427de0d2df73b672fdacc8093d3a"
 
 
 def catalogue_partition(revision):
@@ -825,10 +825,9 @@ def verify_browser_edits(paths, registry, *, canonical, profile="browser-tests")
             # Match make lint-typecheck's V8 settings while sharing the host
             # with Vite. Keep the entire root typecheck and zero-warning lint.
             node = ("node", "--v8-pool-size=1", "--max-old-space-size=4096", "--max-semi-space-size=48")
-            lint = pool.submit(command, *node, "node_modules/eslint/bin/eslint.js", "--max-warnings=0", *sources)
+            lint = pool.submit(command, *node, "scripts/oxlint.mjs", *sources)
             command(*node, "node_modules/typescript/bin/tsc", "--noEmit", "-p", "tsconfig.json")
             lint.result()
-            command(*node, "scripts/oxlint.mjs", *sources)
         ready.result()
         if dependencies is not None:
             dependencies.result()

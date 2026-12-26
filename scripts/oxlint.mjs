@@ -5,7 +5,13 @@ import { z } from "zod";
 
 const summary = z.object({
   number_of_files: z.number().int().positive(),
-  diagnostics: z.array(z.unknown()),
+  diagnostics: z.array(
+    z.looseObject({
+      filename: z.string(),
+      severity: z.enum(["error", "warning"]),
+      message: z.string(),
+    }),
+  ),
 });
 
 // Use the exact files selected by the owning verifier. Neither local git
@@ -30,16 +36,25 @@ export function lintSources(cwd, files) {
     { cwd, encoding: "utf8", maxBuffer: 8 * 1024 * 1024, timeout: 120000 },
   );
   if (result.error) throw result.error;
-  if (result.status !== 0)
+  if (result.stderr || (result.status !== 0 && result.status !== 1))
     throw new Error("Oxlint failed\n" + result.stderr + result.stdout);
   const checked = summary.parse(JSON.parse(result.stdout));
-  if (checked.number_of_files !== files.length || checked.diagnostics.length)
-    throw new Error("Oxlint returned incomplete or non-clean results");
+  const requested = new Set(files);
+  if (
+    requested.size !== files.length ||
+    checked.number_of_files !== files.length ||
+    checked.diagnostics.some((d) => !requested.has(d.filename)) ||
+    result.status !== (checked.diagnostics.length ? 1 : 0)
+  )
+    throw new Error("Oxlint returned incomplete or inconsistent results");
+  return checked.diagnostics;
 }
 
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
-  lintSources(process.cwd(), process.argv.slice(2));
+  const findings = lintSources(process.cwd(), process.argv.slice(2));
+  if (findings.length)
+    throw new Error("Oxlint failed\n" + JSON.stringify(findings));
 }

@@ -53,8 +53,7 @@ type Fixture = {
   rootExtra?: Record<string, unknown>;
   ignores?: string[];
   rules?: Record<string, string>;
-  configExtra?: string;
-  preamble?: string;
+  configExtra?: Record<string, unknown>;
   programDrift?: "options" | "roots";
   packageCommand?: string;
   workspace?: string;
@@ -97,7 +96,6 @@ async function withFixture<T>(
       fixture.workspace ??
         readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"),
     );
-    write(".oxlintrc.json", JSON.stringify(fixtureLintConfig()));
     write(
       "main.ts",
       fixture.source ?? 'export const title: string = "synthetic";\n',
@@ -134,17 +132,22 @@ const config=JSON.parse(readFileSync(file,"utf8"));
 ${fixture.programDrift === "roots" ? 'config.files.push("extra.ts");' : "config.compilerOptions.strict=false;"}
 writeFileSync(file,JSON.stringify(config));`
       : "";
-    write(
-      "eslint.config.mjs",
-      `import base from ${JSON.stringify(pathToFileURL(join(root, "eslint.config.mjs")).href)};
-${drift}
-${fixture.preamble ?? ""}
-export default [...base,
-  { ignores: ${JSON.stringify(fixture.ignores ?? [])} },
-  { files: ["**/*.{ts,tsx}"], rules: ${JSON.stringify(fixture.rules ?? {})} }
-  ${fixture.configExtra ?? ""}
-];\n`,
-    );
+    const lint = fixtureLintConfig();
+    if (fixture.ignores) lint.ignorePatterns.push(...fixture.ignores);
+    if (fixture.rules || fixture.configExtra)
+      lint.overrides.push({
+        files: ["**/*.ts", "**/*.tsx"],
+        rules: fixture.rules,
+        ...fixture.configExtra,
+      });
+    if (drift) {
+      write(
+        "drift.mjs",
+        drift + "\nexport default {meta:{name:'drift'},rules:{}};",
+      );
+      lint.jsPlugins.push({ name: "drift", specifier: "./drift.mjs" });
+    }
+    write(".oxlintrc.json", JSON.stringify(lint));
     for (const [name, value] of Object.entries(fixture.files ?? {}))
       write(name, value);
     return await action(cwd);
@@ -399,8 +402,8 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
     },
   });
   expect(react.status, react.output).toBe(1);
-  expect(react.output).toContain("react-hooks/rules-of-hooks");
-  expect(react.output).toContain("react-refresh/only-export-components");
+  expect(react.output).toContain("react-hooks(rules-of-hooks)");
+  expect(react.output).toContain("react(only-export-components)");
   expect(floating.status, floating.output).toBe(1);
   expect(floating.output).toContain("typescript(no-floating-promises)");
   expect(floating.output).toContain("module.mts");
@@ -450,20 +453,18 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
     [
       {
         source: "export const value: string = 1;\n",
-        configExtra:
-          ', { files: ["main.ts"], processor: { preprocess(text) { return [text.replace(": string", ": number")]; }, postprocess(messages) { return messages.flat(); } } }',
+        configExtra: { processor: "transform-source" },
       },
-      "Unsupported ESLint processor",
+      "Unsupported lint processor",
     ],
     [
       {
         source: "export const value: string = 1;\n",
-        configExtra:
-          ', { files: ["main.ts"], languageOptions: { parser: { ...base.find(entry => entry.languageOptions?.parser).languageOptions.parser, parseForESLint(text, options) { return base.find(entry => entry.languageOptions?.parser).languageOptions.parser.parseForESLint(text.replace(": string", ": number"), options); } } } }',
+        configExtra: { languageOptions: { parser: "alternate-parser" } },
       },
-      "Unsupported ESLint parser",
+      "Unsupported lint parser",
     ],
-    [{ source: "const = 1;\n" }, "Parsing error"],
+    [{ source: "const = 1;\n" }, "Unexpected token"],
     [
       {
         source: 'import "./absent"; export const value = 1;\n',
@@ -471,7 +472,23 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
       },
       "TS2882",
     ],
-    [{ files: { "failure.js": "syntheticMissing();\n" } }, "no-undef"],
+    [
+      {
+        files: {
+          ".gitignore": "untracked/\n",
+          "untracked/.oxlintrc.json": JSON.stringify({
+            rules: { "no-undef": "off" },
+          }),
+          "untracked/failure.js": "syntheticMissing();\n",
+        },
+      },
+      "no-undef",
+    ],
+    [{ ignores: ["!main.ts"] }, "Unsupported lint exclusion"],
+    [
+      { configExtra: { extends: ["./other.json"] } },
+      "Unsupported lint configuration inheritance",
+    ],
     [
       { files: { "abandoned.mjs": "const abandoned = 42;\n" } },
       "eslint(no-unused-vars)",
@@ -541,11 +558,16 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
       expect((await owned.request(cwd)).status).toBe(0);
     },
   );
-  const nested = await run({
-    preamble: `import { check } from ${JSON.stringify(pathToFileURL(command).href)}; await check(import.meta.dirname);`,
+  await withFixture({}, async (cwd) => {
+    const { check } = (await import(pathToFileURL(command).href)) as {
+      check: (cwd: string) => Promise<CheckResult>;
+    };
+    const active = check(cwd);
+    await expect(check(cwd)).rejects.toThrow(
+      "Combined checks must run serially",
+    );
+    expect((await active).status).toBe(0);
   });
-  expect(nested.status, nested.output).toBe(1);
-  expect(nested.output).toContain("Combined checks must run serially");
 }, 90_000);
 
 it("requires every canonical workspace context and rejects command drift", async ({
@@ -608,6 +630,10 @@ it("requires every canonical workspace context and rejects command drift", async
         rmSync(path);
       }
       expect((await owned.request(cwd)).status).toBe(0);
+      symlinkSync(join(cwd, "main.ts"), join(cwd, "alias.ts"));
+      const linked = await owned.request(cwd);
+      expect(linked.status).toBe(1);
+      expect(linked.stderr).toContain("Unsupported linked lint input");
     },
   );
   for (const [fixture, failure] of [
@@ -859,47 +885,7 @@ it("refuses unsupported compiler hosts and emission modes", async ({
 it("reports the JavaScript and React faults in the applicable source scopes", async ({
   task,
 }) => {
-  const { ESLint } = await import("eslint");
   const { lintFaults } = await import("./test-support/lint-contract");
-  const lint = new ESLint({ cwd: root });
-  const observed = await Promise.all(
-    lintFaults.map(async ({ file, source, rule }) => {
-      const [result] = await lint.lintText(source, { filePath: file });
-      const hit = result?.messages.find((m) => m.ruleId === rule);
-      return {
-        file,
-        line: hit?.line,
-        severity:
-          hit?.severity === 2
-            ? "error"
-            : hit?.severity === 1
-              ? "warn"
-              : "missing",
-      };
-    }),
-  );
-  prove(
-    { task },
-    "A JavaScript or React fault silently loses its diagnostic or severity",
-    "Run each synthetic source through the actual lint configuration for its path",
-    observed,
-    observed.filter(({ file }) => file !== "scripts/no-octal.cjs"),
-    (value) => {
-      expect(value).toEqual(
-        lintFaults.map(({ file, rule, severity }) => ({
-          file,
-          line: rule === "no-unexpected-multiline" ? 2 : 1,
-          severity,
-        })),
-      );
-    },
-  );
-  // The compiler configuration checks have no enabled compiler options here.
-  // Check that their coverage and the memoization safeguard stay enabled.
-  const configured = await lint.calculateConfigForFile("apps/web/src/View.tsx");
-  for (const name of ["config", "gating", "preserve-manual-memoization"]) {
-    expect(configured?.rules?.["react-hooks/" + name]).toEqual([2]);
-  }
   const compilerCases = [
     {
       file: "apps/web/src/gate.tsx",
@@ -957,7 +943,7 @@ it("reports the JavaScript and React faults in the applicable source scopes", as
     o.files.includes("apps/web/**/*.{ts,tsx}"),
   );
   expect(react?.rules?.["react/preserve-manual-memoization"]).toBe("error");
-  for (const { file, rule, severity } of lintFaults) {
+  const observed = lintFaults.map(({ file, rule }) => {
     const name = rule.split("/").at(-1)!;
     const scope = ["no-dupe-args", "no-octal"].includes(name)
       ? "keel"
@@ -969,11 +955,26 @@ it("reports the JavaScript and React faults in the applicable source scopes", as
     const actual = diagnostics.find(
       (d) => d.filename === file && d.code === scope + "(" + name + ")",
     );
-    expect(actual?.severity, file).toBe(
-      severity === "warn" ? "warning" : "error",
-    );
-    expect(actual?.labels[0]?.span.line, file).toBe(
-      rule === "no-unexpected-multiline" ? 2 : 1,
-    );
-  }
+    return {
+      file,
+      line: actual?.labels[0]?.span.line,
+      severity: actual?.severity,
+    };
+  });
+  prove(
+    { task },
+    "A JavaScript or React fault silently loses its diagnostic or severity",
+    "Run each synthetic source through the actual lint configuration for its path",
+    observed,
+    observed.filter(({ file }) => file !== "scripts/no-octal.cjs"),
+    (value) => {
+      expect(value).toEqual(
+        lintFaults.map(({ file, rule, severity }) => ({
+          file,
+          line: rule === "no-unexpected-multiline" ? 2 : 1,
+          severity: severity === "warn" ? "warning" : "error",
+        })),
+      );
+    },
+  );
 }, 20_000);

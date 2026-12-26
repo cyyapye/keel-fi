@@ -2204,7 +2204,7 @@ class ImpactTests(unittest.TestCase):
     def test_browser_edits_require_the_build_and_every_source_check_before_launch(self):
         registry = json.loads((impact.ROOT / impact.REGISTRY).read_bytes())
         for catalogue, failed in ((True, "build"), (True, "lint-typecheck"), (False, "build"),
-                                  (False, "node_modules/eslint/bin/eslint.js"), (False, "scripts/oxlint.mjs"),
+                                  (False, "scripts/oxlint.mjs"),
                                   (False, "node_modules/typescript/bin/tsc")):
             def command(*args, **kwargs):
                 if failed in args:
@@ -2685,7 +2685,7 @@ class ImpactTests(unittest.TestCase):
         checks = runpy.run_path(str(ci.ROOT / "scripts/ci-draft-checks.py"))
         path = "apps/api/src/example.test.ts"
         projects = ["apps/api/tsconfig.json", "packages/domain/tsconfig.json"]
-        owners = {"lint", "oxlint", *projects}
+        owners = {"oxlint", *projects}
         for failure in (*owners, "tests", None):
             done = set()
 
@@ -2696,10 +2696,7 @@ class ImpactTests(unittest.TestCase):
 
             def run(args, **options):
                 self.assertTrue(options["check"])
-                if "--max-warnings=0" in args:
-                    self.assertIn(path, args)
-                    complete("lint")
-                elif "scripts/oxlint.mjs" in args:
+                if "scripts/oxlint.mjs" in args:
                     self.assertIn(path, args)
                     complete("oxlint")
                 else:

@@ -59,7 +59,7 @@ Build and verify with the existing server on port 14811.
 node e2e/carry-proposal/build.mjs
 node node_modules/vitest/vitest.mjs run --config e2e/carry-proposal/vitest.config.ts
 node node_modules/typescript/bin/tsc --noEmit -p e2e/carry-proposal/tsconfig.json
-node node_modules/eslint/bin/eslint.js 'e2e/carry-proposal/*.{ts,tsx,mjs}' --no-ignore --max-warnings=0
+node scripts/oxlint.mjs e2e/carry-proposal/*.ts e2e/carry-proposal/*.tsx e2e/carry-proposal/*.mjs
 node node_modules/prettier/bin/prettier.cjs --check e2e/carry-proposal
 node e2e/carry-proposal/verify-browser.mjs
 ```
