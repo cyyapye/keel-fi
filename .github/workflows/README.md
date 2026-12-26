@@ -98,6 +98,15 @@ browser guard and successful job. Use a separate cloud rehearsal to read that
 exact dispatch and exercise the private ledger, frozen dependencies and a known
 fault without claiming the daily date. Never paste credentials in a task.
 
+The collector is scheduled at 00:23 Pacific to allow for several hours of
+scheduler delay. It must start collection on the same Pacific date before 08:50
+and within 30 minutes of run creation. Check the first scheduled delivery and
+the private 09:00 review separately. If either fails, inspect the run time,
+first attempt, completed job and source tree. A missing delivery, late start or
+new main tree blocks the handoff. Keep the date claim and prior completed
+cursor. Let the next daily review pick up pending work. Never substitute a
+rehearsal, clear a claim or resume a second reviewer to fill a gap.
+
 For the daily run extract the public main archive safely, verify its Git tree
 against the commit and use an isolated index. Run
 `python3 -I scripts/ci-review.py --receive --history "$history" --cursor "$date" "$head"`.
@@ -116,8 +125,8 @@ After successful rehearsal pause the device owner. Enable just one independent
 cloud reviewer for the next unclaimed 09:00 Pacific date. Set the repository
 variable to that same ISO date. Confirm both schedules and the private cursor.
 To roll back, pause the cloud reviewer and remove the variable. Check in-flight
-work, copy progress back and resume the device only on an unclaimed date. See
-the
+work and copy progress back. Restore the device reviewer as a standalone project
+task only on an unclaimed date. See the
 [limits](../../docs/engineering/recurring-work-budgets.md#ci-performance-reviews).
 
 ## Pull request checks

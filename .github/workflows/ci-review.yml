@@ -2,7 +2,7 @@ name: CI review evidence
 
 on:
   schedule:
-    - cron: "23 8 * * *"
+    - cron: "23 0 * * *"
       timezone: America/Los_Angeles
   workflow_dispatch:
 
