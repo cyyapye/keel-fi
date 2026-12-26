@@ -8,6 +8,7 @@ import {
   type StatementSync,
 } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 
 import { D1ExposureRepository } from "./exposures";
 import { D1InvestmentPositionViewRepository } from "./position-read-model";
@@ -1476,14 +1477,14 @@ describe("canonical exposure resolution and aggregation", () => {
     ).toEqual({ count: 2 });
   });
 
-  it.each([
+  it.for([
     { from: "realized", to: "realized", changedAmounts: false },
     { from: "realized", to: "realized", changedAmounts: true },
     { from: "live", to: "realized", changedAmounts: true },
     { from: "live", to: "live", changedAmounts: true },
   ] as const)(
-    "automatically reconciles $from to $to private history (changed amounts: $changedAmounts)",
-    async ({ from, to, changedAmounts }) => {
+    "automatically reconciles '$from' to '$to' private history (changed amounts: $changedAmounts)",
+    async ({ from, to, changedAmounts }, { task }) => {
       const historyConnectionId =
         "reconciled-holding-connection-v1:hh_demo:angellist";
       const currentConnectionId = "connection_synthetic_historical_angellist";
@@ -1548,18 +1549,25 @@ describe("canonical exposure resolution and aggregation", () => {
       );
       await repository.reconcileRetainedPositionContinuity(accessSubject);
       await repository.reconcileRetainedPositionContinuity(accessSubject);
-      expect(
+      prove(
+        { task },
+        "Restored private history is never linked to the current position",
+        "A database read after repeated reconciliation proves the stored direction and uniqueness",
         sqlite
           .prepare(
             "SELECT predecessor_position_id, successor_position_id FROM holding_position_continuities",
           )
           .all(),
-      ).toEqual([
-        {
-          predecessor_position_id: "synthetic_history",
-          successor_position_id: "synthetic_current",
+        [],
+        (links) => {
+          expect(links).toEqual([
+            {
+              predecessor_position_id: "synthetic_history",
+              successor_position_id: "synthetic_current",
+            },
+          ]);
         },
-      ]);
+      );
       const projection = await readModel.list(
         accessSubject,
         "2026-09-02T00:00:00.000Z",
@@ -1604,7 +1612,7 @@ describe("canonical exposure resolution and aggregation", () => {
     },
   );
 
-  it.each([
+  it.for([
     {
       label: "different owner",
       override: { containerLabel: "Synthetic Other Trust" },
@@ -1621,53 +1629,63 @@ describe("canonical exposure resolution and aggregation", () => {
       label: "different company",
       override: { reportedExposureName: "Synthetic Other Systems" },
     },
-  ])("keeps $label separate even when historical", async ({ override }) => {
-    const historyConnectionId =
-      "reconciled-holding-connection-v1:hh_demo:angellist";
-    const currentConnectionId = "connection_synthetic_distinct_angellist";
-    seedPrivateProviderConnection(sqlite, {
-      id: historyConnectionId,
-      label: "Synthetic reviewed history",
-      provider: "angellist",
-      lifecycle: "pending",
-    });
-    seedPrivateProviderConnection(sqlite, {
-      id: currentConnectionId,
-      label: "Synthetic provider",
-      provider: "angellist",
-    });
-    const shared = {
-      containerLabel: "Synthetic Family Trust",
-      label: "Synthetic Historical Access SPV",
-      positionKind: "spv_interest" as const,
-      provider: "angellist" as const,
-      providerStatus: "realized" as const,
-      reportedExposureName: "Synthetic Historical Systems",
-      openedOn: "2025-02-03",
-      investedMinor: 70_000,
-      valueMinor: 0,
-      valueState: "reported" as const,
-    };
-    seedAcceptedPosition(sqlite, {
-      ...shared,
-      connectionId: historyConnectionId,
-      id: "synthetic_distinct_history",
-      observedAt: "2026-08-01T00:00:00.000Z",
-    });
-    seedAcceptedPosition(sqlite, {
-      ...shared,
-      ...override,
-      connectionId: currentConnectionId,
-      id: "synthetic_distinct_current",
-      observedAt: "2026-09-01T00:00:00.000Z",
-    });
-    await repository.reconcileRetainedPositionContinuity(accessSubject);
-    expect(
-      sqlite
-        .prepare("SELECT COUNT(*) count FROM holding_position_continuities")
-        .get(),
-    ).toEqual({ count: 0 });
-  });
+  ])(
+    "keeps '$label' separate even when historical",
+    async ({ override }, { task }) => {
+      const historyConnectionId =
+        "reconciled-holding-connection-v1:hh_demo:angellist";
+      const currentConnectionId = "connection_synthetic_distinct_angellist";
+      seedPrivateProviderConnection(sqlite, {
+        id: historyConnectionId,
+        label: "Synthetic reviewed history",
+        provider: "angellist",
+        lifecycle: "pending",
+      });
+      seedPrivateProviderConnection(sqlite, {
+        id: currentConnectionId,
+        label: "Synthetic provider",
+        provider: "angellist",
+      });
+      const shared = {
+        containerLabel: "Synthetic Family Trust",
+        label: "Synthetic Historical Access SPV",
+        positionKind: "spv_interest" as const,
+        provider: "angellist" as const,
+        providerStatus: "realized" as const,
+        reportedExposureName: "Synthetic Historical Systems",
+        openedOn: "2025-02-03",
+        investedMinor: 70_000,
+        valueMinor: 0,
+        valueState: "reported" as const,
+      };
+      seedAcceptedPosition(sqlite, {
+        ...shared,
+        connectionId: historyConnectionId,
+        id: "synthetic_distinct_history",
+        observedAt: "2026-08-01T00:00:00.000Z",
+      });
+      seedAcceptedPosition(sqlite, {
+        ...shared,
+        ...override,
+        connectionId: currentConnectionId,
+        id: "synthetic_distinct_current",
+        observedAt: "2026-09-01T00:00:00.000Z",
+      });
+      await repository.reconcileRetainedPositionContinuity(accessSubject);
+      prove(
+        { task },
+        "A different investment is silently joined to prior history",
+        "Only the persisted continuity rows show whether reconciliation linked distinct investments",
+        sqlite
+          .prepare("SELECT COUNT(*) count FROM holding_position_continuities")
+          .get(),
+        { count: 1 },
+        (links) => {
+          expect(links).toEqual({ count: 0 });
+        },
+      );
+    },
+  );
 
   it("leaves ambiguous private-provider continuity candidates separate", async () => {
     const historyConnectionId =

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 import {
   createGoogleSheet,
   googleSheetsCreateBody,
@@ -112,7 +113,7 @@ describe("Google Sheets export", () => {
     expect(body).not.toHaveProperty("permissions");
   });
 
-  it.each([
+  it.for([
     { name: "column mismatch", overrides: { rows: [["a", "b"]] } },
     {
       name: "row limit",
@@ -131,14 +132,23 @@ describe("Google Sheets export", () => {
       },
     },
   ])(
-    "rejects malformed or oversized exports before sending data: $name",
-    async ({ overrides }) => {
+    "rejects malformed or oversized exports before sending data: '$name'",
+    async ({ overrides }, { task }) => {
       const fetcher = vi.fn();
       vi.stubGlobal("fetch", fetcher);
       await expect(
         createGoogleSheet({ ...table, ...overrides }, "synthetic-oauth-token"),
       ).rejects.toThrow();
-      expect(fetcher).not.toHaveBeenCalled();
+      prove(
+        { task },
+        "A rejected table is sent to the spreadsheet provider before validation",
+        "The client export function owns the first outbound request",
+        fetcher.mock.calls.length,
+        1,
+        (calls) => {
+          expect(calls).toBe(0);
+        },
+      );
     },
   );
 

@@ -106,14 +106,16 @@ accounting. A total count or a nonempty test file is insufficient. Native exit
 codes and runner errors also must pass.
 
 When adding or intentionally renaming native tests, review their assertions and
-update the inventory in the same change. Use `vitest list --json=...` and
+update the inventory in the same change. Use
+`vitest list --no-static-parse --json=...` and
 `playwright test --list --reporter=json` to propose identities in ignored local
-files, then review the diff. Vitest's list omits platform-skipped cases:
-preserve the explicitly listed Linux systemd case. Never regenerate the
-inventory from a narrowed run or from a result containing an unexplained
-exclusion. Python uses stable unittest module/class/method identities. The gate
-cannot judge the quality of a deliberately weakened assertion; reviewers must
-inspect those diffs.
+files, then review the diff. Vitest 5 needs runtime collection to expand
+parameterized names. Its list omits platform-skipped cases, so preserve the
+explicitly listed Linux systemd case. Never regenerate the inventory from a
+narrowed run or from a result containing an unexplained exclusion. Python uses
+stable unittest module/class/method identities. The gate cannot judge the
+quality of a deliberately weakened assertion; reviewers must inspect those
+diffs.
 
 ## Evidence, retention and remaining boundaries
 

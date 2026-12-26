@@ -60,14 +60,24 @@ function affected(
   );
   const at = (pos: number) =>
     source.getLineAndCharacterOfPosition(pos).line + 1;
-  const spans = new Map<number, number>();
+  const spans = new Map<number, { start: number; end: number }>();
   const supportImports = new Set<number>();
   function visit(node: ts.Node) {
     if (
       compiler.isExpressionStatement(node) &&
       compiler.isCallExpression(node.expression)
     ) {
-      spans.set(at(node.getStart(source)), at(node.end));
+      const span = { start: at(node.getStart(source)), end: at(node.end) };
+      spans.set(span.start, span);
+      // Vitest 5 locates each row at the second call in it.for(table)(...).
+      // Bind only that exact call to the full registration, including the data.
+      const callee = node.expression.expression;
+      if (
+        compiler.isCallExpression(callee) &&
+        /^(?:it|test)\.(?:for|each)$/u.test(callee.expression.getText(source))
+      ) {
+        spans.set(at(callee.end), span);
+      }
     }
     if (
       compiler.isImportDeclaration(node) &&
@@ -86,11 +96,11 @@ function affected(
         .digest("hex");
       if (!replacements.has(id)) continue;
       const line = c.line;
-      const end = line && spans.get(line);
+      const span = line && spans.get(line);
       if (
         !line ||
-        !end ||
-        !edits.some(([a, b]) => a <= b && a <= end && b >= line)
+        !span ||
+        !edits.some(([a, b]) => a <= b && a <= span.end && b >= span.start)
       )
         throw new Error(
           "Unedited retirement replacement in " + file + " :: " + c.name,
@@ -102,12 +112,12 @@ function affected(
   for (const [start, end] of edits) {
     for (let n = start; n <= Math.max(end, start); n++) {
       if (end >= start && supportImports.has(n)) continue;
-      const hits = cases.filter(
-        (c) =>
-          c.line !== undefined &&
-          c.line <= n &&
-          (spans.get(c.line) ?? -1) >= (end < start ? start + 1 : n),
-      );
+      const hits = cases.filter((c) => {
+        const span = c.line && spans.get(c.line);
+        return (
+          span && span.start <= n && span.end >= (end < start ? start + 1 : n)
+        );
+      });
       // Removed statements lie between start and start+1. An entire
       // removed registration is checked separately by its replacement.
       if (!hits.length) {

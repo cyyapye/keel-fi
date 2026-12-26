@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { expect, it } from "vitest";
 import { verifyControls } from "./test-effectiveness";
 import { prove } from "./test-support/prove";
@@ -57,22 +59,33 @@ it("rejects a surviving control, a wrong clean result and an unrelated error", (
 it("checks each executing registration on changed lines and each new identity", ({
   task,
 }) => {
-  const file = import.meta.filename;
-  const path = "scripts/test-effectiveness.test.ts";
-  const lines = readFileSync(file, "utf8").split("\n");
-  const locations = lines.flatMap((line, i) =>
-    line.startsWith("it(") ? [i + 1] : [],
-  );
+  const folder = mkdtempSync(join(tmpdir(), "keel-registrations-"));
+  const file = join(folder, "synthetic.test.ts");
+  const path = relative(process.cwd(), file);
+  const lines = [
+    "const shared = 1;",
+    "it('a', () => {",
+    "  expect(shared).toBe(1);",
+    "});",
+    "it('b', () => {",
+    "  expect(shared).toBe(1);",
+    "});",
+    "it.for([",
+    "  'first', 'second',",
+    "])('row %s', (value) => {",
+    "  expect(value).toBeTruthy();",
+    "});",
+  ];
   const cases = [
     {
-      line: locations[0],
+      line: 2,
       name: "a",
       control: JSON.stringify([
         "distinct first control",
         "the native runner resolves it",
       ]),
     },
-    { line: locations[1], name: "b", control: undefined },
+    { line: 5, name: "b", control: undefined },
   ];
   const original = process.env.KEEL_TEST_CHANGES;
   const sha = process.env.GITHUB_SHA ?? "local";
@@ -97,8 +110,9 @@ it("checks each executing registration on changed lines and each new identity", 
     }
   }
   try {
-    const a = locations[0]! + 1,
-      b = locations[1]! + 1;
+    writeFileSync(file, lines.join("\n"));
+    const a = 3,
+      b = 6;
     expect(check([[a, a]])).toBe("accepted");
     const kept = [
       createHash("sha256")
@@ -131,8 +145,18 @@ it("checks each executing registration on changed lines and each new identity", 
         expect(v).toBe("missing b");
       },
     );
+    // Vitest 5 reports the second call in it.for(...)(...) for every row.
+    cases[0]!.line = 10;
+    for (const line of [9, 11]) {
+      expect(check([[line, line]], kept, kept)).toBe("accepted");
+      expect(check([[line, line]])).toBe("accepted");
+    }
+    cases[1]!.line = 10;
+    expect(check([[9, 9]])).toBe("missing b");
+    expect(check([[11, 11]])).toBe("missing b");
   } finally {
     if (original === undefined) delete process.env.KEEL_TEST_CHANGES;
     else process.env.KEEL_TEST_CHANGES = original;
+    rmSync(folder, { recursive: true, force: true });
   }
 });

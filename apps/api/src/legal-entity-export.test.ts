@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 import { companyOnlyHoldingSources } from "../../../e2e/legal-entity-profile-fixtures";
 
 import {
@@ -151,13 +152,13 @@ describe("legal entity CSV export", () => {
     expect(csv).not.toContain("Synthetic SPV, LLC");
   });
 
-  it.each([
+  it.for([
     { kind: "document_structure", entityType: "other", label: "Other" },
     { kind: "document_structure", entityType: "llc", label: "LLC" },
     { kind: "document_entry", entityType: "corporation", label: "Corporation" },
   ] as const)(
-    "exports $kind with the user-reviewed $entityType and separate structure evidence",
-    ({ kind, entityType, label }) => {
+    "exports '$kind' with the user-reviewed '$entityType' and separate structure evidence",
+    ({ kind, entityType, label }, { task }) => {
       const quote =
         "Synthetic Series I, as a compartment of and duly represented by Synthetic Representative LLC, as Issuer.";
       const structure = extractLegalNameFromPages([
@@ -224,7 +225,16 @@ describe("legal entity CSV export", () => {
       const reviewed = rows.find(
         (row) => row.legal_name === "Synthetic Series I",
       )!;
-      expect(reviewed.entity_type).toBe(label);
+      prove(
+        { task },
+        "An export substitutes the representative's classification for the reviewed entity",
+        "The export row must retain the human classification alongside the source evidence",
+        reviewed.entity_type,
+        label === "LLC" ? "Other" : "LLC",
+        (type) => {
+          expect(type).toBe(label);
+        },
+      );
       expect(reviewed.name_evidence).toContain(
         "direct ownership is not confirmed",
       );

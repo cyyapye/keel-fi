@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 import { execFileSync } from "node:child_process";
 
 import {
@@ -11,7 +12,7 @@ import {
 } from "./format";
 
 describe("holding evidence precision", () => {
-  it.each([
+  it.for([
     {
       zone: "America/Los_Angeles",
       times: [
@@ -31,8 +32,8 @@ describe("holding evidence precision", () => {
       expected: ["Oct 3, 2026, 1:45 AM"],
     },
   ])(
-    "formats local instants and fixed source calendar dates in $zone",
-    ({ zone, times, expected }) => {
+    "formats local instants and fixed source calendar dates in '$zone'",
+    ({ zone, times, expected }, { task }) => {
       // Fresh Node Intl with the real formatter: no mocked Date or Intl implementation.
       const output = execFileSync(
         process.execPath,
@@ -46,10 +47,26 @@ describe("holding evidence precision", () => {
         ],
         { env: { ...process.env, TZ: zone }, encoding: "utf8", timeout: 10000 },
       );
-      expect(JSON.parse(output)).toEqual({
-        source: "Sep 30, 2026",
-        saved: expected,
-      });
+      prove(
+        { task },
+        "Saved instants render in UTC instead of the selected local time zone",
+        "A fresh process applies the requested time zone to the actual UI formatter",
+        JSON.parse(output) as unknown,
+        {
+          source: "Sep 30, 2026",
+          saved:
+            zone === "Asia/Singapore"
+              ? ["Oct 2, 2026, 5:45 PM"]
+              : [
+                  "Nov 1, 2026, 9:30 AM",
+                  "Nov 1, 2026, 8:30 AM",
+                  "Oct 3, 2026, 1:15 AM",
+                ],
+        },
+        (result) => {
+          expect(result).toEqual({ source: "Sep 30, 2026", saved: expected });
+        },
+      );
     },
   );
   it("keeps sub-cent share prices exact while displaying at least two decimals", () => {
