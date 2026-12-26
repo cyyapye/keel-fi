@@ -45,9 +45,9 @@
     "eval:owner:grade": "tsx scripts/grade-owner-answers.ts"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20260728.1",
+    "@cloudflare/workers-types": "5.20261217.1",
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.62.0",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
@@ -64,7 +64,7 @@
     "oxlint-tsgolint": "7.1.2000",
     "postcss": "8.5.35",
     "postcss-selector-parser": "7.2.1",
-    "prettier": "^3.6.2",
+    "prettier": "^3.10.3",
     "tsx": "^4.23.16",
     "typescript": "7.1.2",
     "vite": "^8.4.5",
