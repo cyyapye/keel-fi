@@ -242,7 +242,10 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
               onChange={setSelectedTime}
               recordedAt={selectedTime === null ? null : displayed.recordedAt}
             />
+            {/* The chart surface owns axis inspection. A tap on the curve
+                must not focus a replaceable SVG layer and lose the point. */}
             <Area
+              pointerEvents="none"
               type="monotoneX"
               dataKey="value"
               stroke="var(--ink)"
@@ -254,6 +257,7 @@ function Series({ history, net }: { history: WealthHistory; net: boolean }) {
                       r: 3,
                       strokeWidth: 2,
                       fill: "var(--canvas)",
+                      fillOpacity: 0.6,
                       stroke: "var(--ink)",
                     }
                   : false

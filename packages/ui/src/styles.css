@@ -673,7 +673,8 @@ h3 {
 }
 
 .keel-chart .recharts-cartesian-axis-tick-value {
-  fill: var(--muted);
+  /* Recharts 3.11 sets the default text fill inline. */
+  fill: var(--muted) !important;
   font-size: var(--text-xs);
   font-weight: 650;
 }

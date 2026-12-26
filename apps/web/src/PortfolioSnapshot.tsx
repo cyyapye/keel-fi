@@ -403,7 +403,7 @@ function DrilldownBarShape({
       />
       <Rectangle
         className="portfolio-chart__bar"
-        fill={props.fill}
+        {...(props.fill === undefined ? {} : { fill: props.fill })}
         height={props.height}
         width={props.width}
         x={props.x}
