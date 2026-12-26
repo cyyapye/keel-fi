@@ -41,13 +41,12 @@ Two dependency exceptions need review when updating tools:
   toolchain can bring its own declarations transitively. This direct pin does
   not select the deployed Workers runtime. Remove it after proving precise Node
   and Workers types coexist without suppressing typed lint.
-- ESLint and `@eslint/config-array` temporarily select minimatch 11 through
-  scoped overrides. Their declared minimatch 10 line has no advisory fix.
-  `@typescript-eslint/typescript-estree` now supports minimatch 11 directly.
-  Before changing the overrides, compare ESLint's exact source-file inventory,
-  configured ignore decisions and partial directory matching. Remove the
-  overrides when those parents declare a patched dependency directly. Do not
-  replace them with a global override.
+- Three lint consumers temporarily select minimatch 11 through scoped overrides.
+  Their declared minimatch 10 line has no advisory fix. These consumers use the
+  retained matching APIs. Before changing the overrides, compare ESLint's exact
+  source-file inventory, configured ignore decisions and partial directory
+  matching. Remove the overrides when those parents declare a patched dependency
+  directly. Do not replace them with a global override.
 
 Wrangler 4.172.1 and Miniflare 5.20261207.1 share workerd and use the patched ws
 line. Later releases can require a higher Node floor. Check the declared engines

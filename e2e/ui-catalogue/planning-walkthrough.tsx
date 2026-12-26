@@ -9,7 +9,7 @@ import { ScenariosHeader } from "../../apps/web/src/ScenariosHeader";
 import { JourneySteps } from "./journey-steps";
 import type { TaskStep } from "./task-journey-spec";
 import { CaptureControls } from "./capture-controls";
-import { useState, useEffect, useRef, type FormEvent } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Panel,
   PageHeader,
@@ -71,7 +71,7 @@ export function PlanningWalkthrough({
     metric.trim() !== "" &&
     note.trim() !== "" &&
     parsedTarget !== undefined;
-  const save = (e: FormEvent) => {
+  const save = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSave) return;
     B(true);
