@@ -2,7 +2,7 @@ import eslint from "@eslint/js";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
-import tseslint from "typescript-eslint";
+import { tseslint } from "./packages/config/legacy-lint.mjs";
 import keelUi from "./scripts/eslint-keel-ui.mjs";
 
 export default tseslint.config(

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import * as ts from "../packages/config/compiler";
+import * as ts from "./compiler";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { runSecurity } from "./cloudflare-security";

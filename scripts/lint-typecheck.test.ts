@@ -125,7 +125,7 @@ async function withFixture<T>(
       }),
     );
     const drift = fixture.programDrift
-      ? `import ts from ${JSON.stringify(pathToFileURL(join(root, "node_modules/typescript/lib/typescript.js")).href)};
+      ? `import ts from ${JSON.stringify(pathToFileURL(join(root, "packages/config/node_modules/typescript/lib/typescript.js")).href)};
 import { fileURLToPath } from "node:url";
 const parsed = ts.getParsedCommandLineOfConfigFile(fileURLToPath(new URL("./tsconfig.json", import.meta.url)), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} });
 const program = ts.createProgram({ rootNames: ${fixture.programDrift === "roots" ? '[...parsed.fileNames, fileURLToPath(new URL("./extra.ts", import.meta.url))]' : "parsed.fileNames"}, options: { ...parsed.options, allowNonTsExtensions: true, ${fixture.programDrift === "options" ? "strict: false" : ""} } });

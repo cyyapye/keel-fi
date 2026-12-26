@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import * as ts from "../../packages/config/compiler";
+import * as ts from "../compiler";
 
 export type QuerySource = {
   file: string;

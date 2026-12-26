@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { createRequire } from "node:module";
-import type * as ts from "../packages/config/compiler";
+import type * as ts from "./compiler";
 import { groups } from "../e2e/ui-catalogue/catalogue-manifest";
 import { steps } from "../e2e/ui-catalogue/journey-spec";
 import { taskJourneys } from "../e2e/ui-catalogue/task-journey-spec";
@@ -57,9 +57,7 @@ const routes = new Set([
  * at the shared UI export so implementation details stay with its own entry. */
 export function buildJourneyComponentIndex(): JourneyComponentIndex {
   // Preview serves the prebuilt index without loading the compiler.
-  const ts = createRequire(import.meta.url)(
-    "../packages/config/compiler.ts",
-  ) as Compiler;
+  const ts = createRequire(import.meta.url)("./compiler.ts") as Compiler;
   const files = [
     ...tsxFiles(catalogue),
     ...tsxFiles(join(root, "apps/web/src")),

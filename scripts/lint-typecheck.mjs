@@ -1,11 +1,10 @@
 import { lintSources } from "./oxlint.mjs";
 import { ESLint } from "eslint";
-import ts from "typescript";
-import tseslint from "typescript-eslint";
+import { ts, tseslint, parser } from "../packages/config/legacy-lint.mjs";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 import { dirname, relative, resolve, sep } from "node:path";
-import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import {
   Worker,
@@ -408,6 +407,30 @@ async function performChecks(cwd, parallel, part) {
       cwd,
       results.map((result) => relative(cwd, result.filePath)),
     );
+  // Run the native CLI against every selected project, including files
+  // ignored by lint. Keep the legacy parser comparison during the transition.
+  if (!lintErrors && !warnings && !typeDiagnostics) {
+    for (const project of required) {
+      const native = spawnSync(
+        process.execPath,
+        [
+          resolve(import.meta.dirname, "../node_modules/typescript/bin/tsc"),
+          "--noEmit",
+          "--pretty",
+          "false",
+          "-p",
+          project,
+        ],
+        { cwd, encoding: "utf8", timeout: 120000, maxBuffer: 8 * 1024 * 1024 },
+      );
+      if (native.error) throw native.error;
+      if (native.status !== 0 || native.stderr || native.stdout)
+        throw new Error(
+          native.stdout + native.stderr ||
+            "Native compiler failed for " + project,
+        );
+    }
+  }
   const summary = {
     contexts: seen.size,
     lintFiles: results.length,
@@ -422,10 +445,6 @@ async function performChecks(cwd, parallel, part) {
   };
 }
 
-const scoped = createRequire(
-  createRequire(import.meta.url).resolve("typescript-eslint"),
-);
-const parser = scoped("@typescript-eslint/parser");
 if (
   parser.parseForESLint !== tseslint.parser.parseForESLint ||
   typeof parser.clearCaches !== "function"
