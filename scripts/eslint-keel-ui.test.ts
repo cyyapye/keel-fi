@@ -18,7 +18,7 @@ const lint = new ESLint({
   overrideConfig: [
     {
       files: ["**/*.tsx"],
-      languageOptions: { parser: config.languageOptions.parser },
+      languageOptions: config.languageOptions,
       plugins: { "keel-ui": plugin },
       rules: {
         "keel-ui/shared-controls": "error",

@@ -37,7 +37,7 @@ async function closeSession() {
   session = undefined;
   await owned?.close();
 }
-// Every request loads a fresh program and clears parser state. Keep only
+// Every request loads fresh compiler state and lint configuration. Keep only
 // the module imports warm across the distinct temporary workspaces.
 afterAll(closeSession);
 
@@ -124,12 +124,14 @@ async function withFixture<T>(
         files: ["index.ts"],
       }),
     );
+    // Change the actual config after discovery, before the fresh native
+    // program is compared. Exercise both root and option mismatches.
     const drift = fixture.programDrift
-      ? `import ts from ${JSON.stringify(pathToFileURL(join(root, "packages/config/node_modules/typescript/lib/typescript.js")).href)};
-import { fileURLToPath } from "node:url";
-const parsed = ts.getParsedCommandLineOfConfigFile(fileURLToPath(new URL("./tsconfig.json", import.meta.url)), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} });
-const program = ts.createProgram({ rootNames: ${fixture.programDrift === "roots" ? '[...parsed.fileNames, fileURLToPath(new URL("./extra.ts", import.meta.url))]' : "parsed.fileNames"}, options: { ...parsed.options, allowNonTsExtensions: true, ${fixture.programDrift === "options" ? "strict: false" : ""} } });
-`
+      ? `import {readFileSync,writeFileSync} from "node:fs";
+const file=new URL("./tsconfig.json", import.meta.url);
+const config=JSON.parse(readFileSync(file,"utf8"));
+${fixture.programDrift === "roots" ? 'config.files.push("extra.ts");' : "config.compilerOptions.strict=false;"}
+writeFileSync(file,JSON.stringify(config));`
       : "";
     write(
       "eslint.config.mjs",
@@ -138,8 +140,7 @@ ${drift}
 ${fixture.preamble ?? ""}
 export default [...base,
   { ignores: ${JSON.stringify(fixture.ignores ?? [])} },
-  { files: ["**/*.{ts,tsx}"], languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } }, rules: ${JSON.stringify(fixture.rules ?? {})} }
-  ${fixture.programDrift ? ', { files: ["main.ts"], languageOptions: { parserOptions: { projectService: false, programs: [program] } } }' : ""}
+  { files: ["**/*.{ts,tsx}"], rules: ${JSON.stringify(fixture.rules ?? {})} }
   ${fixture.configExtra ?? ""}
 ];\n`,
     );
@@ -258,8 +259,16 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
     "unbound-method": "export const detached = instance.action;",
     "consistent-type-imports": "import { Label } from './extra';",
   };
+  // Oxlint defaults can hide unused names and runtime values used only
+  // in a type query. Check each binding at its own source line.
+  const unused = [
+    "const _abandoned = 42;",
+    "export function take(_arg: string) {}",
+    "const example = 1; export type Example = typeof example;",
+  ];
   const source = [
     ...Object.values(faults),
+    ...unused,
     "export type Alias = Label;",
     "declare const text: string, values: string[], maybe: string | undefined;",
     "declare function consume(value: string): void;",
@@ -275,36 +284,26 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
     "main.test.ts",
     "playwright.config.ts",
     "e2e/scenario.ts",
+    "view.tsx",
+    "view.test.tsx",
+    "e2e/example.tsx",
   ];
   await withFixture(
     {
       source,
-      options: { lib: ["ES2023", "DOM"] },
+      options: { lib: ["ES2023", "DOM"], jsx: "preserve" },
       rootFiles: [...paths, "extra.ts"],
       files: {
         "main.test.ts": source,
+        "view.tsx": source,
+        "view.test.tsx": source,
+        "e2e/example.tsx": source.replaceAll("./extra", "../extra"),
         "playwright.config.ts": source,
         "e2e/scenario.ts": source.replaceAll("./extra", "../extra"),
         "extra.ts": "export type Label = string;\n",
       },
     },
     (cwd) => {
-      const lint = spawnSync(
-        process.execPath,
-        [
-          join(root, "node_modules/eslint/bin/eslint.js"),
-          "--format",
-          "json",
-          ...paths,
-        ],
-        { cwd, encoding: "utf8", timeout: 20000, maxBuffer: 1024 * 1024 },
-      );
-      expect(lint.error).toBeUndefined();
-      expect(lint.status, lint.stderr).toBe(1);
-      const reports = JSON.parse(lint.stdout) as {
-        filePath: string;
-        messages: { line: number; ruleId: string | null; severity: number }[];
-      }[];
       const ox = spawnSync(
         process.execPath,
         [
@@ -337,18 +336,22 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
         "no-unused-vars",
       ]);
       for (const name of paths) {
-        const report = reports.find((r) => r.filePath.endsWith("/" + name));
-        expect(report).toBeDefined();
-        const detected = Object.keys(faults).filter((rule, index) =>
-          report?.messages.some(
-            (message) =>
-              message.line === index + 1 &&
-              message.ruleId === "@typescript-eslint/" + rule &&
-              message.severity === 2,
-          ),
-        );
+        const unusedLines = diagnostics
+          .filter(
+            (d) =>
+              d.filename === name &&
+              d.code === "eslint(no-unused-vars)" &&
+              d.severity === "error",
+          )
+          .map((d) => d.labels[0]?.span.line);
+        for (const [index, fault] of unused.entries())
+          expect(unusedLines, name + ": " + fault).toContain(
+            Object.keys(faults).length + index + 1,
+          );
         const expected = Object.keys(faults).filter(
-          (rule) => name === "main.ts" || !exempt.has(rule),
+          (rule) =>
+            ["main.ts", "view.tsx", "e2e/example.tsx"].includes(name) ||
+            !exempt.has(rule),
         );
         const native = Object.keys(faults).filter((rule, index) =>
           diagnostics.some(
@@ -360,13 +363,12 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
               d.labels[0]?.span.line === index + 1,
           ),
         );
-        expect(native, name).toEqual(expected);
         prove(
           { task },
           "Typed lint overlooks a floating promise in " + name,
           "The configured linter must identify the specific fault at its source line",
-          detected,
-          detected.filter((rule) => rule !== "no-floating-promises"),
+          native,
+          native.filter((rule) => rule !== "no-floating-promises"),
           (value) => {
             expect(value).toEqual(expected);
           },
@@ -376,11 +378,32 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
   );
   const floating = await run({
     source: "Promise.resolve(1);\n",
+    rootFiles: ["main.ts", "module.mts", "common.cts"],
+    files: {
+      "module.mts": "Promise.resolve(2);\n",
+      "common.cts": "Promise.resolve(3);\n",
+    },
     options: { lib: ["ES2023"] },
-    rules: { "@typescript-eslint/no-floating-promises": "off" },
   });
+  const component = "apps/web/src/Example.tsx";
+  const react = await run({
+    rootFiles: ["main.ts", component],
+    options: { jsx: "preserve" },
+    files: {
+      [component]: [
+        "declare function useState(): void;",
+        "export function Example({ready}: {ready:boolean}) { if (ready) useState(); return null; }",
+        "export function helper() { return true; }",
+      ].join("\n"),
+    },
+  });
+  expect(react.status, react.output).toBe(1);
+  expect(react.output).toContain("react-hooks/rules-of-hooks");
+  expect(react.output).toContain("react-refresh/only-export-components");
   expect(floating.status, floating.output).toBe(1);
   expect(floating.output).toContain("typescript(no-floating-promises)");
+  expect(floating.output).toContain("module.mts");
+  expect(floating.output).toContain("common.cts");
   await withFixture(
     {
       source: "export const titles = new Map<string, string>();\n",
@@ -435,7 +458,7 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
       {
         source: "export const value: string = 1;\n",
         configExtra:
-          ', { files: ["main.ts"], languageOptions: { parser: { ...base.find(entry => entry.languageOptions?.parser?.meta?.name === "typescript-eslint/parser").languageOptions.parser, parseForESLint(text, options) { return base.find(entry => entry.languageOptions?.parser?.meta?.name === "typescript-eslint/parser").languageOptions.parser.parseForESLint(text.replace(": string", ": number"), options); } } } }',
+          ', { files: ["main.ts"], languageOptions: { parser: { ...base.find(entry => entry.languageOptions?.parser).languageOptions.parser, parseForESLint(text, options) { return base.find(entry => entry.languageOptions?.parser).languageOptions.parser.parseForESLint(text.replace(": string", ": number"), options); } } } }',
       },
       "Unsupported ESLint parser",
     ],
@@ -448,6 +471,10 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
       "TS2882",
     ],
     [{ files: { "failure.js": "syntheticMissing();\n" } }, "no-undef"],
+    [
+      { files: { "abandoned.mjs": "const abandoned = 42;\n" } },
+      "eslint(no-unused-vars)",
+    ],
     [
       {
         source: 'console.info("synthetic"); export const value = 1;\n',

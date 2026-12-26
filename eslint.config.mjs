@@ -2,10 +2,10 @@ import eslint from "@eslint/js";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
-import { tseslint } from "./packages/config/legacy-lint.mjs";
+import parser from "@babel/eslint-parser";
 import keelUi from "./scripts/eslint-keel-ui.mjs";
 
-export default tseslint.config(
+export default [
   {
     ignores: [
       "**/coverage/**",
@@ -26,26 +26,54 @@ export default tseslint.config(
     ],
   },
   eslint.configs.recommended,
-  ...tseslint.configs.recommendedTypeChecked,
+  // TypeScript enforces these core diagnostics. Oxlint owns the TypeScript
+  // variant of no-unused-vars and the other syntax and typed rules.
   {
-    files: ["**/*.{ts,tsx}"],
+    files: ["**/*.{ts,tsx,mts,cts}"],
     languageOptions: {
-      globals: {
-        ...globals.browser,
-        ...globals.node,
-      },
+      parser,
       parserOptions: {
-        // Keep the project service and its compiler options identical on CI and locally.
-        disallowAutomaticSingleRunInference: true,
-        projectService: true,
-        tsconfigRootDir: import.meta.dirname,
+        requireConfigFile: false,
+        babelOptions: {
+          babelrc: false,
+          configFile: false,
+          parserOpts: { plugins: ["typescript"] },
+        },
       },
+      globals: { ...globals.browser, ...globals.node },
     },
     rules: {
-      "@typescript-eslint/consistent-type-imports": "error",
-      "@typescript-eslint/no-floating-promises": "error",
-      "@typescript-eslint/no-misused-promises": "error",
-      "@typescript-eslint/no-unnecessary-condition": "off",
+      "constructor-super": "off",
+      "getter-return": "off",
+      "no-class-assign": "off",
+      "no-const-assign": "off",
+      "no-dupe-args": "off",
+      "no-dupe-class-members": "off",
+      "no-dupe-keys": "off",
+      "no-func-assign": "off",
+      "no-import-assign": "off",
+      "no-new-native-nonconstructor": "off",
+      "no-obj-calls": "off",
+      "no-redeclare": "off",
+      "no-setter-return": "off",
+      "no-this-before-super": "off",
+      "no-undef": "off",
+      "no-unreachable": "off",
+      "no-unsafe-negation": "off",
+      "no-unused-vars": "off",
+      "no-with": "off",
+      "no-var": "error",
+      "prefer-const": "error",
+      "prefer-rest-params": "error",
+      "prefer-spread": "error",
+    },
+  },
+  {
+    files: ["**/*.tsx"],
+    languageOptions: {
+      parserOptions: {
+        babelOptions: { parserOpts: { plugins: ["typescript", "jsx"] } },
+      },
     },
   },
   {
@@ -71,19 +99,8 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/*.test.{ts,tsx}", "playwright.config.ts", "e2e/**/*.ts"],
-    rules: {
-      "@typescript-eslint/no-unsafe-assignment": "off",
-      "@typescript-eslint/no-unsafe-argument": "off",
-      "@typescript-eslint/no-unsafe-member-access": "off",
-    },
-  },
-  {
     files: ["**/*.{js,mjs,cjs}"],
-    ...tseslint.configs.disableTypeChecked,
-    languageOptions: {
-      ...tseslint.configs.disableTypeChecked.languageOptions,
-      globals: globals.node,
-    },
+    languageOptions: { globals: globals.node },
+    rules: { "no-unused-vars": "off" },
   },
-);
+];

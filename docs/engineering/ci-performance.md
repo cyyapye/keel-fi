@@ -822,20 +822,22 @@ All 11 flows passed. Compared with the preceding run, the browser suite started
 gate fell from 828.915 to 812.540 seconds and missed the 750-second trial
 cutoff. The map restores the previous order.
 
-The native source flow uses `make lint-typecheck` to collect full compiler
-diagnostics from the TypeScript programs already loaded by typed ESLint. It
-retains every active root, workspace and catalogue context, their lint files and
-rules, and the zero-warning limit. Standalone `make lint` and `make typecheck`
-remain available. The historical
-[carry proposal](../../e2e/carry-proposal/README.md) has opt-in replay checks;
-its compiler context and dummy fixture are retired from ordinary CI now that the
-shipped feature has domain, API, D1 and browser coverage. The public-data scan
-and formatting checks still include the archive. The combined command validates
-canonical context discovery, configuration syntax, CLI options, complete roots
-and supported source types. Missing contexts and unsupported compiler modes fail
-rather than silently reducing coverage. Alternative parsers and processors are
-refused because transformed input can hide diagnostics from the original source.
-It creates no persistent cache or receipt.
+The native source flow uses `make lint-typecheck` to run the native TypeScript
+compiler on the original project files. ESLint applies the JavaScript, React and
+shared control checks. Type-aware Oxlint checks the same selected files. A
+missing file, warning or diagnostic fails verification. The flow retains every
+active root, workspace and catalogue context, their lint files and rules, and
+the zero-warning limit. Standalone `make lint` and `make typecheck` remain
+available. The historical [carry proposal](../../e2e/carry-proposal/README.md)
+has opt-in replay checks. Its compiler context and dummy fixture are retired
+from ordinary CI now that the shipped feature has domain, API, D1 and browser
+coverage. The public-data scan and formatting checks still include the archive.
+The combined command validates canonical context discovery, configuration
+syntax, CLI options, complete roots and supported source types. Missing contexts
+and unsupported compiler modes fail rather than silently reducing coverage.
+Alternative parsers and processors are refused because transformed input can
+hide diagnostics from the original source. It creates no persistent cache or
+receipt.
 
 Compiler contexts now define disjoint directory partitions. Each keeps the
 repository's ESLint configuration and root working directory. Ancestors exclude
@@ -844,11 +846,12 @@ workspace files retain an owner. Duplicate or foreign paths fail. Empty or
 ignored partitions still fail the complete-context check. Every program keeps
 the existing full-root, compiler-option, parser and processor validations.
 
-After each partition, compiler diagnostics are formatted and lint results are
-materialized before parser caches are released. ESLint's result getters and
-formatter can retain its instance and last typed Program; retaining those
-objects defeated the first private lifetime prototype. The formatter is created
-after the partitions, and no Program is stored in the aggregate result.
+Compiler discovery reads every configuration with the TypeScript API. After
+linting, a fresh native snapshot must match the discovered options and roots.
+Each linted TypeScript file must belong to its expected project. The pinned CLI
+then checks each selected project with no emit, including ignored roots. A
+separate typed lint run must report the full selected file count. All processes
+finish before a success result is returned.
 
 Five alternating private macOS pairs preserved the exact nine-context, 613-file
 result with zero diagnostics or lint findings. Median child CPU fell from 70.6
@@ -858,12 +861,11 @@ hosted deadline compliance. That trial kept the 600-second source, 900-second
 native and 300-second browser gates unchanged.
 
 Its regression fixtures reuse loaded modules in an owned child while each
-operation clears parser caches and creates fresh context maps. The strict CLI is
-checked separately. The existing per-fixture timeout and aggregate output bound
-still apply, including rejection of a result received after its deadline.
-Same-path source/configuration changes verify that batching cannot accept a
-stale compiler result. The child closes between logical cases and before CLI
-smokes.
+operation creates new compiler and lint state. The strict CLI is checked
+separately. The existing per-fixture timeout and aggregate output bound still
+apply, including rejection of a result received after its deadline. Same-path
+source/configuration changes verify that batching cannot accept a stale compiler
+result. The child closes between logical cases and before CLI smokes.
 
 Normal run `41600540573` spent 269.761 seconds in source checks and admitted
 wide phases at offset 351.88. It failed a browser case that passed on retry at
