@@ -118,10 +118,13 @@ async function readBoundedBody(request: Request): Promise<Uint8Array> {
   let byteLength = 0;
   try {
     while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      if (!(chunk.value instanceof Uint8Array)) {
+        await reader.cancel().catch(() => undefined);
+        throw new PlaidWebhookRequestError(400, "body_invalid");
       }
+      const value = chunk.value;
       byteLength += value.byteLength;
       if (byteLength > MAX_PLAID_WEBHOOK_BYTES) {
         await reader.cancel().catch(() => undefined);

@@ -258,6 +258,11 @@ export async function verifiedProviderGoogleAccount(
             for (;;) {
               const part = await reader.read();
               if (part.done) break;
+              if (!(part.value instanceof Uint8Array)) {
+                await reader.cancel().catch(() => undefined);
+                return null;
+              }
+
               size += part.value.byteLength;
               if (size > 262_144) {
                 await reader.cancel();

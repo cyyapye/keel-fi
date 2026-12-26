@@ -149,6 +149,10 @@ async function boundedBytes(
     while (true) {
       const part = await reader.read();
       if (part.done) break;
+      if (!(part.value instanceof Uint8Array)) {
+        throw new Error("Private storage response is invalid");
+      }
+
       length += part.value.byteLength;
       if (length > maximum)
         throw new Error("Private storage response exceeds its bound");

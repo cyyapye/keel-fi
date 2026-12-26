@@ -55,6 +55,11 @@ export async function readLegalDocumentUpload(request: Request): Promise<{
   while (true) {
     const chunk = await reader.read();
     if (chunk.done) break;
+    if (!(chunk.value instanceof Uint8Array)) {
+      await reader.cancel().catch(() => undefined);
+      throw new LegalDocumentUploadError(400);
+    }
+
     size += chunk.value.byteLength;
     if (size > MAX_BODY_BYTES) {
       await reader.cancel();

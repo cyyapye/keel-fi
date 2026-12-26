@@ -218,6 +218,10 @@ export async function readAgreementResponse(
     while (true) {
       const next = await reader.read();
       if (next.done) break;
+      if (!(next.value instanceof Uint8Array)) {
+        throw new CaptureProblem("unreadable");
+      }
+
       size += next.value.byteLength;
       onBytes(next.value.byteLength);
       if (size > maxBytes) throw new CaptureProblem("limit_reached");

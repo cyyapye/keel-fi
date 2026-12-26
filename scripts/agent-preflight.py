@@ -114,7 +114,7 @@ def installed_tool(tool, modules=Path("node_modules")):
     launcher = modules / ".bin" / tool
     if not launcher.is_file() or not os.access(launcher, os.X_OK):
         return False
-    package = {"tsc": "typescript", "playwright": "@playwright/test"}.get(tool, tool)
+    package = {"tsc": "typescript", "tsgolint": "oxlint-tsgolint", "playwright": "@playwright/test"}.get(tool, tool)
     directory = modules / package
     try:
         manifest = json.loads((directory / "package.json").read_bytes())
@@ -138,7 +138,7 @@ def dependencies(scope):
     if scope.name != "docs":
         tools += ["vitest", "tsx"]
     if scope.name in ("full", "ui", "changed"):
-        tools += ["tsc", "eslint"]
+        tools += ["tsc", "eslint", "oxlint", "tsgolint"]
     if scope.name == "migration" or scope.database:
         tools += ["wrangler"]
     if scope.browser:

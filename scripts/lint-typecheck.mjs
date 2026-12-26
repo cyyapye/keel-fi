@@ -1,3 +1,4 @@
+import { lintSources } from "./oxlint.mjs";
 import { ESLint } from "eslint";
 import ts from "typescript";
 import tseslint from "typescript-eslint";
@@ -402,6 +403,11 @@ async function performChecks(cwd, parallel, part) {
     (total, result) => total + result.warningCount,
     0,
   );
+  if (!lintErrors && !warnings && !typeDiagnostics)
+    lintSources(
+      cwd,
+      results.map((result) => relative(cwd, result.filePath)),
+    );
   const summary = {
     contexts: seen.size,
     lintFiles: results.length,

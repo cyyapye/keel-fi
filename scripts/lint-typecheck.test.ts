@@ -96,6 +96,7 @@ async function withFixture<T>(
       fixture.workspace ??
         readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"),
     );
+    write(".oxlintrc.json", readFileSync(join(root, ".oxlintrc.json"), "utf8"));
     write(
       "main.ts",
       fixture.source ?? 'export const title: string = "synthetic";\n',
@@ -269,13 +270,21 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
     "no-unsafe-argument",
     "no-unsafe-member-access",
   ]);
+  const paths = [
+    "main.ts",
+    "main.test.ts",
+    "playwright.config.ts",
+    "e2e/scenario.ts",
+  ];
   await withFixture(
     {
       source,
       options: { lib: ["ES2023", "DOM"] },
-      rootFiles: ["main.ts", "main.test.ts", "extra.ts"],
+      rootFiles: [...paths, "extra.ts"],
       files: {
         "main.test.ts": source,
+        "playwright.config.ts": source,
+        "e2e/scenario.ts": source.replaceAll("./extra", "../extra"),
         "extra.ts": "export type Label = string;\n",
       },
     },
@@ -286,8 +295,7 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
           join(root, "node_modules/eslint/bin/eslint.js"),
           "--format",
           "json",
-          "main.ts",
-          "main.test.ts",
+          ...paths,
         ],
         { cwd, encoding: "utf8", timeout: 20000, maxBuffer: 1024 * 1024 },
       );
@@ -297,7 +305,38 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
         filePath: string;
         messages: { line: number; ruleId: string | null; severity: number }[];
       }[];
-      for (const name of ["main.ts", "main.test.ts"]) {
+      const ox = spawnSync(
+        process.execPath,
+        [
+          join(root, "node_modules/oxlint/bin/oxlint"),
+          "--type-aware",
+          "--deny-warnings",
+          "--disable-nested-config",
+          "--no-ignore",
+          "-c",
+          ".oxlintrc.json",
+          "-f",
+          "json",
+          ...paths,
+        ],
+        { cwd, encoding: "utf8", timeout: 20000, maxBuffer: 1024 * 1024 },
+      );
+      expect(ox.error).toBeUndefined();
+      expect(ox.status, ox.stderr).toBe(1);
+      const { diagnostics } = JSON.parse(ox.stdout) as {
+        diagnostics: {
+          filename: string;
+          code: string;
+          severity: string;
+          labels: { span: { line: number } }[];
+        }[];
+      };
+      const core = new Set([
+        "no-array-constructor",
+        "no-unused-expressions",
+        "no-unused-vars",
+      ]);
+      for (const name of paths) {
         const report = reports.find((r) => r.filePath.endsWith("/" + name));
         expect(report).toBeDefined();
         const detected = Object.keys(faults).filter((rule, index) =>
@@ -311,6 +350,17 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
         const expected = Object.keys(faults).filter(
           (rule) => name === "main.ts" || !exempt.has(rule),
         );
+        const native = Object.keys(faults).filter((rule, index) =>
+          diagnostics.some(
+            (d) =>
+              d.filename === name &&
+              d.code ===
+                (core.has(rule) ? "eslint" : "typescript") + "(" + rule + ")" &&
+              d.severity === "error" &&
+              d.labels[0]?.span.line === index + 1,
+          ),
+        );
+        expect(native, name).toEqual(expected);
         prove(
           { task },
           "Typed lint overlooks a floating promise in " + name,
@@ -324,6 +374,13 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
       }
     },
   );
+  const floating = await run({
+    source: "Promise.resolve(1);\n",
+    options: { lib: ["ES2023"] },
+    rules: { "@typescript-eslint/no-floating-promises": "off" },
+  });
+  expect(floating.status, floating.output).toBe(1);
+  expect(floating.output).toContain("typescript(no-floating-promises)");
   await withFixture(
     {
       source: "export const titles = new Map<string, string>();\n",
@@ -463,7 +520,9 @@ it("preserves compiler diagnostics and the complete lint failure contract", asyn
   expect(nested.output).toContain("Combined checks must run serially");
 }, 90_000);
 
-it("requires every canonical workspace context and rejects command drift", async () => {
+it("requires every canonical workspace context and rejects command drift", async ({
+  task,
+}) => {
   // Workspace ownership and command drift need a real compiler, but
   // these synthetic sources only use core types. DOM isolation runs above.
   const workspaceConfig = JSON.stringify({
@@ -485,7 +544,16 @@ it("requires every canonical workspace context and rejects command drift", async
       const owned = fixtureSession();
       const clean = await owned.request(cwd);
       expect(clean.status, clean.stdout + clean.stderr).toBe(0);
-      expect(clean.stdout).toContain('"contexts":3');
+      prove(
+        { task },
+        "A workspace is silently excluded from verification",
+        "The combined runner owns discovery and distinct program accounting",
+        clean.stdout,
+        clean.stdout.replace('"contexts":3', '"contexts":2'),
+        (value) => {
+          expect(value).toContain('"contexts":3');
+        },
+      );
       expect(cli(cwd, [], "quality", "frontend").output).toContain(
         "Invalid hosted compiler partition",
       );
@@ -584,7 +652,9 @@ it("requires every canonical workspace context and rejects command drift", async
   }
 }, 90_000);
 
-it("refuses unsupported compiler hosts and emission modes", async () => {
+it("refuses unsupported compiler hosts and emission modes", async ({
+  task,
+}) => {
   for (const option of [
     "incremental",
     "composite",
@@ -606,6 +676,16 @@ it("refuses unsupported compiler hosts and emission modes", async () => {
       },
     });
     expect(result.status, result.output).toBe(1);
+    prove(
+      { task },
+      "Unsupported emission options escape the compiler guard",
+      "Real project parsing must identify the unsupported option",
+      result.status,
+      0,
+      (value) => {
+        expect(value).toBe(1);
+      },
+    );
     expect(result.output).toContain("Unsupported TypeScript");
   }
   for (const fixture of [

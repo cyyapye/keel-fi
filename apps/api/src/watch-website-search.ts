@@ -45,6 +45,10 @@ export async function searchWatchWebsite(
     for (;;) {
       const part = await reader.read();
       if (part.done) break;
+      if (!(part.value instanceof Uint8Array)) {
+        throw new Error("website_search_response_invalid");
+      }
+
       size += part.value.byteLength;
       if (size > 256 * 1024)
         throw new Error("website_search_response_too_large");

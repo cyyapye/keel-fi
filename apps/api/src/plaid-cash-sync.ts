@@ -413,10 +413,13 @@ async function readBoundedResponse(response: Response): Promise<Uint8Array> {
   let byteLength = 0;
   try {
     while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      if (!(chunk.value instanceof Uint8Array)) {
+        await reader.cancel().catch(() => undefined);
+        throw new TypeError("Invalid response chunk");
       }
+      const value = chunk.value;
       byteLength += value.byteLength;
       if (byteLength > MAX_PLAID_RESPONSE_BYTES) {
         await reader.cancel().catch(() => undefined);

@@ -47,9 +47,15 @@ async function boundedMultipartRequest(request: Request): Promise<Request> {
   let byteSize = 0;
   while (true) {
     const chunk = await reader.read();
-    if (chunk.done) {
-      break;
+    if (chunk.done) break;
+    if (!(chunk.value instanceof Uint8Array)) {
+      await reader.cancel().catch(() => undefined);
+      throw new HoldingImportUploadError(
+        "invalid_request",
+        "Choose an AngelList CSV export.",
+      );
     }
+
     byteSize += chunk.value.byteLength;
     if (byteSize > MAX_ANGELLIST_MULTIPART_BYTES) {
       await reader.cancel().catch(() => undefined);

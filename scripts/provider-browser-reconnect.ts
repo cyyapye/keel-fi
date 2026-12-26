@@ -435,8 +435,12 @@ async function closeChromeGracefully(
     let bytes = 0;
     try {
       for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        if (!(chunk.value instanceof Uint8Array)) {
+          throw unavailable();
+        }
+        const value = chunk.value;
         bytes += value.byteLength;
         if (bytes > 4096) throw unavailable();
         text += decoder.decode(value, { stream: true });
