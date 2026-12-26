@@ -273,7 +273,7 @@ class DisposableSetupTests(unittest.TestCase):
                 timeout() { echo ok; [[ "${3##*/}" != "$FAIL_READ" ]] || return 124; }
                 git() { echo "$GITHUB_SHA"; }
                 python3() { echo "publish $*"; }
-                node() { echo v22.24.0; }
+                node() { echo v26.15.1; }
                 pnpm() { echo 11.9.0; }
             """
             receipt = (ci.ROOT / ".github/actions/verify-native-receipt/action.yml").read_text()
@@ -340,7 +340,7 @@ class DisposableSetupTests(unittest.TestCase):
                 (root / "pnpm/bin").mkdir(parents=True)
                 (root / "ready").write_text("ok\n")
                 node = binary / "node"
-                node.write_text("#!/bin/sh\necho v22.24.0\n")
+                node.write_text("#!/bin/sh\necho v26.15.1\n")
                 pnpm = root / "pnpm/bin/pnpm.mjs"
                 pnpm.write_text(textwrap.dedent("""\
                     #!/bin/sh

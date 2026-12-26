@@ -145,7 +145,7 @@ or external notification channel.
 
 Prerequisites:
 
-- Node.js 22.24 or newer
+- Node.js 26.15.1 or newer
 - GNU Make
 
 From a fresh clone:

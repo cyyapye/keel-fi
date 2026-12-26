@@ -231,7 +231,7 @@ describe("post-merge preview deployment workflow", () => {
           'case "$dir" in node) cp "$RUNNER_TEMP/fake-node" node/bin/node ;; pnpm) cp "$RUNNER_TEMP/fake-pnpm" pnpm/bin/pnpm.mjs ;; esac',
         ].join("\n"),
         "fake-node":
-          'if test "$FAIL" = version; then echo v0; else echo v22.24.0; fi',
+          'if test "$FAIL" = version; then echo v0; else echo v26.15.1; fi',
         "fake-pnpm": [
           'case "$*" in',
           "  --version) echo 11.9.0 ;;",
