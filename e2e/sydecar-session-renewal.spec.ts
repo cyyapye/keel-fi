@@ -1,14 +1,16 @@
 import {
   clearSyntheticEndpoint,
+  syntheticChromeArguments,
   syntheticChromeEndpoint,
 } from "./synthetic-chrome";
+import assert from "node:assert/strict";
+import { prove } from "../scripts/test-support/prove";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { chromium, expect, test, type BrowserContext } from "@playwright/test";
-import { controlledChromeArguments } from "../scripts/browser-agent-runtime";
 import { __providerBrowserReconnectTest } from "../scripts/provider-browser-reconnect";
 import { __providerPortfolioMacAgentTest } from "../scripts/provider-portfolio-mac-agent";
 
@@ -44,29 +46,38 @@ test(
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line) as unknown);
-    expect(records).toEqual([
-      {
-        event: "provider_session_renewal_verified",
-        provider: "sydecar",
-        admittedRequests: 1,
-        refreshRemainingSeconds: 43_200,
-      },
-      {
-        cases: [
-          { name: "renewed", outcome: "verified", requests: 1 },
+    prove(
+      test.info(),
+      "The production runner omits the renewal verification event",
+      "Only the spawned runtime proves the event survives process output",
+      records,
+      records.slice(1),
+      (output) => {
+        assert.deepEqual(output, [
           {
-            name: "missing refresh",
-            outcome: "unexpected_failure",
-            requests: 1,
+            event: "provider_session_renewal_verified",
+            provider: "sydecar",
+            admittedRequests: 1,
+            refreshRemainingSeconds: 43_200,
           },
           {
-            name: "malformed refresh",
-            outcome: "unexpected_failure",
-            requests: 1,
+            cases: [
+              { name: "renewed", outcome: "verified", requests: 1 },
+              {
+                name: "missing refresh",
+                outcome: "unexpected_failure",
+                requests: 1,
+              },
+              {
+                name: "malformed refresh",
+                outcome: "unexpected_failure",
+                requests: 1,
+              },
+            ],
           },
-        ],
+        ]);
       },
-    ]);
+    );
   },
 );
 
@@ -130,7 +141,7 @@ async function fixture(
     await clearSyntheticEndpoint(profile);
     const child = spawn(
       chromium.executablePath(),
-      [...controlledChromeArguments(profile, "linux"), "--no-sandbox"],
+      syntheticChromeArguments(profile),
       { stdio: "ignore" },
     );
     const owned = { child, endpoint: "" };
@@ -309,7 +320,16 @@ test(
       runtime.state.now = start + 24 * hour;
       const nextDay = await runtime.launch();
       await ordinaryCapture(nextDay.context);
-      expect(runtime.state.refreshes).toBe(4);
+      prove(
+        test.info(),
+        "The next daily capture repeats the provider refresh",
+        "Cold launches exercise the saved session across the complete day",
+        runtime.state.refreshes,
+        5,
+        (count) => {
+          assert.equal(count, 4);
+        },
+      );
       expect(runtime.state.documents).toBe(5);
       await nextDay.close();
     } finally {
@@ -354,7 +374,16 @@ test(
       });
       await hung;
       await immediate.close();
-      expect(runtime.state.refreshes).toBe(0);
+      prove(
+        test.info(),
+        "An unexpired session refreshes during the immediate capture",
+        "The browser observes requests triggered by opening the saved session",
+        runtime.state.refreshes,
+        1,
+        (count) => {
+          assert.equal(count, 0);
+        },
+      );
       runtime.state.now = start + 6 * hour;
       const later = await runtime.launch(false, {
         rejectedPage: table + login,
@@ -425,7 +454,16 @@ test(
           },
         ],
       );
-      expect(messages.join("\n")).not.toContain("SYNTHETIC_REFRESH_SECRET");
+      prove(
+        test.info(),
+        "A failed DNS lookup logs the synthetic refresh credential",
+        "The browser runner emits the final transport diagnostic",
+        messages.join("\n").includes("SYNTHETIC_REFRESH_SECRET"),
+        true,
+        (leaked) => {
+          assert.equal(leaked, false);
+        },
+      );
       expect(messages.join("\n")).not.toContain("api-backend.sydecar.io");
       expect(runtime.state.refreshes).toBe(1);
     } finally {
@@ -445,7 +483,16 @@ test(
       await expect(
         renewSavedSydecarSession(browser.context, () => runtime.state.now),
       ).rejects.toThrow("unexpected_failure");
-      expect(runtime.state.requests).toBeLessThanOrEqual(150);
+      prove(
+        test.info(),
+        "Renewal admits another request past the provider limit",
+        "The browser route counts actual requests across the failed renewal",
+        runtime.state.requests <= 150,
+        false,
+        (withinLimit) => {
+          assert.equal(withinLimit, true);
+        },
+      );
     } finally {
       await runtime.cleanup();
     }

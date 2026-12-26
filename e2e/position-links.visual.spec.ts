@@ -1,4 +1,6 @@
+import assert from "node:assert/strict";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { prove } from "../scripts/test-support/prove";
 import { HoldingSchema } from "../packages/domain/src/index";
 import {
   AcceptPositionLinkSchema,
@@ -71,7 +73,7 @@ async function captureInformationPopup(
 test(
   "review duplicate sources and replacement history with no typing, saved reload and failed-draft retention",
   { tag: "@mobile-only" },
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     await page.clock.setFixedTime(new Date("2026-09-20T12:00:00.000Z"));
     const links: PositionLinkReceipt[] = [];
     let reject = false,
@@ -332,7 +334,8 @@ test(
       .all()) {
       await expect(trigger).toHaveAttribute("data-layout", "inline");
       await expect(trigger).toHaveCSS("column-gap", "12px");
-      await expect(trigger).toHaveCSS("justify-content", "flex-start");
+      // Chromium 161 computes the authored flex-start as flow-start.
+      await expect(trigger).toHaveCSS("justify-content", "flow-start");
       expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
 
@@ -362,7 +365,16 @@ test(
       "Records and history are kept. You can link it again.",
     );
     await expect(section.getByText(/Historical · replaced/)).toBeVisible();
-    expect(writes).toBe(writesBeforeInfo);
+    prove(
+      testInfo,
+      "Opening the unlink explanation writes a position change",
+      "The browser observes every write during the mobile disclosure tap",
+      writes,
+      writesBeforeInfo + 1,
+      (count) => {
+        assert.equal(count, writesBeforeInfo);
+      },
+    );
     expect((await historicalInfo.boundingBox())!.height).toBeGreaterThanOrEqual(
       44,
     );
