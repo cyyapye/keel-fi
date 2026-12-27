@@ -5,6 +5,11 @@ on:
     - cron: "23 0 * * *"
       timezone: America/Los_Angeles
   workflow_dispatch:
+    inputs:
+      scheduled_day:
+        description: Reserved for the approved verification clock
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -23,8 +28,12 @@ jobs:
       github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main'
       && github.event.repository.visibility == 'public' && github.run_attempt ==
       '1' && ((github.event_name == 'schedule' && vars.KEEL_REVIEW_START_DATE !=
-      '') || (github.event_name == 'workflow_dispatch' &&
-      vars.KEEL_REVIEW_START_DATE == ''))
+      '' && vars.KEEL_CLOCK_ACTOR_ID == '') || (github.event_name ==
+      'workflow_dispatch' && ((vars.KEEL_REVIEW_START_DATE == '' &&
+      vars.KEEL_CLOCK_ACTOR_ID == '' && inputs.scheduled_day == '') ||
+      (vars.KEEL_REVIEW_START_DATE != '' && inputs.scheduled_day != '' &&
+      vars.KEEL_CLOCK_ACTOR_ID != '' && github.actor_id ==
+      vars.KEEL_CLOCK_ACTOR_ID))))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -35,22 +44,27 @@ jobs:
       - name: Collect bounded timing evidence
         env:
           GH_TOKEN: ${{ github.token }}
+          KEEL_CLOCK_ACTOR_ID: ${{ vars.KEEL_CLOCK_ACTOR_ID }}
+          SCHEDULED_DAY: ${{ inputs.scheduled_day }}
           FIRST_DATE: ${{ vars.KEEL_REVIEW_START_DATE }}
         run: python3 -I scripts/ci-review.py --produce
       # Exercise the browser dependency at handoff only. The native gate
       # already runs this guard on a full verification.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: github.event_name == 'workflow_dispatch'
+        if:
+          github.event_name == 'workflow_dispatch' && inputs.scheduled_day == ''
         with:
           version: 11.9.0
           run_install: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: github.event_name == 'workflow_dispatch'
+        if:
+          github.event_name == 'workflow_dispatch' && inputs.scheduled_day == ''
         with:
           node-version: 26.15.1
           package-manager-cache: false
       - name: Exercise browser guard
-        if: github.event_name == 'workflow_dispatch'
+        if:
+          github.event_name == 'workflow_dispatch' && inputs.scheduled_day == ''
         run: |
           make bootstrap-shell-ci
           mkdir -p .tugling/local

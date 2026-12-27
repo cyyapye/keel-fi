@@ -169,6 +169,30 @@ class Controls(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "found 2"):
                 delivery(read, "schedule", saturday_date, None)
             history.pop()
+            # Clock dispatches have a different trust root than setup probes.
+            actor = dict(id=42)
+            first = dict(saturday, event="workflow_dispatch", actor=actor)
+            history[:] = [dict(first, id=9, actor=dict(id=13)), first]
+            options = dict(GITHUB_EVENT_NAME="workflow_dispatch", KEEL_CLOCK_ACTOR_ID="42",
+                           GITHUB_ACTOR_ID="42", SCHEDULED_DAY="2026-03-07")
+            cloud = run(first, **options)
+            messages[:] = publish(cloud)
+            chosen = delivery(read, "workflow_dispatch", saturday_date, None, "42")
+            received = review["receipt"](read, chosen, saturday_date, "workflow_dispatch", "42")
+            prove(self, "A clock delivery uses an operator rehearsal or a different actor",
+                  "Validate the collector and receiver against an actual synthetic receipt",
+                  [chosen["id"], received["weekly"], len(received["prs"])], [9, True, 100],
+                  lambda actual: self.assertEqual(actual, [1, False, 10]))
+            for invalid in (dict(GITHUB_ACTOR_ID="13"), dict(SCHEDULED_DAY="2026-03-06"),
+                            dict(GITHUB_EVENT_NAME="schedule"), dict(FIRST_DATE="")):
+                with self.assertRaisesRegex(ValueError, "inactive"):
+                    run(first, **(options | invalid))
+            with self.assertRaisesRegex(ValueError, "wrong clock actor"):
+                review["receipt"](read, history[0], saturday_date, "workflow_dispatch", "42")
+            with self.assertRaisesRegex(ValueError, "missing review step"):
+                review["receipt"](read, first, saturday_date, "workflow_dispatch")
+            history[:] = [saturday, sunday]
+            messages[:] = publish(data)
             self.assertFalse(review["pending"](idle, saturday_date, "a"*40))
             self.assertTrue(review["pending"](idle, saturday_date, "d"*40))
             with self.assertRaisesRegex(ValueError, "cursor"):

@@ -2,9 +2,9 @@
 
 exports[`accounts for every runtime timer, network and queue call in the entrypoint graph 1`] = `
 [
-  ".github/workflows/ci-review.yml | deployment configuration | 8b859c3ffc53b150",
+  ".github/workflows/ci-review.yml | deployment configuration | b356e7aa26b14034",
   ".github/workflows/full-verification.yml | deployment configuration | bc02dd96b685b09c",
-  ".github/workflows/security.yml | deployment configuration | 77619744b4638506",
+  ".github/workflows/security.yml | deployment configuration | 72404f7ba5699f58",
   ".github/workflows/tugling.yml | deployment configuration | 0c089899a96ad3db",
   "apps/api/src/app.ts | createApp | queue | context.env.INGESTION_QUEUE.sendBatch | 667187b3e793d3ae",
   "apps/api/src/app.ts | discardPrivateObject | storage | bucket.delete | 984b4f530e6644a4",
@@ -296,5 +296,8 @@ exports[`accounts for every runtime timer, network and queue call in the entrypo
   "scripts/replay-preview-daily-prices.ts | main | network | fetch | 2bfa6903f5ef4feb",
   "scripts/replay-preview-daily-prices.ts | module | timer | setTimeout | 91ca955046b67273",
   "scripts/replay-preview-daily-prices.ts | waitFor | timer | delay | 5de415b3a8ec9bb2",
+  "scripts/verification-clock/worker.ts | post | network | fetch | 2c1d18bf6984b164",
+  "scripts/verification-clock/worker.ts | scheduled | network | stub.fetch | 9066c223470dc3e2",
+  "scripts/verification-clock/wrangler.jsonc | deployment configuration | 7311bcce4457ec7c",
 ]
 `;

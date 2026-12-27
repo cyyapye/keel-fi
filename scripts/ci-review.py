@@ -35,8 +35,12 @@ def created(run):
     return stamp.astimezone(PACIFIC)
 
 
-def runs(read, event):
-    return read(f"{ROOT}/actions/workflows/{WORKFLOW}/runs?branch=main&event={event}&per_page=10")["workflow_runs"]
+def runs(read, event, actor=None):
+    records = read(f"{ROOT}/actions/workflows/{WORKFLOW}/runs?branch=main&event={event}&per_page=10")["workflow_runs"]
+    if actor is None:
+        return records
+    require(event == PROBE and re.fullmatch("[1-9][0-9]{0,18}", actor), "invalid clock actor")
+    return [r for r in records if str(r["actor"]["id"]) == actor]
 
 
 def in_window(stamp):
@@ -44,8 +48,8 @@ def in_window(stamp):
     return time(0, 23) <= stamp.time() < time(8, 50)
 
 
-def delivery(read, event, day, probe_id):
-    matches = [r for r in runs(read, event) if created(r).date() == day
+def delivery(read, event, day, probe_id, actor=None):
+    matches = [r for r in runs(read, event, actor) if created(r).date() == day
                and (probe_id is None or r["id"] == probe_id)]
     require(len(matches) == 1, f"Expected one {event} delivery for {day} Pacific, found {len(matches)}")
     return matches[0]
@@ -79,8 +83,10 @@ def assemble(annotations):
     return json.loads(raw)
 
 
-def receipt(read, run, day, event):
-    probe = event == PROBE
+def receipt(read, run, day, event, actor=None):
+    probe = event == PROBE and actor is None
+    if actor is not None:
+        require(event == PROBE and str(run["actor"]["id"]) == actor, "wrong clock actor")
     require(run["event"] == event and run["path"] == ".github/workflows/" + WORKFLOW
             and run["head_branch"] == "main" and run["repository"]["full_name"] == CI["REPO"]
             and created(run).date() == day and (probe or in_window(created(run)))
@@ -118,14 +124,19 @@ def pending(data, last_date, last_head):
 def produce(read, now, env, tree):
     event = env["GITHUB_EVENT_NAME"]
     day = now.date()
-    probe = event == PROBE
+    actor = env.get("KEEL_CLOCK_ACTOR_ID") or None
+    slot = env.get("SCHEDULED_DAY")
+    probe = event == PROBE and actor is None and not slot
+    scheduled = event == "schedule" and actor is None and not slot
+    dispatched = (event == PROBE and actor is not None and actor == env.get("GITHUB_ACTOR_ID")
+                  and slot == day.isoformat())
     require(env["GITHUB_RUN_ATTEMPT"] == "1" and env["GITHUB_REF"] == "refs/heads/main"
             and env["GITHUB_REPOSITORY"] == CI["REPO"] and SHA.fullmatch(env["GITHUB_SHA"])
-            and (probe and not env["FIRST_DATE"] or event == "schedule" and env["FIRST_DATE"]),
+            and (probe and not env["FIRST_DATE"] or (scheduled or dispatched) and env["FIRST_DATE"]),
             "inactive trigger")
     if not probe and day < date.fromisoformat(env["FIRST_DATE"]):
         return None
-    history = runs(read, event)
+    history = runs(read, event, actor)
     run_id = int(env["GITHUB_RUN_ID"])
     current, = [r for r in history if r["id"] == run_id]
     stamp = created(current)
@@ -144,7 +155,7 @@ def produce(read, now, env, tree):
         previous = [r for r in history if created(r).date() == day - timedelta(days=1)]
         if (not weekly and day > date.fromisoformat(env["FIRST_DATE"]) and len(previous) == 1
                 and previous[0]["conclusion"] == "success"):
-            prior = receipt(read, previous[0], day - timedelta(days=1), event)
+            prior = receipt(read, previous[0], day - timedelta(days=1), event, actor)
     since = prior["head"] if prior else None
     rows, meta = CI["collect"](CI["GitHub"](weekly), weekly, since)
     if not rows and prior:
@@ -174,21 +185,24 @@ def main():
     mode.add_argument("--produce", action="store_true")
     mode.add_argument("--receive", action="store_true")
     parser.add_argument("--probe", type=int, help="only accept this dispatch instead of today's schedule")
+    parser.add_argument("--clock-actor", help="require the approved dispatch actor instead of GitHub cron")
     parser.add_argument("--history", type=Path, help="include a batch from the private JSONL ledger")
     parser.add_argument("--cursor", nargs=2, metavar=("DATE", "HEAD"), help="last private completed review")
     args = parser.parse_args()
     now = datetime.now(PACIFIC)
     if args.produce:
-        require(args.probe is None and args.history is None and args.cursor is None, "unexpected producer override")
+        require(args.probe is None and args.clock_actor is None and args.history is None and args.cursor is None,
+                "unexpected producer override")
         tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
         result = produce(CI["GitHub"](False), now, os.environ, tree)
         if result is not None:
             for message in notices(result):
                 print(f"::notice title={TITLE}::" + message)
     else:
-        event = PROBE if args.probe is not None else "schedule"
-        run = delivery(public_read, event, now.date(), args.probe)
-        result = receipt(public_read, run, now.date(), event)
+        require(args.clock_actor is None or args.probe is None, "ambiguous source")
+        event = PROBE if args.probe is not None or args.clock_actor is not None else "schedule"
+        run = delivery(public_read, event, now.date(), args.probe, args.clock_actor)
+        result = receipt(public_read, run, now.date(), event, args.clock_actor)
         require(result["tree"] == subprocess.check_output(["git", "write-tree"], text=True).strip(),
                 "source tree differs from the reviewed revision")
         if args.probe is None:
