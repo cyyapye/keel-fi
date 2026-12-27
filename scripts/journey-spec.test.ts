@@ -34,6 +34,8 @@ import {
 import { readFileSync } from "node:fs";
 import { journeyStepStatus } from "../e2e/ui-catalogue/journey-status";
 import { valuationDestinations } from "../e2e/ui-catalogue/valuation-scenarios";
+import { prove } from "./test-support/prove";
+
 describe("catalogue journey reference contract", () => {
   it("distinguishes an omitted runway target from zero and unsafe months", () => {
     for (const text of ["", "  "]) expect(parsePlanningTarget(text)).toBeNull();
@@ -46,7 +48,9 @@ describe("catalogue journey reference contract", () => {
       Number.MAX_SAFE_INTEGER,
     );
   });
-  it("keeps stable connected steps and real component references", () => {
+  it("keeps stable connected steps and real component references", ({
+    task,
+  }) => {
     expect(validateJourney).not.toThrow();
     const valuationIds = valuationDestinations.map((v) => v.id);
     const ids = [
@@ -66,6 +70,7 @@ describe("catalogue journey reference contract", () => {
       expect.arrayContaining([
         ...ids,
         evidenceProposalRoute,
+        "evidence-review/unavailable-report",
         "cash-history/recent",
         "cash-history/full",
       ]),
@@ -79,10 +84,9 @@ describe("catalogue journey reference contract", () => {
       ...holdingsNavigation.map((item) => item.path),
       ...navigation.map((item) => pathForScreen(item.id)),
     ]);
+    const referenced = new Set<string>();
     for (const id of [
-      ...ids,
-      evidenceProposalRoute,
-      "evidence-review/unavailable-report",
+      ...indexed,
       ...valuationIds
         .filter((id) => id.startsWith("closing-price"))
         .map((id) => id.replace("closing-price", "estimate-proxy")),
@@ -92,18 +96,29 @@ describe("catalogue journey reference contract", () => {
       const scope = journeyScope(id);
       expect(scope?.screen, id).toBeTruthy();
       expect(scope?.subject, id).toBeTruthy();
-      if (scope!.destination)
-        expect(
-          destinations.has(productDestination(scope!.destination).path),
-          id,
-        ).toBe(true);
-      else expect(id).toBe("app-access-consent");
+      if (scope!.destination) {
+        const { path } = productDestination(scope!.destination);
+        expect(destinations.has(path), id).toBe(true);
+        referenced.add(path);
+      } else expect(id).toBe("app-access-consent");
       const status = journeyStepStatus(id);
       expect(status, id).toBeDefined();
       expect(readFileSync(status!.evidence, "utf8").length).toBeGreaterThan(0);
       if (status!.stage === "Approved for implementation")
         expect(status!.approvalSha256).toMatch(/^[a-f0-9]{64}$/);
+      if (scope!.kind === "Proposal")
+        expect(status!.stage, id).not.toBe("Shipped");
     }
+    prove(
+      { task },
+      "An app destination has no journey or documented scope",
+      "The route inventory includes alternatives omitted by the primary paths",
+      [...referenced].sort(),
+      [...referenced].filter((path) => path !== "/holdings/sources").sort(),
+      (paths) => {
+        expect(paths).toEqual([...destinations].sort());
+      },
+    );
     expect(journeyScope("cash-history")).toMatchObject({
       kind: "Component excerpt",
       destination: "holdings",

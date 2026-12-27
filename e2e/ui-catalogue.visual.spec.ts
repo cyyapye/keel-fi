@@ -1,4 +1,5 @@
 import { clickInView, pressVisible } from "./stateful-view";
+import { prove } from "../scripts/test-support/prove";
 import { saveReviewImage } from "./stable-capture";
 import {
   adjustOverlappingCash,
@@ -1002,7 +1003,22 @@ test("catalogue import keeps native choice, validation and failed-save selection
     name: "Import table & file selection",
     exact: true,
   });
-  await card.getByRole("button", { name: "Try other cases" }).click();
+  const cases = card.getByRole("button", { name: "Try other cases" });
+  await expect(cases).toBeVisible();
+  const strictEqual: (actual: unknown, expected: unknown) => void = (
+    await import("node:assert")
+  ).strictEqual;
+  prove(
+    test.info(),
+    "The import example has an undersized disclosure target",
+    "Rendered geometry includes the actual catalogue styles",
+    (await cases.boundingBox())!.height >= 44,
+    false,
+    (reachable) => {
+      strictEqual(reachable, true);
+    },
+  );
+  await cases.click();
   await card
     .getByRole("button", { name: "Known failure", exact: true })
     .click();
@@ -2806,9 +2822,26 @@ test("SPV journey reconciles carry, keeps edits local and resets the reviewed po
   await page.goto("/ui/#journeys");
   await page.getByRole("searchbox", { name: "Search journeys" }).fill("carry");
   const entry = page.getByRole("link", { name: /^SPV holding detail/ });
-  await expect(entry).toContainText("Approved for implementation");
+  await expect(entry).toHaveAccessibleName("SPV holding detail");
   await entry.press("Enter");
   await expect(page).toHaveURL(/#journeys\/holding-detail$/u);
+  const shipped = page.getByRole("link", {
+    name: /Shipped.*Open Holdings in Keel/,
+  });
+  await expect(shipped).toHaveAttribute("target", "_blank");
+  const strictEqual: (actual: unknown, expected: unknown) => void = (
+    await import("node:assert")
+  ).strictEqual;
+  prove(
+    test.info(),
+    "The shipped SPV journey cannot take the reader to Holdings",
+    "Only the rendered link resolves the catalogue return URL",
+    await shipped.getAttribute("href"),
+    null,
+    (href) => {
+      strictEqual(href, new URL("/holdings", page.url()).href);
+    },
+  );
   const detail = page.getByRole("region", { name: "SPV holding detail" });
   const button = (name: string) =>
     detail.getByRole("button", { name, exact: true });
