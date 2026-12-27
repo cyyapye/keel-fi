@@ -36,9 +36,10 @@ missing account as closed or empty.
 
 6. Set `PLAID_CASH_USAGE_PLAN=free` only after checking the plan in Plaid's
    Dashboard. Automatic preview deployment reads
-   `KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN` from the GitHub `preview` environment.
-   An absent setting defaults to `paid`. Plaid does not expose the team's
-   billing plan to Keel through the Balance API.
+   `KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN` from a GitHub `preview` environment
+   secret. Ordinary Actions variables expose the value in step headers. An
+   absent setting defaults to `paid`. Plaid does not expose the team's billing
+   plan to Keel through the Balance API.
 
 For local Wrangler development, put the values in the ignored
 `apps/api/.dev.vars` file. For automatic preview deployment, configure the same

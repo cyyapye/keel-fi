@@ -334,13 +334,29 @@ describe("post-merge preview deployment workflow", () => {
     }
   });
 
-  it("keeps migration and deployment output private and stops on provider failure", async () => {
+  it("keeps migration and deployment output private and stops on provider failure", async ({
+    task,
+  }) => {
     const workflow = await readFile(".github/workflows/post-merge.yml", "utf8");
     const steps = deploymentSteps(workflow);
     // Ordinary variables can leak partial identifiers in step headers before
     // any shell redirection. Bind each secret only to its actual consumers.
-    expect(workflow).not.toMatch(/vars\.KEEL_PREVIEW_(?:URL|BACKUP_BUCKET)\b/u);
+    prove(
+      { task },
+      "Runner headers expose unmasked Preview settings",
+      "The workflow binds inputs before any shell command can mask them",
+      workflow.match(
+        /vars\.KEEL_PREVIEW_(?:URL|BACKUP_BUCKET|PLAID_CASH_USAGE_PLAN)\b|KEEL_PREVIEW_BACKUP_NAME|preview-d1-backup-/gu,
+      ) ?? [],
+      ["vars.KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN"],
+      (exposed) => {
+        expect(exposed).toEqual([]);
+      },
+    );
     for (const [setting, consumers] of Object.entries({
+      KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN: [
+        "Validate preview environment and generate private configuration",
+      ],
       KEEL_PREVIEW_URL: [
         "Validate preview environment and generate private configuration",
         "Run protected post-deploy smokes",

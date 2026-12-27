@@ -981,6 +981,10 @@ to `main`, and configure these environment secrets.
 
 - Set `KEEL_PREVIEW_URL` to the HTTPS origin only, with no path.
 - Set `KEEL_PREVIEW_BACKUP_BUCKET` to the separate private R2 backup bucket.
+- Store the optional `KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN` as a secret so the
+  runner masks it in step headers. When migrating an existing variable, copy its
+  value to the secret before switching the workflow. See the
+  [cash account setup](../../docs/deployment/cash-accounts.md).
 - `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `KEEL_PREVIEW_API_WORKER`,
   `KEEL_PREVIEW_WEB_WORKER`, `KEEL_PREVIEW_D1_NAME`, `KEEL_PREVIEW_D1_ID`,
   `KEEL_PREVIEW_R2_BUCKET`, `KEEL_PREVIEW_QUEUE`, `KEEL_PREVIEW_QUEUE_DLQ`,

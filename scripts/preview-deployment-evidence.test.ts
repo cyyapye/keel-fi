@@ -81,7 +81,9 @@ describe("preview deployment evidence", () => {
     });
   });
 
-  it("hashes both plaintext and encrypted backup artifacts", async () => {
+  it("hashes both plaintext and encrypted backup artifacts", async ({
+    task,
+  }) => {
     const root = await mkdtemp(join(tmpdir(), "keel-preview-backup-"));
     temporaryDirectories.push(root);
     const plaintextPath = join(root, "preview.sql");
@@ -95,7 +97,8 @@ describe("preview deployment evidence", () => {
     await writeBackupManifest({
       GITHUB_SHA: gitSha,
       GITHUB_RUN_ID: "123",
-      GITHUB_RUN_ATTEMPT: "1",
+      GITHUB_RUN_ATTEMPT: "2",
+      // A stale name from the runner must not override the current attempt.
       KEEL_PREVIEW_BACKUP_NAME: `preview-d1-backup-${gitSha}`,
       KEEL_PREVIEW_BACKUP_ENCRYPTED_PATH: encryptedPath,
       KEEL_PREVIEW_BACKUP_MANIFEST_PATH: manifestPath,
@@ -108,9 +111,19 @@ describe("preview deployment evidence", () => {
       gitSha,
       schemaVersion: 2,
       runId: "123",
-      runAttempt: "1",
-      backupName: `preview-d1-backup-${gitSha}`,
+      runAttempt: "2",
     });
+    const { prove } = await import("./test-support/prove");
+    prove(
+      { task },
+      "A retried backup reuses an earlier attempt name",
+      "The private manifest owns the deployment attempt and revision",
+      manifest.backupName,
+      `preview-d1-backup-${gitSha}-attempt-1`,
+      (name) => {
+        expect(name).toBe(`preview-d1-backup-${gitSha}-attempt-2`);
+      },
+    );
     expect(manifest.plaintextSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.encryptedSha256).toMatch(/^[0-9a-f]{64}$/);
   });
