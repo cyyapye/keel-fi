@@ -258,9 +258,6 @@ jobs:
     concurrency:
       group: keel-preview-deployment
       cancel-in-progress: false
-    env:
-      KEEL_PREVIEW_BACKUP_NAME:
-        preview-d1-backup-${{ github.sha }}-attempt-${{ github.run_attempt }}
     steps:
       # Use the same checksum pins as native verification on this fresh VM.
       - name: Start verified Linux toolchain downloads
@@ -402,7 +399,7 @@ jobs:
             ${{ secrets.KEEL_PREVIEW_ACCESS_TEAM_DOMAIN }}
           KEEL_PREVIEW_API_WORKER: ${{ secrets.KEEL_PREVIEW_API_WORKER }}
           KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN:
-            ${{ vars.KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN }}
+            ${{ secrets.KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN }}
           KEEL_PREVIEW_D1_ID: ${{ secrets.KEEL_PREVIEW_D1_ID }}
           KEEL_PREVIEW_D1_NAME: ${{ secrets.KEEL_PREVIEW_D1_NAME }}
           KEEL_PREVIEW_DEPLOYMENT_SMOKE_TOKEN:

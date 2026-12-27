@@ -33,7 +33,6 @@ const BackupEnvironmentSchema = z.object({
   GITHUB_SHA: GitShaSchema,
   GITHUB_RUN_ID: z.string().regex(/^[1-9][0-9]{0,19}$/u),
   GITHUB_RUN_ATTEMPT: z.string().regex(/^[1-9][0-9]{0,19}$/u),
-  KEEL_PREVIEW_BACKUP_NAME: z.string().min(1).max(256),
   KEEL_PREVIEW_BACKUP_ENCRYPTED_PATH: z.string().min(1),
   KEEL_PREVIEW_BACKUP_MANIFEST_PATH: z.string().min(1),
   KEEL_PREVIEW_BACKUP_PLAINTEXT_PATH: z.string().min(1),
@@ -162,7 +161,7 @@ export async function writeBackupManifest(
     exportedAt: new Date().toISOString(),
     runId: configuration.GITHUB_RUN_ID,
     runAttempt: configuration.GITHUB_RUN_ATTEMPT,
-    backupName: configuration.KEEL_PREVIEW_BACKUP_NAME,
+    backupName: `preview-d1-backup-${configuration.GITHUB_SHA}-attempt-${configuration.GITHUB_RUN_ATTEMPT}`,
     plaintextSha256,
     encryptedSha256,
   });
