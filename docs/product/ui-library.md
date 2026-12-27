@@ -690,8 +690,9 @@ with the dated cash receipt. Changing the valuation classification to Unknown
 keeps the hurdle and prior carry visible without estimating another deduction.
 The editors and history share an in-memory receipt history for this visit.
 Linked investment records opens with no other eligible investment. Reload to
-reset the example. The approval hash identifies the approved desktop capture of
-this layout. It does not attest to deployment.
+reset the example. The Shipped link opens Holdings. The original desktop
+approval hash `44578a343127874d386aa7c3ae6803f45335a050ea0f49688c545a8fd5839eb7`
+identifies the reviewed layout. It does not attest to deployment.
 
 Holdings counts each valued noncash legal position once per currency. It keeps
 the undisclosed remainder at the vehicle and shows positions awaiting a

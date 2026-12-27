@@ -1412,7 +1412,9 @@ function ImportExample() {
         </FormMessage>
       )}
       <Collapsible className="candidate-demo-options">
-        <CollapsibleTrigger>Try other cases</CollapsibleTrigger>
+        <CollapsibleTrigger layout="inline">
+          Try other cases <DisclosureIndicator />
+        </CollapsibleTrigger>
         <CollapsibleContent>
           <p className="candidate-metadata">
             Synthetic demonstration controls, not import settings.
