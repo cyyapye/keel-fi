@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { fileURLToPath } from "node:url";
 import { prove } from "../scripts/test-support/prove";
 import {
   createLiabilityImpact,
@@ -389,7 +390,9 @@ test(
       caret: "hide",
       maxDiffPixelRatio: 0.025,
       threshold: 0.25,
-      style: ".topbar, .mobile-nav { visibility: hidden !important; }",
+      stylePath: fileURLToPath(
+        new URL("./obligations.capture.css", import.meta.url),
+      ),
     } as const;
     if (isMobile)
       await expect(pageContent).toHaveScreenshot(
