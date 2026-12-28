@@ -1,7 +1,5 @@
 import { expect, it } from "vitest";
 import { prove } from "../../../scripts/test-support/prove";
-import { D1PortfolioBaselineRepository } from "./portfolio-baseline";
-import { runwayBaselineStatements, runwayHoldings } from "./runway-positions";
 import { unknownInvestmentTerms } from "@keel/domain/investment-details";
 import { legalDocumentTestDatabase } from "../../../scripts/test-support/legal-documents";
 import {
@@ -443,6 +441,10 @@ it("keeps the accepted private-share proxy and dated value anchor through closes
       priceDate: "2026-09-25",
       effectiveDate: "2026-09-28",
     });
+    const { D1PortfolioBaselineRepository } =
+      await import("./portfolio-baseline");
+    const { runwayBaselineStatements, runwayHoldings } =
+      await import("./runway-positions");
     const baselines = new D1PortfolioBaselineRepository(db);
     const state = await baselines.getState(subject);
     await baselines.confirm(subject, {

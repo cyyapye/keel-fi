@@ -20,7 +20,6 @@ import {
   type PlaidInvestmentsHoldingImportStageInput,
 } from "./holding-imports";
 import { D1AlphaRepository } from "./index";
-import { runwayHoldings, runwayBaselineStatements } from "./runway-positions";
 import { D1CashAccountsRepository } from "./cash-accounts";
 import { D1ExposureRepository } from "./exposures";
 import { D1InvestmentExposureViewRepository } from "./exposure-read-model";
@@ -320,12 +319,6 @@ class TestD1Statement {
   public execute(): void {
     this.database.statement(this.sql).run(...this.values);
   }
-}
-
-async function runwayInventory(database: TestD1Database) {
-  const db = database as unknown as D1Database;
-  const rows = await runwayBaselineStatements(db, "hh_demo")[1].all();
-  return runwayHoldings(db, "hh_demo", rows.results);
 }
 
 class TestD1Database {
@@ -2289,6 +2282,9 @@ describe("AngelList holding import persistence", () => {
       preservedPositionCount: 1,
     });
     const prior = preview.priorPositions![0]!;
+    const { runwayBaselineStatements, runwayHoldings } =
+      await import("./runway-positions");
+    const db = database as unknown as D1Database;
     const decide = async (decision: "same" | "separate" | "ignore") => {
       const row = preview.rows[0]!;
       preview = await repository.reviewPublicHoldingImport(
@@ -2318,7 +2314,8 @@ describe("AngelList holding import persistence", () => {
             : 123457,
       );
       const exposureView = await exposureViews.list(subject);
-      const usable = (await runwayInventory(database))
+      const inventory = await runwayBaselineStatements(db, "hh_demo")[1].all();
+      const usable = (await runwayHoldings(db, "hh_demo", inventory.results))
         .filter((a) => !a.excluded)
         .map((a) => a.value)
         .sort();
@@ -5408,7 +5405,11 @@ describe("reviewed portfolio baseline persistence", () => {
       cashOverlapReviewConfirmed: false,
       changeNote: "Set the synthetic scale baseline.",
     });
-    const opening = await runwayInventory(database);
+    const { runwayBaselineStatements, runwayHoldings } =
+      await import("./runway-positions");
+    const db = database as unknown as D1Database;
+    const inventory = await runwayBaselineStatements(db, "hh_demo")[1].all();
+    const opening = await runwayHoldings(db, "hh_demo", inventory.results);
     const partial = opening.find((a) => a.value === 100000)!;
     prove(
       { task },
@@ -5467,13 +5468,7 @@ describe("reviewed portfolio baseline persistence", () => {
         }),
       }),
     );
-    expect(
-      await runwayHoldings(
-        database as unknown as D1Database,
-        "hh_demo",
-        reviews,
-      ),
-    ).toMatchObject([
+    expect(await runwayHoldings(db, "hh_demo", reviews)).toMatchObject([
       {
         excluded: "includes past distributions",
         distributionScope: "includes_distributions",

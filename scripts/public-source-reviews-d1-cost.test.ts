@@ -10,11 +10,9 @@ import {
 import { prove } from "./test-support/prove";
 import { measureD1 } from "./test-support/d1-cost";
 import {
-  publicPositionPageState,
   publicSourceState,
   PUBLIC_SOURCE_POSITIONS_SQL,
 } from "../packages/database/src/public-source-state";
-import { publicPositionCompanies } from "../packages/database/src/exposure-read-model";
 import { D1ExposureRepository } from "../packages/database/src/exposures";
 import { D1HoldingImportRepository } from "../packages/database/src/holding-imports";
 
@@ -354,6 +352,10 @@ for (const history of [12, 24] as const) {
           .all<{ position_id: string }>()
       ).results.map((x) => x.position_id);
       measured.reset();
+      const { publicPositionPageState } =
+        await import("../packages/database/src/public-source-state");
+      const { publicPositionCompanies } =
+        await import("../packages/database/src/exposure-read-model");
       const family = await publicPositionPageState(
         measured.database,
         "hh_demo",
