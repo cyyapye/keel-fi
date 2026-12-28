@@ -35,6 +35,13 @@ export const holdingsNavigation = [
 
 export type HoldingsView = (typeof holdingsNavigation)[number]["id"];
 
+export function isRunwayLocation() {
+  return (
+    /^\/scenarios\/?$/u.test(window.location.pathname) &&
+    new URLSearchParams(window.location.search).get("view") === "runway"
+  );
+}
+
 export function isHoldingsPath(pathname: string): boolean {
   return /^\/holdings(?:\/|$)/u.test(pathname);
 }

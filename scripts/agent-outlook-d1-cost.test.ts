@@ -1,3 +1,4 @@
+import { pinRunway } from "./test-support/runway-cost";
 import {
   portfolioPerformance,
   sourcePage,
@@ -18,7 +19,9 @@ import { measureD1 } from "./test-support/d1-cost";
 import { baselineCostRepositories } from "./test-support/portfolio-baseline-cost";
 import { COST_SUBJECT } from "./test-support/cost-fixtures";
 
-it("serves isolated versioned outlooks and evidence pages under fixed D1 budgets", async () => {
+it("serves isolated versioned outlooks and evidence pages under fixed D1 budgets", async ({
+  task,
+}) => {
   const fixture = await createCostFixtureDatabase({ operation: "holdings" });
   try {
     const db = fixture.database;
@@ -177,6 +180,25 @@ it("serves isolated versioned outlooks and evidence pages under fixed D1 budgets
     });
     const initialWorth = modeled.netWorthTargets.at(-1)!.projectedNetWorthMinor;
     expect(initialWorth).toBeTypeOf("number");
+    const runway = await pinRunway(db, { task });
+    expect((await get("runway/" + runway.id)).status).toBe(200);
+    expect(
+      (
+        await get("runway/" + runway.id, {
+          ...env,
+          AGENT_READ_HOUSEHOLD_ID: "api-other",
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await app.request(
+          "/api/v1/runway",
+          { method: "POST", headers, body: "{}" },
+          env,
+        )
+      ).status,
+    ).toBe(403);
     await fixture.setup({ operation: "holdings", revision: 2 });
     const changed = await readPage("");
     expect(changed.positions[0]).toMatchObject({
@@ -194,6 +216,20 @@ it("serves isolated versioned outlooks and evidence pages under fixed D1 budgets
       cashOverlapReviewConfirmed: false,
       changeNote: "Accept revised synthetic marks.",
     });
+    await runway.verifyRefresh();
+    expect(
+      (
+        await app.request(
+          "/api/v1/runway/preview",
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ revision: runway.revision }),
+          },
+          env,
+        )
+      ).status,
+    ).toBe(409);
     const revised = outlook.parse(await (await preview()).json());
     expect(revised.wealth.trackedNetWorthMinor).toBe(initialWorth! + 120);
     expect(revised.liquidity).toEqual(modeled.liquidity);

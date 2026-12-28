@@ -4,6 +4,7 @@ import {
   type PublicSourceState,
 } from "./public-source-state";
 import {
+  PARTS_PER_MILLION,
   CanonicalExposureSchema,
   FinancingAnnouncementFactsSchema,
   PositionExposureMappingSchema,
@@ -181,6 +182,47 @@ function sourceMappings(
       projected.push(mappingFrom({ ...mapping, position_id: visible }));
   }
   return projected;
+}
+
+// Project just the company links for the requested public families. Keeping
+// withdrawn mappings in the input preserves the owner's latest decision.
+export async function publicPositionCompanies(
+  db: D1Database,
+  householdId: string,
+  state: PublicSourceState,
+) {
+  const rows = await all<
+    PositionExposureMappingRow & { company: string | null }
+  >(
+    db
+      .prepare(
+        `
+    SELECT mapping.*, COALESCE(redirect.company_id,link.company_id,e.company_id) company
+    FROM json_each(?) selected
+    CROSS JOIN holding_position_exposure_heads head INDEXED BY sqlite_autoindex_holding_position_exposure_heads_1 ON head.position_id=selected.value
+    CROSS JOIN holding_position_exposure_mappings mapping ON mapping.id=head.mapping_id
+    CROSS JOIN canonical_exposures e ON e.id=mapping.exposure_id AND e.household_id=mapping.household_id
+    LEFT JOIN public_exposure_company_links link ON link.public_exposure_id=e.id AND link.household_id=e.household_id
+    LEFT JOIN company_redirects redirect ON redirect.source_company_id=link.company_id AND redirect.household_id=link.household_id
+    WHERE mapping.household_id=?
+      AND NOT EXISTS (SELECT 1 FROM holding_position_link_heads l WHERE l.source_position_id=mapping.position_id AND l.state='linked')
+      AND NOT EXISTS (SELECT 1 FROM holding_position_continuities c WHERE c.predecessor_position_id=mapping.position_id)
+    `,
+      )
+      .bind(JSON.stringify(state.positions.map((p) => p.id)), householdId),
+  );
+  const companies = new Map(rows.map((row) => [row.id, row.company]));
+  const visible = new Map<string, string | null>();
+  for (const m of sourceMappings(rows, state)) {
+    if (m.status !== "active") continue;
+    visible.set(
+      m.positionId,
+      visible.has(m.positionId) || m.allocationPpm !== PARTS_PER_MILLION
+        ? null
+        : (companies.get(m.id) ?? null),
+    );
+  }
+  return visible;
 }
 
 function acceptedFinancingValuationFrom(

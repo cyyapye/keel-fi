@@ -6,6 +6,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 import { syntheticWefunderImport } from "../../../scripts/test-support/wefunder-holdings";
 import { D1AutomaticInvestmentReviewRepository } from "./automatic-investment-review";
 import {
@@ -19,6 +20,7 @@ import {
   type PlaidInvestmentsHoldingImportStageInput,
 } from "./holding-imports";
 import { D1AlphaRepository } from "./index";
+import { runwayHoldings, runwayBaselineStatements } from "./runway-positions";
 import { D1CashAccountsRepository } from "./cash-accounts";
 import { D1ExposureRepository } from "./exposures";
 import { D1InvestmentExposureViewRepository } from "./exposure-read-model";
@@ -318,6 +320,12 @@ class TestD1Statement {
   public execute(): void {
     this.database.statement(this.sql).run(...this.values);
   }
+}
+
+async function runwayInventory(database: TestD1Database) {
+  const db = database as unknown as D1Database;
+  const rows = await runwayBaselineStatements(db, "hh_demo")[1].all();
+  return runwayHoldings(db, "hh_demo", rows.results);
 }
 
 class TestD1Database {
@@ -2208,7 +2216,9 @@ describe("AngelList holding import persistence", () => {
     ).toEqual({ count: 1 });
   });
 
-  it("records and corrects only the selected public identity decision without rewriting accepted history", async () => {
+  it("records and corrects only the selected public identity decision without rewriting accepted history", async ({
+    task,
+  }) => {
     const subject = "synthetic-access-subject";
     const initial = await repository.stagePlaidInvestmentsHoldingImport(
       subject,
@@ -2308,6 +2318,26 @@ describe("AngelList holding import persistence", () => {
             : 123457,
       );
       const exposureView = await exposureViews.list(subject);
+      const usable = (await runwayInventory(database))
+        .filter((a) => !a.excluded)
+        .map((a) => a.value)
+        .sort();
+      prove(
+        { task },
+        "Drops the visible brokerage holding after a same-holding decision",
+        "Use the projected positions from the accepted baseline",
+        usable,
+        [],
+        (values) => {
+          expect(values).toEqual(
+            decision === "same"
+              ? [130000]
+              : decision === "separate"
+                ? [123457, 130000]
+                : [123457],
+          );
+        },
+      );
       const retainedGroup = exposureView.exposures.find(
         (group) => group.exposure.id === priorExposure.exposure.id,
       );
@@ -5303,7 +5333,9 @@ describe("reviewed portfolio baseline persistence", () => {
     ).toThrow("immutable");
   });
 
-  it("projects one delta from 120 reviewed positions within a fixed read budget", async () => {
+  it("projects one delta from 120 reviewed positions within a fixed read budget", async ({
+    task,
+  }) => {
     const base = providerTemplateStageInput("tokenfolio");
     const baseRow = base.rows[0];
     const baseScopeRow = base.canonicalScope.rows[0];
@@ -5319,6 +5351,7 @@ describe("reviewed portfolio baseline persistence", () => {
         naturalKeySha256: (index + 1).toString(16).padStart(64, "0"),
         companyOrFund: `Synthetic Baseline Company ${suffix}`,
         fundName: `Synthetic Baseline Shares ${suffix}`,
+        realizedValueMinor: index === 0 ? 1000 : 0,
         unrealizedValueMinor: valueMinor,
         unrealizedValueState: "reported" as const,
         netValueMinor: valueMinor,
@@ -5375,6 +5408,84 @@ describe("reviewed portfolio baseline persistence", () => {
       cashOverlapReviewConfirmed: false,
       changeNote: "Set the synthetic scale baseline.",
     });
+    const opening = await runwayInventory(database);
+    const partial = opening.find((a) => a.value === 100000)!;
+    prove(
+      { task },
+      "Funds another payout from a partially distributed mark",
+      "The accepted baseline holds the amount while the snapshot records realized cash",
+      partial.excluded,
+      null,
+      (v) => {
+        expect(v).toBe("remaining value unknown");
+      },
+    );
+    const snapshotId = partial.revision;
+    const reviews = ["includes_distributions", "remaining_only"].map(
+      (treatment) => ({
+        ...partial,
+        realized: 1000,
+        reported: partial.value,
+        reportState: "reported",
+        linked: null,
+        invested: 100000,
+        brokerage: 0,
+        marketQuote: null,
+        excluded: null,
+        receipt: JSON.stringify({
+          id: "review",
+          snapshotId,
+          positionId: partial.id,
+          currency: "USD",
+          acceptedAt: "2026-09-10T00:00:00.000Z",
+          details: {
+            lots: [],
+            valuation: {
+              snapshotId,
+              selected: { method: "total", recordId: "gp", sharesKey: null },
+              distributionScope: { sourceSnapshotId: snapshotId, treatment },
+              records: [
+                {
+                  id: "gp",
+                  origin: "gp",
+                  totalMinor: partial.value,
+                  priceMicros: null,
+                  effectiveDate: "2026-09-09",
+                  priceDate: null,
+                  shareClass: null,
+                  carryStatus: "after_carry",
+                  sourceLabel: "Statement",
+                  sourceUrl: null,
+                  sourceEvidenceId: null,
+                  sourcePositionId: null,
+                  sourceCapturedAt: null,
+                  watchEvidenceId: null,
+                },
+              ],
+            },
+          },
+        }),
+      }),
+    );
+    expect(
+      await runwayHoldings(
+        database as unknown as D1Database,
+        "hh_demo",
+        reviews,
+      ),
+    ).toMatchObject([
+      {
+        excluded: "includes past distributions",
+        distributionScope: "includes_distributions",
+      },
+      {
+        excluded: null,
+        distributionScope: "remaining_only",
+        observed: "2026-09-09",
+        mark: "net",
+      },
+    ]);
+    expect(opening.find((a) => a.value === 100001)?.excluded).toBeNull();
 
     const updatedRows = rows.map((row, index) =>
       index === 61

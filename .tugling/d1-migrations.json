@@ -597,12 +597,29 @@
       "histories": [12, 24],
       "maxRowsRead": 6000,
       "maxRowsWritten": 1050
+    },
+    {
+      "kind": "upgrade",
+      "id": "runway-scenarios-v1",
+      "frontier": "0103_history_and_watch_budgets.sql",
+      "migrations": [
+        {
+          "name": "0104_runway_scenarios.sql",
+          "sha256": "a8ece477461c87b18583d516dfcbd945b2e622bc5dfbcba1c627131c5cdf0067"
+        }
+      ],
+      "fixture": "public-holding-history-v1",
+      "mainPositions": 120,
+      "unrelatedPositions": 120,
+      "histories": [12, 24],
+      "maxRowsRead": 24,
+      "maxRowsWritten": 24
     }
   ],
   "baseline": {
     "kind": "baseline",
-    "id": "history-and-watch-budgets-schema-v1",
-    "frontier": "0103_history_and_watch_budgets.sql",
+    "id": "runway-scenarios-schema-v1",
+    "frontier": "0104_runway_scenarios.sql",
     "pending": [],
     "fixture": "public-holding-history-v1",
     "mainPositions": 120,

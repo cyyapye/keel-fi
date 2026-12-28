@@ -1,3 +1,4 @@
+import { runwayReport } from "@keel/domain/runway";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -121,6 +122,16 @@ function presentation(name: string) {
     case "getOutlook":
     case "previewOutlook":
       return outlookOptions;
+    case "previewRunway":
+      return z.object({
+        month: z.iso
+          .date()
+          .regex(/-01$/)
+          .optional()
+          .describe(
+            "First day of a month for its ledger. Omit for the result without monthly rows.",
+          ),
+      });
     case "listBaselineMarks":
       return markOptions;
     default:
@@ -277,7 +288,11 @@ function tool(entry: (typeof entries)[number]) {
     );
   const readOnly =
     entry.method === "GET" ||
-    ["/api/v1/outlook/preview", "/api/v1/sales/preview"].includes(entry.path);
+    [
+      "/api/v1/runway/preview",
+      "/api/v1/outlook/preview",
+      "/api/v1/sales/preview",
+    ].includes(entry.path);
   return {
     name: op.operationId,
     description: description(op),
@@ -492,7 +507,20 @@ export function registerMcp(app: Hono<AppEnvironment>) {
         .catch(() => ({ error: "Keel returned an unreadable response." }));
       if (response.ok && selection) {
         const selected = selection.data;
-        if ("view" in selected && selected.view) {
+        if (entry.operation.operationId === "previewRunway") {
+          const parsed = z
+            .looseObject({ report: runwayReport })
+            .safeParse(data);
+          if (!parsed.success) return failure(-32603, "Invalid runway.");
+          const { lines, ...report } = parsed.data.report;
+          const month = "month" in selected ? selected.month : undefined;
+          const line = month ? lines.find((l) => l.start === month) : undefined;
+          if (month && !line) return failure(-32602, "Month outside Runway.");
+          data = {
+            ...parsed.data,
+            report: { ...report, ...(line ? { lines: [line] } : {}) },
+          };
+        } else if ("view" in selected && selected.view) {
           const result = views[selected.view].safeParse(data);
           if (!result.success) return failure(-32603, "Invalid outlook.");
           data = result.data;

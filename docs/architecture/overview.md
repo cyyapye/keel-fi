@@ -146,6 +146,23 @@ flowchart LR
   source revision. There is no monitoring schedule or external notification
   channel. See the
   [monitoring runbook](../deployment/plan-actual-monitoring.md).
+- [Long-term Runway](../product/runway.md) is a separate scenario workspace. A
+  projection-only D1 batch reads accepted baseline items, current eligibility,
+  the latest spending plan, reviewed liabilities and a page of saved headers.
+  Brokerage inventories add two set-based queries for the connected source
+  families and their reviewed company links. The projection uses the visible
+  family member and withholds ambiguous private distribution totals. No sync or
+  provider lookup runs on this path. The API Worker validates assumptions and
+  computes the versioned ledger and inverse solutions outside the UI thread. No
+  scheduled producer is required. Each explicit owner save appends a
+  household-scoped immutable snapshot to `runway_scenarios` with its source
+  digest, dated values, rules, assumptions, seed and engine version. An
+  identical retry reads back the same row. Reusing an ID with different contents
+  or submitting a stale source revision fails. A replay uses the frozen inputs.
+  Keep version-specific replay support when changing engines. The first version
+  caps inventories at 500 positions and 100 cash accounts, uses 30 saved headers
+  per page, and supports 600 months and 120 distributions. Missing coverage is
+  reported. The API rejects oversize snapshots and unsafe amounts.
 - The Scenarios runway editor changes only household burn, business burn, and
   the protected cash floor. FI-eligible liquid remains owned by reviewed
   Holdings and the FI target remains owned by Goals. Saving appends a cash-flow

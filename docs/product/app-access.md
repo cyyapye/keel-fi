@@ -26,6 +26,10 @@ of a consumed refresh token disconnects that grant. Renewal cannot extend an
 owner-selected deadline. Disconnect invalidates every access and refresh token
 in that grant immediately. Other grants and API keys remain independent.
 
+[Runway scenarios](runway.md) include frozen holdings, spending and debt
+assumptions. All four read areas are required for listing, retrieval or
+hypothetical previews. These tools cannot save a scenario or book a sale.
+
 ## Connect a script or coding agent
 
 Create a named key, choose its permissions, expiry and rotation policy, then

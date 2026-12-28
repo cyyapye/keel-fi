@@ -30,6 +30,7 @@
     "plan-actual-monitoring.visual.spec.ts",
     "position-links.visual.spec.ts",
     "provider-browser-lifecycle.spec.ts",
+    "runway.spec.ts",
     "share-basis.spec.ts"
   ],
   "stateful-b": [

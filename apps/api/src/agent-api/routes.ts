@@ -1,3 +1,4 @@
+import { registerRunway } from "./runway";
 import { params, registerResources, resourceError } from "./resource-routes";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -55,13 +56,15 @@ export function permitsAgentRead(
   if (method === "GET")
     return (
       Object.values(paths).some((p) => p === path && p !== paths.preview) ||
-      /^\/api\/v1\/(?:investment-transactions|wealth-history|portfolio-performance|investment-sources|tax-lots|investment-reconciliation|goals(?:\/[^/]+(?:\/versions)?)?|(?:accounts|positions|liabilities)(?:\/[^/]+)?|(?:baselines|evidence)\/[^/]+)$/.test(
+      /^\/api\/v1\/(?:runway(?:\/[^/]+)?|investment-transactions|wealth-history|portfolio-performance|investment-sources|tax-lots|investment-reconciliation|goals(?:\/[^/]+(?:\/versions)?)?|(?:accounts|positions|liabilities)(?:\/[^/]+)?|(?:baselines|evidence)\/[^/]+)$/.test(
         path,
       )
     );
   if (
     method === "POST" &&
-    (path === paths.preview || path === "/api/v1/sales/preview")
+    (path === "/api/v1/runway/preview" ||
+      path === paths.preview ||
+      path === "/api/v1/sales/preview")
   )
     return true;
   return (
@@ -103,6 +106,7 @@ export function registerAgentRoutes(parent: Hono<AppEnvironment>) {
     c.set("agentReadHousehold", household);
     return next();
   });
+  registerRunway(app);
   app.get(paths.spec, (c) => c.json(openApi()));
   app.get(paths.outlook, async (c) => {
     const query = pageQuery.safeParse(params(c.req.url));

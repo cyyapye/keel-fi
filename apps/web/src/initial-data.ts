@@ -1,12 +1,15 @@
 import { requestKeel } from "./api-request";
-import { isHoldingsPath } from "./app-navigation";
+import { isHoldingsPath, isRunwayLocation } from "./app-navigation";
 
 let alphaPreload: Promise<Response | null> | null = null;
 let holdingsPagePreload: Promise<Response | null> | null = null;
 let legalEntitiesPreload: Promise<Response | null> | null = null;
 
 export function startInitialDataPreload(): void {
-  if (["/settings", "/oauth/authorize"].includes(window.location.pathname))
+  if (
+    isRunwayLocation() ||
+    ["/settings", "/oauth/authorize"].includes(window.location.pathname)
+  )
     return;
   if (window.location.pathname === "/holdings/entities") {
     legalEntitiesPreload = preload("/api/legal-entities");

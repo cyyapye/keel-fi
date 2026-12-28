@@ -1,3 +1,4 @@
+import { prove } from "./test-support/prove";
 import {
   cpSync,
   mkdtempSync,
@@ -29,7 +30,7 @@ import {
 const now = new Date("2026-09-01T12:00:00.000Z");
 const gitSha = "a".repeat(40);
 const pending: string[] = [];
-const futureMigration = "0104_unmeasured.sql";
+const futureMigration = "0105_unmeasured.sql";
 const immutableFrontier = "0089_manual_holdings.sql";
 const distributionFrontier = "0090_distribution_reviews.sql";
 const sourceFrontier = "0091_public_source_reviews.sql";
@@ -44,7 +45,8 @@ const proxyFrontier = "0099_market_proxy_basis.sql";
 const observedFrontier = "0100_observed_daily_closes.sql";
 const provenanceFrontier = "0101_daily_close_source.sql";
 const providerFrontier = "0102_latest_provider_import.sql";
-const frontier = "0103_history_and_watch_budgets.sql";
+const frontier = "0104_runway_scenarios.sql";
+const budgetFrontier = "0103_history_and_watch_budgets.sql";
 const temporaryRoots: string[] = [];
 function isolatedRegistry() {
   const root = mkdtempSync(join(tmpdir(), "keel-migration-contract-"));
@@ -69,10 +71,11 @@ function tableRows(
 ) {
   return {
     ...Object.fromEntries(
-      IMPLEMENTED_BASELINE_TABLES.filter(
-        (table) =>
-          (metadata && terminal) || table !== "holding_price_metadata_heads",
-      )
+      IMPLEMENTED_BASELINE_TABLES.filter((t) => t !== "runway_scenarios")
+        .filter(
+          (table) =>
+            (metadata && terminal) || table !== "holding_price_metadata_heads",
+        )
         .filter(
           (table) =>
             terminal ||
@@ -112,7 +115,7 @@ function receipt(): MigrationSafetyReceipt {
     generatedAt: now.toISOString(),
     baseline: {
       kind: "baseline",
-      id: "history-and-watch-budgets-schema-v1",
+      id: "runway-scenarios-schema-v1",
       frontier,
       pending: [],
       scenarios: [
@@ -123,14 +126,15 @@ function receipt(): MigrationSafetyReceipt {
           fixtureHash: "d".repeat(64),
           tableRows: {
             ...tableRows(24),
+            runway_scenarios: 0,
             provider_portfolio_agents: 4,
             provider_portfolio_runs: 720,
             portfolio_watch_checks: 960,
             investment_history_admissions: 480,
             investment_history_captures: 240,
           },
-          tablesPreserved: 167,
-          schemaObjectsPreserved: 842,
+          tablesPreserved: 168,
+          schemaObjectsPreserved: 846,
           foreignKeyViolations: 0,
           immutableProbes: 3,
           validation: "applied-schema-preservation",
@@ -158,6 +162,7 @@ function receipt(): MigrationSafetyReceipt {
         history,
         fixtureHash: (history === 12 ? "c" : "d").repeat(64),
         tableRows:
+          review.id === "runway-scenarios-v1" ||
           review.id === "history-and-watch-budgets-v1" ||
           review.id === "latest-provider-import-v1" ||
           review.id === "daily-close-source-v1"
@@ -213,6 +218,7 @@ function receipt(): MigrationSafetyReceipt {
                       ),
                     ),
         tablesPreserved:
+          review.id === "runway-scenarios-v1" ||
           review.id === "daily-close-source-v1" ||
           review.id === "latest-provider-import-v1" ||
           review.id === "history-and-watch-budgets-v1"
@@ -254,7 +260,8 @@ function receipt(): MigrationSafetyReceipt {
                   review.id === "public-inventory-v1" ||
                   review.id === "price-metadata-continuation-v1"
                 ? "indexed-current-head-backfill-no-parent-rebuild"
-                : review.id === "app-access-v1" ||
+                : review.id === "runway-scenarios-v1" ||
+                    review.id === "app-access-v1" ||
                     review.id === "observed-daily-closes-v1" ||
                     review.id === "exposure-closing-prices-v1" ||
                     review.id === "investment-history-v1"
@@ -318,8 +325,34 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true });
 });
 
+function rejection(
+  owner: Parameters<typeof prove>[0],
+  action: () => unknown,
+  reason: string,
+) {
+  let message = "";
+  try {
+    action();
+  } catch (e) {
+    if (!(e instanceof Error)) throw e;
+    message = e.message;
+  }
+  if (reason) expect(message).toContain(reason);
+  prove(
+    owner,
+    "Invalid migration evidence accepted",
+    "The admission check must reject " + (reason || "incomplete verification"),
+    message.length > 0,
+    false,
+    (v) => {
+      expect(v).toBe(true);
+    },
+  );
+}
 describe("populated D1 migration evidence", () => {
-  it("registers every migration and keeps applied SQL byte-identical", () => {
+  it("registers every migration and keeps applied SQL byte-identical", ({
+    task,
+  }) => {
     const registry = readMigrationSafetyRegistry();
     expect(registry.immutableMigrations.at(-1)).toEqual({
       name: immutableFrontier,
@@ -395,19 +428,36 @@ describe("populated D1 migration evidence", () => {
       {
         id: "history-and-watch-budgets-v1",
         frontier: providerFrontier,
+        migrations: [{ name: budgetFrontier }],
+      },
+      {
+        id: "runway-scenarios-v1",
+        frontier: budgetFrontier,
         migrations: [{ name: frontier }],
       },
     ]);
     expect(registry.baseline).toMatchObject({
       kind: "baseline",
-      id: "history-and-watch-budgets-schema-v1",
+      id: "runway-scenarios-schema-v1",
       frontier,
       pending: [],
     });
-    expect(IMPLEMENTED_BASELINE_TABLES).toHaveLength(167);
+    prove(
+      { task },
+      "New table omitted from preservation",
+      "The schema manifest must cover Runway",
+      IMPLEMENTED_BASELINE_TABLES.includes("runway_scenarios"),
+      false,
+      (v) => {
+        expect(v).toBe(true);
+      },
+    );
+    expect(IMPLEMENTED_BASELINE_TABLES).toHaveLength(168);
   });
 
-  it("refuses a registry that attempts to approve rewritten applied history", () => {
+  it("refuses a registry that attempts to approve rewritten applied history", ({
+    task,
+  }) => {
     const root = isolatedRegistry();
     const path = join(root, ".tugling/d1-migrations.json");
     const registry = JSON.parse(readFileSync(path, "utf8"));
@@ -418,30 +468,40 @@ describe("populated D1 migration evidence", () => {
     writeFileSync(sqlPath, changed);
     first.sha256 = createHash("sha256").update(changed).digest("hex");
     writeFileSync(path, JSON.stringify(registry));
-    expect(() => readMigrationSafetyRegistry(root)).toThrow(
+    rejection(
+      { task },
+      () => readMigrationSafetyRegistry(root),
       "manifest is immutable",
     );
   });
 
-  it("blocks a new migration until its populated old-schema case is registered", () => {
+  it("blocks a new migration until its populated old-schema case is registered", ({
+    task,
+  }) => {
     const root = isolatedRegistry();
     writeFileSync(
       join(root, "packages/database/migrations/0091_unmeasured.sql"),
       "CREATE TABLE synthetic_unmeasured (id TEXT PRIMARY KEY);\n",
     );
-    expect(() => readMigrationSafetyRegistry(root)).toThrow(
+    rejection(
+      { task },
+      () => readMigrationSafetyRegistry(root),
       "Every new migration requires",
     );
   });
 
-  it("blocks changed historical SQL and missing reviewed migration bytes", () => {
+  it("blocks changed historical SQL and missing reviewed migration bytes", ({
+    task,
+  }) => {
     const root = isolatedRegistry();
     const file = join(root, "packages/database/migrations", immutableFrontier);
     writeFileSync(
       file,
       readFileSync(file, "utf8") + "\n-- Changed historical SQL.\n",
     );
-    expect(() => readMigrationSafetyRegistry(root)).toThrow(
+    rejection(
+      { task },
+      () => readMigrationSafetyRegistry(root),
       "Migration source changed",
     );
     rmSync(file);
@@ -450,14 +510,16 @@ describe("populated D1 migration evidence", () => {
     );
   });
 
-  it("blocks duplicate cases and skipped source frontiers", () => {
+  it("blocks duplicate cases and skipped source frontiers", ({ task }) => {
     const root = isolatedRegistry();
     const file = join(root, ".tugling/d1-migrations.json");
     const registry = readMigrationSafetyRegistry();
     const review = futureCase(root);
     registry.cases.push(review, review);
     writeFileSync(file, JSON.stringify(registry));
-    expect(() => readMigrationSafetyRegistry(root)).toThrow(
+    rejection(
+      { task },
+      () => readMigrationSafetyRegistry(root),
       "Duplicate migration safety case",
     );
     registry.cases.pop();
@@ -468,7 +530,9 @@ describe("populated D1 migration evidence", () => {
     );
   });
 
-  it("admits only the exact pending suffix and conservatively reserves the largest measured holdout", () => {
+  it("admits only the exact pending suffix and conservatively reserves the largest measured holdout", ({
+    task,
+  }) => {
     const evidence = receipt();
     expect(
       migrationFootprint([
@@ -477,9 +541,19 @@ describe("populated D1 migration evidence", () => {
       ]),
     ).toEqual({ households: 3, holding_position_snapshots: 3121 });
     const admitted = admit(evidence);
+    prove(
+      { task },
+      "Treats a current schema as an upgrade",
+      "Admission selects the terminal baseline",
+      admitted.kind as string,
+      "upgrade",
+      (v) => {
+        expect(v).toBe("baseline");
+      },
+    );
     expect(admitted).toMatchObject({
       kind: "baseline",
-      caseId: "history-and-watch-budgets-schema-v1",
+      caseId: "runway-scenarios-schema-v1",
       migrationCost: null,
       footprint: { households: 2, holding_position_snapshots: 6241 },
     });
@@ -491,7 +565,9 @@ describe("populated D1 migration evidence", () => {
     expect(admitted).not.toHaveProperty("rowsWritten");
   });
 
-  it("admits only the certified terminal suffix and preserves earlier cases", () => {
+  it("admits only the certified terminal suffix and preserves earlier cases", ({
+    task,
+  }) => {
     const evidence = receipt();
     expect(
       validateMigrationSafetyReceipt(evidence, { gitSha, now }).cases[0]
@@ -499,20 +575,24 @@ describe("populated D1 migration evidence", () => {
     ).toMatchObject({ rowsRead: 10, rowsWritten: 4 });
     expect(
       admit(evidence, {
-        frontier: providerFrontier,
+        frontier: budgetFrontier,
         pending: [frontier],
         gitSha,
       }),
     ).toMatchObject({
       kind: "upgrade",
-      caseId: "history-and-watch-budgets-v1",
+      caseId: "runway-scenarios-v1",
       migrationCost: { rowsRead: 10, rowsWritten: 4 },
     });
     const sparse = receipt();
-    sparse.cases.at(-1)!.scenarios[1].tableRows.portfolio_watch_checks = 240;
-    expect(() => admit(sparse)).toThrow("Daily budgets need prior admissions");
-    sparse.cases.at(-1)!.scenarios[1].tableRows.portfolio_watch_checks = 960;
-    sparse.cases.at(-2)!.scenarios[1].tableRows.provider_portfolio_runs = 480;
+    sparse.cases.at(-2)!.scenarios[1].tableRows.portfolio_watch_checks = 240;
+    rejection(
+      { task },
+      () => admit(sparse),
+      "Daily budgets need prior admissions",
+    );
+    sparse.cases.at(-2)!.scenarios[1].tableRows.portfolio_watch_checks = 960;
+    sparse.cases.at(-3)!.scenarios[1].tableRows.provider_portfolio_runs = 480;
     expect(() => admit(sparse)).toThrow("populated capture history");
     // An older target has several pending migrations; no individual case claims that complete sequence.
     expect(() =>
@@ -532,6 +612,7 @@ describe("populated D1 migration evidence", () => {
           observedFrontier,
           provenanceFrontier,
           providerFrontier,
+          budgetFrontier,
           frontier,
         ],
         gitSha,
@@ -568,48 +649,60 @@ describe("populated D1 migration evidence", () => {
     ).not.toThrow();
   });
 
-  it("refuses a populated legacy upgrade because forward indexes would run too late", () => {
+  it("refuses a populated legacy upgrade because forward indexes would run too late", ({
+    task,
+  }) => {
     const legacyFrontier =
       readMigrationSafetyRegistry().immutableMigrations.at(-2)!.name;
-    expect(() =>
-      admit(undefined, {
-        frontier: legacyFrontier,
-        pending: [
-          immutableFrontier,
-          distributionFrontier,
-          sourceFrontier,
-          inventoryFrontier,
-          gpFrontier,
-          appFrontier,
-          investmentFrontier,
-          economicsFrontier,
-          metadataFrontier,
-          closeFrontier,
-          proxyFrontier,
-          observedFrontier,
-          provenanceFrontier,
-          providerFrontier,
-          frontier,
-        ],
-        gitSha,
-      }),
-    ).toThrow("forward indexes run after the unsafe rebuild");
+    rejection(
+      { task },
+      () =>
+        admit(undefined, {
+          frontier: legacyFrontier,
+          pending: [
+            immutableFrontier,
+            distributionFrontier,
+            sourceFrontier,
+            inventoryFrontier,
+            gpFrontier,
+            appFrontier,
+            investmentFrontier,
+            economicsFrontier,
+            metadataFrontier,
+            closeFrontier,
+            proxyFrontier,
+            observedFrontier,
+            provenanceFrontier,
+            providerFrontier,
+            budgetFrontier,
+            frontier,
+          ],
+          gitSha,
+        }),
+      "forward indexes run after the unsafe rebuild",
+    );
   });
 
-  it("rejects unknown frontiers and omitted, reordered or injected pending migrations", () => {
+  it("rejects unknown frontiers and omitted, reordered or injected pending migrations", ({
+    task,
+  }) => {
     for (const request of [
       { frontier: "9999_unknown.sql", pending, gitSha },
       { frontier, pending: [futureMigration], gitSha },
       { frontier, pending: [futureMigration, "0091_injected.sql"], gitSha },
       { frontier, pending: ["0091_injected.sql", futureMigration], gitSha },
     ])
-      expect(() => admit(receipt(), request)).toThrow(
+      rejection(
+        { task },
+        () => admit(receipt(), request),
         "frontier and pending sequence",
       );
   });
 
-  it("rejects absent, different-source, different-revision and stale or future receipts", () => {
-    expect(() => admit(undefined)).toThrow();
+  it("rejects absent, different-source, different-revision and stale or future receipts", ({
+    task,
+  }) => {
+    rejection({ task }, () => admit(undefined), "");
     const otherSource = receipt();
     otherSource.sourceDigest = "b".repeat(64);
     expect(() => admit(otherSource)).toThrow("this revision and source");
@@ -661,9 +754,11 @@ describe("populated D1 migration evidence", () => {
     }
   });
 
-  it("rejects missing, duplicate and wrongly ordered history or case evidence", () => {
+  it("rejects missing, duplicate and wrongly ordered history or case evidence", ({
+    task,
+  }) => {
     const missing = { ...receipt(), baseline: undefined };
-    expect(() => admit(missing)).toThrow();
+    rejection({ task }, () => admit(missing), "");
     const duplicate = receipt();
     duplicate.cases.push({
       kind: "upgrade",
@@ -713,7 +808,22 @@ describe("populated D1 migration evidence", () => {
     expect(() => admit(absentHoldout)).toThrow();
   });
 
-  it("rejects missing actual counters, unsafe integers, over-budget work and failed preservation", () => {
+  it("rejects missing actual counters, unsafe integers, over-budget work and failed preservation", ({
+    task,
+  }) => {
+    prove(
+      { task },
+      "Admit an unmetered schema change",
+      "Validate the counters before admission",
+      MigrationSafetyScenarioSchema.safeParse({
+        ...upgradeScenario(),
+        rowsRead: undefined,
+      }).success,
+      true,
+      (v) => {
+        expect(v).toBe(false);
+      },
+    );
     expect(
       MigrationSafetyScenarioSchema.parse(upgradeScenario()),
     ).toMatchObject({ rowsRead: 13_000, rowsWritten: 7_000 });
@@ -767,10 +877,12 @@ describe("populated D1 migration evidence", () => {
     }
   });
 
-  it("rejects incomplete footprints, underfilled scale and reused history fixtures", () => {
+  it("rejects incomplete footprints, underfilled scale and reused history fixtures", ({
+    task,
+  }) => {
     const absent = receipt();
     delete absent.baseline.scenarios[0].tableRows.holding_positions;
-    expect(() => admit(absent)).toThrow("footprint evidence");
+    rejection({ task }, () => admit(absent), "footprint evidence");
     const differentTables = receipt();
     delete differentTables.baseline.scenarios[0].tableRows
       .actual_liquidity_events;
@@ -799,13 +911,17 @@ describe("populated D1 migration evidence", () => {
       "same fixture",
     );
   });
-  it("refuses metadata-only future baseline and upgrade registrations", () => {
+  it("refuses metadata-only future baseline and upgrade registrations", ({
+    task,
+  }) => {
     const root = isolatedRegistry();
     const path = join(root, ".tugling/d1-migrations.json");
     const registry = readMigrationSafetyRegistry();
     registry.baseline.fixture = "unimplemented-fixture-v2";
     writeFileSync(path, JSON.stringify(registry));
-    expect(() => readMigrationSafetyRegistry(root)).toThrow(
+    rejection(
+      { task },
+      () => readMigrationSafetyRegistry(root),
       "implemented fixture and canonical runner",
     );
     registry.baseline.fixture = "holding-history-v1";
@@ -819,10 +935,16 @@ describe("populated D1 migration evidence", () => {
     );
   });
 
-  it("rejects a wrong-frontier baseline, nonempty baseline pending SQL and fake baseline counters", () => {
+  it("rejects a wrong-frontier baseline, nonempty baseline pending SQL and fake baseline counters", ({
+    task,
+  }) => {
     const wrong = receipt();
     wrong.baseline.frontier = "0088_wefunder_exact_entity_links.sql";
-    expect(() => admit(wrong)).toThrow("exact registered terminal frontier");
+    rejection(
+      { task },
+      () => admit(wrong),
+      "exact registered terminal frontier",
+    );
     expect(() =>
       MigrationSafetyReceiptSchema.parse({
         ...receipt(),
@@ -844,7 +966,9 @@ describe("populated D1 migration evidence", () => {
     ).toThrow();
   });
 
-  it("rejects missing or fabricated baseline foreign-key plan coverage", () => {
+  it("rejects missing or fabricated baseline foreign-key plan coverage", ({
+    task,
+  }) => {
     for (const patch of [
       { emptyLookups: 1 },
       { positiveLookups: 0 },
@@ -858,11 +982,13 @@ describe("populated D1 migration evidence", () => {
         invalid.baseline.scenarios[0].foreignKeyPlanEvidence,
         patch,
       );
-      expect(() => admit(invalid)).toThrow();
+      rejection({ task }, () => admit(invalid), "");
     }
   });
 
-  it("rejects extra schema objects and changed definitions during exact baseline preservation", async () => {
+  it("rejects extra schema objects and changed definitions during exact baseline preservation", async ({
+    task,
+  }) => {
     const object = {
       type: "table",
       name: "synthetic_preserved",
@@ -882,9 +1008,21 @@ describe("populated D1 migration evidence", () => {
             }),
         }),
       }) as unknown as D1Database;
-    await expect(
-      preserveMigrationFixture(database([object]), fixture, true),
-    ).resolves.toMatchObject({ schemaObjectsPreserved: 1 });
+    const kept = await preserveMigrationFixture(
+      database([object]),
+      fixture,
+      true,
+    );
+    prove(
+      { task },
+      "Schema object vanished after migration",
+      "Only the schema verifier compares exact object definitions",
+      kept.schemaObjectsPreserved,
+      0,
+      (n) => {
+        expect(n).toBe(1);
+      },
+    );
     await expect(
       preserveMigrationFixture(
         database([

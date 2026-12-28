@@ -1,0 +1,658 @@
+import { useState } from "react";
+import {
+  ActionGroup,
+  Button,
+  DataItem,
+  DataList,
+  Panel,
+  RecordGroup,
+  RecordRow,
+  Stat,
+  StatGroup,
+  TextLink,
+} from "@keel/ui";
+import { type Report, type Settings, dateAt } from "@keel/domain/runway";
+import {
+  formatDate,
+  formatMoney as usd,
+  formatCompactMoney,
+  formatCompactCurrency,
+} from "./format";
+import { Choice, Fold } from "./RunwayInputs";
+
+function percent(value: number) {
+  return String(value / 10000) + "%";
+}
+type Line = Report["lines"][number];
+const money = (v: number | null) => (v === null ? "Unavailable" : usd(v));
+const total = (
+  rows: Line[],
+  field: "expenses" | "sales" | "distributions" | "shortfall",
+) => rows.reduce((n, r) => n + r[field], 0);
+function Timeline({ r, p }: { r: Report; p: Settings }) {
+  const [year, setYear] = useState("all");
+  const [index, select] = useState<number | null>(null);
+  const monthly = year !== "all";
+  const count = Math.ceil(r.lines.length / 12);
+  const years = Array.from({ length: count }, (_, i): [string, string] => [
+    "" + i,
+    "Year " + (i + 1) + " · " + dateAt(p.start, 12 * i).slice(0, 7),
+  ]);
+  const blocks = Array.from(
+    { length: monthly ? Math.min(12, p.months - Number(year) * 12) : count },
+    (_, i) => {
+      const offset = monthly ? Number(year) * 12 + i : i * 12;
+      const slice = r.lines.slice(offset, offset + (monthly ? 1 : 12));
+      const last = slice.at(-1)!;
+      const markers = [
+        offset <= p.bridge && p.bridge < offset + slice.length
+          ? "Transition"
+          : "",
+        total(slice, "sales") ? "Sale" : "",
+        total(slice, "distributions") ? "Exit" : "",
+        total(slice, "shortfall") ? "Gap" : "",
+      ].filter(Boolean);
+      return {
+        offset,
+        label: monthly ? slice[0]!.start.slice(0, 7) : "Year " + (i + 1),
+        accessible: last.accessible,
+        locked: last.locked,
+        retained: last.retained,
+        expenses: total(slice, "expenses"),
+        markers,
+      };
+    },
+  );
+  const max = Math.max(
+    1,
+    ...blocks.flatMap((b) => [b.accessible, b.locked, b.expenses]),
+  );
+  const y = (n: number) => 120 - Number((116n * BigInt(n)) / BigInt(max));
+  const x = (i: number) => 12 + (i * 576) / Math.max(1, blocks.length - 1);
+  const l = index === null ? null : r.lines[index];
+  const keepColumn = blocks.some((b) => b.retained);
+  const lockedColumn = blocks.some((b) => b.locked);
+  const marks = new Set(
+    blocks
+      .map((b) =>
+        b.markers.includes("Gap")
+          ? "! missed bill"
+          : b.markers.includes("Transition")
+            ? "T transition"
+            : b.markers.includes("Exit")
+              ? "D distribution"
+              : b.markers.includes("Sale")
+                ? "S sale"
+                : "",
+      )
+      .filter(Boolean),
+  );
+  return (
+    <div className="runway-stack">
+      <Choice
+        label="Timeline"
+        value={year}
+        items={{ all: "All years", ...Object.fromEntries(years) }}
+        set={(v) => {
+          setYear(v);
+          select(null);
+        }}
+      />
+      <div>
+        <p className="plan-inputs__copy">
+          Solid · accessible &nbsp; Dashed · locked &nbsp; Bars · spending
+        </p>
+        <svg
+          role="img"
+          aria-label="Closing balances and spending. Exact values and events follow."
+          viewBox="0 0 600 145"
+          width="100%"
+        >
+          {blocks.map((b, i) => (
+            <g key={i}>
+              <rect
+                x={x(i) - 4}
+                y={y(b.expenses)}
+                width={8}
+                height={120 - y(b.expenses)}
+                fill="currentColor"
+                opacity=".24"
+              />
+              {b.markers.length > 0 && (
+                <>
+                  <path
+                    stroke="currentColor"
+                    opacity=".4"
+                    d={`M${x(i)} 4V122`}
+                  />
+                  <text
+                    x={x(i)}
+                    y={138}
+                    textAnchor="middle"
+                    fill="currentColor"
+                  >
+                    {b.markers.includes("Gap")
+                      ? "!"
+                      : b.markers.includes("Transition")
+                        ? "T"
+                        : b.markers.includes("Exit")
+                          ? "D"
+                          : "S"}
+                  </text>
+                </>
+              )}
+            </g>
+          ))}
+          {(["locked", "accessible"] as const).map((k) => (
+            <polyline
+              key={k}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeDasharray={k === "locked" ? "4 4" : undefined}
+              points={blocks.map((b, i) => x(i) + "," + y(b[k])).join(" ")}
+            />
+          ))}
+        </svg>
+        <p className="plan-inputs__copy">
+          {blocks[0]?.label} to {blocks.at(-1)?.label} · $0–
+          {formatCompactMoney(max)}
+          {marks.size > 0 && " · " + Array.from(marks).join(" · ")}
+        </p>
+      </div>
+      {l && (
+        <Panel title={formatDate(l.start) + " · monthly reconciliation"}>
+          <DataList layout="rows">
+            <DataItem label="Available at start" value={usd(l.opening)} />
+            {(
+              [
+                ["Growth", l.growth],
+                ["Income", l.income],
+                ["Net sales", l.sales],
+                ["Cash & share payouts", l.distributions],
+                ["Exit costs", l.costs],
+              ] as const
+            )
+              .filter(([, v]) => v !== 0)
+              .map(([label, v]) => (
+                <DataItem key={label} label={label} value={usd(v)} />
+              ))}
+            <DataItem label="Spending due" value={usd(l.expenses)} />
+            {l.shortfall > 0 && (
+              <DataItem
+                label="Unpaid"
+                value={<strong>{usd(l.shortfall)}</strong>}
+              />
+            )}
+            <DataItem label="Available at close" value={usd(l.accessible)} />
+            {(
+              [
+                ["Locked", l.openingLocked, l.locked],
+                ["Kept invested", l.openingRetained, l.retained],
+              ] as const
+            )
+              .filter(([, a, b]) => a || b)
+              .map(([label, a, b]) => (
+                <DataItem
+                  key={label}
+                  label={label}
+                  value={
+                    a === b ? usd(b) + " unchanged" : usd(a) + " → " + usd(b)
+                  }
+                />
+              ))}
+          </DataList>
+          <RecordGroup>
+            {[...l.events]
+              .sort((a, b) => a.date.localeCompare(b.date))
+              .map((e, i) => (
+                <RecordRow
+                  key={i}
+                  title={e.name}
+                  value={usd(e.net)}
+                  detail={
+                    e.date +
+                    " · " +
+                    e.kind +
+                    (e.account && e.account !== e.name ? " · " + e.account : "")
+                  }
+                  metadata={
+                    e.gross && e.gross !== e.net
+                      ? usd(e.gross) +
+                        " gross · " +
+                        (e.withheld
+                          ? usd(e.withheld) + " all-in costs"
+                          : [
+                              e.carry && usd(e.carry) + " carry",
+                              e.tax && usd(e.tax) + " tax",
+                              e.fee && usd(e.fee) + " fees",
+                            ]
+                              .filter(Boolean)
+                              .join(" · "))
+                      : undefined
+                  }
+                />
+              ))}
+          </RecordGroup>
+          <p className="plan-inputs__copy">
+            {l.sales || l.distributions
+              ? "Sales and payouts move existing value. "
+              : ""}
+            Constant returns after diversification.
+          </p>
+        </Panel>
+      )}
+      <div
+        className="runway-table"
+        role="region"
+        aria-label="Timeline values"
+        tabIndex={0}
+      >
+        <table>
+          <thead>
+            <tr>
+              <th>Period</th>
+              <th>Accessible</th>
+              {lockedColumn && <th>Locked</th>}
+              {keepColumn && <th>Kept invested</th>}
+              <th>Due</th>
+              <th>Events</th>
+            </tr>
+          </thead>
+          <tbody>
+            {blocks.map((b) => (
+              <tr key={b.offset}>
+                <th>
+                  <TextLink
+                    onClick={() => {
+                      if (monthly) select(b.offset);
+                      else {
+                        setYear(String(b.offset / 12));
+                        select(null);
+                      }
+                    }}
+                  >
+                    {b.label}
+                  </TextLink>
+                </th>
+                <td data-label="Accessible">{usd(b.accessible)}</td>
+                {lockedColumn && <td data-label="Locked">{usd(b.locked)}</td>}
+                {keepColumn && (
+                  <td data-label="Kept invested">{usd(b.retained)}</td>
+                )}
+                <td data-label="Due">{usd(b.expenses)}</td>
+                <td data-label="Events">{b.markers.join(" · ") || "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function term(months: number) {
+  if (months > 0 && months % 12 === 0)
+    return months / 12 + (months === 12 ? " year" : " years");
+  return months + (months === 1 ? " month" : " months");
+}
+
+function Funding({ r, p }: { r: Report; p: Settings }) {
+  const delta = r.available - r.required;
+  const larger = Math.max(r.available, r.required);
+  const smaller = Math.min(r.available, r.required);
+  // The Goals meter shows surplus as a hatched segment beyond the target.
+  const solid = larger
+    ? Number((BigInt(smaller) * 10000n) / BigInt(larger)) / 100
+    : 0;
+  const months = p.months - p.bridge;
+  return (
+    <div className="runway-capital">
+      <p className="plan-inputs__copy">
+        {months ? "Diversification" : "End balance"} ·{" "}
+        {formatDate(r.transition)}
+      </p>
+      <StatGroup className="runway-facts">
+        <Stat
+          variant="financial"
+          label="Available after costs"
+          value={usd(r.available)}
+          detail={months ? "Before spending" : undefined}
+        />
+        <Stat
+          variant="financial"
+          label={
+            months ? percent(p.confidence) + " success target" : "End target"
+          }
+          value={usd(r.required)}
+          detail={months ? term(months) + " remaining" : undefined}
+        />
+      </StatGroup>
+      {r.required > 0 && (
+        <div
+          className="runway-meter"
+          role="meter"
+          aria-label={months ? "Capital at diversification" : "Capital at end"}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={delta >= 0 ? 100 : solid}
+          aria-valuetext={
+            usd(r.available) +
+            " available against a " +
+            usd(r.required) +
+            " target"
+          }
+        >
+          <span className="runway-meter__fill" style={{ width: solid + "%" }} />
+          {delta > 0 && <span className="runway-meter__surplus" />}
+        </div>
+      )}
+      <p>
+        <strong>
+          {delta === 0
+            ? "Target met"
+            : usd(Math.abs(delta)) + (delta < 0 ? " shortfall" : " surplus")}
+        </strong>
+        {r.bridgeFailed && " · Excludes earlier unpaid bills"}
+      </p>
+    </div>
+  );
+}
+
+export function RunwayResults({
+  r,
+  p,
+  previous,
+  pin,
+}: {
+  r: Report;
+  p: Settings;
+  previous: { name: string; r: Report; p: Settings } | null;
+  pin: () => void;
+}) {
+  const delta = r.available - r.required;
+  const first = r.firstSale;
+  const distribution = r.lines
+    .flatMap((l) => l.events)
+    .find((e) => e.kind === "Distribution" || e.kind === "Shares");
+  const hasGroup = (plan: Settings) =>
+    plan.rules.some((a) => a.shock || a.override !== null);
+  const concentrated = hasGroup(p);
+  const conditional =
+    p.additions.length > 0 ||
+    p.rules.some((a) => a.distributions.length || a.access);
+  const endGap = Math.max(0, p.terminal - r.terminal);
+  const accounts = new Map<string, number>();
+  for (const l of r.lines)
+    for (const e of l.events)
+      if (e.kind === "Sale")
+        accounts.set(e.account, (accounts.get(e.account) ?? 0) + e.net);
+  const missed = r.gap;
+  const duration = missed
+    ? Math.max(
+        0,
+        r.lines.findIndex((l) => l.shortfall),
+      )
+    : p.months;
+  const comparisons = previous
+    ? [
+        {
+          name: previous.name,
+          available: previous.r.available,
+          required: previous.r.required,
+          bridge: previous.p.bridge,
+          gap: previous.r.bridgeFailed ? previous.r.gap : null,
+          retained: previous.r.retainable,
+        },
+        ...r.alternatives,
+      ]
+    : r.alternatives;
+  const showGroup = concentrated || (previous && hasGroup(previous.p));
+  const firstEvent = first ?? distribution;
+  return (
+    <Panel
+      className="runway-outcome"
+      eyebrow={[
+        r.incomplete
+          ? "Incomplete estimate"
+          : r.bridgeFailed
+            ? "Bridge failed"
+            : "Constant returns",
+        conditional && "Hypothetical funding",
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      title={
+        missed
+          ? usd(missed.amount) + " unpaid on " + formatDate(missed.date)
+          : r.incomplete
+            ? "Funding needs review"
+            : endGap
+              ? usd(endGap) + " below end target"
+              : term(duration) + " covered"
+      }
+    >
+      <div className="runway-stack">
+        <div className="runway-summary">
+          {missed && <p>{term(duration)} covered</p>}
+          {firstEvent ? (
+            <p>
+              {first
+                ? "First sale"
+                : distribution?.kind === "Shares"
+                  ? "First share distribution"
+                  : "First cash payout"}
+              {firstEvent.date !== r.transition &&
+                " · " + formatDate(firstEvent.date)}
+              {" · "}
+              {formatCompactCurrency(firstEvent.net, "USD").replace(
+                /^USD /,
+                "$",
+              )}{" "}
+              net
+              {firstEvent.date === r.transition &&
+                (p.months === p.bridge ? " at end" : " at diversification")}
+              {firstEvent.date > r.transition && " (excluded)"}
+              {first && " · " + first.name}
+            </p>
+          ) : (
+            <p>No sales modeled</p>
+          )}
+          {r.breach && <p>Below cash reserve on {formatDate(r.breach)}</p>}
+        </div>
+        <Funding r={r} p={p} />
+        {r.warnings.length > 0 && (
+          <div>
+            {r.warnings.slice(0, 3).map((w) => (
+              <p key={w}>{w}</p>
+            ))}
+            {r.warnings.length > 3 && (
+              <p>
+                {r.warnings.length - 3} more coverage issues. Check funding
+                sources.
+              </p>
+            )}
+          </div>
+        )}
+        {concentrated && r.retainable !== null && (
+          <p>Can stay concentrated · {usd(r.retainable)} after costs</p>
+        )}
+        <Fold label="Spending & capital needed">
+          <DataList layout="rows">
+            <DataItem label="Diversify at start" value={usd(r.inception)} />
+            <DataItem label="Extra cash at start" value={money(r.extra)} />
+            <DataItem
+              label="Sustainable first-year budget"
+              value={money(r.sustainable)}
+            />
+            <DataItem
+              label="Needed from selected holdings, net"
+              value={
+                r.bridgeFailed || r.incomplete
+                  ? "Resolve funding first"
+                  : usd(r.requiredFromGroup)
+              }
+            />
+            <DataItem
+              label="Extra needed at diversification"
+              value={
+                r.incomplete
+                  ? "Insufficient data"
+                  : r.bridgeFailed
+                    ? "Resolve bridge first"
+                    : usd(Math.max(0, -delta))
+              }
+            />
+            <DataItem
+              label="Required group gain"
+              value={
+                r.breakEven === null
+                  ? r.incomplete
+                    ? "Insufficient data"
+                    : !p.rules.some((a) => a.shock && a.override === null)
+                      ? "Select a group"
+                      : "No solution up to +2,000%"
+                  : r.breakEven === 0
+                    ? "Funded at flat returns"
+                    : percent(r.breakEven)
+              }
+            />
+            <DataItem label="90% transition target" value={usd(r.at90)} />
+            <DataItem label="95% transition target" value={usd(r.at95)} />
+            {Array.from(accounts, ([name, value]) => (
+              <DataItem
+                key={name}
+                label={"Net sales · " + name}
+                value={usd(value)}
+              />
+            ))}
+          </DataList>
+          <p>
+            Extra cash earns the cash rate and is spent first. Only non-rent
+            spending varies when solving the budget.
+          </p>
+        </Fold>
+        <Fold label="Simulation details">
+          {r.success !== null && (
+            <Stat
+              variant="financial"
+              label="Diversified success"
+              value={percent(r.success)}
+              detail="Assumes bridge returns and on-time access. Later exits and concentrated holdings are excluded."
+            />
+          )}
+          <DataList layout="rows">
+            <DataItem label="Start" value={formatDate(p.start)} />
+            <DataItem label="Year one" value={usd(p.budget)} />
+            {p.setup > 0 && <DataItem label="Setup" value={usd(p.setup)} />}
+            <DataItem
+              label="Ending balance at constant returns"
+              value={usd(r.terminal)}
+            />
+            <DataItem
+              label="First sale"
+              value={
+                first
+                  ? first.name +
+                    " · " +
+                    first.account +
+                    " · " +
+                    usd(first.gross) +
+                    " gross on " +
+                    formatDate(first.date)
+                  : "None"
+              }
+            />
+            <DataItem
+              label="Portfolio"
+              value={
+                percent(p.stocks) +
+                " stocks · " +
+                percent(p.bonds) +
+                " bonds · " +
+                percent(1000000 - p.stocks - p.bonds) +
+                " cash"
+              }
+            />
+            <DataItem
+              label="Model"
+              value={
+                r.engine +
+                (p.volatility
+                  ? " · " + p.paths + " paths · seed " + p.seed
+                  : " · Constant return")
+              }
+            />
+          </DataList>
+          <p className="plan-inputs__copy">
+            {p.volatility ? "Monthly lognormal returns. " : ""}Annual fee
+            applied once. The reserve triggers a warning only.
+          </p>
+        </Fold>
+        <Fold label="Timeline & monthly ledger">
+          <Timeline r={r} p={p} />
+        </Fold>
+        <Fold label="Compare paths">
+          <ActionGroup wrap>
+            <Button onClick={pin}>
+              {previous ? "Replace pin" : "Pin this result"}
+            </Button>
+          </ActionGroup>
+          {showGroup && (
+            <p className="plan-inputs__copy">
+              Keep concentrated · selected holdings left after funding the plan,
+              net of costs.
+            </p>
+          )}
+          <div
+            className="runway-table"
+            role="region"
+            aria-label="Path comparisons"
+            tabIndex={0}
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th>Path</th>
+                  <th>Bridge months</th>
+                  <th>Available</th>
+                  <th>Required</th>
+                  <th>Bridge gap</th>
+                  {showGroup && <th>Keep concentrated</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {comparisons.map((q, i) => (
+                  <tr key={i}>
+                    <th>{q.name}</th>
+                    <td data-label="Bridge months">{q.bridge}</td>
+                    <td data-label="Available">{usd(q.available)}</td>
+                    <td data-label="Required">{usd(q.required)}</td>
+                    <td data-label="Bridge gap">{q.gap?.date ?? "—"}</td>
+                    {showGroup && (
+                      <td data-label="Keep concentrated">
+                        {(
+                          previous && i === 0
+                            ? hasGroup(previous.p)
+                            : concentrated
+                        )
+                          ? money(q.retained)
+                          : "No group selected"}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="plan-inputs__copy">
+            Sale order applies until diversification. Rate comparisons replace
+            group changes with annual returns.
+            {!showGroup &&
+              " Select companies under Funding order & exits to compare concentration."}
+          </p>
+        </Fold>
+      </div>
+    </Panel>
+  );
+}

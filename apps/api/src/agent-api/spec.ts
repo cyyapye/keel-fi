@@ -1,4 +1,11 @@
 import {
+  runwayList,
+  runwayDetail,
+  runwayPreview,
+  runwayReport,
+  settings,
+} from "@keel/domain/runway";
+import {
   goalResource,
   goalVersions,
   goalList,
@@ -222,6 +229,16 @@ export function openApi() {
           WealthHistory: wealthHistory,
           PortfolioPerformance: portfolioPerformance,
           InvestmentSources: sourcePage,
+          RunwayList: runwayList,
+          RunwayDetail: runwayDetail,
+          RunwayInput: runwayPreview,
+          RunwayResult: z.object({
+            saved: z.literal(false),
+            revision: z.string(),
+            baseline: z.string().nullable(),
+            settings,
+            report: runwayReport,
+          }),
           SaleInput: saleInput,
           SalePreview: saleOutput,
           Preview: previewInput,
@@ -281,6 +298,36 @@ export function openApi() {
           "InvestmentSources",
           [cursor],
         ),
+      },
+      "/runway": {
+        get: readOperation(
+          "listRunway",
+          "Read accepted Runway assets, obligations and saved scenarios. Use next for after. Unknown access or proceeds cannot fund bills.",
+          "RunwayList",
+          [{ in: "query", name: "after", schema: { type: "string" } }],
+        ),
+      },
+      "/runway/{id}": {
+        get: readOperation(
+          "getRunway",
+          "Read a frozen Runway scenario and its original sources. Pass savedId to previewRunway for replay.",
+          "RunwayDetail",
+          [idParam("id")],
+        ),
+      },
+      "/runway/preview": {
+        post: {
+          ...readOperation(
+            "previewRunway",
+            "Unsaved Runway preview. Pass savedId or pin revision from listRunway. USD cents, rates in ppm. Report bridge gaps and missing coverage first. Success is conditional on diversification. No trades or changes to the plan.",
+            "RunwayResult",
+            [],
+          ),
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: ref("RunwayInput") } },
+          },
+        },
       },
       "/sales/preview": {
         post: {

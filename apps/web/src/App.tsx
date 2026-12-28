@@ -1,3 +1,4 @@
+import { Runway } from "./Runway";
 import { GoalHeroContent, RunwayComparison } from "./GoalProgress";
 import { PositionCompanyGrouping } from "./PositionCompanyGrouping";
 import { HoldingPositionBack } from "./HoldingPositionFrame";
@@ -191,6 +192,7 @@ import {
   type UploadHoldingImportProvider,
 } from "./api";
 import {
+  isRunwayLocation,
   holdingsNavigation,
   referenceLinks,
   type HoldingsView,
@@ -844,6 +846,11 @@ function Dashboard({
         className="liquidity-panel"
         eyebrow="Five-year outlook"
         title="Cumulative usable liquidity"
+        action={
+          <TextLink href="/scenarios?view=runway">
+            Plan long-term runway
+          </TextLink>
+        }
       >
         {scenario === undefined ? (
           <EmptyState title="No forecast curve">
@@ -8206,6 +8213,11 @@ function Scenarios({
         }
       />
 
+      <ActionGroup>
+        <ButtonLink href="/scenarios?view=runway">
+          Plan long-term runway
+        </ButtonLink>
+      </ActionGroup>
       <ObservedCashFlow planDraft={planDraft} />
       <PlanInputsEditor planDraft={planDraft} onSaved={onPlanSaved} />
 
@@ -8450,6 +8462,10 @@ export function App() {
   const [activeScreen, setActiveScreen] = useState<Screen>(
     () => routeFromLocation().screen,
   );
+  const [runwayView, setRunwayView] = useState(isRunwayLocation);
+  const inRunway = activeScreen === "scenarios" && runwayView;
+  const needsAlpha =
+    !inRunway && activeScreen !== "holdings" && activeScreen !== "settings";
   const [focusedEventId, setFocusedEventId] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get("event"),
   );
@@ -8569,6 +8585,7 @@ export function App() {
       window.history.pushState(null, "", path);
     }
     setFocusedEventId(null);
+    setRunwayView(false);
     setActiveScreen(screen);
     setHoldingPosition(null);
     setHoldingImportId(null);
@@ -8686,6 +8703,7 @@ export function App() {
       setFocusedEventId(
         new URLSearchParams(window.location.search).get("event"),
       );
+      setRunwayView(isRunwayLocation());
       setActiveScreen(route.screen);
       setHoldingPosition(route.holdingPosition);
       setHoldingImportId(route.holdingImportId);
@@ -8725,14 +8743,10 @@ export function App() {
   }, [needsHoldingsData, refreshHoldingsPage]);
 
   useEffect(() => {
-    if (
-      activeScreen !== "holdings" &&
-      activeScreen !== "settings" &&
-      data === null
-    ) {
+    if (needsAlpha && data === null) {
       void refreshAlphaData().catch(() => undefined);
     }
-  }, [activeScreen, data, refreshAlphaData]);
+  }, [needsAlpha, data, refreshAlphaData]);
 
   useEffect(() => {
     if (
@@ -8743,6 +8757,7 @@ export function App() {
     window.scrollTo({ behavior: "auto", top: 0 });
   }, [
     activeScreen,
+    inRunway,
     holdingImportId,
     holdingManualEntry,
     holdingPositionId,
@@ -8778,6 +8793,7 @@ export function App() {
     );
     if (marketId && (activeScreen === "holdings" || activeScreen === "watch"))
       return <MarketCloseReview id={marketId} from={activeScreen} />;
+    if (inRunway) return <Runway />;
     if (activeScreen === "settings") return <AppAccess />;
     if (activeScreen === "holdings") {
       // Entity review owns its data. Do not waterfall through unrelated
@@ -9003,6 +9019,7 @@ export function App() {
     }
   }, [
     activeScreen,
+    inRunway,
     busyEvent,
     data,
     holdingImportId,
@@ -9029,20 +9046,11 @@ export function App() {
     scenarioContext,
   ]);
 
-  if (
-    activeScreen !== "holdings" &&
-    activeScreen !== "settings" &&
-    data === null &&
-    loadError === null
-  ) {
+  if (needsAlpha && data === null && loadError === null) {
     return <LoadingShell />;
   }
 
-  if (
-    activeScreen !== "holdings" &&
-    activeScreen !== "settings" &&
-    data === null
-  ) {
+  if (needsAlpha && data === null) {
     return (
       <div className="fatal-error">
         <div className="brand">
