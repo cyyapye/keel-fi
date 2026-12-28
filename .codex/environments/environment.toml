@@ -6,6 +6,11 @@ name = "keel"
 script = '''
 set -euo pipefail
 
+# Use the installed project Node for setup and subsequent Codex commands.
+if command -v fnm >/dev/null && node_path="$(fnm exec --using=.nvmrc node -p 'process.execPath')"; then
+  export PATH="${node_path%/*}:$PATH"
+fi
+
 make bootstrap
 '''
 

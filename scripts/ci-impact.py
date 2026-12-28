@@ -55,14 +55,14 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "3e55bfdfe986d11622ed71fb8a88bde0b9dddcb49393f40c6a8d3b9847bbb2b8"
-PDF_PARTITION = "a737a9a54db9de07618ebc147ba7e0a9483d765978b76a04bbcb65b681cf2bf7"
+UPGRADE_PARTITION = "bce451f0bdb9f18ba7a3e9901605bac2b132e64667a8a3cedcd4fdf2cc5664de"
+PDF_PARTITION = "2500ea074ca74e4f5771d3759c49421bf950dfa526f1f41063c05935628c674c"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "b3ac58a4f00a090344d77f90fc7bbdced710e619bcfbee5a7cdcbc0532bfd213"
-SERVER_PARTITION = "a2a04d61a51d1cc957dc3959f9ec47fc7a21a49452284064bbe04a00264ffb37"
+APP_PARTITION = "d2b0e97c4966a3c444e1475888e3880ec1cf4f4fee2e19ab7f84dc64998ec983"
+SERVER_PARTITION = "38e028088db46cfb3030db97372419645dbad1c9a08146cf18011ca5c232e75b"
 MOCK_PARTITION = "f1a67edd27fbe3c8d2aa61518fba4294efb8fdcf4a5aa78134f104bbca9e6b38"
 FEATURE_PARTITIONS = [
     "b272e9b31ba480903fa4c911332f09f19d678460c828ff61d7f5ae864e4b909e",
@@ -108,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "300ed789da2870bcf324f2a1a367cf05979814f6ba1af26a217a78c9f8a466ee"
+PARTITION = "51fd162c0a31208adfa38f8d594480cc49e7330d05dd75342a1b656ce64ca8d4"
 
 
 def require(condition, reason):
