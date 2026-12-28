@@ -34,9 +34,9 @@ const holdings = "apps/web/src/InvestmentHoldings.tsx";
 const history = "apps/web/src/InvestmentHistory.tsx";
 const access = "apps/web/src/AppAccess.tsx";
 const gp = "apps/web/src/HoldingValuation.tsx";
-const obligations = proposal(
-  "Inbox and History for obligations. Keel already supports reviewing payment treatment and its impact on runway.",
-  "apps/web/src/Obligations.tsx",
+const obligations = shipped(
+  "To review and Reviewed share the app’s payment choices, planning comparison, pause and saved review. Examples use synthetic statements.",
+  "apps/web/src/ObligationReview.tsx",
 );
 export const evidenceProposalRoute = "evidence-review/proposals/apply-ignore";
 export const alderWatchRoute =

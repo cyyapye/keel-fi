@@ -743,6 +743,30 @@ does not require a second Apply for policy-accepted provider updates. The
 example reads no file contents and makes no writes or network calls. This
 approval does not authorize product import changes or deployment.
 
+## Obligations review
+
+The [single payment](/ui/#journeys/obligations-proposal),
+[multiple accounts](/ui/#journeys/obligations-review) and
+[saved decision](/ui/#journeys/obligations-impact) walkthroughs use the
+application’s `ObligationReview` with synthetic inputs. The approved v2 proposal
+has SHA-256 `a5c2e4292474b28018c4df1d72cee30d4d71fa89cc2227fcddc8edf073bf6429`.
+
+Use line tabs for To review and Reviewed. Open a pending payment directly. Pair
+its amount and due date with the distinct balance. Use RadioGroup for a cash
+reserve or monthly spending, already included, or exclusion. An unknown amount
+needs an explicit choice. An unsupported account stays excluded. One comparison
+covers the whole report. Show liquidity and full months of runway, plus
+household burn for scheduled payments. The required note is editable. Apply a
+supported default in one action or change one decision and apply in two. Review
+later keeps the draft until the user leaves Obligations or reloads.
+
+Keep the confirmation next to the review note. The app reads the latest ten
+reports from recorded decisions. Show a saved before-and-after comparison only
+when captured during this visit. The current plan is separate. Never reconstruct
+past runway with today’s assumptions. The catalogue simulates saving in memory
+and resets when switching examples. The app owns institution management and
+manual entry outside this composition.
+
 ## Current-state task walkthroughs
 
 `task-journey-spec.ts` records five additional independent paths for planning,

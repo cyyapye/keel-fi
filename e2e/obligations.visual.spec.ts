@@ -1,3 +1,9 @@
+import { strict as assert } from "node:assert";
+import { prove } from "../scripts/test-support/prove";
+import {
+  createLiabilityImpact,
+  LiabilitiesStateSchema,
+} from "../packages/domain/src/index";
 import { expect, test, type Page } from "@playwright/test";
 
 const captureDesignReview = process.env.KEEL_CAPTURE_DESIGN_VARIANTS === "1";
@@ -171,7 +177,7 @@ const pendingState = {
     netLiquidityMinor: 182_487_500,
     adjustedHouseholdBurnMonthlyMinor: 2_850_000,
     adjustedTotalBurnMonthlyMinor: 4_100_000,
-    protectedRunwayMonths: 42,
+    protectedRunwayMonths: 41,
     obligationAdjustedFiGapMinor: 142_512_500,
   },
   errorCode: null,
@@ -179,6 +185,21 @@ const pendingState = {
 
 const appliedState = {
   ...pendingState,
+  recentReviews: [
+    {
+      proposalId,
+      decidedAt: observedAt,
+      changeNote: "Checked both payments.",
+      rows: proposal.rows.map((r, i) => ({
+        ...r,
+        paymentTreatment: [
+          "reserve_from_liquidity",
+          "add_to_household_burn",
+          null,
+        ][i],
+      })),
+    },
+  ],
   acceptedLiabilities: [
     { ...acceptedCard, balanceMinor: 240_000, isOverdue: false },
     staleUnknownMortgage,
@@ -279,6 +300,8 @@ test(
     expect(alphaResponse.ok()).toBe(true);
     const alphaFixture = await alphaResponse.json();
     let state: Record<string, unknown> = pendingState;
+    let attempts = 0;
+    let rejectRead = false;
     let applyBody: Record<string, unknown> | null = null;
     let manualBody: Record<string, unknown> | null = null;
 
@@ -286,6 +309,11 @@ test(
       await route.fulfill({ json: alphaFixture });
     });
     await page.route("**/api/liabilities", async (route) => {
+      if (rejectRead) {
+        rejectRead = false;
+        await route.fulfill({ status: 503, json: { error: "Read failed." } });
+        return;
+      }
       await route.fulfill({ json: state });
     });
     await page.route(
@@ -295,12 +323,25 @@ test(
           string,
           unknown
         >;
-        state = appliedState;
+        attempts++;
+        if (attempts === 1) {
+          await route.fulfill({ status: 503, json: { error: "Save failed." } });
+          return;
+        }
+        rejectRead = true;
+        // A concurrent floor edit need not move rounded runway. The draft
+        // cannot stand in for the impact of that different plan.
+        const changedPlan = {
+          ...planning,
+          protectedCashFloorMinor: 10_300_100,
+        };
+        state = { ...appliedState, planning: changedPlan };
         await route.fulfill({
           json: {
             proposalId,
             acceptedCount: 2,
             excludedCount: 1,
+            planning: changedPlan,
             impact: appliedState.impact,
           },
           status: 201,
@@ -318,6 +359,10 @@ test(
 
     await page.goto("/obligations");
     const pageContent = page.locator(".obligations-page");
+    const review = page.getByRole("region", { name: "Pending review" });
+    await expect(review).toBeVisible();
+    const tabs = page.getByRole("tablist", { name: "Obligations" });
+    await tabs.getByRole("tab", { name: /Reviewed/ }).click();
     await expect(
       page.getByRole("heading", { name: "Accepted obligations" }),
     ).toBeVisible();
@@ -339,47 +384,73 @@ test(
     await expect(page.getByText("Stale", { exact: true })).toBeVisible();
     await expect(page.getByText("Overdue", { exact: true })).toBeVisible();
     await expect(pageContent).toContainText("3 checks left this month");
-    await page.addStyleTag({
-      content: ".topbar, .mobile-nav { visibility: hidden !important; }",
-    });
+    const snapshot = {
+      animations: "disabled",
+      caret: "hide",
+      maxDiffPixelRatio: 0.025,
+      threshold: 0.25,
+      style: ".topbar, .mobile-nav { visibility: hidden !important; }",
+    } as const;
     if (isMobile)
-      await expect(pageContent).toHaveScreenshot("obligations-ready.png", {
-        animations: "disabled",
-        caret: "hide",
-        maxDiffPixelRatio: 0.025,
-        threshold: 0.25,
-      });
+      await expect(pageContent).toHaveScreenshot(
+        "obligations-ready.png",
+        snapshot,
+      );
     await expectNoHorizontalOverflow(page);
-
-    await page.getByRole("button", { name: "Review obligations" }).click();
-    const review = page.locator(".obligation-review");
-    await expect(
-      page.getByRole("heading", { name: "Review Northstar Demo Bank" }),
-    ).toBeFocused();
+    await tabs.getByRole("tab", { name: /To review/ }).click();
     await expect(review).toContainText("Only USD liabilities are supported.");
-    await expect(
-      page.getByLabel("Planning treatment for Graduate loan"),
-    ).toContainText("Add next payment to monthly burn");
-    await review.evaluate((element) =>
-      element.scrollIntoView({ block: "start", behavior: "auto" }),
-    );
+    const loan = review.getByRole("article", { name: "Graduate loan" });
+    const monthly = loan.getByRole("radio", {
+      name: "Add $450 to monthly burn",
+    });
+    const planned = loan.getByRole("radio", {
+      name: "Already included in my plan",
+    });
+    await expect(monthly).toBeChecked();
+    await expect(review).toContainText("$450 more per month");
     if (isMobile)
-      await expect(review).toHaveScreenshot("obligations-review.png", {
-        animations: "disabled",
-        caret: "hide",
-        maxDiffPixelRatio: 0.025,
-        threshold: 0.25,
-      });
+      await expect(review).toHaveScreenshot("obligations-review.png", snapshot);
     await expectNoHorizontalOverflow(page);
-
-    await page.getByRole("button", { name: "Apply review" }).click();
-    await expect(pageContent).toContainText("Graduate loan");
-    await expect(pageContent).not.toContainText(
-      "Reported values are still proposals",
+    await planned.click();
+    await expect(review).toContainText("No change to cash or spending");
+    const note = review.getByLabel("Review note");
+    const apply = review.getByRole("button", { name: "Apply review" });
+    await note.fill(" ");
+    await expect(apply).toBeDisabled();
+    await expect(review).toContainText("Enter a review note");
+    await note.fill("Checked both payments.");
+    await review.getByRole("button", { name: "Review later" }).click();
+    await expect(pageContent).toContainText("Nothing was applied");
+    expect(attempts).toBe(0);
+    await page.getByRole("button", { name: "Resume review" }).click();
+    await expect(planned).toBeChecked();
+    prove(
+      testInfo,
+      "Pausing discards the reviewer's note",
+      "Only the mounted form can prove draft resumption",
+      await note.inputValue(),
+      "Reviewed the statement.",
+      (value) => {
+        assert.equal(value, "Checked both payments.");
+      },
     );
+    await monthly.click();
+    await apply.click();
+    await expect(review).toContainText("Couldn’t save the review");
+    await expect(monthly).toBeChecked();
+    await expect(note).toHaveValue("Checked both payments.");
+    await review.getByRole("button", { name: "Try again" }).click();
+    await expect(pageContent).toContainText("Review saved.");
+    await expect(apply).toHaveCount(0);
+    await page.getByRole("button", { name: "Reload plan" }).click();
+    const receipt = page.getByRole("region", { name: "Saved review" });
+    await expect(receipt).toContainText("Graduate loan");
+    await expect(receipt).toContainText("Checked both payments.");
+    await expect(receipt).toContainText("$450 added to monthly burn");
+    await expect(receipt.getByRole("table")).toHaveCount(0);
+    expect(attempts).toBe(2);
     expect(applyBody).toEqual({
-      changeNote:
-        "Reviewed Northstar Demo Bank obligations and payment treatment.",
+      changeNote: "Checked both payments.",
       decisions: [
         {
           rowId: "liability_row_card",
@@ -450,7 +521,10 @@ test(
       });
     await manual.getByRole("button", { name: "Continue to review" }).click();
     await expect(
-      page.getByRole("heading", { name: "Review Manual entry" }),
+      page.getByRole("heading", { name: "Synthetic mortgage" }),
+    ).toBeVisible();
+    await expect(
+      page.locator(".obligation-workspace > [tabindex]"),
     ).toBeFocused();
     expect(manualBody).toEqual({
       institutionLabel: "Manual entry",
@@ -463,5 +537,121 @@ test(
       isOverdue: false,
       effectiveDate: "2026-08-14",
     });
+
+    // With $100 liquid, a $125 card payment, $50 floor and $20 monthly
+    // burn, another $95 is needed to cover a full month.
+    const lowCash = {
+      ...planning,
+      currentFiEligibleLiquidMinor: 10_000,
+      protectedCashFloorMinor: 5_000,
+      householdBurnMonthlyMinor: 2_000,
+      businessBurnMonthlyMinor: 0,
+    };
+    state = {
+      ...pendingState,
+      planning: lowCash,
+      acceptedLiabilities: [],
+      impact: createLiabilityImpact(lowCash, []),
+    };
+    await page.reload();
+    await planned.click();
+    await expect(review).toContainText("exceed available cash by $25.");
+    await expect(review).toContainText("$95 short of one full month.");
   },
 );
+
+test("keeps reviewed payments and their predecessors through reload", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  const account = isMobile ? "Mobile demo card" : "Desktop demo card";
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  async function stage(amount: string) {
+    await button("Add manually").click();
+    const form = page.getByRole("region", { name: "Add an obligation" });
+    await form.getByLabel("Institution").fill("Synthetic cards");
+    await form.getByLabel("Account label").fill(account);
+    await form.getByLabel("Outstanding balance").fill("2400");
+    await form.getByLabel("Next required payment").fill(amount);
+    await button("Continue to review").click();
+    await expect(
+      page.getByRole("region", { name: "Pending review" }),
+    ).toContainText(account);
+  }
+  const load = async () =>
+    LiabilitiesStateSchema.parse(
+      await (await page.request.get("/api/liabilities")).json(),
+    );
+  await page.goto("/obligations");
+  await stage("120");
+  await page.reload();
+  const reserve = page.getByRole("radio", { name: "Reserve $120 from cash" });
+  await expect(reserve).toBeChecked();
+  await expect(button("Apply review")).toBeInViewport({ ratio: 1 });
+  await button("How this adds up").click();
+  const calculation = page.getByRole("dialog", { name: "How this adds up" });
+  await expect(calculation).toBeVisible();
+  const color = await calculation.evaluate(
+    (node) => getComputedStyle(node).color,
+  );
+  await expect(calculation.getByText("FI gap after review")).toHaveCSS(
+    "color",
+    color,
+  );
+  await expect(calculation.getByRole("definition").first()).toHaveCSS(
+    "color",
+    color,
+  );
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("table", { name: "Planning comparison" }),
+  ).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await button("Apply review").click();
+  const receipt = page.getByRole("region", { name: "Saved review" });
+  await expect(receipt).toContainText("$120 reserved from cash");
+  await expect(receipt).toContainText("Saved impact");
+  await expect(receipt).toContainText("No payment was made");
+  const first = await load();
+  expect(
+    first.acceptedLiabilities.find((f) => f.accountLabel === account),
+  ).toMatchObject({
+    balanceMinor: 240000,
+    paymentMinor: 12000,
+    paymentTreatment: "reserve_from_liquidity",
+  });
+  await stage("95");
+  await page
+    .getByRole("radio", { name: "Already included in my plan" })
+    .click();
+  await expect(page.getByText("$120 more cash available")).toBeVisible();
+  await button("Apply review").click();
+  await expect(receipt).toContainText("Already in plan");
+  await page.reload();
+  await expect(receipt).toContainText("Already in plan");
+  await expect(receipt).toContainText("Reviewed the updated payment.");
+  await expect(receipt.getByRole("table")).toHaveCount(0);
+  const current = await load();
+  expect(current.impact.reservedPaymentMinor).toBe(
+    first.impact.reservedPaymentMinor - 12000,
+  );
+  const decisions = current.recentReviews.flatMap((r) =>
+    r.rows
+      .filter((f) => f.accountLabel === account)
+      .map((f) => f.paymentTreatment),
+  );
+  prove(
+    testInfo,
+    "A changed payment replaces the previous receipt",
+    "Local API and D1 own the reviewed statement history",
+    decisions,
+    ["already_in_plan"],
+    (values) => {
+      assert.deepEqual(values, ["already_in_plan", "reserve_from_liquidity"]);
+    },
+  );
+  await page.getByRole("radio", { name: new RegExp("2.*" + account) }).click();
+  await expect(receipt).toContainText("$120 reserved from cash");
+  await expectNoHorizontalOverflow(page);
+});

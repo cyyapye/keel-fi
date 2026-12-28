@@ -79,7 +79,7 @@ export function TaskJourney({ stepId }: { stepId: string }) {
       ) : journey.id === "planning" ? (
         <PlanningWalkthrough stepId={stepId} steps={journey.steps} />
       ) : journey.id === "obligations" ? (
-        <ObligationsWalkthrough stepId={stepId} />
+        <ObligationsWalkthrough key={stepId} stepId={stepId} />
       ) : (
         /* @journey-screen source-updates-entities | Written route note */
         <RecordItem title={step.title} detail={`Product route: ${step.route}`}>

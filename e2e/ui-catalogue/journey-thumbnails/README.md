@@ -80,6 +80,10 @@ The `holdingDetail` capture uses `buildUiCatalogue("/")` and the two headline
 figures from the SPV holding detail. Install only `holding-detail.webp` from
 that run. The walkthrough opens the reviewed synthetic example directly.
 
+The `obligations` capture uses `buildUiCatalogue("/")` with the approved v2
+single statement, payment choices and saved comparison. Keep the existing three
+route IDs when installing the resulting WebPs.
+
 ## Check coverage
 
 Export an independent JSON array of IDs from the consuming catalogue's index,

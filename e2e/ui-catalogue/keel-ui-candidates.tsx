@@ -210,6 +210,7 @@ export function RadioExample() {
   return (
     <Example
       title="RadioGroup"
+      components={["RadioGroup"]}
       description="Compact exclusive choices. Use ChoiceGroup when alternatives need a larger comparison."
     >
       <PreviewStates
@@ -1724,6 +1725,38 @@ export function Compositions() {
       </p>
       <div className="catalogue-grid candidate-examples">
         <DrillIntoDetailsExample />
+        <Example
+          title="Obligation review"
+          description="Keep each payment beside its choices. Show one combined impact and one Apply action per report."
+          wide
+        >
+          <DataList layout="rows">
+            <DataItem
+              label={
+                <TextLink href="#journeys/obligations-proposal">
+                  Next payment
+                </TextLink>
+              }
+              value="Show the amount due separately from the balance. Use compact radio choices for mutually exclusive treatments."
+            />
+            <DataItem
+              label={
+                <TextLink href="#journeys/obligations-review">
+                  Review treatment
+                </TextLink>
+              }
+              value="Compare cash, monthly spending and full months of runway. Keep the note and choices on pause or failure."
+            />
+            <DataItem
+              label={
+                <TextLink href="#journeys/obligations-impact">
+                  Saved review
+                </TextLink>
+              }
+              value="Show the saved decision and note with the original comparison when available."
+            />
+          </DataList>
+        </Example>
         <Example
           title="Evidence report"
           description="Use the Evidence Inbox header and report card to connect a source and its dates to the proposed change."

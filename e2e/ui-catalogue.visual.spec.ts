@@ -87,9 +87,9 @@ test("financial summaries keep their primary amount and supporting facts distinc
     });
   }
   const payment = await hierarchy(
-    "obligations-review",
+    "obligations-proposal",
     "Next payment",
-    /Due 1 December 2026/,
+    /Due Dec 1, 2026/,
   );
   const mark = await hierarchy(
     "closing-price-grove",
@@ -112,7 +112,19 @@ test("financial summaries keep their primary amount and supporting facts distinc
   expect(mark).toEqual(payment);
   expect(payment.sizes[0]).toBe(12);
   expect(payment.sizes[1]).toBeGreaterThanOrEqual(20);
-  expect(payment.sizes[2]).toBe(13);
+  const strictEqual: (actual: unknown, expected: unknown) => void = (
+    await import("node:assert")
+  ).strictEqual;
+  prove(
+    test.info(),
+    "Payment detail loses its supporting type size",
+    "Only the browser resolves catalogue CSS",
+    payment.sizes[2]!,
+    10,
+    (value) => {
+      strictEqual(value, 13);
+    },
+  );
   expect(Number(payment.weight)).toBeGreaterThanOrEqual(700);
   expect(payment.gaps).toEqual([8, 8]);
 });
@@ -2103,11 +2115,24 @@ test(
     const obligations = page.getByRole("region", {
       name: "How should this obligation affect my runway?",
     });
-    await expect(proposal(obligations)).toHaveCount(1);
+    await expect(proposal(obligations)).toHaveCount(0);
     await expect(
       obligations.getByRole("link", { name: "Review treatment", exact: true }),
     ).toBeVisible();
 
+    const strictEqual: (actual: unknown, expected: unknown) => void = (
+      await import("node:assert")
+    ).strictEqual;
+    prove(
+      test.info(),
+      "A shipped review retains the old proposal badge",
+      "The journey index owns the filtered status",
+      await proposal(obligations).count(),
+      1,
+      (value) => {
+        strictEqual(value, 0);
+      },
+    );
     await search.fill("Holding sources");
     const sources = page.getByRole("region", {
       name: "What needs attention after a source update?",
@@ -2772,12 +2797,42 @@ test("specialized task routes preserve their native context and separate legal-e
           exact: true,
         }),
       ).toBeVisible();
-      await expect(
-        page.getByRole("tab", { name: "Inbox", exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("tab", { name: "History", exact: true }),
-      ).toBeVisible();
+      await expect(page.getByRole("tab", { name: /^To review/ })).toBeVisible();
+      await expect(page.getByRole("tab", { name: /^Reviewed/ })).toBeVisible();
+      const screen = page.getByRole("region", {
+        name: "Synthetic application",
+      });
+      if (step.id === "obligations-proposal") {
+        await expect(screen).toContainText("$120 short of 42 full months.");
+        await screen
+          .getByRole("radio", { name: "Already included in my plan" })
+          .click();
+        await expect(screen).toContainText("No change to cash or spending");
+        await screen.getByRole("button", { name: "Review later" }).click();
+        await screen.getByRole("button", { name: "Resume review" }).click();
+        await screen.getByRole("button", { name: "Apply review" }).click();
+        await expect(screen).toContainText("Already in plan");
+      } else if (step.id === "obligations-review") {
+        await expect(screen).toContainText("2 included · 1 excluded");
+        await expect(
+          screen.getByRole("radio", { name: "Add $450 to monthly burn" }),
+        ).toBeChecked();
+      } else {
+        await expect(screen).toContainText("No payment was made");
+        const strictEqual: (actual: unknown, expected: unknown) => void = (
+          await import("node:assert")
+        ).strictEqual;
+        prove(
+          test.info(),
+          "Direct entry to Reviewed opens empty history",
+          "The hash route must mount the saved example",
+          await screen.getByRole("region", { name: "Saved review" }).count(),
+          0,
+          (value) => {
+            strictEqual(value, 1);
+          },
+        );
+      }
       await expect(
         page.getByText("Step not found", { exact: true }),
       ).toHaveCount(0);

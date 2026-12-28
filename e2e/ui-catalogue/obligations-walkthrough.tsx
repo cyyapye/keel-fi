@@ -1,297 +1,266 @@
-import { CaptureControls } from "./capture-controls";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { Button, DropdownNavigation } from "@keel/ui";
 import {
-  ActionGroup,
-  Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  DisclosureIndicator,
-  Checkbox,
-  EmptyState,
-  Field,
-  FormMessage,
-  Input,
-  PageHeader,
-  RecordItem,
-  SectionHeader,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Stat,
-  StatGroup,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@keel/ui";
-type Treatment = "reserve_from_liquidity" | "already_in_plan";
-type Draft = { included: boolean; treatment: Treatment; note: string };
-const initial: Draft = {
-  included: true,
-  treatment: "reserve_from_liquidity",
-  note: "Reviewed Demo revolving credit obligations and payment treatment.",
+  createLiabilityImpact,
+  type AcceptedLiability,
+  type LiabilityProposal,
+  type LiabilitiesState,
+  type LiabilityApplyInput,
+  type LiabilityReviewReceipt,
+} from "../../packages/domain/src/index";
+import {
+  ObligationReview,
+  type Comparison,
+} from "../../apps/web/src/ObligationReview";
+import { CaptureControls } from "./capture-controls";
+
+const examples = [
+  { value: "card", label: "Card payment" },
+  { value: "batch", label: "Multiple accounts" },
+  { value: "missing", label: "Unknown payment" },
+  { value: "empty", label: "Nothing pending" },
+  { value: "failure", label: "Failed save" },
+  { value: "update", label: "New statement" },
+  { value: "receipt", label: "Saved review" },
+];
+const planning = {
+  currentFiEligibleLiquidMinor: 182_500_000,
+  protectedCashFloorMinor: 10_300_000,
+  householdBurnMonthlyMinor: 2_850_000,
+  businessBurnMonthlyMinor: 1_250_000,
+  fiTargetMinor: 325_000_000,
 };
-let savedDraft = { ...initial };
-let savedReview: Draft | null = null;
-const treatments: Record<Treatment, string> = {
-  reserve_from_liquidity: "Reserve next payment from liquidity",
-  already_in_plan: "Already included in the plan",
+
+const time = "2026-11-15T16:00:00.000Z";
+const card: AcceptedLiability = {
+  id: "demo-card",
+  accountLabel: "Everyday card",
+  institutionLabel: "Northstar Demo Bank",
+  source: "plaid",
+  connectionId: "demo-bank",
+  naturalKeySha256: "1".repeat(64),
+  kind: "credit_card",
+  classification: "revolving",
+  paymentMinor: 12_000,
+  balanceMinor: 240_000,
+  paymentTreatment: "reserve_from_liquidity",
+  nextPaymentDueDate: "2026-12-01",
+  interestRatePpm: null,
+  isOverdue: false,
+  valueState: "reported",
+  freshness: "current",
+  effectiveDate: "2026-11-15",
+  observedAt: time,
+  retrievedAt: time,
+  acceptedAt: time,
 };
-export function ObligationsWalkthrough({ stepId }: { stepId: string }) {
-  const [draft, setDraft] = useState(savedDraft);
-  const [review, setReview] = useState(savedReview);
-  const [view, setView] = useState<"report" | "inbox" | "history">(
-    stepId === "obligations-impact" ? "history" : "report",
-  );
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [fail, setFail] = useState(false);
-  const heading = useRef<HTMLDivElement>(null),
-    timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const update = (changes: Partial<Draft>) => {
-    savedDraft = { ...draft, ...changes };
-    setDraft(savedDraft);
-  };
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
+const loan: AcceptedLiability = {
+  ...card,
+  id: "demo-loan",
+  accountLabel: "Graduate loan",
+  naturalKeySha256: "2".repeat(64),
+  kind: "student_loan",
+  classification: "scheduled",
+  paymentMinor: 45_000,
+  balanceMinor: 4_800_000,
+  paymentTreatment: "add_to_household_burn",
+  nextPaymentDueDate: "2026-12-12",
+};
+const later = "2026-12-15T16:00:00.000Z";
+const update: AcceptedLiability = {
+  ...card,
+  paymentMinor: 9500,
+  balanceMinor: 190_000,
+  nextPaymentDueDate: "2027-01-01",
+  effectiveDate: "2026-12-15",
+  observedAt: later,
+  retrievedAt: later,
+  acceptedAt: later,
+};
+const missing: AcceptedLiability = {
+  ...loan,
+  paymentMinor: null,
+  paymentTreatment: "already_in_plan",
+  nextPaymentDueDate: null,
+};
+
+const first: LiabilityReviewReceipt = {
+  proposalId: "first",
+  decidedAt: time,
+  changeNote: "Reviewed the card payment.",
+  rows: [{ ...card, issues: [] }],
+};
+const firstComparison: Comparison = {
+  before: createLiabilityImpact(planning, []),
+  after: createLiabilityImpact(planning, [card]),
+  prior: [],
+  planning,
+};
+
+function exampleState(example: string) {
+  const reviewed = example === "update" || example === "receipt";
+  const entries =
+    example === "batch"
+      ? [card, loan]
+      : example === "update"
+        ? [update]
+        : example === "missing"
+          ? [missing]
+          : [card];
+  const rows: LiabilityProposal["rows"] = entries.map((fact) => ({
+    ...fact,
+    issues: [],
+    priorBalanceMinor: reviewed ? card.balanceMinor : null,
+    priorValueState: reviewed ? "reported" : null,
+    action: reviewed ? "update_obligation" : "new_obligation",
+  }));
+  if (example === "batch")
+    rows.push({
+      ...rows[0]!,
+      id: "unsupported",
+      naturalKeySha256: "3".repeat(64),
+      accountLabel: "Foreign revolving line",
+      balanceMinor: null,
+      paymentMinor: null,
+      valueState: "unsupported",
+      action: "needs_attention",
+      issues: ["Only USD obligations are supported."],
+    });
+  const proposal: LiabilityProposal = {
+    id: "statement",
+    connectionId: card.connectionId,
+    institutionLabel: card.institutionLabel,
+    source: "plaid",
+    refreshKind: reviewed ? "live" : "initial",
+    status: "pending_review",
+    observedAt: reviewed ? later : time,
+    retrievedAt: reviewed ? later : time,
+    rows,
+    summary: {
+      rowCount: rows.length,
+      reportedCount: entries.length,
+      needsAttentionCount: rows.length - entries.length,
+      notReportedCount: 0,
+      totalReportedMinor: Number(
+        entries.reduce((sum, f) => sum + BigInt(f.balanceMinor ?? 0), 0n),
+      ),
     },
-    [],
+  };
+  const state: LiabilitiesState = {
+    version: 1,
+    configured: true,
+    status: "ready",
+    connections: [],
+    planning,
+    errorCode: null,
+    acceptedLiabilities: reviewed ? [card] : [],
+    recentReviews: reviewed ? [first] : [],
+    pendingProposals:
+      example === "empty" || example === "receipt" ? [] : [proposal],
+    impact: reviewed ? firstComparison.after : firstComparison.before,
+  };
+  return { entries, proposal, state };
+}
+
+export function ObligationsWalkthrough({ stepId }: { stepId: string }) {
+  const [example, pick] = useState(
+    stepId === "obligations-impact"
+      ? "receipt"
+      : stepId === "obligations-review"
+        ? "batch"
+        : "card",
   );
-  useEffect(() => {
-    if (timer.current) clearTimeout(timer.current);
-    setBusy(false);
-    setError("");
-    setView(stepId === "obligations-impact" ? "history" : "report");
-    heading.current?.focus();
-  }, [stepId]);
-  const selectedTab =
-    view === "history" || (view === "report" && review !== null)
-      ? "history"
-      : "inbox";
-  const nextReserve =
-    draft.included && draft.treatment === "reserve_from_liquidity"
-      ? "$120"
-      : "$0";
-  function apply() {
-    if (busy || review || !draft.note.trim()) return;
-    setBusy(true);
-    setError("");
-    timer.current = setTimeout(() => {
-      setBusy(false);
-      if (fail) {
-        setFail(false);
-        setError("The review could not be saved. Your choices are kept.");
-        return;
-      }
-      savedReview = { ...draft, note: draft.note.trim() };
-      setReview(savedReview);
-      heading.current?.focus();
-    }, 350);
+  const [version, reset] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [fail, setFail] = useState(false);
+  const [data, setData] = useState(() => exampleState(example));
+  const { state, entries, proposal } = data;
+  function restart(value: string) {
+    if (busy) return;
+    pick(value);
+    setData(exampleState(value));
+    setFail(value === "failure");
+    reset((v) => v + 1);
   }
-  function tab(value: string) {
-    setView(value === "history" ? "history" : review ? "inbox" : "report");
-    setError("");
+  async function apply(id: string, input: LiabilityApplyInput) {
+    await new Promise((resolve) => window.setTimeout(resolve, 500));
+    if (fail) {
+      setFail(false);
+      throw new Error("Synthetic save failure");
+    }
+    const choices = new Map(
+      input.decisions.map((d) => [d.rowId, d.paymentTreatment]),
+    );
+    const next = new Map(state.acceptedLiabilities.map((f) => [f.id, f]));
+    for (const fact of entries) {
+      const paymentTreatment = choices.get(fact.id);
+      if (paymentTreatment) next.set(fact.id, { ...fact, paymentTreatment });
+    }
+    const acceptedLiabilities = [...next.values()];
+    const impact = createLiabilityImpact(planning, acceptedLiabilities);
+    const review = {
+      proposalId: id,
+      decidedAt: proposal.retrievedAt,
+      changeNote: input.changeNote,
+      rows: proposal.rows.map((row) => ({
+        ...row,
+        paymentTreatment: choices.get(row.id) ?? null,
+      })),
+    };
+    setData({
+      ...data,
+      state: {
+        ...state,
+        acceptedLiabilities,
+        impact,
+        pendingProposals: [],
+        recentReviews: [review, ...state.recentReviews],
+      },
+    });
+    const acceptedCount = input.decisions.filter(
+      (d) => d.decision === "accepted",
+    ).length;
+    return {
+      proposalId: id,
+      acceptedCount,
+      excludedCount: proposal.rows.length - acceptedCount,
+      planning,
+      impact,
+    };
   }
-  const report = review ? (
-    /* @journey obligations-proposal obligations-review obligations-impact | Reviewed treatment */
-    <article className="obligations-card">
-      <SectionHeader
-        title="Demo revolving credit"
-        description={
-          review.included ? "Obligation added" : "Obligation excluded"
-        }
-        descriptionPlacement="title-group"
-      />
-      <p className="catalogue-note">
-        Demo institution · Reported 15 November 2026
-      </p>
-      <StatGroup className="obligations-pair">
-        <Stat
-          variant="financial"
-          label="Debt added"
-          value={review.included ? "$2,400" : "$0"}
-        />
-        <Stat
-          variant="financial"
-          label="Additional payment reserve"
-          value={
-            review.included && review.treatment === "reserve_from_liquidity"
-              ? "$120"
-              : "$0"
-          }
-        />
-      </StatGroup>
-      <p className="catalogue-note">
-        {!review.included
-          ? "The proposal was reviewed but not added to the plan."
-          : review.treatment === "reserve_from_liquidity"
-            ? "$120 is reserved from liquidity for the next payment."
-            : "The next payment is already in the plan. No additional reserve."}{" "}
-        No payment was made.
-      </p>
-    </article>
-  ) : (
-    /* @journey obligations-proposal obligations-review obligations-impact | Pending treatment */
-    <article className="obligations-card">
-      <SectionHeader
-        title="Demo revolving credit"
-        description="New obligation · Credit card"
-        descriptionPlacement="title-group"
-        descriptionProps={{ className: "catalogue-note" }}
-      />
-      <StatGroup className="obligations-pair">
-        <Stat variant="financial" label="Outstanding balance" value="$2,400" />
-        <Stat
-          variant="financial"
-          label="Next payment"
-          value="$120"
-          detail="Due 1 December 2026"
-        />
-      </StatGroup>
-      <Checkbox
-        label="Use this obligation"
-        checked={draft.included}
-        onCheckedChange={(included) => update({ included })}
-        disabled={busy}
-      />
-      {draft.included ? (
-        <Field label="Next-payment treatment">
-          <Select
-            value={draft.treatment}
-            items={Object.entries(treatments).map(([value, label]) => ({
-              value,
-              label,
-            }))}
-            onValueChange={(v) => {
-              if (v === "reserve_from_liquidity" || v === "already_in_plan")
-                update({ treatment: v });
-            }}
-            disabled={busy}
-          >
-            <SelectTrigger aria-label="Next-payment treatment">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(treatments).map(([value, label]) => (
-                <SelectItem key={value} value={value}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-      ) : null}
-      <section
-        className="proposal-reserve-impact"
-        aria-label="Proposed planning change"
-        aria-live="polite"
-      >
-        <SectionHeader title="Additional payment reserve" />
-        <StatGroup className="obligations-pair">
-          <Stat variant="financial" label="Current" value="$0" />
-          <Stat variant="financial" label="After review" value={nextReserve} />
-        </StatGroup>
-        <p className="catalogue-note">
-          {!draft.included
-            ? "This obligation will not be added to the plan."
-            : draft.treatment === "reserve_from_liquidity"
-              ? "Adds $2,400 in debt. Reserves only the $120 next payment, not the full balance."
-              : "Adds $2,400 in debt. The next payment is already in the plan, so no additional reserve."}
-        </p>
-      </section>
-      <Collapsible className="obligations-review-detail">
-        <CollapsibleTrigger layout="inline">
-          Review note and source <DisclosureIndicator />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <Field label="Review note" htmlFor="obligation-demo-note">
-            <Input
-              id="obligation-demo-note"
-              maxLength={500}
-              value={draft.note}
-              disabled={busy}
-              onChange={(e) => update({ note: e.target.value })}
-            />
-          </Field>
-          <p className="catalogue-note">
-            Demo institution · reported 15 November 2026
-          </p>
-        </CollapsibleContent>
-      </Collapsible>
-      {!draft.note.trim() && (
-        <FormMessage tone="error">Add a review note to apply.</FormMessage>
-      )}
-      {error && <FormMessage tone="error">{error}</FormMessage>}
-      <ActionGroup wrap>
-        <Button
-          tone="primary"
-          disabled={busy || !draft.note.trim()}
-          onClick={apply}
-        >
-          {busy ? "Applying…" : "Apply review"}
-        </Button>
-      </ActionGroup>
-    </article>
-  );
   return (
     <>
-      {review === null && (
-        <CaptureControls key={stepId}>
+      <CaptureControls>
+        <DropdownNavigation
+          label="Obligation example"
+          items={examples}
+          value={example}
+          onNavigate={restart}
+        />
+        {state.pendingProposals.length > 0 && (
           <Button
-            aria-pressed={fail}
             disabled={busy}
+            aria-pressed={fail}
             onClick={() => setFail(!fail)}
           >
             Fail next review: {fail ? "on" : "off"}
           </Button>
-        </CaptureControls>
-      )}
-      {/* @journey-screen obligations-proposal obligations-review obligations-impact | Inbox and History */}
-      <section
-        aria-label="Synthetic application"
-        className="catalogue-obligations-demo"
-      >
-        <div ref={heading} tabIndex={-1} className="decision-heading">
-          <PageHeader title="Obligations" />
-        </div>
-        <Tabs value={selectedTab} onValueChange={tab}>
-          <TabsList variant="line" aria-label="Obligation views">
-            <TabsTrigger value="inbox" onClick={() => tab("inbox")}>
-              Inbox
-            </TabsTrigger>
-            <TabsTrigger value="history" onClick={() => tab("history")}>
-              History
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value={selectedTab}>
-            {view === "report" ? (
-              report
-            ) : view === "inbox" ? (
-              <EmptyState title="No pending obligations" />
-            ) : !review ? (
-              <EmptyState title="No reviewed obligations" />
-            ) : (
-              <RecordItem
-                title="Demo revolving credit"
-                detail={review.included ? "Added to plan" : "Excluded"}
-                action={
-                  <Button
-                    onClick={() => {
-                      setView("report");
-                      heading.current?.focus();
-                    }}
-                  >
-                    View review
-                  </Button>
-                }
-              />
-            )}
-          </TabsContent>
-        </Tabs>
+        )}
+        <Button tone="quiet" disabled={busy} onClick={() => restart(example)}>
+          Reset
+        </Button>
+      </CaptureControls>
+      {/* @journey-screen obligations-proposal obligations-review obligations-impact | Payment decisions and reviewed statements */}
+      <section aria-label="Synthetic application">
+        <ObligationReview
+          key={version}
+          state={state}
+          initialComparisons={{ first: firstComparison }}
+          busy={busy}
+          setBusy={setBusy}
+          apply={apply}
+          refresh={() => Promise.resolve()}
+        />
       </section>
     </>
   );
