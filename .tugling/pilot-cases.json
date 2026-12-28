@@ -2171,7 +2171,6 @@
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: financial summaries keep their primary amount and supporting facts distinct",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: form failures are borderless, concise and preserve the editable draft",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: journey search finds former area entries and keeps consistent return links",
-    "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: journey thumbnails label proposals using the full journey before search",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: planning simulation requires a note, preserves retry and receipt, and never auto-navigates or writes",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: reconciles fund attribution and a missing position value independently",
     "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: specialized task routes preserve their native context and separate legal-entity reference",

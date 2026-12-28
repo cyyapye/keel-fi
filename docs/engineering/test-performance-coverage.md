@@ -73,6 +73,15 @@ Keep browser migrations in the
 rejects missing, ambiguous and unedited replacements. Never remove cases solely
 because they are slow or use similar descriptions.
 
+### Obligations journey search
+
+The mobile search case returns to the unfiltered index before checking thumbnail
+labels, mixed proposal groups and Back navigation. This preserves the filtered
+status checks in the same rendered session. Desktop also checks keyboard entry
+to the saved review from the full journey.
+
+<!-- retain a8854cbfd4afb0f33c5face78cd83bbc52bd6dcdbdab0b2ff1beab0f32d2d986 via 5b142002daa03fccf309db24963927b4f5c7442ffdac16350cf397ca2ed79f12 -->
+
 ### Shared controls in Oxlint
 
 The four consumer checks moved to `scripts/oxlint-keel-ui.test.ts` with their

@@ -2041,6 +2041,7 @@ test("planning simulation requires a note, preserves retry and receipt, and neve
 
 test("journey search finds former area entries and keeps consistent return links", async ({
   page,
+  isMobile,
 }) => {
   await page.goto("/ui/#journeys");
   const search = page.getByRole("searchbox", { name: "Search journeys" });
@@ -2098,71 +2099,82 @@ test("journey search finds former area entries and keeps consistent return links
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-});
 
-test(
-  "journey thumbnails label proposals using the full journey before search",
-  { tag: "@mobile-only" },
-  async ({ page }) => {
-    await page.goto("/ui/#journeys");
-    const search = page.getByRole("searchbox", { name: "Search journeys" });
-    const proposal = (region: Locator) =>
-      region.getByText("Proposal", { exact: true });
-    const thumbnail = (step: string) =>
-      page.locator(`.discovery-step[href="#journeys/${step}"]`);
+  // The breadcrumb just returned to the complete journey index.
+  const proposal = (region: Locator) =>
+    region.getByText("Proposal", { exact: true });
+  const thumbnail = (step: string) =>
+    page.locator(`.discovery-step[href="#journeys/${step}"]`);
 
+  const obligations = page.getByRole("region", {
+    name: "How should this obligation affect my runway?",
+  });
+  if (isMobile) {
     await search.fill("Review treatment");
-    const obligations = page.getByRole("region", {
-      name: "How should this obligation affect my runway?",
-    });
-    await expect(proposal(obligations)).toHaveCount(0);
-    await expect(
-      obligations.getByRole("link", { name: "Review treatment", exact: true }),
-    ).toBeVisible();
-
-    const strictEqual: (actual: unknown, expected: unknown) => void = (
-      await import("node:assert")
-    ).strictEqual;
-    prove(
-      test.info(),
-      "A shipped review retains the old proposal badge",
-      "The journey index owns the filtered status",
-      await proposal(obligations).count(),
-      1,
-      (value) => {
-        strictEqual(value, 0);
-      },
+  } else {
+    await expect(thumbnail("obligations-proposal")).toHaveAccessibleName(
+      "Next payment",
     );
-    await search.fill("Holding sources");
-    const sources = page.getByRole("region", {
-      name: "What needs attention after a source update?",
-    });
-    const source = thumbnail("source-updates-sources");
-    // The hidden Legal entities branch is shipped, so this result stays mixed.
-    await expect(proposal(sources)).toHaveCount(1);
-    await expect(proposal(source)).toBeVisible();
-    await expect(source).toHaveAccessibleName("Holding sources Proposal");
+    await expect(thumbnail("obligations-impact")).toHaveAccessibleName(
+      "Saved review",
+    );
+  }
+  await expect(
+    obligations.getByRole("link", { name: "Review treatment", exact: true }),
+  ).toBeVisible();
+  await expect(proposal(obligations)).toHaveCount(0);
 
-    await search.fill("Legal entities");
-    const legal = thumbnail("source-updates-entities");
-    await expect(legal).toHaveAccessibleName("Legal entity context");
-    await expect(proposal(page.locator(".journey-discovery"))).toHaveCount(0);
-
-    await search.fill("Approved for implementation");
-    const report = thumbnail("evidence-review/proposals/apply-ignore");
-    await expect(report).toHaveAccessibleName(/Approved for implementation$/);
-    await expect(proposal(page.locator(".journey-discovery"))).toHaveCount(0);
-    await report.press("Enter");
-    await expect(page).toHaveURL(/\/proposals\/apply-ignore$/);
+  const strictEqual: (actual: unknown, expected: unknown) => void = (
+    await import("node:assert")
+  ).strictEqual;
+  prove(
+    test.info(),
+    "A shipped review retains the old proposal badge",
+    isMobile
+      ? "The filtered index must preserve the original status"
+      : "The full desktop journey groups all three decisions",
+    await proposal(obligations).count(),
+    1,
+    (value) => {
+      strictEqual(value, 0);
+    },
+  );
+  if (!isMobile) {
+    await thumbnail("obligations-impact").press("Enter");
     await expect(
-      page
-        .locator(".catalogue-journey-heading")
-        .getByText("Approved for implementation", { exact: true }),
-    ).toBeVisible();
-    await page.goBack();
-    await expect(search).toHaveValue("Approved for implementation");
-  },
-);
+      page.getByRole("region", { name: "Saved review" }),
+    ).toContainText("No payment was made.");
+    return;
+  }
+  await search.fill("Holding sources");
+  const sources = page.getByRole("region", {
+    name: "What needs attention after a source update?",
+  });
+  const source = thumbnail("source-updates-sources");
+  // The hidden Legal entities branch is shipped, so this result stays mixed.
+  await expect(proposal(sources)).toHaveCount(1);
+  await expect(proposal(source)).toBeVisible();
+  await expect(source).toHaveAccessibleName("Holding sources Proposal");
+
+  await search.fill("Legal entities");
+  const legal = thumbnail("source-updates-entities");
+  await expect(legal).toHaveAccessibleName("Legal entity context");
+  await expect(proposal(page.locator(".journey-discovery"))).toHaveCount(0);
+
+  await search.fill("Approved for implementation");
+  const report = thumbnail("evidence-review/proposals/apply-ignore");
+  await expect(report).toHaveAccessibleName(/Approved for implementation$/);
+  await expect(proposal(page.locator(".journey-discovery"))).toHaveCount(0);
+  await report.press("Enter");
+  await expect(page).toHaveURL(/\/proposals\/apply-ignore$/);
+  await expect(
+    page
+      .locator(".catalogue-journey-heading")
+      .getByText("Approved for implementation", { exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue("Approved for implementation");
+});
 
 test("Planning target meter preserves measured runway, saved readback and scenario spacing", async ({
   page,

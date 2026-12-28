@@ -3,7 +3,7 @@
   "baselineRevision": "1ee7afcccd464510c26b88f64ef6acb22fd1d211",
   "baselineBrowserInventorySha256": "dcc91fae51ceae887cc8d27246dee895af82a62b4cbac6da8b56f910370fa7e4",
   "baselineBrowserCases": 396,
-  "retiredBrowserCaseCount": 377,
+  "retiredBrowserCaseCount": 378,
   "addedBrowserCases": [
     "e2e/app-access.spec.ts :: chromium :: creates, persists, rotates and revokes a scoped key with a retained draft",
     "e2e/app-access.spec.ts :: chromium :: recovers a failed access list without loading unrelated portfolio data",
@@ -3000,16 +3000,17 @@
         "e2e/ui-catalogue-pricing.visual.spec.ts :: chromium :: named IPO reviews start at the first close independently of Watch progress",
         "e2e/ui-catalogue.visual.spec.ts :: chromium :: Journeys component references resolve to real examples and recover safely",
         "e2e/ui-catalogue.visual.spec.ts :: chromium :: catalogue record detail chevrons retain button behavior and return meaning",
-        "e2e/ui-catalogue.visual.spec.ts :: chromium :: journey thumbnails label proposals using the full journey before search"
+        "e2e/ui-catalogue.visual.spec.ts :: chromium :: journey thumbnails label proposals using the full journey before search",
+        "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: journey thumbnails label proposals using the full journey before search"
       ],
       "unitCases": [],
       "browserCases": [
         "e2e/ui-catalogue-pricing.visual.spec.ts :: mobile-chromium :: named IPO reviews start at the first close independently of Watch progress",
         "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: Journeys component references resolve to real examples and recover safely",
         "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: catalogue record detail chevrons retain button behavior and return meaning",
-        "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: journey thumbnails label proposals using the full journey before search"
+        "e2e/ui-catalogue.visual.spec.ts :: mobile-chromium :: journey search finds former area entries and keeps consistent return links"
       ],
-      "assertions": "Keep the compiled component targets and return links, accessible row returns, proposal search labels and independent IPO close walkthrough in the narrower Chromium project. Desktop retains navigation geometry, comparison focus, keyboard access and Watch pricing. No snapshot or breakpoint assertion moved."
+      "assertions": "Keep the compiled component targets and return links, accessible row returns and independent IPO close walkthrough in the narrower Chromium project. The mobile journey search case checks proposal labels and history after returning to the index. Desktop retains navigation geometry, comparison focus, keyboard access and Watch pricing. No snapshot or breakpoint assertion moved."
     },
     {
       "id": "catalogue-desktop-ownership",
