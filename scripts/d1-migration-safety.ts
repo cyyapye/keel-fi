@@ -83,8 +83,8 @@ export const MigrationSafetyBaselineScenarioSchema = z
   .object({
     ...commonScenario,
     history: z.literal(24),
-    tablesPreserved: z.literal(167),
-    schemaObjectsPreserved: z.literal(842),
+    tablesPreserved: z.literal(168),
+    schemaObjectsPreserved: z.literal(846),
     validation: z.literal("applied-schema-preservation"),
     migrationMeasurement: z.literal("not-applicable-no-pending-sql"),
     inboundForeignKeyPlans: z.literal("observed-existing-index-and-scan-plans"),
@@ -338,6 +338,7 @@ export const IMPLEMENTED_BASELINE_TABLES: readonly string[] = [
   "public_source_observations",
   "retained_public_exposure_document_failures",
   "review_decisions",
+  "runway_scenarios",
   "scenario_assumptions",
   "scenarios",
   "signal_update_proposal_evidence",
@@ -352,7 +353,7 @@ const digest = (value: string | Uint8Array) =>
 const same = (left: unknown, right: unknown) =>
   JSON.stringify(left) === JSON.stringify(right);
 const baselineTableNamesDigest =
-  "f469dff426220812732c4031f52c71ace9616d2a5cb0e3b3a3026ad794b46f01";
+  "064475491cf70b595dd73e8feac36c82186809364e112eac3d0e242e8807c711";
 export const MIGRATION_SAFETY_SOURCES = Object.freeze([
   "package.json",
   "pnpm-lock.yaml",
@@ -458,15 +459,22 @@ export function readMigrationSafetyRegistry(root = process.cwd()) {
       "Baseline must cover the exact terminal checked-in migration frontier",
     );
   if (
-    registry.baseline.id !== "history-and-watch-budgets-schema-v1" ||
-    registry.baseline.frontier !== "0103_history_and_watch_budgets.sql" ||
+    registry.baseline.id !== "runway-scenarios-schema-v1" ||
+    registry.baseline.frontier !== "0104_runway_scenarios.sql" ||
     registry.baseline.fixture !== "public-holding-history-v1"
   )
     throw new Error(
       "New baseline frontier needs an implemented fixture and canonical runner, not a metadata-only approval",
     );
   if (
-    registry.cases.length !== 14 ||
+    registry.cases.length !== 15 ||
+    registry.cases[14]?.id !== "runway-scenarios-v1" ||
+    registry.cases[14].frontier !== "0103_history_and_watch_budgets.sql" ||
+    registry.cases[14].fixture !== "public-holding-history-v1" ||
+    !same(
+      registry.cases[14].migrations.map((m) => m.name),
+      ["0104_runway_scenarios.sql"],
+    ) ||
     registry.cases[13]?.id !== "history-and-watch-budgets-v1" ||
     registry.cases[13].frontier !== "0102_latest_provider_import.sql" ||
     registry.cases[13].fixture !== "public-holding-history-v1" ||
@@ -811,7 +819,8 @@ export function validateMigrationSafetyReceipt(
                     review.id === "public-inventory-v1" ||
                     review.id === "price-metadata-continuation-v1"
                   ? "indexed-current-head-backfill-no-parent-rebuild"
-                  : review.id === "app-access-v1" ||
+                  : review.id === "runway-scenarios-v1" ||
+                      review.id === "app-access-v1" ||
                       review.id === "observed-daily-closes-v1" ||
                       review.id === "exposure-closing-prices-v1" ||
                       review.id === "investment-history-v1"

@@ -1,3 +1,4 @@
+import { prove } from "./test-support/prove";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -322,7 +323,7 @@ afterAll(async () => {
 describe("populated OLD-schema D1 migration safety", () => {
   it.concurrent(
     "detects foreign-key scans during a populated parent rebuild on D1",
-    async () => {
+    async ({ task }) => {
       const probe = new DatabaseSync(":memory:");
       try {
         probe.exec(`
@@ -457,7 +458,16 @@ describe("populated OLD-schema D1 migration safety", () => {
           const original = await rebuildParent(false);
           const indexed = await rebuildParent(true);
           expect(original.dropReads).toBeGreaterThan(120 * captures * 240);
-          expect(indexed.reads).toBeLessThan(original.dropReads / 20);
+          prove(
+            { task },
+            "Index fails to bound parent drop reads",
+            "Real D1 counters include implicit child work",
+            indexed.reads,
+            original.dropReads,
+            (n) => {
+              expect(n).toBeLessThan(original.dropReads / 20);
+            },
+          );
           expect(indexed.dropReads).toBeGreaterThan(0);
           expect(indexed.writes).toBeGreaterThan(original.writes);
         }
@@ -475,7 +485,9 @@ describe("populated OLD-schema D1 migration safety", () => {
 
   for (const history of historicalProfiles) {
     const test = it.concurrent;
-    test(`measures the historical foreign-key amplification and indexed correction at ${history} captures`, async () => {
+    test(`measures the historical foreign-key amplification and indexed correction at ${history} captures`, async ({
+      task,
+    }) => {
       const fixture = await populatedMigrationFixture(history, "0088");
       expect(fixture.counts).toMatchObject({
         holding_positions: 240,
@@ -556,7 +568,16 @@ describe("populated OLD-schema D1 migration safety", () => {
             restoration.rowsWritten;
           expect(rowsRead).toBeLessThanOrEqual(200_000);
           expect(rowsWritten).toBeLessThanOrEqual(50_000);
-          expect(migration.rowsRead).toBeLessThan(originalReads / 20);
+          prove(
+            { task },
+            "Index applied after the historical rebuild",
+            "D1 reports implicit delete work in the measured sequence",
+            migration.rowsRead,
+            originalReads,
+            (n) => {
+              expect(n).toBeLessThan(originalReads / 20);
+            },
+          );
           expect(
             await immutableMigrationProbes(corrected.database, fixture),
           ).toBe(3);
@@ -598,33 +619,57 @@ describe("populated OLD-schema D1 migration safety", () => {
     for (const review of registry.cases) {
       const history = review.histories[index];
       const test = it.concurrent;
-      test(`certifies ${review.id} from populated ${review.frontier} at ${history} captures`, async () => {
+      test(`certifies ${review.id} from populated ${review.frontier} at ${history} captures`, async ({
+        task,
+      }) => {
         if (
+          review.id === "runway-scenarios-v1" ||
           review.id === "app-access-v1" ||
           review.id === "investment-history-v1" ||
           review.id === "exposure-closing-prices-v1"
         ) {
+          const runway = review.id === "runway-scenarios-v1";
           const market = review.id === "exposure-closing-prices-v1";
           const investment = review.id === "investment-history-v1";
           const createdTable = (name: string) =>
-            market
-              ? name.startsWith("exposure_market_")
+            runway
+              ? name === "runway_scenarios"
+              : market
+                ? name.startsWith("exposure_market_")
+                : investment
+                  ? /^investment_(?:history_|transaction_|tax_lots$)/u.test(
+                      name,
+                    )
+                  : name.startsWith("app_access_");
+          const oldFrontier = runway
+            ? "0103"
+            : market
+              ? "0097"
               : investment
-                ? /^investment_(?:history_|transaction_|tax_lots$)/u.test(name)
-                : name.startsWith("app_access_");
-          const oldFrontier = market ? "0097" : investment ? "0094" : "0093";
-          const newFrontier = market ? "0098" : investment ? "0095" : "0094";
-          const newMigration = market
-            ? "0098_exposure_closing_prices.sql"
-            : investment
-              ? "0095_investment_history.sql"
-              : "0094_app_access.sql";
+                ? "0094"
+                : "0093";
+          const newFrontier = runway
+            ? "0104"
+            : market
+              ? "0098"
+              : investment
+                ? "0095"
+                : "0094";
+          const newMigration = runway
+            ? "0104_runway_scenarios.sql"
+            : market
+              ? "0098_exposure_closing_prices.sql"
+              : investment
+                ? "0095_investment_history.sql"
+                : "0094_app_access.sql";
           expect(review.frontier).toBe(
-            market
-              ? "0097_price_metadata_continuation.sql"
-              : investment
-                ? "0094_app_access.sql"
-                : "0093_gp_reported_total_refresh.sql",
+            runway
+              ? "0103_history_and_watch_budgets.sql"
+              : market
+                ? "0097_price_metadata_continuation.sql"
+                : investment
+                  ? "0094_app_access.sql"
+                  : "0093_gp_reported_total_refresh.sql",
           );
           expect(review.migrations.map((m) => m.name)).toEqual([newMigration]);
           const fixture = await populatedMigrationFixture(history, oldFrontier);
@@ -714,6 +759,16 @@ describe("populated OLD-schema D1 migration safety", () => {
               completeSequence: "preparation-through-cleanup",
               physicalIntegrity: "unsupported-in-local-d1",
             });
+            prove(
+              { task },
+              "Old rows lost their foreign key parent",
+              "The populated upgrade must preserve existing relationships",
+              Number(preservation.foreignKeyViolations),
+              1,
+              (n) => {
+                expect(n).toBe(0);
+              },
+            );
             scenarios.set(review.id, [
               ...(scenarios.get(review.id) ?? []),
               scenario,
@@ -910,6 +965,16 @@ describe("populated OLD-schema D1 migration safety", () => {
             const immutableProbes = await immutableMigrationProbes(
               runtime.database,
               fixture,
+            );
+            prove(
+              { task },
+              "Old rows lost their foreign key parent",
+              "The populated upgrade must preserve existing relationships",
+              Number(preservation.foreignKeyViolations),
+              1,
+              (n) => {
+                expect(n).toBe(0);
+              },
             );
             scenarios.set(review.id, [
               ...(scenarios.get(review.id) ?? []),
@@ -1359,6 +1424,16 @@ describe("populated OLD-schema D1 migration safety", () => {
             );
             expect(pair[1]!.rowsWritten).toBe(pair[0]!.rowsWritten);
           }
+          prove(
+            { task },
+            "Old rows lost their foreign key parent",
+            "The populated upgrade must preserve existing relationships",
+            Number(preservation.foreignKeyViolations),
+            1,
+            (n) => {
+              expect(n).toBe(0);
+            },
+          );
           scenarios.set(review.id, pair);
           console.info(
             JSON.stringify({
@@ -1381,17 +1456,19 @@ describe("populated OLD-schema D1 migration safety", () => {
 
   for (const history of registry.baseline.histories) {
     const test = it.concurrent;
-    test(`certifies the unchanged applied-schema baseline with no pending SQL at ${history} captures`, async () => {
+    test(`certifies the unchanged applied-schema baseline with no pending SQL at ${history} captures`, async ({
+      task,
+    }) => {
       if (
         registry.baseline.fixture !== "public-holding-history-v1" ||
-        registry.baseline.frontier !== "0103_history_and_watch_budgets.sql" ||
-        registry.cases.length !== 14 ||
+        registry.baseline.frontier !== "0104_runway_scenarios.sql" ||
+        registry.cases.length !== 15 ||
         registry.cases[0]?.id !== "distribution-reviews-v1"
       )
         throw new Error(
           "New frontier needs an implemented baseline and OLD-schema upgrade runner, not a metadata-only approval",
         );
-      const fixture = await populatedMigrationFixture(history, "0103");
+      const fixture = await populatedMigrationFixture(history, "0104");
       const runtime = await openOldSchema(fixture);
       let scenario: MigrationSafetyBaselineScenario;
       try {
@@ -1503,9 +1580,19 @@ describe("populated OLD-schema D1 migration safety", () => {
             },
           ],
         );
+        prove(
+          { task },
+          "Terminal baseline omits new tables",
+          "The current populated schema must preserve every table",
+          preservation.tablesPreserved,
+          167,
+          (n) => {
+            expect(n).toBe(168);
+          },
+        );
         expect(preservation).toEqual({
-          tablesPreserved: 167,
-          schemaObjectsPreserved: 842,
+          tablesPreserved: 168,
+          schemaObjectsPreserved: 846,
           foreignKeyViolations: 0,
         });
         scenario = MigrationSafetyBaselineScenarioSchema.parse({

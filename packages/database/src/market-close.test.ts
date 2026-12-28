@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { prove } from "../../../scripts/test-support/prove";
 import { unknownInvestmentTerms } from "@keel/domain/investment-details";
 import { legalDocumentTestDatabase } from "../../../scripts/test-support/legal-documents";
 import {
@@ -315,7 +316,9 @@ it("requires a fresh comparison after an accepted adjustment changes the prior v
   }
 });
 
-it("keeps the accepted private-share proxy and dated value anchor through closes and staggered stock deliveries", async () => {
+it("keeps the accepted private-share proxy and dated value anchor through closes and staggered stock deliveries", async ({
+  task,
+}) => {
   const store = legalDocumentTestDatabase();
   try {
     const db = store.asD1();
@@ -438,6 +441,34 @@ it("keeps the accepted private-share proxy and dated value anchor through closes
       priceDate: "2026-09-25",
       effectiveDate: "2026-09-28",
     });
+    const { D1PortfolioBaselineRepository } =
+      await import("./portfolio-baseline");
+    const { runwayBaselineStatements, runwayHoldings } =
+      await import("./runway-positions");
+    const baselines = new D1PortfolioBaselineRepository(db);
+    const state = await baselines.getState(subject);
+    await baselines.confirm(subject, {
+      sourceRevision: state.sourceRevision!,
+      baseForecastSnapshotId: state.baseForecastSnapshotId!,
+      baseForecastSnapshotVersion: state.baseForecastSnapshotVersion!,
+      otherFiEligibleLiquidMinor: 0,
+      duplicateReviewConfirmed: true,
+      cashOverlapReviewConfirmed: true,
+      reviewedExceptionKeys: state.exceptions?.map((e) => e.key) ?? [],
+      changeNote: "Synthetic SPV release",
+    });
+    const portfolio = async () => {
+      const rows = await runwayBaselineStatements(db, "hh_demo")[1].all();
+      return runwayHoldings(db, "hh_demo", rows.results);
+    };
+    const opening = (await portfolio()).find((x) => x.id === grove.id)!;
+    expect.soft(opening).toMatchObject({
+      excluded: null,
+      value: 312000,
+      observed: "2026-09-28",
+      valuation: "Closing-price proxy",
+    });
+    expect(opening.company).toBeTruthy();
     const notice = delivered.details.distributionReview!;
     const first = notice.events[0]!;
     if (first.kind !== "in_kind" || !first.spvDebit || !delivered.publicClose)
@@ -481,6 +512,27 @@ it("keeps the accepted private-share proxy and dated value anchor through closes
     expect(final.version).toBe(1);
     expect(final.positions.find((p) => p.id === summit.id)?.previousMinor).toBe(
       300000,
+    );
+    await new D1ExposureRepository(db).recordMapping(subject, {
+      positionId: grove.id,
+      exposureId: exposure,
+      relationshipKind: "look_through",
+      allocationPpm: 400000,
+      status: "active",
+      decisionSource: "review",
+      decisionReference: "Synthetic allocation",
+      effectiveAt: new Date().toISOString(),
+      evidenceSha256: "e".repeat(64),
+    });
+    prove(
+      { task },
+      "Shocks an entire fund for a partial allocation",
+      "An approved company mapping covers only forty percent of the stake",
+      (await portfolio()).find((x) => x.id === grove.id)?.company,
+      opening.company,
+      (v) => {
+        expect(v).toBeNull();
+      },
     );
   } finally {
     store.sqlite.close();

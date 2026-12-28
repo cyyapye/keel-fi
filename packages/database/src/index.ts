@@ -59,6 +59,7 @@ export * from "./angellist-mac-agent";
 export * from "./provider-portfolio-agent";
 export * from "./provider-legal-documents";
 export * from "./portfolio-baseline";
+export * from "./runway-positions";
 import {
   D1PortfolioBaselineRepository,
   refreshAcceptedPortfolioBaseline,

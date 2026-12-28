@@ -129,6 +129,8 @@ export function ownerOperationScopes(
   if (
     (method === "GET" &&
       ["/api/v1/outlook", "/api/v1/wealth-history"].includes(path)) ||
+    (method === "GET" && /^\/api\/v1\/runway(?:\/[^/]+)?$/.test(path)) ||
+    (method === "POST" && path === "/api/v1/runway/preview") ||
     (method === "POST" && path === "/api/v1/outlook/preview") ||
     (method === "GET" && /^\/api\/v1\/baselines\/[^/]+$/.test(path))
   )

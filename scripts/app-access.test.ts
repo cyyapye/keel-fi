@@ -1,3 +1,4 @@
+import { prove } from "./test-support/prove";
 import { z } from "zod";
 import { expect, it } from "vitest";
 import { createApp } from "../apps/api/src/app";
@@ -695,7 +696,9 @@ it("binds OAuth consent, PKCE, audience, single-use codes, refresh and independe
   }
 }, 120000);
 
-it("requires rotation opt-in, attributes goal writes and isolates a foreign household through bearer access", async () => {
+it("requires rotation opt-in, attributes goal writes and isolates a foreign household through bearer access", async ({
+  task,
+}) => {
   const fixture = await createCostDatabase();
   try {
     const meter = measureD1(fixture.database),
@@ -821,6 +824,62 @@ it("requires rotation opt-in, attributes goal writes and isolates a foreign hous
       ),
     ).toBe(false);
     const read = await discover(reader.key);
+    prove(
+      { task },
+      "A holdings-only grant exposes Runway debt or plans",
+      "MCP discovery must enforce the combined scopes",
+      narrow.catalogue.some((t) => t.name === "previewRunway"),
+      true,
+      (v) => {
+        expect(v).toBe(false);
+      },
+    );
+    expect(
+      read.catalogue
+        .filter(
+          (t) =>
+            t.name.toLowerCase().includes("runway") &&
+            t.annotations.readOnlyHint,
+        )
+        .map((t) => t.name)
+        .sort(),
+    ).toEqual(["getRunway", "listRunway", "previewRunway"]);
+    const runwayResponse = await app.request(
+      origin + "/mcp",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + reader.key,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: {
+            name: "previewRunway",
+            arguments: {
+              body: { changes: { budget: 12500000, months: 300, bridge: 24 } },
+            },
+          },
+        }),
+      },
+      env,
+    );
+    const reply = z
+      .object({
+        result: z.object({
+          isError: z.literal(false),
+          content: z.array(z.object({ text: z.string() })),
+        }),
+      })
+      .parse(await runwayResponse.json());
+    expect(JSON.parse(reply.result.content[0]!.text)).toMatchObject({
+      data: { saved: false, report: { inception: 312500000 } },
+    });
+    expect(JSON.parse(reply.result.content[0]!.text)).not.toHaveProperty(
+      "data.report.lines",
+    );
     expect(read.catalogue.map((t) => t.name)).toEqual(
       expect.arrayContaining(["listInvestmentSources", "getWealthHistory"]),
     );

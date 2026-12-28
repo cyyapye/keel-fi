@@ -4402,3 +4402,23 @@ export const manualHoldingSubmissions = sqliteTable(
     ),
   ],
 );
+
+export const runwayScenarios = sqliteTable(
+  "runway_scenarios",
+  {
+    id: id("id"),
+    householdId: householdReference(),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at"),
+    snapshotJson: text("snapshot_json").notNull(),
+  },
+  (t) => [
+    index("runway_scenarios_owner_idx").on(
+      t.householdId,
+      desc(t.createdAt),
+      desc(t.id),
+    ),
+    check("runway_name", sql`length(${t.name}) between 1 and 100`),
+    check("runway_json", sql`json_valid(${t.snapshotJson})`),
+  ],
+);

@@ -1,0 +1,88 @@
+.runway,
+.runway-work,
+.runway-stack {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.runway-work,
+.runway-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.runway-work {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  gap: var(--space-10);
+}
+.runway-stack p {
+  margin: 0;
+  line-height: 1.5;
+}
+.runway-stack [data-slot="collapsible-content"] > .runway-stack {
+  padding-block: var(--space-4);
+}
+.runway-outcome {
+  padding-block: 0;
+}
+.runway-capital,
+.runway-summary {
+  display: grid;
+  gap: var(--space-2);
+}
+.runway-capital {
+  gap: var(--space-3);
+}
+.runway-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-4);
+}
+.runway-table {
+  overflow-x: auto;
+  min-width: 0;
+}
+.runway-table table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.runway-table :is(th, td) {
+  padding: var(--space-3);
+}
+.runway-table tbody tr:nth-child(odd) {
+  background: var(--wash);
+}
+.runway-table th:first-child {
+  text-align: left;
+}
+
+@media (max-width: 50rem) {
+  .runway-table :is(table, tbody, tr, th) {
+    display: block;
+    white-space: normal;
+  }
+  .runway-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .runway-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-block: var(--space-1);
+  }
+  .runway-table td::before {
+    content: attr(data-label);
+    text-align: left;
+  }
+  .runway-table tr {
+    padding-block-end: var(--space-3);
+  }
+}

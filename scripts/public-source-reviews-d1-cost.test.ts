@@ -7,6 +7,7 @@ import {
   populatedMigrationDatabase,
   preparePopulatedMigrationSeed,
 } from "./test-support/populated-migration";
+import { prove } from "./test-support/prove";
 import { measureD1 } from "./test-support/d1-cost";
 import {
   publicSourceState,
@@ -95,7 +96,9 @@ for (const history of [12, 24] as const) {
       replayWorker,
     });
   }
-  it(`reads 120 public source heads independently of ${history} observations and decisions per position`, async () => {
+  it(`reads 120 public source heads independently of ${history} observations and decisions per position`, async ({
+    task,
+  }) => {
     const runtime = await openHistory(await captureWorker);
     try {
       const db = runtime.database;
@@ -340,6 +343,66 @@ for (const history of [12, 24] as const) {
           .bind(fallback.importId)
           .first(),
       ).toEqual({ count: 120, exposures: 20 });
+      const selected = (
+        await db
+          .prepare(
+            "SELECT a.position_id FROM holding_import_applications a JOIN holding_import_rows r ON r.id=a.import_row_id WHERE r.import_id=?",
+          )
+          .bind(fallback.importId)
+          .all<{ position_id: string }>()
+      ).results.map((x) => x.position_id);
+      measured.reset();
+      const { publicPositionPageState } =
+        await import("../packages/database/src/public-source-state");
+      const { publicPositionCompanies } =
+        await import("../packages/database/src/exposure-read-model");
+      const family = await publicPositionPageState(
+        measured.database,
+        "hh_demo",
+        selected,
+      );
+      const issuers = await publicPositionCompanies(
+        measured.database,
+        "hh_demo",
+        family,
+      );
+      expect(issuers.size).toBe(120);
+      console.info("Runway brokerage", history, measured.cost);
+      expect(measured.cost).toMatchObject({
+        roundTrips: 2,
+        statements: 2,
+        rowsWritten: 0,
+      });
+      prove(
+        { task },
+        "Replays prior reviews while grouping brokerage positions",
+        "Measure D1 reads while doubling review history",
+        measured.cost.rowsRead,
+        5000,
+        (n) => {
+          expect(n).toBeLessThan(2500);
+        },
+      );
+      const linksQuery = [...measured.queries].find((sql) =>
+        sql.includes("company_redirects"),
+      )!;
+      const queryPlan = await db
+        .prepare("EXPLAIN QUERY PLAN " + linksQuery)
+        .bind(JSON.stringify(selected), "hh_demo")
+        .all<{ detail: string }>();
+      expect(
+        queryPlan.results.filter((r) =>
+          /SCAN (?:head|mapping|e|l|c|redirect|link)\b/u.test(r.detail),
+        ),
+      ).toEqual([]);
+      measured.reset();
+      const unrelated = await publicPositionCompanies(
+        measured.database,
+        "synthetic-empty-household",
+        family,
+      );
+      expect(unrelated.size).toBe(0);
+      expect(measured.cost.rowsRead).toBeLessThan(1000);
       console.info(
         JSON.stringify({
           publicSourceCompletion: {

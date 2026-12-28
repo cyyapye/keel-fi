@@ -5,6 +5,30 @@ runway and the evidence behind a holding. Start with a local synthetic
 portfolio. The same requests work on a protected deployment with a household
 read credential.
 
+## Long-term spending scenarios
+
+[Runway](../product/runway.md) uses all four read areas, like Outlook. Use
+`listRunway` (`GET /api/v1/runway`) for the current source revision, accepted
+amounts and saved headers. Pass `next` as `after` for older headers. Use
+`getRunway` (`GET /api/v1/runway/{id}`) for a frozen source and settings. For a
+read-only replay send the scenario ID as `savedId` to `previewRunway`
+(`POST /api/v1/runway/preview`). For a fresh preview supply the listing's
+`revision`. Optional `changes` replace individual settings, including whole
+arrays. A changed live revision returns 409. Use USD cents and integer ppm.
+
+For example, the following API body models flat annual spending with a two-year
+bridge on the current household projection.
+
+```json
+{ "changes": { "budget": 12500000, "months": 300, "bridge": 24 } }
+```
+
+MCP takes the request under `body`. It returns the same summary and omits
+monthly rows unless you supply the separate `month` argument, such as
+`2029-03-01`. The HTTP preview returns the full ledger. Both are unsaved. Report
+coverage, bridge failure, source dates and conditional assumptions alongside any
+confidence estimate. Only the signed-in application can save.
+
 ## Connect on a deployed environment
 
 Open **Settings → App access**. Copy the Server URL into a compatible chat app's

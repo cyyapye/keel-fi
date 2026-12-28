@@ -1158,6 +1158,2261 @@
         "required": ["items", "nextAfter"],
         "additionalProperties": false
       },
+      "RunwayList": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "object",
+            "properties": {
+              "baseline": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1, "maxLength": 640 },
+                  { "type": "null" }
+                ]
+              },
+              "revision": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1, "maxLength": 640 },
+                  { "type": "null" }
+                ]
+              },
+              "observed": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "recorded": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1, "maxLength": 640 },
+                  { "type": "null" }
+                ]
+              },
+              "planId": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1, "maxLength": 640 },
+                  { "type": "null" }
+                ]
+              },
+              "annual": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000000000000
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "reserve": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000000000000
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "assets": {
+                "maxItems": 600,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "account": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "company": {
+                      "anyOf": [
+                        { "type": "string", "minLength": 1, "maxLength": 640 },
+                        { "type": "null" }
+                      ]
+                    },
+                    "positionId": {
+                      "anyOf": [
+                        { "type": "string", "minLength": 1, "maxLength": 640 },
+                        { "type": "null" }
+                      ]
+                    },
+                    "revision": {
+                      "anyOf": [
+                        { "type": "string", "minLength": 1, "maxLength": 640 },
+                        { "type": "null" }
+                      ]
+                    },
+                    "observed": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "valuation": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "distributionScope": {
+                      "type": "string",
+                      "enum": [
+                        "remaining_only",
+                        "includes_distributions",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000000000
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "basis": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000000000
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "mark": {
+                      "type": "string",
+                      "enum": ["gross", "net", "unknown"]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "cash",
+                        "treasury",
+                        "taxable",
+                        "restricted",
+                        "private"
+                      ]
+                    },
+                    "excluded": { "type": ["string", "null"] }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "account",
+                    "company",
+                    "positionId",
+                    "revision",
+                    "observed",
+                    "value",
+                    "basis",
+                    "mark",
+                    "kind",
+                    "excluded"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "debts": {
+                "maxItems": 512,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "date": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "balance": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000000000
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "payment": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000000000
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "treatment": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "reserve_from_liquidity",
+                            "already_in_plan",
+                            "add_to_household_burn"
+                          ]
+                        },
+                        { "type": "null" }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "date",
+                    "balance",
+                    "payment",
+                    "treatment"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "problems": { "type": "array", "items": { "type": "string" } }
+            },
+            "required": [
+              "baseline",
+              "revision",
+              "observed",
+              "recorded",
+              "planId",
+              "annual",
+              "reserve",
+              "assets",
+              "debts",
+              "problems"
+            ],
+            "additionalProperties": false
+          },
+          "revision": { "type": "string" },
+          "saved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": { "type": "string", "minLength": 1, "maxLength": 640 },
+                "createdAt": { "type": "string" }
+              },
+              "required": ["id", "name", "createdAt"],
+              "additionalProperties": false
+            }
+          },
+          "next": { "type": ["string", "null"] }
+        },
+        "required": ["source", "revision", "saved", "next"],
+        "additionalProperties": false
+      },
+      "RunwayDetail": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": { "type": "string", "minLength": 1, "maxLength": 640 },
+          "createdAt": { "type": "string" },
+          "snapshot": {
+            "type": "object",
+            "properties": {
+              "engine": { "type": "string", "const": "runway-1" },
+              "source": {
+                "type": "object",
+                "properties": {
+                  "baseline": {
+                    "anyOf": [
+                      { "type": "string", "minLength": 1, "maxLength": 640 },
+                      { "type": "null" }
+                    ]
+                  },
+                  "revision": {
+                    "anyOf": [
+                      { "type": "string", "minLength": 1, "maxLength": 640 },
+                      { "type": "null" }
+                    ]
+                  },
+                  "observed": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      { "type": "null" }
+                    ]
+                  },
+                  "recorded": {
+                    "anyOf": [
+                      { "type": "string", "minLength": 1, "maxLength": 640 },
+                      { "type": "null" }
+                    ]
+                  },
+                  "planId": {
+                    "anyOf": [
+                      { "type": "string", "minLength": 1, "maxLength": 640 },
+                      { "type": "null" }
+                    ]
+                  },
+                  "annual": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10000000000000
+                      },
+                      { "type": "null" }
+                    ]
+                  },
+                  "reserve": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10000000000000
+                      },
+                      { "type": "null" }
+                    ]
+                  },
+                  "assets": {
+                    "maxItems": 600,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "account": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "company": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 640
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "positionId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 640
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "revision": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 640
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "observed": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "valuation": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "distributionScope": {
+                          "type": "string",
+                          "enum": [
+                            "remaining_only",
+                            "includes_distributions",
+                            "unknown"
+                          ]
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10000000000000
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "basis": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10000000000000
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "mark": {
+                          "type": "string",
+                          "enum": ["gross", "net", "unknown"]
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "cash",
+                            "treasury",
+                            "taxable",
+                            "restricted",
+                            "private"
+                          ]
+                        },
+                        "excluded": { "type": ["string", "null"] }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "account",
+                        "company",
+                        "positionId",
+                        "revision",
+                        "observed",
+                        "value",
+                        "basis",
+                        "mark",
+                        "kind",
+                        "excluded"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "debts": {
+                    "maxItems": 512,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "date": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "balance": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10000000000000
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "payment": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10000000000000
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "treatment": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "reserve_from_liquidity",
+                                "already_in_plan",
+                                "add_to_household_burn"
+                              ]
+                            },
+                            { "type": "null" }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "date",
+                        "balance",
+                        "payment",
+                        "treatment"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "problems": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": [
+                  "baseline",
+                  "revision",
+                  "observed",
+                  "recorded",
+                  "planId",
+                  "annual",
+                  "reserve",
+                  "assets",
+                  "debts",
+                  "problems"
+                ],
+                "additionalProperties": false
+              },
+              "revision": { "type": "string" },
+              "settings": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "string",
+                    "allOf": [
+                      {
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      { "pattern": "-01$" }
+                    ]
+                  },
+                  "months": { "type": "integer", "minimum": 1, "maximum": 600 },
+                  "bridge": { "type": "integer", "minimum": 0, "maximum": 600 },
+                  "budget": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000000000000
+                  },
+                  "rent": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000000000000
+                  },
+                  "setup": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000000000000
+                  },
+                  "inflation": {
+                    "type": "integer",
+                    "minimum": -500000,
+                    "maximum": 500000
+                  },
+                  "rentInflation": {
+                    "type": "integer",
+                    "minimum": -500000,
+                    "maximum": 500000
+                  },
+                  "terminal": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000000000000
+                  },
+                  "reserve": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000000000000
+                  },
+                  "cashRate": {
+                    "type": "integer",
+                    "minimum": -500000,
+                    "maximum": 500000
+                  },
+                  "equityRate": {
+                    "type": "integer",
+                    "minimum": -500000,
+                    "maximum": 500000
+                  },
+                  "shock": {
+                    "type": "integer",
+                    "minimum": -999999,
+                    "maximum": 20000000
+                  },
+                  "path": {
+                    "type": "string",
+                    "enum": ["smooth", "early", "late", "recovery"]
+                  },
+                  "mean": {
+                    "type": "integer",
+                    "minimum": -500000,
+                    "maximum": 500000
+                  },
+                  "volatility": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500000
+                  },
+                  "fee": { "type": "integer", "minimum": 0, "maximum": 100000 },
+                  "stocks": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "bonds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "confidence": {
+                    "type": "integer",
+                    "minimum": 500000,
+                    "maximum": 1000000
+                  },
+                  "seed": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295
+                  },
+                  "paths": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 4096
+                  },
+                  "events": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "date": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "amount": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 10000000000000
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": ["income", "expense"]
+                        }
+                      },
+                      "required": ["name", "date", "amount", "type"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "rules": {
+                    "maxItems": 600,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "priority": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9999
+                        },
+                        "access": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "shock": { "type": "boolean" },
+                        "override": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -999999,
+                              "maximum": 20000000
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "terms": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "method": {
+                                  "type": "string",
+                                  "const": "unknown"
+                                }
+                              },
+                              "required": ["method"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "method": { "type": "string", "const": "net" },
+                                "retention": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000
+                                }
+                              },
+                              "required": ["method", "retention"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "method": {
+                                  "type": "string",
+                                  "const": "itemized"
+                                },
+                                "basis": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 10000000000000
+                                    },
+                                    { "type": "null" }
+                                  ]
+                                },
+                                "carry": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 1000000
+                                    },
+                                    { "type": "null" }
+                                  ]
+                                },
+                                "fee": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000
+                                },
+                                "tax": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000
+                                }
+                              },
+                              "required": [
+                                "method",
+                                "basis",
+                                "carry",
+                                "fee",
+                                "tax"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "distributions": {
+                          "maxItems": 12,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              "portion": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 1000000
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": ["cash", "shares"]
+                              }
+                            },
+                            "required": ["date", "portion", "type"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "priority",
+                        "access",
+                        "shock",
+                        "override",
+                        "terms",
+                        "distributions"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additions": {
+                    "maxItems": 40,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "account": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "company": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 640
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "positionId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 640
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "revision": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 640
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "observed": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "valuation": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        },
+                        "distributionScope": {
+                          "type": "string",
+                          "enum": [
+                            "remaining_only",
+                            "includes_distributions",
+                            "unknown"
+                          ]
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10000000000000
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "basis": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10000000000000
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "mark": {
+                          "type": "string",
+                          "enum": ["gross", "net", "unknown"]
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "cash",
+                            "treasury",
+                            "taxable",
+                            "restricted",
+                            "private"
+                          ]
+                        },
+                        "excluded": { "type": ["string", "null"] }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "account",
+                        "company",
+                        "positionId",
+                        "revision",
+                        "observed",
+                        "value",
+                        "basis",
+                        "mark",
+                        "kind",
+                        "excluded"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "assumeNoDebt": { "type": "boolean" },
+                  "includedDebts": {
+                    "maxItems": 512,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    }
+                  }
+                },
+                "required": [
+                  "start",
+                  "months",
+                  "bridge",
+                  "budget",
+                  "rent",
+                  "setup",
+                  "inflation",
+                  "rentInflation",
+                  "terminal",
+                  "reserve",
+                  "cashRate",
+                  "equityRate",
+                  "shock",
+                  "path",
+                  "mean",
+                  "volatility",
+                  "fee",
+                  "stocks",
+                  "bonds",
+                  "confidence",
+                  "seed",
+                  "paths",
+                  "events",
+                  "rules",
+                  "additions",
+                  "assumeNoDebt",
+                  "includedDebts"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": ["engine", "source", "revision", "settings"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "name", "createdAt", "snapshot"],
+        "additionalProperties": false
+      },
+      "RunwayInput": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "savedId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "revision": { "type": "string" },
+          "changes": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "string",
+                "allOf": [
+                  {
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  { "pattern": "-01$" }
+                ]
+              },
+              "months": { "type": "integer", "minimum": 1, "maximum": 600 },
+              "bridge": { "type": "integer", "minimum": 0, "maximum": 600 },
+              "budget": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000000000000
+              },
+              "rent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000000000000
+              },
+              "setup": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000000000000
+              },
+              "inflation": {
+                "type": "integer",
+                "minimum": -500000,
+                "maximum": 500000
+              },
+              "rentInflation": {
+                "type": "integer",
+                "minimum": -500000,
+                "maximum": 500000
+              },
+              "terminal": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000000000000
+              },
+              "reserve": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000000000000
+              },
+              "cashRate": {
+                "type": "integer",
+                "minimum": -500000,
+                "maximum": 500000
+              },
+              "equityRate": {
+                "type": "integer",
+                "minimum": -500000,
+                "maximum": 500000
+              },
+              "shock": {
+                "type": "integer",
+                "minimum": -999999,
+                "maximum": 20000000
+              },
+              "path": {
+                "type": "string",
+                "enum": ["smooth", "early", "late", "recovery"]
+              },
+              "mean": {
+                "type": "integer",
+                "minimum": -500000,
+                "maximum": 500000
+              },
+              "volatility": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 500000
+              },
+              "fee": { "type": "integer", "minimum": 0, "maximum": 100000 },
+              "stocks": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "bonds": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "confidence": {
+                "type": "integer",
+                "minimum": 500000,
+                "maximum": 1000000
+              },
+              "seed": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "paths": { "type": "integer", "minimum": 100, "maximum": 4096 },
+              "events": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "date": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "amount": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 10000000000000
+                    },
+                    "type": { "type": "string", "enum": ["income", "expense"] }
+                  },
+                  "required": ["name", "date", "amount", "type"],
+                  "additionalProperties": false
+                }
+              },
+              "rules": {
+                "maxItems": 600,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "priority": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9999
+                    },
+                    "access": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "shock": { "type": "boolean" },
+                    "override": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -999999,
+                          "maximum": 20000000
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "terms": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "method": { "type": "string", "const": "unknown" }
+                          },
+                          "required": ["method"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "method": { "type": "string", "const": "net" },
+                            "retention": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000
+                            }
+                          },
+                          "required": ["method", "retention"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "method": { "type": "string", "const": "itemized" },
+                            "basis": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000000000000
+                                },
+                                { "type": "null" }
+                              ]
+                            },
+                            "carry": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000
+                                },
+                                { "type": "null" }
+                              ]
+                            },
+                            "fee": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000
+                            },
+                            "tax": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000
+                            }
+                          },
+                          "required": [
+                            "method",
+                            "basis",
+                            "carry",
+                            "fee",
+                            "tax"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "distributions": {
+                      "maxItems": 12,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "portion": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1000000
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["cash", "shares"]
+                          }
+                        },
+                        "required": ["date", "portion", "type"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "priority",
+                    "access",
+                    "shock",
+                    "override",
+                    "terms",
+                    "distributions"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additions": {
+                "maxItems": 40,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "account": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "company": {
+                      "anyOf": [
+                        { "type": "string", "minLength": 1, "maxLength": 640 },
+                        { "type": "null" }
+                      ]
+                    },
+                    "positionId": {
+                      "anyOf": [
+                        { "type": "string", "minLength": 1, "maxLength": 640 },
+                        { "type": "null" }
+                      ]
+                    },
+                    "revision": {
+                      "anyOf": [
+                        { "type": "string", "minLength": 1, "maxLength": 640 },
+                        { "type": "null" }
+                      ]
+                    },
+                    "observed": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "valuation": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "distributionScope": {
+                      "type": "string",
+                      "enum": [
+                        "remaining_only",
+                        "includes_distributions",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000000000
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "basis": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000000000
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "mark": {
+                      "type": "string",
+                      "enum": ["gross", "net", "unknown"]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "cash",
+                        "treasury",
+                        "taxable",
+                        "restricted",
+                        "private"
+                      ]
+                    },
+                    "excluded": { "type": ["string", "null"] }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "account",
+                    "company",
+                    "positionId",
+                    "revision",
+                    "observed",
+                    "value",
+                    "basis",
+                    "mark",
+                    "kind",
+                    "excluded"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "assumeNoDebt": { "type": "boolean" },
+              "includedDebts": {
+                "maxItems": 512,
+                "type": "array",
+                "items": { "type": "string", "minLength": 1, "maxLength": 640 }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "RunwayResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "saved": { "type": "boolean", "const": false },
+          "revision": { "type": "string" },
+          "baseline": { "type": ["string", "null"] },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "string",
+                "allOf": [
+                  {
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  { "pattern": "-01$" }
+                ]
+              },
+              "months": { "type": "integer", "minimum": 1, "maximum": 600 },
+              "bridge": { "type": "integer", "minimum": 0, "maximum": 600 },
+              "budget": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000000000000
+              },
+              "rent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000000000000
+              },
+              "setup": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000000000000
+              },
+              "inflation": {
+                "type": "integer",
+                "minimum": -500000,
+                "maximum": 500000
+              },
+              "rentInflation": {
+                "type": "integer",
+                "minimum": -500000,
+                "maximum": 500000
+              },
+              "terminal": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000000000000
+              },
+              "reserve": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000000000000
+              },
+              "cashRate": {
+                "type": "integer",
+                "minimum": -500000,
+                "maximum": 500000
+              },
+              "equityRate": {
+                "type": "integer",
+                "minimum": -500000,
+                "maximum": 500000
+              },
+              "shock": {
+                "type": "integer",
+                "minimum": -999999,
+                "maximum": 20000000
+              },
+              "path": {
+                "type": "string",
+                "enum": ["smooth", "early", "late", "recovery"]
+              },
+              "mean": {
+                "type": "integer",
+                "minimum": -500000,
+                "maximum": 500000
+              },
+              "volatility": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 500000
+              },
+              "fee": { "type": "integer", "minimum": 0, "maximum": 100000 },
+              "stocks": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "bonds": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "confidence": {
+                "type": "integer",
+                "minimum": 500000,
+                "maximum": 1000000
+              },
+              "seed": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "paths": { "type": "integer", "minimum": 100, "maximum": 4096 },
+              "events": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "date": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "amount": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 10000000000000
+                    },
+                    "type": { "type": "string", "enum": ["income", "expense"] }
+                  },
+                  "required": ["name", "date", "amount", "type"],
+                  "additionalProperties": false
+                }
+              },
+              "rules": {
+                "maxItems": 600,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "priority": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9999
+                    },
+                    "access": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "shock": { "type": "boolean" },
+                    "override": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -999999,
+                          "maximum": 20000000
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "terms": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "method": { "type": "string", "const": "unknown" }
+                          },
+                          "required": ["method"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "method": { "type": "string", "const": "net" },
+                            "retention": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000
+                            }
+                          },
+                          "required": ["method", "retention"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "method": { "type": "string", "const": "itemized" },
+                            "basis": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000000000000
+                                },
+                                { "type": "null" }
+                              ]
+                            },
+                            "carry": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000
+                                },
+                                { "type": "null" }
+                              ]
+                            },
+                            "fee": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000
+                            },
+                            "tax": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1000000
+                            }
+                          },
+                          "required": [
+                            "method",
+                            "basis",
+                            "carry",
+                            "fee",
+                            "tax"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "distributions": {
+                      "maxItems": 12,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "portion": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1000000
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["cash", "shares"]
+                          }
+                        },
+                        "required": ["date", "portion", "type"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "priority",
+                    "access",
+                    "shock",
+                    "override",
+                    "terms",
+                    "distributions"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additions": {
+                "maxItems": 40,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "account": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "company": {
+                      "anyOf": [
+                        { "type": "string", "minLength": 1, "maxLength": 640 },
+                        { "type": "null" }
+                      ]
+                    },
+                    "positionId": {
+                      "anyOf": [
+                        { "type": "string", "minLength": 1, "maxLength": 640 },
+                        { "type": "null" }
+                      ]
+                    },
+                    "revision": {
+                      "anyOf": [
+                        { "type": "string", "minLength": 1, "maxLength": 640 },
+                        { "type": "null" }
+                      ]
+                    },
+                    "observed": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "valuation": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    },
+                    "distributionScope": {
+                      "type": "string",
+                      "enum": [
+                        "remaining_only",
+                        "includes_distributions",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000000000
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "basis": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000000000
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "mark": {
+                      "type": "string",
+                      "enum": ["gross", "net", "unknown"]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "cash",
+                        "treasury",
+                        "taxable",
+                        "restricted",
+                        "private"
+                      ]
+                    },
+                    "excluded": { "type": ["string", "null"] }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "account",
+                    "company",
+                    "positionId",
+                    "revision",
+                    "observed",
+                    "value",
+                    "basis",
+                    "mark",
+                    "kind",
+                    "excluded"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "assumeNoDebt": { "type": "boolean" },
+              "includedDebts": {
+                "maxItems": 512,
+                "type": "array",
+                "items": { "type": "string", "minLength": 1, "maxLength": 640 }
+              }
+            },
+            "required": [
+              "start",
+              "months",
+              "bridge",
+              "budget",
+              "rent",
+              "setup",
+              "inflation",
+              "rentInflation",
+              "terminal",
+              "reserve",
+              "cashRate",
+              "equityRate",
+              "shock",
+              "path",
+              "mean",
+              "volatility",
+              "fee",
+              "stocks",
+              "bonds",
+              "confidence",
+              "seed",
+              "paths",
+              "events",
+              "rules",
+              "additions",
+              "assumeNoDebt",
+              "includedDebts"
+            ],
+            "additionalProperties": false
+          },
+          "report": {
+            "type": "object",
+            "properties": {
+              "engine": { "type": "string", "const": "runway-1" },
+              "transition": { "type": "string" },
+              "bridgeFailed": { "type": "boolean" },
+              "available": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "required": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "at90": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "at95": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "inception": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "gap": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "date": { "type": "string" },
+                      "amount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["date", "amount"],
+                    "additionalProperties": false
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "breach": { "type": ["string", "null"] },
+              "warnings": { "type": "array", "items": { "type": "string" } },
+              "incomplete": { "type": "boolean" },
+              "retainable": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "requiredFromGroup": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "terminal": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "extra": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "success": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "sustainable": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "breakEven": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "alternatives": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string" },
+                    "available": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "required": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "gap": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "date": { "type": "string" },
+                            "amount": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": ["date", "amount"],
+                          "additionalProperties": false
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "bridge": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "retained": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        { "type": "null" }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "available",
+                    "required",
+                    "gap",
+                    "bridge",
+                    "retained"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "firstSale": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "date": { "type": "string" },
+                      "name": { "type": "string" },
+                      "account": { "type": "string" },
+                      "kind": { "type": "string" },
+                      "gross": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "net": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "tax": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "carry": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "fee": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "withheld": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "name",
+                      "account",
+                      "kind",
+                      "gross",
+                      "net",
+                      "tax",
+                      "carry",
+                      "fee",
+                      "withheld"
+                    ],
+                    "additionalProperties": false
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "start": { "type": "string" },
+                    "opening": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "openingLocked": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "openingRetained": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "growth": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "income": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "expenses": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "sales": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "distributions": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "costs": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "shortfall": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "accessible": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "locked": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "retained": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": { "type": "string" },
+                          "name": { "type": "string" },
+                          "account": { "type": "string" },
+                          "kind": { "type": "string" },
+                          "gross": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "net": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "tax": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "carry": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "fee": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "withheld": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "date",
+                          "name",
+                          "account",
+                          "kind",
+                          "gross",
+                          "net",
+                          "tax",
+                          "carry",
+                          "fee",
+                          "withheld"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "opening",
+                    "openingLocked",
+                    "openingRetained",
+                    "growth",
+                    "income",
+                    "expenses",
+                    "sales",
+                    "distributions",
+                    "costs",
+                    "shortfall",
+                    "accessible",
+                    "locked",
+                    "retained",
+                    "events"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "engine",
+              "transition",
+              "bridgeFailed",
+              "available",
+              "required",
+              "at90",
+              "at95",
+              "inception",
+              "gap",
+              "breach",
+              "warnings",
+              "incomplete",
+              "retainable",
+              "requiredFromGroup",
+              "terminal",
+              "extra",
+              "success",
+              "sustainable",
+              "breakEven",
+              "alternatives",
+              "firstSale",
+              "lines"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": ["saved", "revision", "baseline", "settings", "report"],
+        "additionalProperties": false
+      },
       "SaleInput": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4852,6 +7107,260 @@
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" }
               }
+            }
+          }
+        }
+      }
+    },
+    "/runway": {
+      "get": {
+        "operationId": "listRunway",
+        "summary": "Read accepted Runway assets, obligations and saved scenarios. Use next for after. Unknown access or proceeds cannot fund bills.",
+        "parameters": [
+          { "in": "query", "name": "after", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read accepted Runway assets, obligations and saved scenarios. Use next for after. Unknown access or proceeds cannot fund bills.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RunwayList" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid arguments",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication at the Worker",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "No matching household grant",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or outside the household",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "409": {
+            "description": "History changed; restart with a new readContextId",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
+          "503": {
+            "description": "Data or request admission unavailable",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runway/{id}": {
+      "get": {
+        "operationId": "getRunway",
+        "summary": "Read a frozen Runway scenario and its original sources. Pass savedId to previewRunway for replay.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read a frozen Runway scenario and its original sources. Pass savedId to previewRunway for replay.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RunwayDetail" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid arguments",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication at the Worker",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "No matching household grant",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or outside the household",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "409": {
+            "description": "History changed; restart with a new readContextId",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
+          "503": {
+            "description": "Data or request admission unavailable",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runway/preview": {
+      "post": {
+        "operationId": "previewRunway",
+        "summary": "Unsaved Runway preview. Pass savedId or pin revision from listRunway. USD cents, rates in ppm. Report bridge gaps and missing coverage first. Success is conditional on diversification. No trades or changes to the plan.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Unsaved Runway preview. Pass savedId or pin revision from listRunway. USD cents, rates in ppm. Report bridge gaps and missing coverage first. Success is conditional on diversification. No trades or changes to the plan.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RunwayResult" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid arguments",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication at the Worker",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "No matching household grant",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or outside the household",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "409": {
+            "description": "History changed; restart with a new readContextId",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit reached",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before sending another request",
+                "schema": { "type": "integer" }
+              }
+            }
+          },
+          "503": {
+            "description": "Data or request admission unavailable",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RunwayInput" }
             }
           }
         }

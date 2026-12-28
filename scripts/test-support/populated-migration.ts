@@ -422,7 +422,8 @@ async function buildFixture(
   target: Frontier,
   captureOld?: (fixture: PopulatedMigrationFixture) => void,
 ) {
-  const withBudgets = target === "0102-budget" || target === "0103";
+  const withBudgets =
+    target === "0102-budget" || target === "0103" || target === "0104";
   const withRuns = target === "0101-runs" || target === "0102" || withBudgets;
   const withObservations =
     target === "0100-observations" || target === "0101" || withRuns;
@@ -812,7 +813,7 @@ async function buildFixture(
         if (captureOld) captureOld(snapshotFixture("0102"));
         seedDailyBudgets(db, history);
       }
-      if (target === "0103") {
+      if (target === "0103" || target === "0104") {
         if (captureOld) captureOld(snapshotFixture("0102-budget"));
         db.exec(
           readFileSync(
@@ -821,6 +822,15 @@ async function buildFixture(
           ),
         );
       }
+    }
+    if (target === "0104") {
+      if (captureOld) captureOld(snapshotFixture("0103"));
+      db.exec(
+        readFileSync(
+          "packages/database/migrations/0104_runway_scenarios.sql",
+          "utf8",
+        ),
+      );
     }
     return snapshotFixture(target);
   } finally {
@@ -874,6 +884,7 @@ async function buildFixture(
         .all()
         .filter(
           (row) =>
+            child === "runway_scenarios" ||
             child.startsWith("app_access_") ||
             child.startsWith("exposure_market_") ||
             child.startsWith("investment_history_") ||
@@ -964,7 +975,9 @@ const fixtureByteLimit = POPULATED_FIXTURE_BYTE_LIMIT;
 function expandedLimit(frontier: Frontier) {
   return (
     fixtureByteLimit +
-    (frontier === "0102-budget" || frontier === "0103" ? 512 * 1024 : 0)
+    (frontier === "0102-budget" || frontier === "0103" || frontier === "0104"
+      ? 512 * 1024
+      : 0)
   );
 }
 
@@ -1916,18 +1929,19 @@ if (
       "0102",
       "0102-budget",
       "0103",
+      "0104",
       "both",
     ])
     .parse(process.argv[4]);
   if (frontier === "both") {
     const fixtures: Partial<Record<Frontier, string>> = {};
     let tables: Basis | undefined;
-    const terminal = await buildFixture(history, "0103", (fixture) => {
+    const terminal = await buildFixture(history, "0104", (fixture) => {
       fixtures[fixture.frontier] = packFixture(fixture, tables);
       if (fixture.frontier === basis) tables = indexTables(fixture);
     });
     console.log(
-      JSON.stringify({ ...fixtures, "0103": packFixture(terminal, tables) }),
+      JSON.stringify({ ...fixtures, "0104": packFixture(terminal, tables) }),
     );
   } else {
     console.log(JSON.stringify(await buildFixture(history, frontier)));

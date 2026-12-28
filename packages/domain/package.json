@@ -20,6 +20,7 @@
     "./wealth-history": "./src/wealth-history.ts",
     "./portfolio-performance": "./src/portfolio-performance.ts",
     "./sale-preview": "./src/sale-preview.ts",
+    "./runway": "./src/runway.ts",
     "./portfolio-dashboard": "./src/portfolio-dashboard.ts",
     "./portfolio-watch-activity": "./src/portfolio-watch-activity.ts",
     "./watch-website": "./src/watch-website.ts",
