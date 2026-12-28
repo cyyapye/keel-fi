@@ -28,6 +28,7 @@ const liabilitiesState: LiabilitiesState = {
   ],
   acceptedLiabilities: [],
   pendingProposals: [],
+  recentReviews: [],
   planning: {
     currentFiEligibleLiquidMinor: 182_500_000,
     protectedCashFloorMinor: 10_300_000,

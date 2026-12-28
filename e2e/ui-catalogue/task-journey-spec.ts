@@ -269,50 +269,46 @@ export const taskJourneys: TaskJourney[] = [
     steps: [
       {
         id: "obligations-proposal",
-        title: "Obligation proposal",
+        title: "Next payment",
         route: "/obligations",
-        source: "apps/web/src/Obligations.tsx",
+        source: "apps/web/src/ObligationReview.tsx",
         owner:
-          "Manual entry Continue to review and institution pendingProposals.",
-        action:
-          "Enter a manual obligation or inspect an institution proposal; Continue to review.",
-        result:
-          "A proposal awaits planning treatment. Reported debt is not automatically an immediate cash outflow.",
+          "Pending statement, payment choice and combined plan comparison.",
+        action: "Open To review and compare the next payment with the balance.",
+        result: "The plan preview updates when the payment treatment changes.",
         context:
-          "Proposal and review live in this workspace; this is not bill payment or money movement.",
+          "Reserve only the next card payment. Already included avoids counting it twice.",
         alternate:
-          "Institution import needs its configured connection. Manual review remains separate; unavailable institution data is not a zero liability.",
+          "An unknown payment requires a choice. Exclude the account or pause if unsure.",
       },
       {
         id: "obligations-review",
         title: "Review treatment",
         route: "/obligations",
-        source: "apps/web/src/Obligations.tsx",
-        owner:
-          "Obligation review selections, paymentTreatment, changeNote and apply.",
+        source: "apps/web/src/ObligationReview.tsx",
+        owner: "Payment decisions, editable review note and Apply review.",
         action:
-          "Review the selected planning treatments and supply a review note before Apply review.",
+          "Choose how to count each payment. Check the combined plan impact and apply once.",
         result:
-          "Only selected payment treatments affect the accepted planning view. Review later exits without acceptance.",
+          "Applying records all decisions together. Review later pauses the draft during this visit.",
         context:
-          "The balance, next-payment amount and its treatment remain distinct. A required note records the review rationale.",
+          "A loan payment can change monthly spending. Unsupported accounts stay excluded.",
         alternate:
-          "Empty note disables Apply review. Failed application shows an error; do not claim the proposal was accepted.",
+          "An empty note blocks Apply. A failed save keeps the draft for retry.",
       },
       {
         id: "obligations-impact",
-        title: "Accepted planning impact",
+        title: "Saved review",
         route: "/obligations",
-        source: "apps/web/src/Obligations.tsx",
-        owner: "state.impact and reviewed-obligations output after onApplied.",
-        action:
-          "Inspect reviewed obligations and their runway/liquidity treatment after successful application.",
+        source: "apps/web/src/ObligationReview.tsx",
+        owner: "Reviewed statements, saved treatments and review notes.",
+        action: "Inspect the reviewed statement, payment decision and note.",
         result:
-          "Accepted planning context updates. No payment is submitted and not every outstanding dollar is reserved as cash.",
+          "The saved comparison shows the effect on cash and protected runway. No payment is sent.",
         context:
-          "The result stays in Obligations. Moving to Overview or Scenarios is manual main navigation, not an implied redirect.",
+          "The comparison is available during this visit. Recent decisions and notes also appear after reloading the app.",
         alternate:
-          "Unreviewed proposals remain separate from reviewed obligations. A deferred review must not be presented as accepted.",
+          "Keeping a previous review excludes the new report without replacing the accepted values.",
       },
     ],
   },

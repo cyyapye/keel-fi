@@ -2004,7 +2004,7 @@ export const LiabilityPaymentTreatmentSchema = z.enum([
   "already_in_plan",
 ]);
 
-export const LiabilityProposalRowSchema = z
+const LiabilityStatementRowSchema = z
   .object({
     id: z.string().min(1),
     naturalKeySha256: Sha256Schema,
@@ -2021,15 +2021,6 @@ export const LiabilityProposalRowSchema = z
     isOverdue: z.boolean().nullable(),
     effectiveDate: IsoDateSchema,
     observedAt: IsoTimestampSchema,
-    priorBalanceMinor: NonNegativeMoneyMinorSchema.nullable(),
-    priorValueState: LiabilityValueStateSchema.nullable(),
-    action: z.enum([
-      "new_obligation",
-      "update_obligation",
-      "no_change",
-      "not_reported",
-      "needs_attention",
-    ]),
     issues: z.array(z.string().min(1).max(240)).max(5),
   })
   .superRefine((row, context) => {
@@ -2050,6 +2041,19 @@ export const LiabilityProposalRowSchema = z
         path: ["valueState"],
       });
     }
+  });
+
+export const LiabilityProposalRowSchema =
+  LiabilityStatementRowSchema.safeExtend({
+    priorBalanceMinor: NonNegativeMoneyMinorSchema.nullable(),
+    priorValueState: LiabilityValueStateSchema.nullable(),
+    action: z.enum([
+      "new_obligation",
+      "update_obligation",
+      "no_change",
+      "not_reported",
+      "needs_attention",
+    ]),
   });
 
 export const LiabilityProposalSummarySchema = z.object({
@@ -2258,6 +2262,24 @@ export const LiabilitiesErrorCodeSchema = z.enum([
   "unexpected_failure",
 ]);
 
+export const LiabilityReviewReceiptSchema = z.object({
+  proposalId: z.string().min(1),
+  decidedAt: IsoTimestampSchema,
+  changeNote: z.string().trim().min(1).max(500),
+  rows: z
+    .array(
+      LiabilityStatementRowSchema.safeExtend({
+        paymentTreatment: LiabilityPaymentTreatmentSchema.nullable(),
+      }),
+    )
+    .min(1)
+    .max(100),
+});
+
+export type LiabilityReviewReceipt = z.infer<
+  typeof LiabilityReviewReceiptSchema
+>;
+
 export const LiabilitiesStateSchema = z.object({
   version: z.literal(1),
   configured: z.boolean(),
@@ -2270,6 +2292,7 @@ export const LiabilitiesStateSchema = z.object({
   connections: z.array(LiabilityConnectionSchema).max(20),
   acceptedLiabilities: z.array(AcceptedLiabilitySchema).max(100),
   pendingProposals: z.array(LiabilityProposalSchema).max(20),
+  recentReviews: z.array(LiabilityReviewReceiptSchema).max(10).default([]),
   planning: LiabilityPlanningContextSchema,
   impact: LiabilityImpactSchema,
   errorCode: LiabilitiesErrorCodeSchema.nullable(),
@@ -2311,6 +2334,9 @@ export const LiabilityApplyResultSchema = z.object({
   proposalId: z.string().min(1),
   acceptedCount: z.number().int().nonnegative(),
   excludedCount: z.number().int().nonnegative(),
+  // A confirmed write from an older Worker is still a success. Without
+  // the calculation inputs the client must omit its draft comparison.
+  planning: LiabilityPlanningContextSchema.optional(),
   impact: LiabilityImpactSchema,
 });
 

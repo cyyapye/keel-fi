@@ -467,56 +467,6 @@
   scroll-margin-top: 72px;
 }
 
-/* Approved Obligations walkthrough; scoped to this synthetic journey only. */
-.catalogue-obligations-demo {
-  display: grid;
-  gap: var(--space-6);
-}
-.catalogue-obligations-demo .decision-heading:focus {
-  outline: none;
-}
-.catalogue-obligations-demo .tabs-content {
-  padding-top: var(--space-5);
-}
-.catalogue-obligations-demo .obligations-card {
-  display: grid;
-  gap: var(--space-5);
-}
-.catalogue-obligations-demo .obligations-card > .section-heading {
-  grid-template-columns: minmax(0, 1fr);
-}
-.catalogue-obligations-demo .obligations-card > .section-heading p {
-  margin: var(--space-2) 0 0;
-}
-.catalogue-obligations-demo .obligations-pair {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.catalogue-obligations-demo .proposal-reserve-impact {
-  display: grid;
-  gap: var(--space-3);
-}
-.catalogue-obligations-demo p {
-  margin: 0;
-  line-height: 1.5;
-}
-.catalogue-obligations-demo .obligations-card .action-group {
-  justify-content: flex-start;
-}
-.catalogue-obligations-demo .obligations-card .action-group > button {
-  flex: 0 0 auto;
-  width: auto;
-}
-.catalogue-obligations-demo .obligations-prototype {
-  border-top: 1px solid var(--line-soft);
-  padding-top: var(--space-4);
-}
-
-.catalogue-obligations-demo .obligations-card h2 {
-  font-size: var(--text-body);
-  letter-spacing: normal;
-  line-height: 1.5;
-}
-
 /* Accepted-source outcomes keep the value and its dated basis together. */
 .source-update-outcome {
   display: grid;

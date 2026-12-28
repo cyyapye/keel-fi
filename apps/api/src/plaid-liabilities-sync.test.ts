@@ -1,3 +1,4 @@
+import { prove } from "../../../scripts/test-support/prove";
 import type {
   LiabilitiesRepository,
   LiabilityConnection,
@@ -100,6 +101,7 @@ function state(): LiabilitiesState {
     connections: [],
     acceptedLiabilities: [],
     pendingProposals: [],
+    recentReviews: [],
     planning: {
       currentFiEligibleLiquidMinor: 182_500_000,
       protectedCashFloorMinor: 10_300_000,
@@ -227,7 +229,9 @@ function env(bucket: R2Bucket): Env {
 }
 
 describe("Plaid liabilities sync", () => {
-  it("requests only supported liabilities without a webhook", async () => {
+  it("requests only supported liabilities without a webhook", async ({
+    task,
+  }) => {
     const fetcher = vi.fn(
       (_input: string | URL | Request, init?: RequestInit) => {
         if (typeof init?.body !== "string") {
@@ -241,7 +245,16 @@ describe("Plaid liabilities sync", () => {
             loan: { account_subtypes: ["mortgage", "student"] },
           },
         });
-        expect(body).not.toHaveProperty("webhook");
+        prove(
+          { task },
+          "Liabilities subscribes to an unsolicited webhook",
+          "Inspect the actual provider request body",
+          Object.hasOwn(body, "webhook"),
+          true,
+          (hasWebhook) => {
+            expect(hasWebhook).toBe(false);
+          },
+        );
         expect(body).not.toHaveProperty("additional_consented_products");
         return Promise.resolve(
           Response.json({
@@ -271,7 +284,9 @@ describe("Plaid liabilities sync", () => {
     });
   });
 
-  it("encrypts credentials, retains bounded raw evidence, and stages review", async () => {
+  it("encrypts credentials, retains bounded raw evidence, and stages review", async ({
+    task,
+  }) => {
     const storage = memoryBucket();
     const repo = repository();
     const response = syntheticResponse();
@@ -302,8 +317,17 @@ describe("Plaid liabilities sync", () => {
     expect(repo.secretReference).toMatch(/^connector-secrets\//u);
     const encrypted = storage.values.get(repo.secretReference ?? "");
     expect(encrypted).toBeDefined();
-    expect(new TextDecoder().decode(encrypted)).not.toContain(
-      "synthetic-private-access-token",
+    prove(
+      { task },
+      "A stored connection exposes a plaintext token",
+      "The connector test can inspect the exact stored bytes",
+      new TextDecoder()
+        .decode(encrypted)
+        .includes("synthetic-private-access-token"),
+      true,
+      (exposed) => {
+        expect(exposed).toBe(false);
+      },
     );
     expect(repo.stageProposal).toHaveBeenCalledWith(
       "synthetic-access-subject",
@@ -329,7 +353,9 @@ describe("Plaid liabilities sync", () => {
     ).toBe(true);
   });
 
-  it("removes the Plaid Item before deleting local access", async () => {
+  it("removes the Plaid Item before deleting local access", async ({
+    task,
+  }) => {
     const storage = memoryBucket();
     const repo = repository();
     const response = syntheticResponse();
@@ -371,10 +397,21 @@ describe("Plaid liabilities sync", () => {
       "synthetic-access-subject",
       "synthetic-liability-connection",
     );
-    expect(storage.values.has(secretReference ?? "")).toBe(false);
+    prove(
+      { task },
+      "Disconnect leaves the credential behind",
+      "Inspect the bucket after provider removal",
+      storage.values.has(secretReference ?? ""),
+      true,
+      (exists) => {
+        expect(exists).toBe(false);
+      },
+    );
   });
 
-  it("removes newly exchanged access when a duplicate connection is rejected", async () => {
+  it("removes newly exchanged access when a duplicate connection is rejected", async ({
+    task,
+  }) => {
     const storage = memoryBucket();
     const repo = repository();
     repo.upsertConnection.mockRejectedValue(
@@ -406,6 +443,15 @@ describe("Plaid liabilities sync", () => {
       }),
     ).rejects.toThrow("Disconnect this institution");
     expect(removeItem).toHaveBeenCalledWith("synthetic-new-access-token");
-    expect(storage.values.size).toBe(0);
+    prove(
+      { task },
+      "Duplicate institution leaves new access in storage",
+      "The failed exchange must clean up every object",
+      storage.values.size,
+      1,
+      (size) => {
+        expect(size).toBe(0);
+      },
+    );
   });
 });

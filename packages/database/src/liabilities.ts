@@ -7,6 +7,8 @@ import {
   liabilityClassification,
   LiabilityApplyInputSchema,
   LiabilityApplyResultSchema,
+  LiabilityReviewReceiptSchema,
+  type LiabilityReviewReceipt,
   ManualLiabilityInputSchema,
   type AcceptedLiability,
   type LiabilitiesErrorCode,
@@ -241,10 +243,7 @@ function proposalAction(
   return "update_obligation";
 }
 
-function proposalRowFrom(
-  row: ProposalSourceRow,
-  prior: AcceptedLiability | undefined,
-): LiabilityProposalRow {
+function statementRow(row: ProposalSourceRow) {
   return {
     id: row.id,
     naturalKeySha256: row.natural_key_sha256,
@@ -261,11 +260,74 @@ function proposalRowFrom(
     isOverdue: row.is_overdue === null ? null : row.is_overdue === 1,
     effectiveDate: row.effective_date,
     observedAt: row.observed_at,
+    issues: issuesFromJson(row.issues_json),
+  };
+}
+
+function proposalRowFrom(
+  row: ProposalSourceRow,
+  prior: AcceptedLiability | undefined,
+): LiabilityProposalRow {
+  return {
+    ...statementRow(row),
     priorBalanceMinor: prior?.balanceMinor ?? null,
     priorValueState: prior?.valueState ?? null,
     action: proposalAction(row, prior),
-    issues: issuesFromJson(row.issues_json),
   };
+}
+
+// Read at most ten complete statements. Walk the household's decision index
+// newest first, then expand only those reports via the unique row indexes.
+// Payment treatments are null for exclusions, including unsupported rows.
+export async function recentLiabilityReviews(
+  db: D1Database,
+  householdId: string,
+): Promise<LiabilityReviewReceipt[]> {
+  const rows = await all<
+    ProposalSourceRow & {
+      proposal_id: string;
+      change_note: string;
+      decided_at: string;
+      payment_treatment: LiabilityReviewReceipt["rows"][number]["paymentTreatment"];
+    }
+  >(
+    db
+      .prepare(
+        `WITH recent AS MATERIALIZED (
+           SELECT DISTINCT proposal_id FROM liability_review_decisions
+           WHERE household_id = ? ORDER BY decided_at DESC, rowid DESC LIMIT 10
+         )
+         SELECT r.proposal_id, r.id, r.natural_key_sha256, r.source,
+                r.institution_label, r.account_label, r.kind, r.classification,
+                r.balance_minor, r.value_state, r.payment_minor, r.interest_rate_ppm,
+                r.next_payment_due_date, r.is_overdue, r.effective_date, r.observed_at,
+                r.issues_json, d.change_note, d.decided_at, d.payment_treatment
+         FROM recent
+         CROSS JOIN liability_proposal_rows r ON r.proposal_id = recent.proposal_id
+         CROSS JOIN liability_review_decisions d ON d.proposal_row_id = r.id
+         WHERE r.household_id = ? AND d.household_id = ? AND d.proposal_id = recent.proposal_id
+         ORDER BY d.decided_at DESC, d.rowid DESC`,
+      )
+      .bind(householdId, householdId, householdId),
+  );
+  return [...groupRowsBy(rows, (row) => row.proposal_id)].map(
+    ([proposalId, entries]) =>
+      LiabilityReviewReceiptSchema.parse({
+        proposalId,
+        changeNote: entries[0]?.change_note,
+        decidedAt: entries[0]?.decided_at,
+        rows: entries
+          .sort(
+            (a, b) =>
+              a.account_label.localeCompare(b.account_label) ||
+              a.id.localeCompare(b.id),
+          )
+          .map((row) => ({
+            ...statementRow(row),
+            paymentTreatment: row.payment_treatment,
+          })),
+      }),
+  );
 }
 
 function summarize(rows: readonly LiabilityProposalRow[]) {
@@ -343,13 +405,19 @@ export class D1LiabilitiesRepository implements LiabilitiesRepository {
   ): Promise<LiabilitiesState> {
     const identity = await findIdentity(this.db, accessSubject);
     const acceptedRequest = this.acceptedLiabilities(identity.household_id);
-    const [connections, acceptedLiabilities, pendingProposals, planning] =
-      await Promise.all([
-        this.connectionStateRows(identity.household_id),
-        acceptedRequest,
-        this.pendingProposals(identity.household_id, acceptedRequest),
-        this.planningContext(identity.household_id),
-      ]);
+    const [
+      connections,
+      acceptedLiabilities,
+      pendingProposals,
+      planning,
+      recentReviews,
+    ] = await Promise.all([
+      this.connectionStateRows(identity.household_id),
+      acceptedRequest,
+      this.pendingProposals(identity.household_id, acceptedRequest),
+      this.planningContext(identity.household_id),
+      recentLiabilityReviews(this.db, identity.household_id),
+    ]);
     const errorCode = connections
       .map((connection) => connection.latest_error_code)
       .find((code): code is string => code !== null);
@@ -391,6 +459,7 @@ export class D1LiabilitiesRepository implements LiabilitiesRepository {
       })),
       acceptedLiabilities,
       pendingProposals,
+      recentReviews,
       planning,
       impact: createLiabilityImpact(planning, acceptedLiabilities),
       errorCode: configured ? parsedErrorCode : "configuration_required",
@@ -1070,6 +1139,7 @@ export class D1LiabilitiesRepository implements LiabilitiesRepository {
       proposalId,
       acceptedCount,
       excludedCount: rows.length - acceptedCount,
+      planning,
       impact: createLiabilityImpact(planning, acceptedLiabilities),
     });
   }

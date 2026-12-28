@@ -44,6 +44,18 @@ export const baseline = {
   ),
 };
 
+export const obligations = {
+  "obligations-proposal": crop(
+    ".obligation-workspace .account .section-heading",
+    ".obligation-review__facts",
+  ),
+  "obligations-review": crop(".obligation-workspace .account .field-group"),
+  "obligations-impact": crop(
+    ".obligation-workspace .impact .section-heading",
+    ".obligation-workspace .impact table",
+  ),
+};
+
 export const holdingDetail = {
   "holding-detail": crop(".holding-primary .holding-value-metric"),
 };

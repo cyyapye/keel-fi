@@ -10,7 +10,7 @@ screen name or selector fragment. After a repair, run `pnpm lint:css --prune`
 and commit the reduced inventory with the stylesheet. See the
 [type and spacing contract](../product/ui-library.md#type-and-spacing-hierarchy).
 
-Tracked declarations: 1049.
+Tracked declarations: 1000.
 
 - [App access (2)](#app-access)
 - [Cash accounts and baseline (106)](#cash-accounts-and-baseline)
@@ -18,7 +18,7 @@ Tracked declarations: 1049.
 - [Holdings and position details (263)](#holdings-and-position-details)
 - [Holdings sources and imports (91)](#holdings-sources-and-imports)
 - [Legal entities and ownership (54)](#legal-entities-and-ownership)
-- [Obligations (51)](#obligations)
+- [Obligations (2)](#obligations)
 - [Other and shared app layouts (70)](#other-and-shared-app-layouts)
 - [Overview and portfolio summaries (37)](#overview-and-portfolio-summaries)
 - [Planning and goals (94)](#planning-and-goals)
@@ -657,60 +657,11 @@ apps/web/src/styles.css | @media (max-width: 980px) › .legal-entity-candidate 
 
 ## Obligations
 
-32 spacing, 19 typography.
+2 spacing, 0 typography.
 
 ```text
-apps/web/src/styles.css | .manual-obligation footer, .obligation-review__actions | margin-top: 28px
-apps/web/src/styles.css | .manual-obligation footer, .obligation-review__actions | padding-top: 18px
-apps/web/src/styles.css | .manual-obligation form | margin-top: 26px
-apps/web/src/styles.css | .manual-obligation h2, .obligation-review__heading h2, .obligations-pending h2, .reviewed-obligations h2, .obligation-sources h2 | font-size: clamp(21px, 2.4vw, 29px)
-apps/web/src/styles.css | .manual-obligation h2, .obligation-review__heading h2, .obligations-pending h2, .reviewed-obligations h2, .obligation-sources h2 | font-weight: 630
-apps/web/src/styles.css | .manual-obligation h2, .obligation-review__heading h2, .obligations-pending h2, .reviewed-obligations h2, .obligation-sources h2 | margin: 0 0 9px
-apps/web/src/styles.css | .manual-obligation, .obligation-review, .obligations-pending, .reviewed-obligations, .obligation-sources | margin-top: 38px
-apps/web/src/styles.css | .manual-obligation__fields | gap: 24px 34px
-apps/web/src/styles.css | .obligation-review__decision .select-trigger | font-size: 9px
-apps/web/src/styles.css | .obligation-review__decision label | font-size: 9px
-apps/web/src/styles.css | .obligation-review__decision label | font-weight: 700
-apps/web/src/styles.css | .obligation-review__decision | gap: 10px
-apps/web/src/styles.css | .obligation-review__facts, .reviewed-obligations__list > article > div:nth-child(2) | gap: 18px
-apps/web/src/styles.css | .obligation-review__identity > p | font-size: 8px
-apps/web/src/styles.css | .obligation-review__identity > p | margin: 9px 0 0
-apps/web/src/styles.css | .obligation-review__identity > small, .reviewed-obligations__list > article > div:first-child > small | font-size: 8px
-apps/web/src/styles.css | .obligation-review__identity > small, .reviewed-obligations__list > article > div:first-child > small | margin-top: 6px
-apps/web/src/styles.css | .obligation-review__identity > span, .reviewed-obligations__list > article > div:first-child > span | font-size: 8px
-apps/web/src/styles.css | .obligation-review__identity > strong, .reviewed-obligations__list > article > div:first-child > strong | margin-top: 6px
-apps/web/src/styles.css | .obligation-review__impact i | font-size: 8px
-apps/web/src/styles.css | .obligation-review__impact strong | font-size: 19px
-apps/web/src/styles.css | .obligation-review__impact strong | margin: 8px 0 6px
-apps/web/src/styles.css | .obligation-review__impact | margin-top: 26px
-apps/web/src/styles.css | .obligation-review__note | margin-top: 28px
-apps/web/src/styles.css | .obligation-review__rows article | padding: 22px 0
-apps/web/src/styles.css | .obligation-review__rows | margin-top: 30px
-apps/web/src/styles.css | .obligation-sources > div > div | gap: 9px
 apps/web/src/styles.css | .obligation-sources em | margin-top: 10px
-apps/web/src/styles.css | .obligation-sources__cost | font-size: 8px
-apps/web/src/styles.css | .obligation-sources__cost | margin-top: 17px
-apps/web/src/styles.css | .obligations-impact article | padding: 25px 22px 27px
-apps/web/src/styles.css | .obligations-impact article:first-child | padding-left: 3px
-apps/web/src/styles.css | .obligations-impact small | font-size: 8px
-apps/web/src/styles.css | .obligations-impact span, .obligation-review__impact small, .obligation-review__facts small, .reviewed-obligations__list > article > div:nth-child(2) small | font-size: 8px
-apps/web/src/styles.css | .obligations-impact strong | font-size: clamp(22px, 2.6vw, 32px)
-apps/web/src/styles.css | .obligations-impact strong | font-weight: 620
-apps/web/src/styles.css | .obligations-impact strong | margin: 11px 0 8px
-apps/web/src/styles.css | .obligations-page__setup, .obligations-page__notice, .obligations-page__error | margin: -8px 3px 10px
-apps/web/src/styles.css | .obligations-pending > div, .obligation-sources > div | gap: 28px
-apps/web/src/styles.css | .obligations-pending > div, .obligation-sources > div | padding: 17px 0
-apps/web/src/styles.css | .obligations-pending small, .obligation-sources small, .obligation-sources em | font-size: 8px
-apps/web/src/styles.css | .obligations-pending small, .obligation-sources small, .obligation-sources em | margin-top: 5px
-apps/web/src/styles.css | .obligations-pending strong, .obligation-sources strong | font-size: 11px
-apps/web/src/styles.css | .reviewed-obligations > header > span | font-size: 8px
-apps/web/src/styles.css | .reviewed-obligations__list | margin-top: 18px
-apps/web/src/styles.css | .reviewed-obligations__status small | font-size: 8px
 apps/web/src/styles.css | .reviewed-obligations__status | gap: 7px
-apps/web/src/styles.css | @media (max-width: 620px) › .manual-obligation, .obligation-review, .obligations-pending, .reviewed-obligations, .obligation-sources | margin-top: 30px
-apps/web/src/styles.css | @media (max-width: 620px) › .manual-obligation, .obligation-review, .obligations-pending, .reviewed-obligations, .obligation-sources | padding-top: 26px
-apps/web/src/styles.css | @media (max-width: 620px) › .obligation-review__impact > span | padding: 18px 14px
-apps/web/src/styles.css | @media (max-width: 620px) › .obligations-pending > div, .obligation-sources > div | gap: 14px
 ```
 
 ## Other and shared app layouts
