@@ -3,9 +3,13 @@ import {
   D1PublicCompanyLinkRepository,
   PublicCompanyLinkError,
 } from "@keel/database";
+import { prove } from "../../../scripts/test-support/prove";
 import { createApp } from "./app";
 import type { Env } from "./types";
-it("authenticates issuer recommendations and approval and rejects stale or invalid decisions", async () => {
+
+it("authenticates issuer recommendations and approval and rejects stale or invalid decisions", async ({
+  task,
+}) => {
   const id = "11111111-1111-4111-8111-111111111111";
   const match = {
     id,
@@ -30,7 +34,14 @@ it("authenticates issuer recommendations and approval and rejects stale or inval
       companyId: "demo_company",
       reviewedAt: "2026-09-24T12:00:00.000Z",
     });
-  const app = createApp();
+  const subject = "synthetic-issuer-reviewer";
+  const app = createApp({
+    verifyAccess: () => Promise.resolve({ kind: "user", subject, email: null }),
+  });
+  const approval = {
+    method: "POST",
+    headers: { Origin: "http://localhost", "Cf-Access-Jwt-Assertion": "valid" },
+  };
   const env = {
     DB: {},
     DOCUMENTS: {},
@@ -69,13 +80,22 @@ it("authenticates issuer recommendations and approval and rejects stale or inval
     );
     expect(
       (
-        await app.request(
-          paths[1]!,
-          { method: "POST", headers: { Origin: "http://localhost" } },
-          env,
-        )
+        await app.request(paths[1]!, approval, {
+          ...env,
+          ENVIRONMENT: "preview",
+        })
       ).status,
     ).toBe(201);
+    prove(
+      { task },
+      "Issuer approval uses a different household than the verified reviewer",
+      "The API passes the authenticated subject and requested id to the repository",
+      approve.mock.calls,
+      [["synthetic-foreign-subject", id]],
+      (calls) => {
+        expect(calls).toEqual([[subject, id]]);
+      },
+    );
     expect(
       (
         await app.request(
@@ -97,6 +117,10 @@ it("authenticates issuer recommendations and approval and rejects stale or inval
         )
       ).status,
     ).toBe(409);
+    expect(approve.mock.calls).toEqual([
+      [subject, id],
+      ["synthetic-access-subject", id],
+    ]);
   } finally {
     vi.restoreAllMocks();
   }

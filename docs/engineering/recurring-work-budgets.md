@@ -71,19 +71,29 @@ the same window. A denied resume stops without starting a new session.
 
 The optional
 [Cloudflare operator Worker](../../.github/workflows/README.md#optional-cloudflare-verification-scheduler)
-replaces admission for the two morning review inputs only. Target a security
-scan before the 03:45 Pacific patch review and timing evidence before the 09:00
-Pacific test review. One UTC tick at 02:17 and one at 15:23 avoid a second
-delivery across a clock change. Reject an unknown, future, wrong-minute or
-ten-minute-old event. No retries or polling. Disable or revoke the app to stop
-future token grants. An already admitted workflow has its own deadline.
+replaces admission for the two morning review inputs and optionally the main
+audit and Monday contract. Target a security scan before the 03:45 Pacific patch
+review and timing evidence before the 09:00 Pacific test review. One UTC tick at
+02:17 and one at 15:23 avoid a second delivery across a clock change. Reject an
+unknown, future, wrong-minute or ten-minute-old event. No retries or polling.
+Disable or revoke the app to stop future token grants. An already admitted
+workflow has its own deadline.
 
-When disabled by date, two ticks and two object calls per day add zero external
-calls or state writes. A useful day or failure day has at most two logical slot
-updates, two fresh repository-scoped installation token grants and two main
+The additional trigger pairs minutes 17 and 37 with hours 01 and 15 UTC to keep
+the original review triggers intact. Only 01:37 daily and 15:17 Monday can
+dispatch. The other ticks perform no SQL, external requests or writes. Target
+creation within ten minutes of each due time, with job deadlines below. The
+Monday contract runs on two disposable hosts for at most five minutes each, with
+one Keel and one Tugling checkout per host and no retries or uploads.
+
+Each day has six ticks and six object calls. With both groups disabled by date,
+there are zero external calls or state writes. With only review inputs enabled
+there are two admissions. With all work enabled, useful, idle and failure days
+have at most three admissions, four on Monday. That is at most four logical slot
+updates, four fresh repository-scoped installation token grants and four main
 workflow submissions. Each external request has a ten-second deadline. The
 single SQLite Durable Object admits each increasing date per workflow before
-network access and retains only two rows. Duplicates check the same keys and
+network access and retains at most four rows. Duplicates check the same keys and
 cannot dispatch. An outage or uncertain response consumes that slot. Stop on a
 rejected grant, unexpected scope, redirect or missing receipt. Require a new
 short-lived grant on each admitted tick. Never cache tokens. The two schedules
@@ -92,12 +102,15 @@ and CI collection limits below. There are no additional runner jobs, artifacts,
 provider calls, application requests, D1 operations, R2 objects or host
 sessions.
 
-Reserve at least four Worker and object invocations per day plus capacity for
-duplicate deliveries, two tiny indexed upserts, the object schema and storage
-overhead. Two GitHub submissions on distinct hours leave at least 4,999 of 5,000
-installation requests per hour for other work before any shared usage. Verify
-actual account headroom and hard spending stops before enabling. Keep the
-operator's cron slots and storage separate from app setup.
+Reserve six Worker and six object invocations per day plus capacity for
+duplicate deliveries, four tiny indexed upserts, the object schema and storage
+overhead. The two Monday submissions in the 15:00 hour leave 4,998 of 5,000
+installation requests before shared usage. Three clock triggers plus the two
+Preview triggers use all five
+[Free account trigger slots](https://developers.cloudflare.com/workers/platform/limits/)
+if colocated. Verify actual shared usage, capacity and hard spending stops
+before activation. Do not evict another trigger or change plans. No automatic
+fallback, repeated submission or extra full verification budget is authorized.
 
 ## Daily security
 
@@ -269,8 +282,10 @@ Actions job records after merge.
 On that same schedule only, GitHub Actions owns one independent two-minute PDF
 cleanup job. Target removal by the first daily cycle after UTC expiry. A private
 repository, manual run or rerun adds no cleanup work. On public main the first
-attempt checks out only the exact cleanup script. It reads one page for up to
-100 entries or two matching passes of up to five pages each for larger
+attempt checks out only the exact cleanup script. In clock mode require the
+approved bot, numeric actor and current UTC date before cleanup. The script
+checks the event owner and day again before inventory. It reads one page for up
+to 100 entries or two matching passes of up to five pages each for larger
 inventories, all within eight seconds. There are no idle writes. A useful or
 failing day adds at most 20 cache ID deletions (four seconds each) with no
 retries. Stop on the first failure. The 30 cache requests and five audit lookups
@@ -393,6 +408,41 @@ credential scope/TTL and request signing, refused/ambiguous PUTs, corrupted or
 oversized read-back, and exact-attempt release evidence. A successful local
 check is not activation: deployment must retain and read back the actual
 encrypted export before its first migration.
+
+## Preview job evidence
+
+The [private monitor](../deployment/preview-job-evidence.md) may make one
+authenticated GET in the existing daily pass, with a ten-second deadline and no
+retry. One web and one API invocation recheck Access and rate limits. The read
+uses a single five-statement D1 batch, no writes and no object access. Allow up
+to 2,000 reads for 17 receipt slots, at most 240 Watch checks across eight UTC
+dates with their runs, three schedules and two indexed history ranges capped at
+121 candidates each. With 120 then 240 older runs per provider and unrelated
+activity the synthetic reader measured 14 reads each. The shared history
+overflow case measured 249. Release verification reuses the existing GitHub job
+steps without another storage or credential request.
+
+Only the Preview API Worker records missing facts when explicitly enabled. No
+additional timers, client polls, messages, provider calls, object operations or
+retries. A daily start and finish plus one eligible evening start and finish
+cost at most four operational writes even on an empty or failed day. These
+distinguish a missed invocation from interrupted or idle work. Wrong-offset and
+closed-session ticks, disabled collection and denied monitor reads add zero D1
+work. No application records change for these receipts. A write failure leaves
+evidence incomplete and never requests a retry.
+
+For a useful day or outage, add one Plaid manifest and at most 100 admitted
+envelopes times four attempts, including recovery after three retries. Results
+match only their slot, due time and envelope within 24 hours. A terminal result
+cannot be overwritten. The first duplicate invocation can set a flag once per
+slot. Subsequent duplicates still cost indexed reads. The synthetic race,
+duplicate and recovery case measured 417 reads and 404 writes including a
+report. Reserve 900 writes and 5,000 reads per UTC day including the GET, two
+overlapping days of receipts (twice 407 writes), two deployment canaries and
+read headroom for duplicate deliveries. This assumes the existing two-release
+volume and queue retry limits. Review sustained redelivery or increased volumes
+before activation. This is a shared workload allocation, with no account-wide
+enforcement implied.
 
 ## Overview history and UI Journeys
 
@@ -1630,12 +1680,13 @@ The combined daily allocation is 76,800 writes. It covers the 64,000 above, 800
 for cash and 12,000 for history. Of the 23,200 left under the 100,000-write Free
 limit, even allowing 2,400 for two large price imports and 160 for issuer
 lookups leaves 20,640 for other work and operations. Reserve up to 6,000 of
-those for manual brokerage history operations, leaving 14,640. These are
-workload budgets. Account-wide enforcement remains separate. New provider
-requests are at most nine and object writes at most three per day. History-only
-idle work is zero. An outage is bounded by the same admission and makes no
-retry. Larger operating populations, capture volume or a different footprint
-need a new combined review; do not raise limits to activate them.
+those for manual brokerage history operations, leaving 14,640. Reserving 900 for
+optional Preview job evidence leaves 13,740. These are workload budgets.
+Account-wide enforcement remains separate. New provider requests are at most
+nine and object writes at most three per day. History-only idle work is zero. An
+outage is bounded by the same admission and makes no retry. Larger operating
+populations, capture volume or a different footprint need a new combined review;
+do not raise limits to activate them.
 
 ### Private brokerage history maintenance
 

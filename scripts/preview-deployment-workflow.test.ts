@@ -354,6 +354,12 @@ describe("post-merge preview deployment workflow", () => {
       },
     );
     for (const [setting, consumers] of Object.entries({
+      KEEL_PREVIEW_JOBS_SERVICE_SUBJECT: [
+        "Validate preview environment and generate private configuration",
+      ],
+      KEEL_PREVIEW_JOBS_HOUSEHOLD_ID: [
+        "Validate preview environment and generate private configuration",
+      ],
       KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN: [
         "Validate preview environment and generate private configuration",
       ],
@@ -381,6 +387,23 @@ describe("post-merge preview deployment workflow", () => {
         if (!consumers.includes(step.name ?? ""))
           expect(step.env?.[setting]).toBeUndefined();
       }
+    }
+    // These public step conclusions are the monitor's only read-back proof.
+    for (const [name, phase] of [
+      ["Retain encrypted pre-migration D1 backup", "backup"],
+      ["Retain preview release evidence", "release"],
+    ] as const) {
+      const matching = steps.filter((step) => step.name === name);
+      expect(matching).toHaveLength(1);
+      expect(matching[0]!.run).toBe(
+        `node --import tsx scripts/preview-deployment-storage.ts ${phase}`,
+      );
+      expect(matching[0]!["continue-on-error"]).toBeUndefined();
+      expect(matching[0]!.if).toBe(
+        phase === "backup"
+          ? "steps.schema.outputs.action == 'apply'"
+          : undefined,
+      );
     }
     const directory = await mkdtemp(join(tmpdir(), "keel-private-deploy-"));
     try {
@@ -687,6 +710,7 @@ describe("post-merge preview deployment workflow", () => {
         z.record(z.string(), z.unknown()),
       ]),
       permissions: z.unknown(),
+      concurrency: z.unknown().optional(),
       jobs: z.record(z.string(), z.unknown()),
     });
     for (const name of workflowNames) {
@@ -912,6 +936,25 @@ describe("post-merge preview deployment workflow", () => {
           : Array.isArray(workflow.on)
             ? workflow.on
             : Object.keys(workflow.on);
+      const auditClock =
+        "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && github.run_attempt == '1' && ((github.event_name == 'schedule' && vars.KEEL_AUDIT_CLOCK == '') || (github.event_name == 'workflow_dispatch' && inputs.scheduled_day != '' && vars.KEEL_AUDIT_CLOCK == 'enabled' && vars.KEEL_CLOCK_ACTOR_ID != '' && github.actor_id == vars.KEEL_CLOCK_ACTOR_ID && github.actor == 'cyyapye-keel-scheduler[bot]'))";
+      const manualAudit =
+        "github.event_name == 'workflow_dispatch' && inputs.scheduled_day == '' && github.actor_id != vars.KEEL_CLOCK_ACTOR_ID && github.actor != 'cyyapye-keel-scheduler[bot]'";
+      const auditInput = {
+        inputs: {
+          scheduled_day: {
+            description: "Reserved for the approved verification clock",
+            type: "string",
+            required: false,
+          },
+        },
+      };
+      const today = {
+        name: "Require today's UTC dispatch",
+        if: "inputs.scheduled_day != ''",
+        env: { SLOT: "${{ inputs.scheduled_day }}" },
+        run: 'test "$SLOT" = "$(date -u +%F)"',
+      };
       if (name === "security.yml") {
         expect(workflow.on).toEqual({
           schedule: [{ cron: "17 2 * * *" }],
@@ -998,19 +1041,48 @@ describe("post-merge preview deployment workflow", () => {
           /secrets\.|\bwrite(?:-all)?\b|upload-artifact|actions\/cache|continue-on-error/u,
         );
       } else if (name === "full-verification.yml") {
+        // A running manual suite, queued clock dispatch and late native
+        // delivery must preserve the only claimed dispatch.
+        prove(
+          { task },
+          "A new arrival replaces the pending authorized audit",
+          "Check the parsed workflow queue and isolation of redundant native runs",
+          workflow.concurrency,
+          { group: "full-verification-main", "cancel-in-progress": false },
+          (value) => {
+            expect(value).toEqual({
+              group:
+                "full-verification-${{ github.event_name == 'schedule' && vars.KEEL_AUDIT_CLOCK != '' && 'inactive' || 'main' }}",
+              queue: "max",
+              "cancel-in-progress": false,
+            });
+          },
+        );
         expect(workflow).toMatchObject({
-          on: { schedule: [{ cron: "37 1 * * *" }], workflow_dispatch: null },
+          on: {
+            schedule: [{ cron: "37 1 * * *" }],
+            workflow_dispatch: auditInput,
+          },
           jobs: {
             admission: {
-              if: expect.stringContaining(
-                "github.event.repository.visibility == 'public'",
-              ),
+              if: `(${auditClock}) || (github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && ${manualAudit})`,
               "timeout-minutes": 2,
-              steps: expect.arrayContaining([
+              steps: [
+                today,
+                expect.objectContaining({
+                  with: {
+                    ref: "${{ github.sha }}",
+                    "persist-credentials": false,
+                  },
+                }),
                 expect.objectContaining({
                   run: "python3 -I scripts/ci-impact.py audit",
+                  env: {
+                    GH_TOKEN: "${{ github.token }}",
+                    SCHEDULED_DAY: "${{ inputs.scheduled_day }}",
+                  },
                 }),
-              ]),
+              ],
             },
             verify: {
               needs: "admission",
@@ -1031,11 +1103,12 @@ describe("post-merge preview deployment workflow", () => {
         }
         expect(workflow.jobs["prune-pdf"]).toEqual({
           name: "Trim expired PDF caches",
-          if: "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event_name == 'schedule' && github.run_attempt == '1' && github.event.repository.visibility == 'public'",
+          if: auditClock,
           permissions: { contents: "read", actions: "write" },
           "runs-on": "ubuntu-24.04",
           "timeout-minutes": 2,
           steps: [
+            today,
             {
               uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
               with: {
@@ -1047,12 +1120,38 @@ describe("post-merge preview deployment workflow", () => {
             },
             {
               name: "Delete only expired PDF archives by cache ID",
-              env: { GH_TOKEN: "${{ github.token }}" },
+              env: {
+                GH_TOKEN: "${{ github.token }}",
+                KEEL_AUDIT_CLOCK: "${{ vars.KEEL_AUDIT_CLOCK }}",
+                KEEL_CLOCK_ACTOR_ID: "${{ vars.KEEL_CLOCK_ACTOR_ID }}",
+                SCHEDULED_DAY: "${{ inputs.scheduled_day }}",
+              },
               run: "python3 -I scripts/ci-prune-pdf.py --apply",
             },
           ],
         });
       } else if (name === "tugling.yml") {
+        const weekly = `(${auditClock}) || (${manualAudit})`;
+        expect(workflow.on).toMatchObject({
+          schedule: [{ cron: "17 15 * * 1" }],
+          workflow_dispatch: auditInput,
+        });
+        expect(workflow.permissions).toEqual({ contents: "read" });
+        for (const [job, condition] of Object.entries({
+          "pinned-contract": `github.event_name == 'pull_request' || github.event_name == 'merge_group' || ${weekly}`,
+          "stable-update-signal": weekly,
+        })) {
+          const actual = z
+            .object({ if: z.string(), steps: z.array(z.unknown()) })
+            .parse(workflow.jobs[job]);
+          expect(actual.if).toBe(condition);
+          expect(actual.steps[0]).toEqual({
+            ...today,
+            name: "Require today's UTC Monday dispatch",
+            run: today.run + ' && test "$(date -u +%u)" = 1',
+          });
+          expect(workflow.jobs[job]).not.toHaveProperty("permissions");
+        }
         // Main already runs this pin as a hard dependency in post-merge.
         expect(triggers.sort()).toEqual([
           "merge_group",

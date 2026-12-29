@@ -140,6 +140,12 @@ export const PreviewDeploymentEnvironmentSchema = z
     KEEL_PREVIEW_ACCESS_CLIENT_SECRET: z.string().min(32).max(1024),
     KEEL_PREVIEW_ACCESS_TEAM_DOMAIN: HostnameSchema,
     KEEL_PREVIEW_API_WORKER: CloudflareResourceNameSchema,
+    KEEL_PREVIEW_JOBS_SERVICE_SUBJECT: OptionalEnvironmentValue(
+      z.string().regex(/^[a-f0-9]{32}\.access$/),
+    ),
+    KEEL_PREVIEW_JOBS_HOUSEHOLD_ID: OptionalEnvironmentValue(
+      z.string().trim().min(1).max(256),
+    ),
     KEEL_PREVIEW_AGENT_READ_SERVICE_SUBJECT: OptionalEnvironmentValue(
       z.string().regex(/^[a-f0-9]{32}\.access$/i),
     ),
@@ -170,6 +176,22 @@ export const PreviewDeploymentEnvironmentSchema = z
   .superRefine(validatePriceCredential)
   .superRefine(validateCompletePlaidEnvironment)
   .superRefine((value, ctx) => {
+    const jobs = value.KEEL_PREVIEW_JOBS_SERVICE_SUBJECT;
+    if (
+      (jobs === undefined) !==
+        (value.KEEL_PREVIEW_JOBS_HOUSEHOLD_ID === undefined) ||
+      (jobs !== undefined &&
+        [
+          value.KEEL_PREVIEW_AGENT_GOAL_WRITE_SERVICE_SUBJECT,
+          value.KEEL_PREVIEW_AGENT_READ_SERVICE_SUBJECT,
+          value.KEEL_PREVIEW_ACCESS_CLIENT_ID,
+        ].some((id) => id?.toLowerCase() === jobs))
+    )
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Job evidence requires a dedicated service identity and household together.",
+      });
     const writeId = value.KEEL_PREVIEW_AGENT_GOAL_WRITE_SERVICE_SUBJECT;
     if (
       (writeId === undefined) !==
@@ -290,6 +312,10 @@ function apiConfiguration(configuration: PreviewDeploymentEnvironment) {
         ),
       ),
       DEPLOYED_GIT_SHA: configuration.GITHUB_SHA,
+      ...(configuration.KEEL_PREVIEW_JOBS_SERVICE_SUBJECT && {
+        JOBS_SERVICE_SUBJECT: configuration.KEEL_PREVIEW_JOBS_SERVICE_SUBJECT,
+        JOBS_HOUSEHOLD_ID: configuration.KEEL_PREVIEW_JOBS_HOUSEHOLD_ID,
+      }),
       ...(configuration.KEEL_PREVIEW_AGENT_READ_SERVICE_SUBJECT
         ? {
             AGENT_READ_SERVICE_SUBJECT:

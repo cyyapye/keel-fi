@@ -1,4 +1,5 @@
 import { refreshPreviewDailyPrices } from "./personal-price-schedule";
+import { startJobReceipt } from "./preview-job-receipts";
 import { createApp } from "./app";
 import { handleInvestmentSyncScheduled } from "./plaid-investments-schedule";
 import { handlePortfolioWatchQueue } from "./portfolio-watch";
@@ -12,11 +13,15 @@ async function handleScheduled(
   controller: ScheduledController,
   env: Env,
 ): Promise<void> {
+  const receipt = startJobReceipt(controller, env);
   const workloads = await Promise.allSettled([
     refreshPreviewDailyPrices(controller, env),
-    handleInvestmentSyncScheduled(controller, env),
+    handleInvestmentSyncScheduled(controller, env, async (ids) =>
+      (await receipt)?.manifest(ids),
+    ),
     handlePortfolioWatchScheduled(controller, env),
   ]);
+  await (await receipt)?.finish(...workloads);
   for (const workload of workloads) {
     if (workload.status === "rejected") throw workload.reason;
   }

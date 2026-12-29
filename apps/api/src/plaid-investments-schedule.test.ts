@@ -98,7 +98,10 @@ describe("Plaid Investments daily scheduler", () => {
     expect(scheduled.sendBatch).not.toHaveBeenCalled();
   });
 
-  it("resolves the active owner and reclaims the connection cooldown", async () => {
+  it("resolves the active owner and reclaims the connection cooldown", async ({
+    task,
+  }) => {
+    const { prove } = await import("../../../scripts/test-support/prove");
     type ProcessDependencies = Parameters<
       typeof processScheduledInvestmentSyncJobWithDependencies
     >[2];
@@ -125,23 +128,31 @@ describe("Plaid Investments daily scheduler", () => {
       beginAutomaticSync,
     } as unknown as ProcessDependencies["repository"];
 
-    await expect(
-      processScheduledInvestmentSyncJobWithDependencies(
-        {
-          type: "plaid_investments_scheduled_sync",
-          messageId: firstMessageId,
-          connectionId: firstConnectionId,
-          requestedAt: "2026-08-28T13:00:00.000Z",
-        },
-        {} as Env,
-        {
-          repository,
-          holdingImports: {} as ProcessDependencies["holdingImports"],
-          portfolioBaselines: {} as ProcessDependencies["portfolioBaselines"],
-          client: {} as ProcessDependencies["client"],
-        },
-      ),
-    ).resolves.toBe("processed");
+    const outcome = await processScheduledInvestmentSyncJobWithDependencies(
+      {
+        type: "plaid_investments_scheduled_sync",
+        messageId: firstMessageId,
+        connectionId: firstConnectionId,
+        requestedAt: "2026-08-28T13:00:00.000Z",
+      },
+      {} as Env,
+      {
+        repository,
+        holdingImports: {} as ProcessDependencies["holdingImports"],
+        portfolioBaselines: {} as ProcessDependencies["portfolioBaselines"],
+        client: {} as ProcessDependencies["client"],
+      },
+    );
+    prove(
+      { task },
+      "A lost claim is reported as a successful capture",
+      "The queue consumer rechecks admission after dispatch",
+      outcome,
+      "processed",
+      (value) => {
+        expect(value).toBe("skipped");
+      },
+    );
 
     expect(findAutomaticSyncAccessSubject).toHaveBeenCalledWith(
       firstConnectionId,

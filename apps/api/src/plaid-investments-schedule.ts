@@ -28,6 +28,7 @@ type ScheduledSyncDependencies = {
   repository: ScheduleRepository;
   queue: Pick<Queue, "sendBatch">;
   randomUuid?: () => string;
+  beforeSend?: (ids: string[]) => Promise<void>;
 };
 
 export async function enqueueDueInvestmentSyncs(input: {
@@ -57,6 +58,9 @@ export async function enqueueDueInvestmentSyncs(input: {
       requestedAt,
     }),
   }));
+  await input.dependencies.beforeSend?.(
+    messages.map(({ body }) => body.messageId),
+  );
   await input.dependencies.queue.sendBatch(messages);
   return messages.length;
 }
@@ -64,7 +68,8 @@ export async function enqueueDueInvestmentSyncs(input: {
 export async function handleInvestmentSyncScheduled(
   controller: ScheduledController,
   env: Env,
-): Promise<void> {
+  beforeSend: (ids: string[]) => Promise<void> = async () => {},
+) {
   if (!investmentsSyncConfigured(env)) {
     return;
   }
@@ -74,6 +79,7 @@ export async function handleInvestmentSyncScheduled(
     dependencies: {
       repository: new D1InvestmentConnectionsRepository(env.DB),
       queue: env.INGESTION_QUEUE,
+      beforeSend,
     },
   });
   console.log(
@@ -83,6 +89,7 @@ export async function handleInvestmentSyncScheduled(
       scheduledAt: new Date(controller.scheduledTime).toISOString(),
     }),
   );
+  return queuedCount;
 }
 
 type ScheduledJobDependencies = {
@@ -104,15 +111,15 @@ export async function processScheduledInvestmentSyncJobWithDependencies(
   message: PlaidInvestmentsScheduledSyncJobMessage,
   env: Env,
   dependencies: ScheduledJobDependencies,
-): Promise<"processed"> {
+): Promise<"processed" | "skipped" | "failed"> {
   const accessSubject =
     await dependencies.repository.findAutomaticSyncAccessSubject(
       message.connectionId,
     );
   if (accessSubject === null) {
-    return "processed";
+    return "skipped";
   }
-  await syncDueInvestmentConnection({
+  const status = await syncDueInvestmentConnection({
     env,
     repository: dependencies.repository,
     holdingImports: dependencies.holdingImports,
@@ -122,13 +129,17 @@ export async function processScheduledInvestmentSyncJobWithDependencies(
     connectionId: message.connectionId,
     now: new Date(message.requestedAt),
   });
-  return "processed";
+  return !status
+    ? "skipped"
+    : status.latestRunStatus === "succeeded"
+      ? "processed"
+      : "failed";
 }
 
 export async function processScheduledInvestmentSyncJob(
   rawMessage: unknown,
   env: Env,
-): Promise<"processed"> {
+): Promise<"processed" | "skipped" | "failed"> {
   const message =
     PlaidInvestmentsScheduledSyncJobMessageSchema.parse(rawMessage);
   const repository = new D1InvestmentConnectionsRepository(env.DB);

@@ -36,6 +36,7 @@ import {
 import { z } from "zod";
 
 import type { Env } from "./types";
+import { recordPlaidDelivery, recordQueueCanary } from "./preview-job-receipts";
 import { DeploymentSmokeMessageSchema } from "./deployment-smoke";
 import { PersonalPriceMessage } from "@keel/domain/market-close";
 import { handlePersonalPriceMessage } from "./personal-price-schedule";
@@ -898,20 +899,32 @@ export async function handlePortfolioWatchQueue(
       queued.ack();
       continue;
     }
-    if (DeploymentSmokeMessageSchema.safeParse(queued.body).success) {
+    const smoke = DeploymentSmokeMessageSchema.safeParse(queued.body);
+    if (smoke.success) {
       queued.ack();
+      await recordQueueCanary(env, smoke.data);
       continue;
     }
-    if (
-      PlaidInvestmentsScheduledSyncJobMessageSchema.safeParse(queued.body)
-        .success
-    ) {
+    const scheduled = PlaidInvestmentsScheduledSyncJobMessageSchema.safeParse(
+      queued.body,
+    );
+    if (scheduled.success) {
+      const startedAt = new Date().toISOString();
+      let outcome: "processed" | "skipped" | "failed" | "retry";
       try {
-        await processScheduledInvestmentSyncJob(queued.body, env);
+        outcome = await processScheduledInvestmentSyncJob(queued.body, env);
         queued.ack();
       } catch {
         queued.retry({ delaySeconds: 60 });
+        outcome = queued.attempts >= 4 ? "failed" : "retry";
       }
+      await recordPlaidDelivery(
+        env,
+        scheduled.data,
+        outcome,
+        queued.attempts,
+        startedAt,
+      );
       continue;
     }
     if (PlaidHoldingsWebhookJobMessageSchema.safeParse(queued.body).success) {

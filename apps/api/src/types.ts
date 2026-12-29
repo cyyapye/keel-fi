@@ -28,6 +28,8 @@ export interface Env {
   CF_VERSION_METADATA?: WorkerVersionMetadata;
   DB: D1Database;
   DEPLOYED_GIT_SHA?: string;
+  JOBS_SERVICE_SUBJECT?: string;
+  JOBS_HOUSEHOLD_ID?: string;
   DEPLOYMENT_SMOKE_TOKEN?: string;
   DOCUMENTS: R2Bucket;
   ENVIRONMENT: Environment;
