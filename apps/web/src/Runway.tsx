@@ -474,7 +474,10 @@ function Workspace({ initial }: { initial: RunwayList }) {
               <Button tone="primary" onClick={calculate}>
                 Preview changes
               </Button>
-              <Button disabled={!result || !dirty || !!busy} onClick={save}>
+              <Button
+                disabled={!result || !name.trim() || !dirty || !!busy}
+                onClick={save}
+              >
                 Save scenario
               </Button>
             </ActionGroup>

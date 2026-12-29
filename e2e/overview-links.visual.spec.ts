@@ -5,6 +5,121 @@ import type { AlphaData } from "../packages/domain/src/index";
 import { formatCompactMoney, formatProbability } from "../apps/web/src/format";
 
 import { withStableOverviewValues } from "./overview-alpha-fixture";
+import assert from "node:assert/strict";
+import { prove } from "../scripts/test-support/prove";
+
+test("liquidity points retain a 44px touch target in Overview and Scenarios", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  for (const path of ["/", "/scenarios"]) {
+    await page.goto(path);
+    await expect(page.locator(".chart-point").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const chartReadable = () =>
+      page.locator(".liquidity-chart").evaluate((svg) => {
+        const frame = svg.getBoundingClientRect();
+        return [...svg.querySelectorAll("text")].every((text) => {
+          const matrix = text.getScreenCTM();
+          const box = text.getBoundingClientRect();
+          const pixels =
+            parseFloat(getComputedStyle(text).fontSize) *
+            Math.hypot(matrix?.a ?? 0, matrix?.b ?? 0);
+          return (
+            pixels >= 11.9 &&
+            box.x >= frame.x - 1 &&
+            box.right <= frame.right + 1 &&
+            box.y >= frame.y - 1 &&
+            box.bottom <= frame.bottom + 1
+          );
+        });
+      });
+    const viewport = page.viewportSize()!;
+    for (const width of isMobile ? [320, viewport.width] : [viewport.width]) {
+      await page.setViewportSize({ ...viewport, width });
+      const points = page.locator(".chart-point");
+      for (let index = 0; index < (await points.count()); index++) {
+        const point = points.nth(index);
+        const year = (await point.getAttribute("aria-label"))!.split(" ")[0]!;
+        for (const [dx, dy] of [
+          [-21, 0],
+          [21, 0],
+          [0, -21],
+          [0, 21],
+        ]) {
+          // Select a different year first so a missed tap cannot inherit success.
+          await points.nth((index + 1) % (await points.count())).click();
+          await point.scrollIntoViewIfNeeded();
+          const target = await point.evaluate(
+            (element, offset) => {
+              const box = element.getBoundingClientRect();
+              const frame = element.closest("svg")!.getBoundingClientRect();
+              const cx = box.x + box.width / 2;
+              const cy = box.y + box.height / 2;
+              const x = cx + offset[0]!;
+              const y = cy + offset[1]!;
+              return {
+                x,
+                y,
+                acceptsTarget: document.elementFromPoint(x, y) === element,
+                contained:
+                  cx - 22 >= frame.x &&
+                  cx + 22 <= frame.right &&
+                  cy - 22 >= frame.y &&
+                  cy + 22 <= frame.bottom,
+              };
+            },
+            [dx!, dy!],
+          );
+          if (isMobile) await page.touchscreen.tap(target.x, target.y);
+          else await page.mouse.click(target.x, target.y);
+          const selectedYear = (await page
+            .locator('.chart-point[aria-pressed="true"]')
+            .getAttribute("aria-label"))!.split(" ")[0]!;
+          prove(
+            testInfo,
+            `The ${year} target selects another year at ${width}px with offset ${dx},${dy}`,
+            "Browser hit testing and actual off-centre input verify every year's independent 44px target",
+            {
+              acceptsTarget: target.acceptsTarget,
+              contained: target.contained,
+              selectedYear,
+            },
+            {
+              acceptsTarget: false,
+              contained: false,
+              selectedYear: "wrong year",
+            },
+            (value) =>
+              assert.deepEqual(value, {
+                acceptsTarget: true,
+                contained: true,
+                selectedYear: year,
+              }),
+          );
+          await expect(page.locator(".chart-tooltip__year")).toHaveText(year);
+          prove(
+            testInfo,
+            "Chart text shrinks below the compact type role or escapes the chart",
+            "Rendered SVG transforms determine readable text size and containment",
+            { readable: await chartReadable() },
+            { readable: false },
+            (value) => assert.deepEqual(value, { readable: true }),
+          );
+        }
+      }
+      await expectNoHorizontalOverflow(page);
+      await page.locator(".chart-wrap").screenshot({
+        path: testInfo.outputPath(
+          `${path === "/" ? "overview" : "scenarios"}-${width}-target.png`,
+        ),
+        scale: "css",
+        animations: "disabled",
+      });
+    }
+    await page.setViewportSize(viewport);
+  }
+});
 
 async function expectNoHorizontalOverflow(page: Page) {
   const widths = await page.evaluate(() => ({
@@ -93,6 +208,14 @@ test("keeps the Overview masthead swipeable without a duplicate goals section", 
   );
   await expect(goalSlides.first().getByText(/Primary goal/u)).toBeVisible();
   await expect(page.locator(".overview-goals")).toHaveCount(0);
+  prove(
+    testInfo,
+    "Overview duplicates its masthead goals in a second section",
+    "The rendered route must keep goals in the existing swipeable masthead",
+    { duplicateSections: await page.locator(".overview-goals").count() },
+    { duplicateSections: 1 },
+    (value) => assert.deepEqual(value, { duplicateSections: 0 }),
+  );
 
   const goalOverview = page.locator(".goal-overview");
   const goalSignal = goalOverview.locator(".goal-signal");

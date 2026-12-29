@@ -154,7 +154,7 @@ export function Amount({
     value === null || !Number.isFinite(value)
       ? ""
       : unit === "$"
-        ? formatMoney(value).replace("$", "").replace(/\.00$/, "")
+        ? formatMoney(value).replaceAll("$", "").replace(/\.00$/, "")
         : String(value / 10 ** digits);
   const invalid = value !== null && !Number.isSafeInteger(value);
   return (

@@ -935,8 +935,8 @@ h1,
 
 .chart-axis-label {
   fill: var(--faint);
-  font-size: 8px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .chart-range {
@@ -970,6 +970,9 @@ h1,
 
 .chart-hit {
   fill: transparent;
+  stroke: transparent;
+  stroke-width: 18px;
+  vector-effect: non-scaling-stroke;
   pointer-events: all;
 }
 
@@ -985,8 +988,8 @@ h1,
 
 .chart-label {
   fill: var(--muted);
-  font-size: 9px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   pointer-events: none;
 }
 
@@ -1000,30 +1003,31 @@ h1,
 
 .chart-tooltip text {
   fill: var(--canvas);
-  font-size: 9px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .chart-tooltip .chart-tooltip__year {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
 }
 
 .chart-instruction {
   margin: -4px 0 9px;
   color: var(--faint);
-  font-size: 8px;
+  font-size: 12px;
   text-align: right;
 }
 
 .chart-legend {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 16px;
   margin-top: 0;
   color: var(--muted);
-  font-size: 8px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   text-transform: uppercase;
 }
 

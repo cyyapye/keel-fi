@@ -144,6 +144,14 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   await expect(funding).toBeVisible();
   prove(
     info,
+    "A preview enables saving without the required scenario name",
+    "The user-facing action must reject an incomplete name before submission",
+    { disabled: await button("Save scenario").isDisabled() },
+    { disabled: false },
+    (value) => assert.deepEqual(value, { disabled: true }),
+  );
+  prove(
+    info,
     "A capped meter hides the capital above target",
     "The accessible comparison must retain both exact dollar amounts",
     await funding.getAttribute("aria-valuetext"),
@@ -164,6 +172,10 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   ).toBeVisible();
   await expect(page.getByText("Diversified success")).toHaveCount(0);
   await capture("funded");
+  await input("Scenario name").fill("   ");
+  await expect(button("Save scenario")).toBeDisabled();
+  await capture("unnamed");
+  await input("Scenario name").fill("");
   await button("Simulation details").click();
   await expect(page.getByText("99.1%", { exact: true })).toBeVisible();
   await expect(

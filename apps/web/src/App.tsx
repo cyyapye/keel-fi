@@ -497,9 +497,20 @@ function LiquidityChart({
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const activeIndex = focusedIndex ?? hoveredIndex ?? selectedIndex;
-  const width = 680;
-  const height = compact ? 230 : 300;
-  const padding = { top: 34, right: 18, bottom: 44, left: 62 };
+  const container = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(680);
+  useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry && entry.contentRect.width > 0)
+        setWidth(Math.floor(entry.contentRect.width));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const height = Math.round(Math.max(1, width / 680) * (compact ? 230 : 300));
+  const padding = { top: 34, right: 22, bottom: 44, left: 62 };
   const plotWidth = width - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
   const maximum =
@@ -545,7 +556,7 @@ function LiquidityChart({
       : Math.max(2, yAt(activePoint.p75Minor) - tooltipHeight - 10);
 
   return (
-    <div className="chart-wrap">
+    <div className="chart-wrap" ref={container}>
       <svg
         aria-label={`${scenario.name} cumulative liquidity curve`}
         className="liquidity-chart"
