@@ -113,7 +113,7 @@ class Controls(unittest.TestCase):
         def read(path):
             calls.append(path)
             if "workflows/" in path:
-                return dict(workflow_runs=history)
+                return dict(total_count=len(history), workflow_runs=history)
             if "/attempts/1/jobs" in path:
                 return dict(total_count=1, jobs=[job])
             if "check-runs/5/annotations" in path:
@@ -163,6 +163,19 @@ class Controls(unittest.TestCase):
             saturday_date = datetime.fromisoformat(data["date"]).date()
             delivery = review["delivery"]
             self.assertEqual(delivery(read, "schedule", saturday_date, None), saturday)
+            for stamp, window in (
+                ("2026-03-08T14:23:00Z", "2026-03-08T08:00:00Z..2026-03-09T06:59:59Z"),
+                ("2026-11-01T15:23:00Z", "2026-11-01T07:00:00Z..2026-11-02T07:59:59Z"),
+            ):
+                day = datetime.fromisoformat(stamp).date()
+                listing = dict(workflow_runs=[event(7, stamp)], total_count=1)
+                def by_day(path):
+                    self.assertIn("&created=" + window, path)
+                    return listing
+                self.assertEqual(delivery(by_day, "schedule", day, None)["id"], 7)
+                listing["total_count"] = 11
+                with self.assertRaisesRegex(ValueError, "incomplete review date"):
+                    delivery(by_day, "schedule", day, None)
             with self.assertRaisesRegex(ValueError, "found 0"):
                 delivery(read, "schedule", datetime.fromisoformat(monday["created_at"]).date(), None)
             history.append(dict(saturday, id=8))
@@ -177,8 +190,29 @@ class Controls(unittest.TestCase):
                            GITHUB_ACTOR_ID="42", SCHEDULED_DAY="2026-03-07")
             cloud = run(first, **options)
             messages[:] = publish(cloud)
-            chosen = delivery(read, "workflow_dispatch", saturday_date, None, "42")
-            received = review["receipt"](read, chosen, saturday_date, "workflow_dispatch", "42")
+            elapsed = 0
+            delays = iter([12, 4, 3])
+            def fetch(argv, *, stdin, timeout):
+                nonlocal elapsed
+                cost = next(delays)
+                limit = float(argv[argv.index("--max-time") + 1])
+                self.assertTrue(cost < limit <= 30 - elapsed)
+                self.assertEqual(timeout, limit)
+                elapsed += cost
+                return json.dumps(read(argv[-1])).encode()
+
+            with patch("subprocess.check_output", side_effect=fetch) as api:
+                bounded = review["public_reader"](lambda: elapsed)
+                chosen = delivery(bounded, "workflow_dispatch", saturday_date, None, "42")
+                received = review["receipt"](bounded, chosen, saturday_date, "workflow_dispatch", "42")
+                prove(self, "A slow first response loses a valid same-day sample",
+                      "Spend twelve seconds on discovery and retain the remaining receipt budget",
+                      [received["run"], elapsed, api.call_count], [None, 10, 1],
+                      lambda actual: self.assertEqual(actual, [1, 19, 3]))
+                elapsed = 30
+                with self.assertRaises(TimeoutError):
+                    bounded("expired")
+                self.assertEqual(api.call_count, 3)
             prove(self, "A clock delivery uses an operator rehearsal or a different actor",
                   "Validate the collector and receiver against an actual synthetic receipt",
                   [chosen["id"], received["weekly"], len(received["prs"])], [9, True, 100],
