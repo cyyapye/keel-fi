@@ -2,13 +2,14 @@
 import argparse
 import base64
 import hashlib
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 import json
 import os
 from pathlib import Path
 import re
 import runpy
 import subprocess
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 CI = runpy.run_path(str(Path(__file__).with_name("ci-performance.py")))
@@ -35,8 +36,18 @@ def created(run):
     return stamp.astimezone(PACIFIC)
 
 
-def runs(read, event, actor=None):
-    records = read(f"{ROOT}/actions/workflows/{WORKFLOW}/runs?branch=main&event={event}&per_page=10")["workflow_runs"]
+def runs(read, event, actor=None, day=None):
+    path = f"{ROOT}/actions/workflows/{WORKFLOW}/runs?branch=main&event={event}&per_page=10"
+    if day is not None:
+        # Date ranges are inclusive. Convert both local midnights separately.
+        start = datetime.combine(day, time.min, PACIFIC)
+        first = start.astimezone(timezone.utc)
+        last = (start + timedelta(days=1)).astimezone(timezone.utc) - timedelta(seconds=1)
+        path += f"&created={first:%Y-%m-%dT%H:%M:%SZ}..{last:%Y-%m-%dT%H:%M:%SZ}"
+    listing = read(path)
+    records = listing["workflow_runs"]
+    if day is not None:
+        require(listing["total_count"] == len(records) <= 10, "incomplete review date listing")
     if actor is None:
         return records
     require(event == PROBE and re.fullmatch("[1-9][0-9]{0,18}", actor), "invalid clock actor")
@@ -49,7 +60,7 @@ def in_window(stamp):
 
 
 def delivery(read, event, day, probe_id, actor=None):
-    matches = [r for r in runs(read, event, actor) if created(r).date() == day
+    matches = [r for r in runs(read, event, actor, day) if created(r).date() == day
                and (probe_id is None or r["id"] == probe_id)]
     require(len(matches) == 1, f"Expected one {event} delivery for {day} Pacific, found {len(matches)}")
     return matches[0]
@@ -173,10 +184,22 @@ def produce(read, now, env, tree):
                       r["elapsed"], r["compute"]] for r in rows])
 
 
-def public_read(path):
-    return json.loads(subprocess.check_output([
-        "curl", "-qfsS", "--max-time", "10", "--max-filesize", "2097152", "https://api.github.com/" + path
-    ], stdin=subprocess.DEVNULL))
+def public_reader(now=monotonic):
+    # Share the same total allowance across the listing, job and annotations.
+    deadline = now() + 30
+
+    def read(path):
+        milliseconds = int((deadline - now()) * 1000)
+        if milliseconds <= 0:  # curl interprets a zero timeout as unlimited.
+            raise TimeoutError("public evidence deadline exhausted")
+        raw = subprocess.check_output([
+            "curl", "-qfsS", "--max-time", f"{milliseconds / 1000:.3f}",
+            "--max-filesize", "2097152", "https://api.github.com/" + path
+        ], stdin=subprocess.DEVNULL, timeout=milliseconds / 1000)
+        require(now() < deadline, "late public evidence response")
+        return json.loads(raw)
+
+    return read
 
 
 def main():
@@ -201,6 +224,7 @@ def main():
     else:
         require(args.clock_actor is None or args.probe is None, "ambiguous source")
         event = PROBE if args.probe is not None or args.clock_actor is not None else "schedule"
+        public_read = public_reader()
         run = delivery(public_read, event, now.date(), args.probe, args.clock_actor)
         result = receipt(public_read, run, now.date(), event, args.clock_actor)
         require(result["tree"] == subprocess.check_output(["git", "write-tree"], text=True).strip(),

@@ -252,7 +252,12 @@ Pacific date in private persistent state before work. A duplicate does no work.
 Permit one verified main snapshot (commit and archive), three public evidence
 reads and at most fifteen focused diagnostic reads in five minutes. At most
 twenty anonymous requests per day leave forty of sixty hourly requests available
-on a dedicated address. Shared limits may stop the run sooner. No retries.
+on a dedicated address. Shared limits may stop the run sooner. No retries. The
+public receiver shares 30 seconds across the Pacific date listing, one job and
+its annotations. An idle or busy review uses three reads. A failure stops after
+one to three reads. Require a complete page of at most ten deliveries before
+actor filtering. Keep the authenticated collector's history lookup and
+ten-second limit per read separate so unchanged days can reuse the prior sample.
 Require the reviewed tree and same-day completed job. A failed fetch or evidence
 gap starts zero tests. Allow one frozen dependency install, fifteen minutes,
 twelve identities including one local-only slot, four faults and eight focused
