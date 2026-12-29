@@ -10,7 +10,7 @@ screen name or selector fragment. After a repair, run `pnpm lint:css --prune`
 and commit the reduced inventory with the stylesheet. See the
 [type and spacing contract](../product/ui-library.md#type-and-spacing-hierarchy).
 
-Tracked declarations: 1000.
+Tracked declarations: 991.
 
 - [App access (2)](#app-access)
 - [Cash accounts and baseline (106)](#cash-accounts-and-baseline)
@@ -19,7 +19,7 @@ Tracked declarations: 1000.
 - [Holdings sources and imports (91)](#holdings-sources-and-imports)
 - [Legal entities and ownership (54)](#legal-entities-and-ownership)
 - [Obligations (2)](#obligations)
-- [Other and shared app layouts (70)](#other-and-shared-app-layouts)
+- [Other and shared app layouts (61)](#other-and-shared-app-layouts)
 - [Overview and portfolio summaries (37)](#overview-and-portfolio-summaries)
 - [Planning and goals (94)](#planning-and-goals)
 - [Portfolio Watch (56)](#portfolio-watch)
@@ -666,27 +666,18 @@ apps/web/src/styles.css | .reviewed-obligations__status | gap: 7px
 
 ## Other and shared app layouts
 
-33 spacing, 37 typography.
+33 spacing, 28 typography.
 
 ```text
 apps/web/src/styles.css | #fi-eligible-liquid-help | font-size: 9px
 apps/web/src/styles.css | #fi-eligible-liquid-help | margin: -17px 0 0
-apps/web/src/styles.css | .chart-axis-label | font-size: 8px
-apps/web/src/styles.css | .chart-axis-label | font-weight: 700
-apps/web/src/styles.css | .chart-instruction | font-size: 8px
 apps/web/src/styles.css | .chart-instruction | margin: -4px 0 9px
 apps/web/src/styles.css | .chart-kpis span | font-size: 8px
 apps/web/src/styles.css | .chart-kpis strong | font-size: 24px
 apps/web/src/styles.css | .chart-kpis strong | margin-top: 2px
 apps/web/src/styles.css | .chart-kpis | gap: 38px
 apps/web/src/styles.css | .chart-kpis | margin-bottom: -3px
-apps/web/src/styles.css | .chart-label | font-size: 9px
-apps/web/src/styles.css | .chart-label | font-weight: 700
 apps/web/src/styles.css | .chart-legend span | gap: 5px
-apps/web/src/styles.css | .chart-legend | font-size: 8px
-apps/web/src/styles.css | .chart-legend | font-weight: 700
-apps/web/src/styles.css | .chart-tooltip text | font-size: 9px
-apps/web/src/styles.css | .chart-tooltip text | font-weight: 650
 apps/web/src/styles.css | .data-table td | font-size: 11px
 apps/web/src/styles.css | .data-table td | padding: 20px 18px
 apps/web/src/styles.css | .data-table td:first-child span, .source-meta | font-size: 8px
