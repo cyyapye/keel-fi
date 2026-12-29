@@ -623,11 +623,13 @@ describe("populated OLD-schema D1 migration safety", () => {
         task,
       }) => {
         if (
+          review.id === "preview-job-receipts-v1" ||
           review.id === "runway-scenarios-v1" ||
           review.id === "app-access-v1" ||
           review.id === "investment-history-v1" ||
           review.id === "exposure-closing-prices-v1"
         ) {
+          const operations = review.id === "preview-job-receipts-v1";
           const runway = review.id === "runway-scenarios-v1";
           const market = review.id === "exposure-closing-prices-v1";
           const investment = review.id === "investment-history-v1";
@@ -640,28 +642,36 @@ describe("populated OLD-schema D1 migration safety", () => {
                   ? /^investment_(?:history_|transaction_|tax_lots$)/u.test(
                       name,
                     )
-                  : name.startsWith("app_access_");
+                  : operations
+                    ? name === "preview_job_receipts"
+                    : name.startsWith("app_access_");
           const oldFrontier = runway
             ? "0103"
             : market
               ? "0097"
               : investment
                 ? "0094"
-                : "0093";
+                : operations
+                  ? "0104"
+                  : "0093";
           const newFrontier = runway
             ? "0104"
             : market
               ? "0098"
               : investment
                 ? "0095"
-                : "0094";
+                : operations
+                  ? "0105"
+                  : "0094";
           const newMigration = runway
             ? "0104_runway_scenarios.sql"
             : market
               ? "0098_exposure_closing_prices.sql"
               : investment
                 ? "0095_investment_history.sql"
-                : "0094_app_access.sql";
+                : operations
+                  ? "0105_preview_job_receipts.sql"
+                  : "0094_app_access.sql";
           expect(review.frontier).toBe(
             runway
               ? "0103_history_and_watch_budgets.sql"
@@ -669,7 +679,9 @@ describe("populated OLD-schema D1 migration safety", () => {
                 ? "0097_price_metadata_continuation.sql"
                 : investment
                   ? "0094_app_access.sql"
-                  : "0093_gp_reported_total_refresh.sql",
+                  : operations
+                    ? "0104_runway_scenarios.sql"
+                    : "0093_gp_reported_total_refresh.sql",
           );
           expect(review.migrations.map((m) => m.name)).toEqual([newMigration]);
           const fixture = await populatedMigrationFixture(history, oldFrontier);
@@ -726,7 +738,8 @@ describe("populated OLD-schema D1 migration safety", () => {
             const plans = (
               await migrationForeignKeyPlans(runtime, terminal)
             ).filter((p) => createdTable(p.child));
-            expect(plans.length).toBeGreaterThan(0);
+            if (operations) expect(plans).toEqual([]);
+            else expect(plans.length).toBeGreaterThan(0);
             expect(
               plans.every(
                 (p) =>
@@ -755,7 +768,9 @@ describe("populated OLD-schema D1 migration safety", () => {
               rowsWritten: cost.rowsWritten,
               measuredFromFirstStatement: true,
               counterSource: "local-workerd-d1-meta",
-              inboundForeignKeyPlans: "indexed-new-tables-no-parent-rebuild",
+              inboundForeignKeyPlans: operations
+                ? "standalone-table-no-foreign-keys"
+                : "indexed-new-tables-no-parent-rebuild",
               completeSequence: "preparation-through-cleanup",
               physicalIntegrity: "unsupported-in-local-d1",
             });
@@ -1461,14 +1476,14 @@ describe("populated OLD-schema D1 migration safety", () => {
     }) => {
       if (
         registry.baseline.fixture !== "public-holding-history-v1" ||
-        registry.baseline.frontier !== "0104_runway_scenarios.sql" ||
-        registry.cases.length !== 15 ||
+        registry.baseline.frontier !== "0105_preview_job_receipts.sql" ||
+        registry.cases.length !== 16 ||
         registry.cases[0]?.id !== "distribution-reviews-v1"
       )
         throw new Error(
           "New frontier needs an implemented baseline and OLD-schema upgrade runner, not a metadata-only approval",
         );
-      const fixture = await populatedMigrationFixture(history, "0104");
+      const fixture = await populatedMigrationFixture(history, "0105");
       const runtime = await openOldSchema(fixture);
       let scenario: MigrationSafetyBaselineScenario;
       try {
@@ -1585,14 +1600,14 @@ describe("populated OLD-schema D1 migration safety", () => {
           "Terminal baseline omits new tables",
           "The current populated schema must preserve every table",
           preservation.tablesPreserved,
-          167,
+          168,
           (n) => {
-            expect(n).toBe(168);
+            expect(n).toBe(169);
           },
         );
         expect(preservation).toEqual({
-          tablesPreserved: 168,
-          schemaObjectsPreserved: 846,
+          tablesPreserved: 169,
+          schemaObjectsPreserved: 847,
           foreignKeyViolations: 0,
         });
         scenario = MigrationSafetyBaselineScenarioSchema.parse({

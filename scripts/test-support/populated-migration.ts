@@ -423,7 +423,10 @@ async function buildFixture(
   captureOld?: (fixture: PopulatedMigrationFixture) => void,
 ) {
   const withBudgets =
-    target === "0102-budget" || target === "0103" || target === "0104";
+    target === "0102-budget" ||
+    target === "0103" ||
+    target === "0104" ||
+    target === "0105";
   const withRuns = target === "0101-runs" || target === "0102" || withBudgets;
   const withObservations =
     target === "0100-observations" || target === "0101" || withRuns;
@@ -813,7 +816,7 @@ async function buildFixture(
         if (captureOld) captureOld(snapshotFixture("0102"));
         seedDailyBudgets(db, history);
       }
-      if (target === "0103" || target === "0104") {
+      if (target === "0103" || target === "0104" || target === "0105") {
         if (captureOld) captureOld(snapshotFixture("0102-budget"));
         db.exec(
           readFileSync(
@@ -823,11 +826,20 @@ async function buildFixture(
         );
       }
     }
-    if (target === "0104") {
+    if (target === "0104" || target === "0105") {
       if (captureOld) captureOld(snapshotFixture("0103"));
       db.exec(
         readFileSync(
           "packages/database/migrations/0104_runway_scenarios.sql",
+          "utf8",
+        ),
+      );
+    }
+    if (target === "0105") {
+      if (captureOld) captureOld(snapshotFixture("0104"));
+      db.exec(
+        readFileSync(
+          "packages/database/migrations/0105_preview_job_receipts.sql",
           "utf8",
         ),
       );
@@ -975,7 +987,10 @@ const fixtureByteLimit = POPULATED_FIXTURE_BYTE_LIMIT;
 function expandedLimit(frontier: Frontier) {
   return (
     fixtureByteLimit +
-    (frontier === "0102-budget" || frontier === "0103" || frontier === "0104"
+    (frontier === "0102-budget" ||
+    frontier === "0103" ||
+    frontier === "0104" ||
+    frontier === "0105"
       ? 512 * 1024
       : 0)
   );
@@ -1206,16 +1221,30 @@ export default { async fetch(request, env) {
     const plans = await env.DB.batch(statements);
     return Response.json(plans.map(plan => plan.results.map(row => row.detail)));
   }
-  const results = await env.DB.batch(body.sql.map(sql => env.DB.prepare(sql)));
   if (body.kind === 'digests') {
-    return Response.json(results.map(result => ({
-      rows: result.results.length,
-      sha256: createHash('sha256').update('[' + result.results.map(row => {
-        if (typeof row.encoded !== 'string' || row.encoded.length < 2) throw new Error('Missing preservation row');
-        return row.encoded;
-      }).sort().join(',') + ']').digest('hex'),
-    })));
+    // The private clone has no other writer. Release each group of rows
+    // before decoding the next instead of holding every table at once.
+    // Only preservation reads are split. Measured SQL stays in one batch.
+    const digests = [];
+    const width = 16;
+    for (let start = 0; start < body.sql.length; start += width) {
+      const statements = body.sql.slice(start, start + width).map(sql => env.DB.prepare(sql));
+      const results = await env.DB.batch(statements);
+      if (results.length !== statements.length) throw new Error('Incomplete preservation batch');
+      for (const result of results) {
+        const rows = result.results.map(row => {
+          if (typeof row.encoded !== 'string' || row.encoded.length < 2) throw new Error('Missing preservation row');
+          return row.encoded;
+        });
+        digests.push({
+          rows: rows.length,
+          sha256: createHash('sha256').update('[' + rows.sort().join(',') + ']').digest('hex'),
+        });
+      }
+    }
+    return Response.json(digests);
   }
+  const results = await env.DB.batch(body.sql.map(sql => env.DB.prepare(sql)));
   return Response.json(results.map((result, statement) => ({statement, rowsRead:result.meta.rows_read, rowsWritten:result.meta.rows_written})));
 } };`;
 
@@ -1930,18 +1959,19 @@ if (
       "0102-budget",
       "0103",
       "0104",
+      "0105",
       "both",
     ])
     .parse(process.argv[4]);
   if (frontier === "both") {
     const fixtures: Partial<Record<Frontier, string>> = {};
     let tables: Basis | undefined;
-    const terminal = await buildFixture(history, "0104", (fixture) => {
+    const terminal = await buildFixture(history, "0105", (fixture) => {
       fixtures[fixture.frontier] = packFixture(fixture, tables);
       if (fixture.frontier === basis) tables = indexTables(fixture);
     });
     console.log(
-      JSON.stringify({ ...fixtures, "0104": packFixture(terminal, tables) }),
+      JSON.stringify({ ...fixtures, "0105": packFixture(terminal, tables) }),
     );
   } else {
     console.log(JSON.stringify(await buildFixture(history, frontier)));

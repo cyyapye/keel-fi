@@ -33,7 +33,8 @@ ARTIFACTS = ROOT / ".tugling/local/pilot"
 SHARED_MEMORY = Path("/dev/shm")
 PYTHON_GROUPS = (
     ("test_tugling_pilot",),
-    ("test_agent_context", "test_linux_test_run", "test_ci_diagnostics", "test_ci_verification", "test_effectiveness"),
+    ("test_agent_context", "test_linux_test_run", "test_ci_diagnostics", "test_ci_verification", "test_effectiveness",
+     "test_security_review", "test_security_images", "test_security_release"),
     ("test_pdf_sandbox_owner", "pdf-sandbox-refresh.test", "pdf-sandbox-publication-lock.test"),
 )
 # These runner fault probes use private temporary projects and reports.

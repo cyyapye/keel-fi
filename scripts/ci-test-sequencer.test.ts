@@ -1,7 +1,10 @@
 import { expect, it } from "vitest";
 import { prioritizeCostFiles } from "./ci-test-sequencer";
+import { prove } from "./test-support/prove";
 
-it("starts costly fixtures early without dropping, duplicating or mutating discovered specifications", () => {
+it("starts costly fixtures early without dropping, duplicating or mutating discovered specifications", ({
+  task,
+}) => {
   const files = [
     { moduleId: "/synthetic/scripts/new.test.ts", project: "one" },
     { moduleId: "/synthetic/scripts/purchase-details-d1-cost.test.ts" },
@@ -43,4 +46,33 @@ it("starts costly fixtures early without dropping, duplicating or mutating disco
   ]);
   expect(files).toEqual(original);
   expect(new Set(ordered)).toEqual(new Set(files));
+
+  // Start the long sync fixture in the first three slots even when
+  // discovery returns the small SQLite and API files first.
+  const sync = {
+    moduleId: "/synthetic/scripts/investment-history-sync.test.ts",
+  };
+  const history = { moduleId: "/synthetic/scripts/investment-history.test.ts" };
+  const small = { moduleId: "/synthetic/apps/api/src/portfolio-watch.test.ts" };
+  const activity = prioritizeCostFiles([
+    small,
+    { moduleId: "/synthetic/scripts/manual-holdings-d1-cost.test.ts" },
+    { moduleId: "/synthetic/scripts/portfolio-watch-activity.test.ts" },
+    { moduleId: "/synthetic/scripts/purchase-details-d1-cost.test.ts" },
+    history,
+    sync,
+  ]);
+  prove(
+    { task },
+    "History sync waits behind the short activity suites",
+    "The file sequencer controls admission before Vitest assigns its three workers",
+    activity.indexOf(sync),
+    4,
+    (slot) => {
+      expect(slot).toBeGreaterThanOrEqual(0);
+      expect(slot).toBeLessThan(3);
+    },
+  );
+  expect(activity).toContain(history);
+  expect(activity.indexOf(history)).toBeLessThan(activity.indexOf(small));
 });

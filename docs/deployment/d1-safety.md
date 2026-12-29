@@ -31,6 +31,14 @@ migration proof.
 The applied-schema baseline uses 24 captures, which retains the complete record
 families and conservative per-table envelope of the former two-baseline proof.
 
+The 0105 upgrade adds one standalone table for
+[bounded Preview receipts](preview-job-evidence.md). No existing trigger, index,
+foreign key or application row changes. From populated 0104, the one statement
+measures one read and two writes at both 12 and 24 captures, under limits of 24
+each. It preserves 168 tables and 846 schema objects. The applied 0105 baseline
+has 169 tables and 847 objects. Both paths pass foreign-key and immutable-record
+checks. The table can remain in place with collection off.
+
 The 0103 upgrade adds a nullable supplement to history reservations and replaces
 the admission and capture guards. Existing reservations retain their original
 charge with a null supplement. No parent table is rebuilt. The Watch index

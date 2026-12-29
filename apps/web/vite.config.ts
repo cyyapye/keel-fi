@@ -54,6 +54,9 @@ export default defineConfig({
   },
   build: {
     manifest: true,
+    // Each CI browser host runs check-web-entry-budget.mjs on its assets.
+    // Skip the separate log-only compression of every lazy chunk there.
+    reportCompressedSize: process.env.CI !== "true",
     sourcemap: true,
     target: "es2023",
   },

@@ -15,6 +15,14 @@ test("liquidity points retain a 44px touch target in Overview and Scenarios", as
   for (const path of ["/", "/scenarios"]) {
     await page.goto(path);
     await expect(page.locator(".chart-point").first()).toBeVisible();
+    // These separately loaded sections precede the Overview chart and can move
+    // it after the first visible frame. Reuse the existing capture readiness.
+    if (path === "/") {
+      await expect(
+        page.getByRole("region", { name: "Portfolio snapshot" }),
+      ).toContainText("Portfolio value");
+      await expect(page.locator(".wealth-history__note")).toBeVisible();
+    }
     await page.evaluate(() => document.fonts.ready);
     const chartReadable = () =>
       page.locator(".liquidity-chart").evaluate((svg) => {
@@ -37,6 +45,18 @@ test("liquidity points retain a 44px touch target in Overview and Scenarios", as
     const viewport = page.viewportSize()!;
     for (const width of isMobile ? [320, viewport.width] : [viewport.width]) {
       await page.setViewportSize({ ...viewport, width });
+      const chart = page.locator(".liquidity-chart");
+      // ResizeObserver must adopt this viewport before we position the chart.
+      await expect
+        .poll(() =>
+          chart.evaluate((svg) =>
+            Math.abs(
+              (svg as SVGSVGElement).viewBox.baseVal.width -
+                svg.getBoundingClientRect().width,
+            ),
+          ),
+        )
+        .toBeLessThan(1);
       const points = page.locator(".chart-point");
       for (let index = 0; index < (await points.count()); index++) {
         const point = points.nth(index);
@@ -47,65 +67,114 @@ test("liquidity points retain a 44px touch target in Overview and Scenarios", as
           [0, -21],
           [0, 21],
         ]) {
-          // Select a different year first so a missed tap cannot inherit success.
-          await points.nth((index + 1) % (await points.count())).click();
-          await point.scrollIntoViewIfNeeded();
-          const target = await point.evaluate(
-            (element, offset) => {
-              const box = element.getBoundingClientRect();
-              const frame = element.closest("svg")!.getBoundingClientRect();
-              const cx = box.x + box.width / 2;
-              const cy = box.y + box.height / 2;
-              const x = cx + offset[0]!;
-              const y = cy + offset[1]!;
-              return {
-                x,
-                y,
-                acceptsTarget: document.elementFromPoint(x, y) === element,
-                contained:
-                  cx - 22 >= frame.x &&
-                  cx + 22 <= frame.right &&
-                  cy - 22 >= frame.y &&
-                  cy + 22 <= frame.bottom,
-              };
-            },
-            [dx!, dy!],
-          );
-          if (isMobile) await page.touchscreen.tap(target.x, target.y);
-          else await page.mouse.click(target.x, target.y);
-          const selectedYear = (await page
-            .locator('.chart-point[aria-pressed="true"]')
-            .getAttribute("aria-label"))!.split(" ")[0]!;
-          prove(
-            testInfo,
-            `The ${year} target selects another year at ${width}px with offset ${dx},${dy}`,
-            "Browser hit testing and actual off-centre input verify every year's independent 44px target",
-            {
-              acceptsTarget: target.acceptsTarget,
-              contained: target.contained,
-              selectedYear,
-            },
-            {
-              acceptsTarget: false,
-              contained: false,
-              selectedYear: "wrong year",
-            },
-            (value) =>
-              assert.deepEqual(value, {
-                acceptsTarget: true,
-                contained: true,
-                selectedYear: year,
+          await test.step(`${path} ${width}px year ${year} offset ${dx},${dy}`, async () => {
+            // Point-only scrolling can leave the 44px target under sticky chrome.
+            // Settle the whole chart before selecting; never retry a failed hit.
+            await chart.evaluate((svg) =>
+              svg.scrollIntoView({
+                block: "center",
+                inline: "nearest",
+                behavior: "instant",
               }),
-          );
-          await expect(page.locator(".chart-tooltip__year")).toHaveText(year);
-          prove(
-            testInfo,
-            "Chart text shrinks below the compact type role or escapes the chart",
-            "Rendered SVG transforms determine readable text size and containment",
-            { readable: await chartReadable() },
-            { readable: false },
-            (value) => assert.deepEqual(value, { readable: true }),
-          );
+            );
+            await expectStableCapture(chart);
+            // Select a different year first so a missed tap cannot inherit success.
+            await points.nth((index + 1) % (await points.count())).click();
+            const target = await point.evaluate(
+              (element, offset) => {
+                const box = element.getBoundingClientRect();
+                const frame = element.closest("svg")!.getBoundingClientRect();
+                const cx = box.x + box.width / 2;
+                const cy = box.y + box.height / 2;
+                const x = cx + offset[0]!;
+                const y = cy + offset[1]!;
+                const hit = document.elementFromPoint(x, y);
+                const topbar = document.querySelector(".topbar");
+                const topbarBox = topbar?.getBoundingClientRect();
+                const chromeBottom =
+                  topbar &&
+                  ["sticky", "fixed"].includes(
+                    getComputedStyle(topbar).position,
+                  )
+                    ? Math.max(0, topbarBox?.bottom ?? 0)
+                    : 0;
+                return {
+                  x,
+                  y,
+                  point: box.toJSON(),
+                  chart: frame.toJSON(),
+                  viewBox: element.closest("svg")!.getAttribute("viewBox"),
+                  viewport: { width: innerWidth, height: innerHeight },
+                  topbar: topbarBox?.toJSON(),
+                  hit: hit && {
+                    tag: hit.tagName,
+                    class: hit.getAttribute("class"),
+                    label: hit.getAttribute("aria-label"),
+                  },
+                  viewportContained:
+                    cx - 22 >= 0 &&
+                    cx + 22 <= innerWidth &&
+                    cy - 22 >= chromeBottom &&
+                    cy + 22 <= innerHeight,
+                  acceptsTarget: hit === element,
+                  contained:
+                    cx - 22 >= frame.x &&
+                    cx + 22 <= frame.right &&
+                    cy - 22 >= frame.y &&
+                    cy + 22 <= frame.bottom,
+                };
+              },
+              [dx!, dy!],
+            );
+            if (isMobile) await page.touchscreen.tap(target.x, target.y);
+            else await page.mouse.click(target.x, target.y);
+            const selectedYear = (await page
+              .locator('.chart-point[aria-pressed="true"]')
+              .getAttribute("aria-label"))!.split(" ")[0]!;
+            prove(
+              testInfo,
+              `The ${year} target selects another year at ${width}px with offset ${dx},${dy}`,
+              "Browser hit testing and actual off-centre input verify every year's independent 44px target",
+              {
+                acceptsTarget: target.acceptsTarget,
+                contained: target.contained,
+                viewportContained: target.viewportContained,
+                selectedYear,
+              },
+              {
+                acceptsTarget: false,
+                contained: false,
+                viewportContained: false,
+                selectedYear: "wrong year",
+              },
+              (value) =>
+                assert.deepEqual(
+                  value,
+                  {
+                    acceptsTarget: true,
+                    contained: true,
+                    viewportContained: true,
+                    selectedYear: year,
+                  },
+                  JSON.stringify({
+                    route: path,
+                    width,
+                    year,
+                    offset: [dx, dy],
+                    ...target,
+                  }),
+                ),
+            );
+            await expect(page.locator(".chart-tooltip__year")).toHaveText(year);
+            prove(
+              testInfo,
+              "Chart text shrinks below the compact type role or escapes the chart",
+              "Rendered SVG transforms determine readable text size and containment",
+              { readable: await chartReadable() },
+              { readable: false },
+              (value) => assert.deepEqual(value, { readable: true }),
+            );
+          });
         }
       }
       await expectNoHorizontalOverflow(page);

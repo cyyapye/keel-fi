@@ -210,6 +210,8 @@ import { matchedRoutes } from "hono/route";
 import { NONCE, secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 
+import { jobGrant, jobsPath } from "./preview-job-receipts";
+import { previewJobs } from "./preview-jobs";
 import { verifyAccessToken, type AccessVerifier } from "./auth";
 import { isAllowedBrowserWrite } from "./browser-write-request";
 import {
@@ -1280,18 +1282,26 @@ export function createApp(options: AppOptions = {}) {
 
     try {
       const identity = await verifier(token, context.env);
-      if (
+      const monitor =
         identity.kind === "service" &&
-        !permitsAgentRead(
-          context.env,
-          identity,
-          context.req.method,
-          context.req.path,
-        ) &&
-        (context.req.method !== "POST" ||
-          context.req.path !== "/api/deployment-smoke" ||
-          identity.subject === context.env.AGENT_READ_SERVICE_SUBJECT ||
-          identity.subject === context.env.AGENT_GOAL_WRITE_SERVICE_SUBJECT)
+        identity.subject.toLowerCase() ===
+          context.env.JOBS_SERVICE_SUBJECT?.toLowerCase();
+      if (
+        monitor
+          ? context.req.method !== "GET" ||
+            context.req.path !== jobsPath ||
+            !jobGrant(context.env)
+          : identity.kind === "service" &&
+            !permitsAgentRead(
+              context.env,
+              identity,
+              context.req.method,
+              context.req.path,
+            ) &&
+            (context.req.method !== "POST" ||
+              context.req.path !== "/api/deployment-smoke" ||
+              identity.subject === context.env.AGENT_READ_SERVICE_SUBJECT ||
+              identity.subject === context.env.AGENT_GOAL_WRITE_SERVICE_SUBJECT)
       ) {
         return context.json(
           {
@@ -1342,6 +1352,31 @@ export function createApp(options: AppOptions = {}) {
     if (denied) return denied;
     await next();
     return;
+  });
+
+  app.get(jobsPath, async (context) => {
+    context.header("Cache-Control", "private, no-store");
+    const binding = jobGrant(context.env);
+    const identity = context.get("identity");
+    if (
+      !binding ||
+      identity.kind !== "service" ||
+      identity.subject !== binding.JOBS_SERVICE_SUBJECT ||
+      context.req.method !== "GET" ||
+      new URL(context.req.url).search
+    )
+      return context.body(null, 403);
+    try {
+      return context.json(
+        await previewJobs(
+          context.env.DB,
+          binding.JOBS_HOUSEHOLD_ID,
+          binding.DEPLOYED_GIT_SHA,
+        ),
+      );
+    } catch {
+      return context.body(null, 503);
+    }
   });
 
   registerAppAccessManagement(app);

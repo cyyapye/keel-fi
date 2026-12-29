@@ -30,15 +30,16 @@ repository. Leave `KEEL_CLOCK_ACTOR_ID` unset for native GitHub scheduling. Use
 only one active scheduler. The two time-critical checks feed personal reviews.
 On five consecutive nights GitHub created scheduled runs over six hours late,
 although the first jobs started within seconds. The collector missed a review
-window. Leave nightly main verification, privileged cache cleanup and the weekly
-Tugling contract on their existing triggers.
+window. Full verification subsequently started over seven hours late and the
+Monday Tugling run arrived after UTC midnight. An independent opt-in below
+covers those two slots without changing either review.
 
 The [standalone Worker](../../scripts/verification-clock/worker.ts) has no
 public fetch handler, application secrets, D1 binding or provider access. Its
-only targets are security at 02:17 UTC and evidence at 15:23 UTC (07:23 Pacific
-standard time or 08:23 daylight time). GitHub Actions remains responsible for
-all computation, permissions, receipts and releases. A dispatch response is only
-a submission receipt. See the
+original targets are security at 02:17 UTC and evidence at 15:23 UTC (07:23
+Pacific standard time or 08:23 daylight time). GitHub Actions remains
+responsible for all computation, permissions, receipts and releases. A dispatch
+response is only a submission receipt. See the
 [budget](../../docs/engineering/recurring-work-budgets.md#verification-scheduler).
 
 1. Obtain owner review of the account, included capacity and a dedicated private
@@ -54,7 +55,7 @@ a submission receipt. See the
    `INSTALLATION_ID`, `APP_PRIVATE_KEY` (PKCS#8 PEM) and `START_DATE` (a future
    UTC date) through the provider's secret interface. Protect the private key
    throughout conversion. Check the deployment version, Durable Object binding,
-   migrations and both cron expressions before activation.
+   migrations and cron expressions before activation.
 3. After the last native slots and the private review finish, confirm no
    outstanding runs. Before the first new UTC date, set the repository variable
    `KEEL_CLOCK_ACTOR_ID` to the approved bot ID. Keep `KEEL_REVIEW_START_DATE`.
@@ -70,11 +71,49 @@ a submission receipt. See the
    the next Monday and unchanged-day handoffs. If the response was lost or the
    job failed, preserve the claim and report the gap. Never replay an uncertain
    dispatch or remove a claim to manufacture a successful review.
-5. To roll back, stop both Worker triggers and verify propagation and in-flight
-   work. Revoke the app installation if needed. Between dates remove the
-   repository variable, revert the private receiver and monitor settings to
-   native schedules and verify the next unclaimed day. Preserve the slot state
-   and private history. Never enable the two owners concurrently.
+5. To roll back, first roll back any audit opt-in below, then stop the Worker
+   triggers and verify propagation and in-flight work. Revoke the app
+   installation if needed. Between dates remove the repository variable, revert
+   the private receiver and monitor settings to native schedules and verify the
+   next unclaimed day. Preserve the slot state and private history. Never enable
+   the two owners concurrently.
+
+### Full verification and weekly Tugling
+
+Keep `KEEL_AUDIT_CLOCK` absent in GitHub and `AUDIT_START_DATE` absent in the
+Worker until owner review. The existing review actor variable alone cannot
+transfer either job. The same app, repository, permissions and persistent claims
+serve both new targets. No other integration needs a credential.
+
+1. Verify the merged workflow and Worker revision, current bot identity,
+   [capacity](../../docs/engineering/recurring-work-budgets.md#verification-scheduler)
+   and dry run first. Deploy with the two existing triggers and the one new
+   trigger `17,37 1,15 * * *`. Verify all three and the existing object binding.
+   Set `AUDIT_START_DATE` to a future UTC date, allowing propagation before
+   cutover. Keep `START_DATE` and `KEEL_CLOCK_ACTOR_ID` unchanged.
+2. After both final native slots have completed, check for late or in-flight
+   work and set `KEEL_AUDIT_CLOCK=enabled` before the first new date. If an
+   earlier slot is unresolved, defer the start before switching. Validate the
+   selector and monitor configuration. Never use a manual dispatch to fill a
+   missing slot. A malformed selector is an incident.
+3. For the first two 01:37 UTC slots and first Monday 15:17 UTC slot require
+   exactly one public main attempt by the designated app with the configured
+   numeric ID. Check the workflow and job SHAs, UTC gates, cache cleanup,
+   admission and the complete native receipt when required, plus both Monday
+   contract steps. Confirm reuse on the next unchanged tip. Require every job on
+   the redundant native runs to be skipped. Track late arrivals against their
+   original due date even across midnight. Verify both existing review inputs
+   and the private completed review date separately.
+4. Before rollback, keep the clock active until the most recent managed slots
+   have finished and every corresponding native run has skipped. Check for
+   outstanding deliveries and reserve enough time before the next unclaimed slot
+   for deployment, propagation, verification and recovery. Defer rollback with
+   both settings intact if any receipt or that window is missing. Within the
+   window, remove `AUDIT_START_DATE`, verify propagation and then remove
+   `KEEL_AUDIT_CLOCK`. If cutover cannot finish in time, restore the managed
+   settings within the reserved recovery window. Verify the next native
+   executions after rollback. Retain all claims and leave the existing daily
+   review clock and its settings intact.
 
 ## Daily security
 
@@ -91,6 +130,17 @@ reproduce the affected target privately on an isolated runner. Use the scanned
 commit, UTC build date, Docker build arguments and verified Grype archive from
 that run. Inspect the local JSON before cleanup. Check for drift in package
 sources, image IDs and the advisory database.
+
+Daily slot health and release evidence are distinct. A successful admitted slot
+attests the main SHA at that slot; later merges do not turn it into a failed
+schedule. Report whether current main is covered separately. A daily result does
+not admit a candidate or merged revision. The read-only
+[security evidence helper](../../docs/security/security-evidence.md) checks the
+bounded API and log evidence and always leaves shipment unevaluated. Its private
+image helper is explicitly opt-in and has no remote storage or workflow caller.
+The release binding utility is a local consistency check, not authenticated
+release approval. Keep the existing release gates until the separately reviewed
+producer, private transport and deployment consumer are activated.
 
 Keep Dependabot alerts and security updates enabled in repository settings.
 Verify both the enabled and paused fields at
@@ -312,15 +362,17 @@ UTC. Admission and verification stay read-only. Only a separate job on the first
 scheduled attempt has Actions write access. It checks out the exact main cleanup
 script and
 [prunes expired PDF caches by ID](../../docs/engineering/github-storage-budget.md#daily-pdf-images)
-even on days when verification can be skipped. A manual main dispatch requests a
-fresh full run. Both require the successful main push and its secret scan. The
-schedule skips a tip with an exact complete push or audit and successful
-canonical CLI replay. The lookup considers at most 30 records. A skipped
-workflow or matching tree under another SHA cannot supply an anchor. A
-successful full audit can anchor an already deployed scoped main SHA, only after
-checking its original receipt and delivery. A failed latest audit forces full
-checks. This workflow has no deployment permissions. PR results never authorize
-deployment. See
+even on days when verification can be skipped. Both scheduler modes use the same
+reuse decision. Clock runs build fresh images and web assets when needed, since
+dispatches remain ineligible for the native build caches. A manual main dispatch
+with no reserved day requests a fresh full run. Both require the successful main
+push and its secret scan. The schedule skips a tip with an exact complete push
+or audit and successful canonical CLI replay. The lookup considers at most 30
+records. A skipped workflow or matching tree under another SHA cannot supply an
+anchor. A successful full audit can anchor an already deployed scoped main SHA,
+only after checking its original receipt and delivery. A failed latest audit
+forces full checks. This workflow has no deployment permissions. PR results
+never authorize deployment. See
 [limits](../../docs/engineering/recurring-work-budgets.md#complete-repository-checks).
 
 | Change                                                                             | Required work                                                                                                                                                                                                                  | Preview on main |
@@ -383,10 +435,10 @@ publication requirements are unchanged.
 - **Web unit checks** run strict CPU tests serially on their own host. A
   separate host checks the web, shared UI and tooling consumers alongside
   non-web builds. Only modified existing views and styles inside the reviewed
-  web and UI roots may omit the ten independent D1 test files. Existing
-  registered browser specs and their image references may accompany these edits.
-  All browser cases still run. New files, client logic, inventory changes and
-  other mixed inputs retain the probes.
+  web and UI roots may omit the independent D1 tests in `WEB_D1_SUITES`.
+  Existing registered browser specs and their image references may accompany
+  these edits. All browser cases still run. New files, client logic, inventory
+  changes and other mixed inputs retain the probes.
 - **Historical 0089** runs at both sizes on every full run, including manual
   verification and changes to migrations, toolchains and verification policy.
   When an upgrade job runs on a scoped application, document or watchdog change,
@@ -981,6 +1033,11 @@ to `main`, and configure these environment secrets.
 
 - Set `KEEL_PREVIEW_URL` to the HTTPS origin only, with no path.
 - Set `KEEL_PREVIEW_BACKUP_BUCKET` to the separate private R2 backup bucket.
+- Leave `KEEL_PREVIEW_JOBS_SERVICE_SUBJECT` and `KEEL_PREVIEW_JOBS_HOUSEHOLD_ID`
+  unset unless enabling the dedicated
+  [private job evidence reader](../../docs/deployment/preview-job-evidence.md).
+  Set or remove both together. The same runbook describes how to verify
+  attempt-specific release and backup read-back from step outcomes alone.
 - Store the optional `KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN` as a secret so the
   runner masks it in step headers. When migrating an existing variable, copy its
   value to the secret before switching the workflow. See the

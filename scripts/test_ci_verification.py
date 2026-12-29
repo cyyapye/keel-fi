@@ -177,6 +177,21 @@ class PdfCleanupTests(unittest.TestCase):
             read.assert_not_called()
             prune.prune(False, {}, self.day)
             delete.assert_not_called()
+            clock = dict(self.env, GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_ACTOR_ID="123",
+                         KEEL_CLOCK_ACTOR_ID="123", KEEL_AUDIT_CLOCK="enabled", SCHEDULED_DAY=str(self.day))
+            read.reset_mock()
+            for wrong in [dict(GITHUB_ACTOR_ID="456"), dict(SCHEDULED_DAY=""), dict(KEEL_CLOCK_ACTOR_ID=""),
+                          dict(SCHEDULED_DAY="2026-01-09"), dict(GITHUB_RUN_ATTEMPT="2"),
+                          dict(GITHUB_EVENT_NAME="schedule"), dict(KEEL_AUDIT_CLOCK="")]:
+                with self.assertRaises(ValueError):
+                    prune.prune(True, clock | wrong, self.day)
+            read.assert_not_called()
+            prune.prune(True, clock, self.day)
+            runpy.run_path(str(ci.ROOT / "scripts/test-effectiveness.py"))["prove"](
+                self, "A clock delivery exceeds the daily deletion cap",
+                "Observe the real deletion command boundary with a synthetic cache inventory",
+                delete.call_count, 21, lambda count: self.assertEqual(count, 20))
+            delete.reset_mock()
             prune.prune(True, self.env, self.day)
             self.assertEqual([call.args[0] for call in delete.call_args_list], [
                 ["gh", "api", "--method", "DELETE", f"repos/cyyapye/keel-fi/actions/caches/{i}"] for i in range(1, 21)])
@@ -2629,14 +2644,30 @@ class ImpactTests(unittest.TestCase):
                          ("Canonical migration replay", "Execute the pinned native group"))]
         previous = full(44, "Full main audit")
         complete = [scan, *full(17, "Exact merged commit")]
-        def required(jobs, runs=(), proof=previous, event="schedule"):
+        def required(jobs, runs=(), proof=previous, event="schedule", slot=""):
             responses = [dict(workflow_runs=[push]), dict(jobs=jobs, total_count=len(jobs)),
                          dict(workflow_runs=list(runs)), dict(jobs=proof, total_count=len(proof))]
             with patch.object(impact, "value", return_value=base), patch.object(impact, "api", side_effect=responses):
-                return impact.audit_required(dict(env, GITHUB_EVENT_NAME=event))
+                return impact.audit_required(dict(env, GITHUB_EVENT_NAME=event, SCHEDULED_DAY=slot))
         self.assertTrue(required([scan]))
         self.assertFalse(required(complete))
         self.assertTrue(required(complete, event="workflow_dispatch"))
+        scheduled = dict(event="workflow_dispatch", slot="2026-03-09")
+        ignored = dict(audit, conclusion="skipped", id=46)
+        waiting = dict(ignored, conclusion=None, status="queued", run_attempt=1)
+        failed = dict(audit, conclusion="failure")
+        decisions = [required(complete, **scheduled), required([scan], **scheduled),
+                     required(complete, [ignored, failed], **scheduled),
+                     required([scan], [ignored, audit], **scheduled),
+                     required(complete, [waiting], **scheduled),
+                     required(complete, [waiting, failed], **scheduled),
+                     required(complete, [waiting]),
+                     required(complete, [dict(waiting, event="workflow_dispatch")], **scheduled)]
+        runpy.run_path(str(ci.ROOT / "scripts/test-effectiveness.py"))["prove"](
+            self, "A pending or skipped native run masks a failed audit or forces a duplicate suite",
+            "Exercise admission against ordered exact-revision job and run receipts",
+            decisions, [False, True, False, False, True, True, True, True],
+            lambda value: self.assertEqual(value, [False, True, True, False, False, True, True, True]))
         self.assertTrue(required(complete, [dict(audit, conclusion="failure")]))
         self.assertFalse(required([scan], [audit]))
         self.assertFalse(required([scan], [dict(audit, event="workflow_dispatch")]))

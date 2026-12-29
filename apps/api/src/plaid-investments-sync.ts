@@ -1453,32 +1453,27 @@ async function syncDueInvestmentConnectionStatus(
   input: InvestmentSyncDependencies,
   connection: InvestmentConnectionStatus,
   syncedAfter: string,
-): Promise<InvestmentConnectionStatus> {
+): Promise<InvestmentConnectionStatus | null> {
   if (
     !isAutomaticInvestmentSyncEligible(connection) ||
     !connection.automaticUpdatesEnabled ||
     connection.latestImportId !== null ||
     (connection.lastSyncedAt !== null && connection.lastSyncedAt >= syncedAfter)
   ) {
-    return connection;
+    return null;
   }
   const run = await input.repository.beginAutomaticSync(
     input.accessSubject,
     connection.connectionId,
     syncedAfter,
   );
-  if (run === null) {
-    return input.repository.getConnectionStatus(
-      input.accessSubject,
-      connection.connectionId,
-    );
-  }
-  return executeInvestmentConnectionSync(input, run);
+  // A lost cooldown claim or revoked connection is not a completed sync.
+  return run === null ? null : executeInvestmentConnectionSync(input, run);
 }
 
 export async function syncDueInvestmentConnection(
   input: InvestmentConnectionSyncInput & { now?: Date },
-): Promise<InvestmentConnectionStatus> {
+): Promise<InvestmentConnectionStatus | null> {
   const now = input.now ?? new Date();
   const connection = await input.repository.getConnectionStatus(
     input.accessSubject,

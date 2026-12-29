@@ -55,20 +55,20 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "a7ef6a624e1902cd9f68be30b6af89fb8f4a45c656cd454a5c1f9e3d41127323"
-PDF_PARTITION = "693d8e6c67cbc5cb5efc25a111795905a088ac4aa3c56a74c639b4968e197c40"
+UPGRADE_PARTITION = "3357dd9538bf4f8e72b7f5ef6cfa2998b141430eb06e7e88f6be6572698adbe3"
+PDF_PARTITION = "98d58d82cc60042c266cacf21537cfd69ef22316752916e79569444b9c8b8b56"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "f77680de8ec398f18d819128fedee49441d18328a5d308fc7ddbe10759ee59b0"
-SERVER_PARTITION = "8bb4cf2c97e9d0339a1db30df3d2f1eb3b42f56bd3384deb267f506b94b824b6"
-MOCK_PARTITION = "310f2abddf9e875b4586105704d1c76d4516652b259ede5d3b9b9b2beb3ee8d2"
+APP_PARTITION = "c31a90bee32781138f3a701b3cef44cb26dade3301b1487209e4e17407bf5dd0"
+SERVER_PARTITION = "7b1ba9c283e1f9bbad9c63b28f9aa58d4ebeb1004a468e4b99591aa95f3bc187"
+MOCK_PARTITION = "3f1b91386b640808bad489d3d68a21635c970246ed3d962f976527540b247bd8"
 FEATURE_PARTITIONS = [
-    "14e4ce930b19474c942c53892c0dfad24bcfafd384231be7228b2b4c4792172e",
-    "e412210a7907cb6e85e898a4316420948bb895521f1e6ff121297460a1065648",
-    "96ecb46b3248583e4642c59479e4b2f5fc7c88d68194aa07c7fb0be795f0ffb0",
-    "b81414d7d8e2e4c73acb7c7a51d397602c937a0000975900581a87b69104daf6",
+    "253743c03463d5df0a6453873c520ec47c7d6255eab77e14cc0e514d0cd54852",
+    "c236d394e696a88f3004b5c9c493cfefe5cbd22834dab82bcda9f74a397a1569",
+    "d5c880cc659d70abe05b82af1157c8d437d83c5e2be67b3d98208f69543099c9",
+    "9b2fbe946976681a6e96fc2d1719e306c143a8e56187e0a4e4c295ffca581f72",
 ]
 # The old five-base walk could use ten push requests, one audit listing
 # and two exact audit attempts per base. Spend that same worst-case budget
@@ -96,7 +96,7 @@ WEB_D1_SUITES = {
         "cash-accounts", "gp-reported-totals", "position-links", "price-proxies")),
     *(f"scripts/{name}.test.ts" for name in (
         "automatic-investment-review-d1-cost", "cash-request-d1-cost", "keel-session-check",
-        "portfolio-watch-activity", "provider-agent-d1-cost", "provider-agent-usage")),
+        "portfolio-watch-activity", "preview-jobs", "provider-agent-d1-cost", "provider-agent-usage")),
 }
 # New or changed non-UI owners invalidate the reviewed partition.
 WEB_CONSUMERS = {
@@ -108,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "6a2fe7d27cf4ce971ff9a49dd1712019eb5206725fab121a9867cc86efd8fcfb"
+PARTITION = "76126dd2cdc95dfd8321dfd75be01ee02eac9c0772fc36d36292b7e5837adfc6"
 
 
 def require(condition, reason):
@@ -123,8 +123,8 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "845d197eb9c9971aef70109cc5fbb0b1b157cdb94f355c338878ff688b11d967"
-SEED_DATABASE = "17679b5418c96b213aa585b616274a00a283dcbc2d3772ee97e9e6f655489064"
+SEED_INPUT = "9f88aeff732956fb247cc9932275f996c4e54b059f1fd107af168780eaaf68ce"
+SEED_DATABASE = "f3f25c2960dcd1a2875a2b98999eada840ddf1f9afc8146f43e7e982475592b0"
 
 
 def seed_reference():
@@ -188,7 +188,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "7e44403de4e4ade7cd75485e05f4669ae63928faae0b7d47317e74261397f63b"
+CATALOGUE_PARTITION = "6a599d1e403161f7a3a78a6ce32c4d200b6fc6178b94f131097636a6cc0694d6"
 
 
 def catalogue_partition(revision):
@@ -607,10 +607,25 @@ def audit_required(env):
     push = api("workflows/post-merge.yml/runs?branch=main&event=push&per_page=1&head_sha=" + base)
     jobs = main_jobs(push["workflow_runs"][0], base, "post-merge", ("push",))
     require(jobs["Secret scan"]["conclusion"] == "success", "main secret scan missing")
-    if env["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+    # Only a human dispatch forces a fresh suite. The workflow validates the
+    # reserved clock input, actor and UTC date before this step.
+    if env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and not env.get("SCHEDULED_DAY"):
         return True
-    previous = [run for run in audits(base) if run["id"] != int(env["GITHUB_RUN_ID"])]
-    if previous and previous[0]["conclusion"] not in ("success", "skipped"):
+    # While the clock owns this workflow a native arrival on the same
+    # revision cannot enter either job. Never hide a failed audit, a queued
+    # dispatch or a native delivery during native ownership.
+    def inactive(run):
+        if run["event"] != "schedule":
+            return False
+        return run["conclusion"] == "skipped" or (
+            env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and run["conclusion"] is None
+            and run["head_sha"] == base and run["head_branch"] == "main" and run["run_attempt"] == 1
+            and run["path"] == ".github/workflows/full-verification.yml"
+            and run.get("status") in {"requested", "queued", "pending", "waiting", "in_progress"})
+
+    previous = [run for run in audits(base) if run["id"] != int(env["GITHUB_RUN_ID"])
+                and not inactive(run)]
+    if previous and previous[0]["conclusion"] != "success":
         return True
     return not (complete_attempt(jobs, "Exact merged commit") or audited(base, previous))
 
