@@ -27,7 +27,10 @@ import type { z } from "zod";
 import { handlePortfolioWatchQueue } from "./portfolio-watch";
 import type { Env } from "./types";
 
-it("admits one preview price refresh per day and continues both approved positions across retries and a split", async () => {
+it("admits one preview price refresh per day and continues both approved positions across retries and a split", async ({
+  task,
+}) => {
+  const { prove } = await import("../../../scripts/test-support/prove");
   const fixture = legalDocumentTestDatabase();
   const db = fixture.asD1();
   const listing: PersonalListing = {
@@ -474,6 +477,8 @@ it("admits one preview price refresh per day and continues both approved positio
     overrideDate = undefined;
     backfillOutage = true;
     day("2026-12-01");
+    env.JOBS_SERVICE_SUBJECT = "d".repeat(32) + ".access";
+    env.JOBS_HOUSEHOLD_ID = "hh_demo";
     quotes["2026-11-30"] = { "4. close": "62.32" };
     await collect();
     expect(receipt("collect")).toMatchObject({
@@ -562,6 +567,30 @@ it("admits one preview price refresh per day and continues both approved positio
       latestSession: "2026-12-15",
     });
     expect(provider).toHaveBeenCalledTimes(baseline + 10);
+    const outcomes = fixture.sqlite
+      .prepare(
+        "SELECT due_at,price,duplicate FROM preview_job_receipts ORDER BY due_at",
+      )
+      .all();
+    prove(
+      { task },
+      "A failed close is hidden by the next morning catch-up",
+      "Observe the two scheduled slots through actual price ingestion",
+      outcomes.map((row) => row.price),
+      ["partial", "updated", "current", "current", "updated"],
+      (v) => {
+        expect(v).toEqual([
+          "partial",
+          "updated",
+          "current",
+          "failed",
+          "updated",
+        ]);
+      },
+    );
+    expect(
+      outcomes.filter((row) => row.duplicate).map((row) => row.due_at),
+    ).toEqual(["2026-12-15T01:30:00.000Z", "2026-12-16T01:30:00.000Z"]);
   } finally {
     vi.unstubAllGlobals();
     vi.useRealTimers();

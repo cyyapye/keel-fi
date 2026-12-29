@@ -30,7 +30,7 @@ import {
 const now = new Date("2026-09-01T12:00:00.000Z");
 const gitSha = "a".repeat(40);
 const pending: string[] = [];
-const futureMigration = "0105_unmeasured.sql";
+const futureMigration = "0106_unmeasured.sql";
 const immutableFrontier = "0089_manual_holdings.sql";
 const distributionFrontier = "0090_distribution_reviews.sql";
 const sourceFrontier = "0091_public_source_reviews.sql";
@@ -45,7 +45,8 @@ const proxyFrontier = "0099_market_proxy_basis.sql";
 const observedFrontier = "0100_observed_daily_closes.sql";
 const provenanceFrontier = "0101_daily_close_source.sql";
 const providerFrontier = "0102_latest_provider_import.sql";
-const frontier = "0104_runway_scenarios.sql";
+const runwayFrontier = "0104_runway_scenarios.sql";
+const frontier = "0105_preview_job_receipts.sql";
 const budgetFrontier = "0103_history_and_watch_budgets.sql";
 const temporaryRoots: string[] = [];
 function isolatedRegistry() {
@@ -71,7 +72,9 @@ function tableRows(
 ) {
   return {
     ...Object.fromEntries(
-      IMPLEMENTED_BASELINE_TABLES.filter((t) => t !== "runway_scenarios")
+      IMPLEMENTED_BASELINE_TABLES.filter(
+        (t) => t !== "runway_scenarios" && t !== "preview_job_receipts",
+      )
         .filter(
           (table) =>
             (metadata && terminal) || table !== "holding_price_metadata_heads",
@@ -115,7 +118,7 @@ function receipt(): MigrationSafetyReceipt {
     generatedAt: now.toISOString(),
     baseline: {
       kind: "baseline",
-      id: "runway-scenarios-schema-v1",
+      id: "preview-job-receipts-schema-v1",
       frontier,
       pending: [],
       scenarios: [
@@ -127,14 +130,15 @@ function receipt(): MigrationSafetyReceipt {
           tableRows: {
             ...tableRows(24),
             runway_scenarios: 0,
+            preview_job_receipts: 0,
             provider_portfolio_agents: 4,
             provider_portfolio_runs: 720,
             portfolio_watch_checks: 960,
             investment_history_admissions: 480,
             investment_history_captures: 240,
           },
-          tablesPreserved: 168,
-          schemaObjectsPreserved: 846,
+          tablesPreserved: 169,
+          schemaObjectsPreserved: 847,
           foreignKeyViolations: 0,
           immutableProbes: 3,
           validation: "applied-schema-preservation",
@@ -162,12 +166,16 @@ function receipt(): MigrationSafetyReceipt {
         history,
         fixtureHash: (history === 12 ? "c" : "d").repeat(64),
         tableRows:
+          review.id === "preview-job-receipts-v1" ||
           review.id === "runway-scenarios-v1" ||
           review.id === "history-and-watch-budgets-v1" ||
           review.id === "latest-provider-import-v1" ||
           review.id === "daily-close-source-v1"
             ? {
                 ...tableRows(history as 12 | 24),
+                ...(review.id === "preview-job-receipts-v1" && {
+                  runway_scenarios: 0,
+                }),
                 ...(review.id === "history-and-watch-budgets-v1" && {
                   investment_history_admissions: 20 * history,
                   investment_history_captures: 10 * history,
@@ -233,20 +241,22 @@ function receipt(): MigrationSafetyReceipt {
                       "price-metadata-continuation-v1",
                     ].includes(review.id)
                   ? 159
-                  : Object.keys(
-                      oldTableRows(
-                        history as 12 | 24,
-                        review.id === "app-access-v1" ||
-                          review.id === "investment-history-v1",
-                        review.id !== "distribution-reviews-v1",
-                      ),
-                    ).filter(
-                      (name) =>
-                        !name.startsWith("app_access_") &&
-                        !name.startsWith("investment_history_") &&
-                        !name.startsWith("investment_transaction_") &&
-                        name !== "investment_tax_lots",
-                    ).length,
+                  : review.id === "preview-job-receipts-v1"
+                    ? 168
+                    : Object.keys(
+                        oldTableRows(
+                          history as 12 | 24,
+                          review.id === "app-access-v1" ||
+                            review.id === "investment-history-v1",
+                          review.id !== "distribution-reviews-v1",
+                        ),
+                      ).filter(
+                        (name) =>
+                          !name.startsWith("app_access_") &&
+                          !name.startsWith("investment_history_") &&
+                          !name.startsWith("investment_transaction_") &&
+                          name !== "investment_tax_lots",
+                      ).length,
         rowsRead: 10,
         rowsWritten: 4,
         inboundForeignKeyPlans:
@@ -266,7 +276,9 @@ function receipt(): MigrationSafetyReceipt {
                     review.id === "exposure-closing-prices-v1" ||
                     review.id === "investment-history-v1"
                   ? "indexed-new-tables-no-parent-rebuild"
-                  : "not-applicable-trigger-only-no-table-dml",
+                  : review.id === "preview-job-receipts-v1"
+                    ? "standalone-table-no-foreign-keys"
+                    : "not-applicable-trigger-only-no-table-dml",
       })),
     })),
   });
@@ -433,12 +445,17 @@ describe("populated D1 migration evidence", () => {
       {
         id: "runway-scenarios-v1",
         frontier: budgetFrontier,
+        migrations: [{ name: runwayFrontier }],
+      },
+      {
+        id: "preview-job-receipts-v1",
+        frontier: runwayFrontier,
         migrations: [{ name: frontier }],
       },
     ]);
     expect(registry.baseline).toMatchObject({
       kind: "baseline",
-      id: "runway-scenarios-schema-v1",
+      id: "preview-job-receipts-schema-v1",
       frontier,
       pending: [],
     });
@@ -452,7 +469,7 @@ describe("populated D1 migration evidence", () => {
         expect(v).toBe(true);
       },
     );
-    expect(IMPLEMENTED_BASELINE_TABLES).toHaveLength(168);
+    expect(IMPLEMENTED_BASELINE_TABLES).toHaveLength(169);
   });
 
   it("refuses a registry that attempts to approve rewritten applied history", ({
@@ -553,7 +570,7 @@ describe("populated D1 migration evidence", () => {
     );
     expect(admitted).toMatchObject({
       kind: "baseline",
-      caseId: "runway-scenarios-schema-v1",
+      caseId: "preview-job-receipts-schema-v1",
       migrationCost: null,
       footprint: { households: 2, holding_position_snapshots: 6241 },
     });
@@ -575,24 +592,24 @@ describe("populated D1 migration evidence", () => {
     ).toMatchObject({ rowsRead: 10, rowsWritten: 4 });
     expect(
       admit(evidence, {
-        frontier: budgetFrontier,
+        frontier: runwayFrontier,
         pending: [frontier],
         gitSha,
       }),
     ).toMatchObject({
       kind: "upgrade",
-      caseId: "runway-scenarios-v1",
+      caseId: "preview-job-receipts-v1",
       migrationCost: { rowsRead: 10, rowsWritten: 4 },
     });
     const sparse = receipt();
-    sparse.cases.at(-2)!.scenarios[1].tableRows.portfolio_watch_checks = 240;
+    sparse.cases.at(-3)!.scenarios[1].tableRows.portfolio_watch_checks = 240;
     rejection(
       { task },
       () => admit(sparse),
       "Daily budgets need prior admissions",
     );
-    sparse.cases.at(-2)!.scenarios[1].tableRows.portfolio_watch_checks = 960;
-    sparse.cases.at(-3)!.scenarios[1].tableRows.provider_portfolio_runs = 480;
+    sparse.cases.at(-3)!.scenarios[1].tableRows.portfolio_watch_checks = 960;
+    sparse.cases.at(-4)!.scenarios[1].tableRows.provider_portfolio_runs = 480;
     expect(() => admit(sparse)).toThrow("populated capture history");
     // An older target has several pending migrations; no individual case claims that complete sequence.
     expect(() =>
@@ -613,6 +630,7 @@ describe("populated D1 migration evidence", () => {
           provenanceFrontier,
           providerFrontier,
           budgetFrontier,
+          runwayFrontier,
           frontier,
         ],
         gitSha,
@@ -675,6 +693,7 @@ describe("populated D1 migration evidence", () => {
             provenanceFrontier,
             providerFrontier,
             budgetFrontier,
+            runwayFrontier,
             frontier,
           ],
           gitSha,

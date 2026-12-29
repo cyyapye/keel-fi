@@ -57,7 +57,7 @@ export async function enqueueDuePortfolioWatchSources(input: {
 export async function handlePortfolioWatchScheduled(
   controller: ScheduledController,
   env: Env,
-): Promise<void> {
+) {
   const queuedCount = await enqueueDuePortfolioWatchSources({
     cron: controller.cron,
     scheduledAt: new Date(controller.scheduledTime),
@@ -73,4 +73,5 @@ export async function handlePortfolioWatchScheduled(
       scheduledAt: new Date(controller.scheduledTime).toISOString(),
     }),
   );
+  return queuedCount;
 }

@@ -185,6 +185,13 @@ build:
 	$(PNPM) build
 
 .PHONY: local-source local-units local-guards local-vitest local-pdf verify-plan verify-changed feedback
+
+.PHONY: security-evidence-test
+security-evidence-test:
+	python3 -I scripts/test_security_review.py
+	python3 -I scripts/test_security_images.py
+	python3 -I scripts/test_security_release.py
+
 # Reuse the hosted compiler pass, fixture owners and exhaustive case checks.
 # Only our recursive make's scheduling flags are internal to these recipes.
 local-source:

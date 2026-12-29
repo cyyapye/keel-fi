@@ -143,7 +143,7 @@ export async function refreshPreviewDailyPrices(
   const evening = controller.cron === massiveEveningCron;
   if (!evening && controller.cron !== PLAID_INVESTMENTS_DAILY_SYNC_CRON) return;
   const config = previewFeed(env);
-  if (!config) return;
+  if (!config) return "disabled";
   const now = new Date(),
     day = now.toISOString().slice(0, 10);
   if (
@@ -163,10 +163,9 @@ export async function refreshPreviewDailyPrices(
       return;
     if (!isUsEquitySession(session))
       throw new Error("Unknown trading calendar.");
-    await collectPreviewPrices(env, config, now, undefined, session);
-    return;
+    return collectPreviewPrices(env, config, now, undefined, session);
   }
-  await collectPreviewPrices(env, config, now);
+  return collectPreviewPrices(env, config, now);
 }
 
 async function collectPreviewPrices(
@@ -240,6 +239,7 @@ async function collectPreviewPrices(
   let latestSession: string | null = null;
   let failure: string | undefined;
   let body: string;
+  let outcome = "current";
   try {
     const current = await readTarget(env, config);
     if (!current) {
@@ -322,6 +322,11 @@ async function collectPreviewPrices(
           providerRequests,
         });
       } else {
+        outcome = backfillFailure
+          ? "partial"
+          : stored.changed
+            ? "updated"
+            : "current";
         body = receipt(stored.changed ? "updated" : "current", "complete", {
           expectedSession,
           latestSession,
@@ -360,7 +365,9 @@ async function collectPreviewPrices(
     const message = `Daily price collection failed (${day}, ${failure}).`;
     if (!recovery) throw new Error(message);
     console.error(message);
+    return;
   }
+  return outcome;
 }
 
 export async function handlePersonalPriceMessage(env: Env, message: Message) {

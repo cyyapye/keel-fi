@@ -85,9 +85,15 @@ def plan(listing, today):
 
 
 def prune(apply, env, today):
+    owner = env.get("KEEL_AUDIT_CLOCK", "")
+    actor = env.get("GITHUB_ACTOR_ID", "")
+    native = not owner and env.get("GITHUB_EVENT_NAME") == "schedule"
+    clock = (owner == "enabled" and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+             and re.fullmatch(r"[1-9][0-9]{0,18}", actor) and actor == env.get("KEEL_CLOCK_ACTOR_ID")
+             and env.get("SCHEDULED_DAY") == today.isoformat())
     if apply and not (
         env.get("GITHUB_REPOSITORY") == REPO and env.get("GITHUB_REF") == MAIN
-        and env.get("GITHUB_EVENT_NAME") == "schedule" and env.get("GITHUB_RUN_ATTEMPT") == "1"
+        and (native or clock) and env.get("GITHUB_RUN_ATTEMPT") == "1"
         and env.get("GITHUB_WORKFLOW_REF") == f"{REPO}/.github/workflows/full-verification.yml@{MAIN}"
     ):
         raise ValueError("Only the first scheduled main attempt may prune")

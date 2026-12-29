@@ -47,8 +47,8 @@ export default {
     }
     try {
       const batches = JSON.parse(text);
-      // One ordered batch per schema migration through 0104, followed by the synthetic seed.
-      if (!Array.isArray(batches) || batches.length < 2 || batches.length > 105) {
+      // One ordered batch per schema migration through 0105, followed by the synthetic seed.
+      if (!Array.isArray(batches) || batches.length < 2 || batches.length > 106) {
         throw new Error("Invalid cost database bootstrap batches");
       }
       let statementCount = 0;
@@ -191,6 +191,9 @@ async function createCostRuntime(
           },
         ],
         log: new Log(LogLevel.NONE),
+        // Standalone seed preparation runs outside Vitest. Use the same
+        // synthetic request metadata without fetching it on a cold host.
+        cf: false,
         compatibilityFlags: ["nodejs_compat"],
         d1Databases: ["DB"],
         resourcePersistencePath,

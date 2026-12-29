@@ -152,12 +152,39 @@ describe("preview deployment configuration", () => {
     const root = await mkdtemp(join(tmpdir(), "keel-preview-config-"));
     temporaryDirectories.push(root);
 
-    const paths = await writePreviewDeploymentFiles(environment(root), root);
+    const service = "d".repeat(32) + ".access";
+    const jobs = {
+      ...environment(root),
+      KEEL_PREVIEW_JOBS_SERVICE_SUBJECT: service,
+    };
+    expect(PreviewDeploymentEnvironmentSchema.safeParse(jobs).success).toBe(
+      false,
+    );
+    const active = { ...jobs, KEEL_PREVIEW_JOBS_HOUSEHOLD_ID: "hh_demo" };
+    expect(
+      PreviewDeploymentEnvironmentSchema.safeParse({
+        ...active,
+        KEEL_PREVIEW_ACCESS_CLIENT_ID: service,
+      }).success,
+    ).toBe(false);
+    expect(
+      PreviewDeploymentEnvironmentSchema.safeParse({
+        ...active,
+        KEEL_PREVIEW_AGENT_READ_SERVICE_SUBJECT: service,
+        KEEL_PREVIEW_AGENT_READ_HOUSEHOLD_ID: "hh_demo",
+      }).success,
+    ).toBe(false);
+    const paths = await writePreviewDeploymentFiles(active, root);
     await writePreviewApiSecrets(environment(root));
     const apiConfig = JSON.parse(await readFile(paths.apiConfigPath, "utf8"));
     const webConfig = JSON.parse(await readFile(paths.webConfigPath, "utf8"));
     const apiSecrets = JSON.parse(await readFile(paths.apiSecretsPath, "utf8"));
 
+    expect(apiConfig.vars).toMatchObject({
+      JOBS_SERVICE_SUBJECT: service,
+      JOBS_HOUSEHOLD_ID: "hh_demo",
+    });
+    expect(webConfig.vars).not.toHaveProperty("JOBS_SERVICE_SUBJECT");
     const { prove } = await import("./test-support/prove");
     const { z } = await import("zod");
     const limits = z

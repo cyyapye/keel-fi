@@ -1,12 +1,11 @@
 import path from "node:path";
 import { BaseSequencer, type TestSpecification } from "vitest/node";
 
-// Whole-file wall times from successful OVH run 35690710837, plus the rename
-// fixture's completed 200-second execution in run 37951901830. These are only
-// scheduling hints: neither test selection nor within-file execution changes.
+// Relative priorities based on OVH runs 35690710837 and 37951901830 and
+// hosted shard timings. Neither selection nor within-file execution changes.
 // Start expensive files first so one large fixture cannot leave the second
 // worker idle at the end of a clean CI checkout with no Vitest timing cache.
-const seconds: Readonly<Record<string, number>> = {
+const weights: Readonly<Record<string, number>> = {
   "provider-agent-d1-cost.test.ts": 448,
   // November inventory/presence history holdout: local complete-file measurement.
   "public-source-reviews-d1-cost.test.ts": 114,
@@ -16,6 +15,11 @@ const seconds: Readonly<Record<string, number>> = {
   "automatic-investment-review-d1-cost.test.ts": 104,
   "participation-d1-cost.test.ts": 104,
   "purchase-details-d1-cost.test.ts": 97,
+  // In all five full runs through #570, history sync finished last on
+  // the activity host. Start it with the other long workerd suites and
+  // leave the small SQLite files to fill the free slots at the end.
+  "investment-history-sync.test.ts": 999,
+  "investment-history.test.ts": 90,
   "keel-session-check.test.ts": 80,
   "portfolio-watch-d1-cost.test.ts": 79,
   "company-identity-d1-cost.test.ts": 63,
@@ -44,7 +48,7 @@ function priority(moduleId: string): number {
   if (name === "provider-agent-usage.test.ts") return 1_001;
   // New D1 scale cases can dominate the tail before an OVH timing exists.
   // Admit unmeasured cost fixtures first; never rely on a complete hint list.
-  return seconds[name] ?? (name.endsWith("-cost.test.ts") ? 1_000 : 0);
+  return weights[name] ?? (name.endsWith("-cost.test.ts") ? 1_000 : 0);
 }
 
 export function prioritizeCostFiles<T extends { readonly moduleId: string }>(

@@ -1,14 +1,23 @@
 import { importPKCS8, SignJWT } from "jose";
 import { z } from "zod";
 
-const targets = {
-  "17 2 * * *": { workflow: "security.yml", minute: 137 },
-  "23 15 * * *": { workflow: "ci-review.yml", minute: 923 },
-} as const;
+// Use one additional trigger. Two of its four ticks are deliberately idle.
+const audits = "17,37 1,15 * * *";
 const tick = z.object({
-  cron: z.enum(["17 2 * * *", "23 15 * * *"]),
+  cron: z.enum(["17 2 * * *", "23 15 * * *", audits]),
   scheduledTime: z.number().int().positive(),
 });
+function target(cron: z.infer<typeof tick>["cron"], when: Date) {
+  const minute = when.getUTCHours() * 60 + when.getUTCMinutes();
+  if (cron === "17 2 * * *" && minute === 137) return "security.yml";
+  if (cron === "23 15 * * *" && minute === 923) return "ci-review.yml";
+  if (cron === audits) {
+    if (minute === 97) return "full-verification.yml";
+    if (minute === 917) return when.getUTCDay() === 1 ? "tugling.yml" : null;
+    if (minute === 77 || minute === 937) return null;
+  }
+  throw new Error("Unexpected trigger");
+}
 const id = z.string().regex(/^[1-9][0-9]{0,18}$/u);
 const settings = z.object({
   APP_ID: id,
@@ -92,16 +101,19 @@ export class Slots {
   async fetch(request: Request): Promise<Response> {
     try {
       const { cron, scheduledTime } = tick.parse(await request.json());
-      const { workflow, minute } = targets[cron];
       const when = new Date(scheduledTime);
       const day = when.toISOString().slice(0, 10);
       const age = Date.now() - scheduledTime;
-      if (
-        age < 0 ||
-        age >= 10 * 60_000 ||
-        when.getUTCHours() * 60 + when.getUTCMinutes() !== minute
-      )
-        throw new Error("Unexpected trigger");
+      if (age < 0 || age >= 10 * 60_000) throw new Error("Unexpected trigger");
+      const workflow = target(cron, when);
+      if (!workflow) return new Response(null, { status: 204 });
+      if (cron === audits) {
+        // Invalid audit configuration must not interrupt the two daily reviews.
+        const { AUDIT_START_DATE: start } = z
+          .object({ AUDIT_START_DATE: z.iso.date().optional() })
+          .parse(this.env);
+        if (!start || day < start) return new Response(null, { status: 204 });
+      }
       const config = settings.parse(this.env);
       if (day < config.START_DATE) return new Response(null, { status: 204 });
       const { storage } = this.context;

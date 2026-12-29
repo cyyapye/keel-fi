@@ -57,6 +57,7 @@ it("admits one authenticated dispatch per slot across races and outages", async 
         INSTALLATION_ID: "456",
         APP_PRIVATE_KEY: await exportPKCS8(keys.privateKey),
         START_DATE: "2026-03-07",
+        AUDIT_START_DATE: "2026-03-09",
       },
       async outboundService(request: RuntimeRequest) {
         urls.push(request.url);
@@ -99,9 +100,10 @@ it("admits one authenticated dispatch per slot across races and outages", async 
   );
   const security = "17 2 * * *",
     review = "23 15 * * *";
-  const day = (date: string, cron = security, delay = 0) => {
+  const audit = "17,37 1,15 * * *";
+  const day = (date: string, cron = security, delay = 0, time?: string) => {
     const scheduledTime = Date.parse(
-      date + (cron === security ? "T02:17:00Z" : "T15:23:00Z"),
+      date + "T" + (time ?? (cron === security ? "02:17" : "15:23")) + ":00Z",
     );
     now = scheduledTime + delay;
     return runtime
@@ -164,6 +166,32 @@ it("admits one authenticated dispatch per slot across races and outages", async 
       ref: "main",
       inputs: { scheduled_day: "2026-03-12" },
     });
+    const before = urls.length;
+    const run = (date: string, time: string, delay = 0) =>
+      day(date, audit, delay, time);
+    expect(await run("2026-03-08", "01:37")).toBe(204);
+    expect(await run("2026-03-09", "01:17")).toBe(204);
+    expect(await run("2026-03-09", "15:37")).toBe(204);
+    expect(await run("2026-03-09", "02:17")).toBe(503);
+    expect(await run("2026-03-09", "01:37", 600000)).toBe(503);
+    expect(urls).toHaveLength(before);
+    for (const time of ["01:37", "15:17"]) {
+      const deliver = () => run("2026-03-09", time);
+      expect(await Promise.all([deliver(), deliver()])).toEqual([204, 204]);
+    }
+    expect(await run("2026-03-10", "15:17")).toBe(204);
+    const monday = { ref: "main", inputs: { scheduled_day: "2026-03-09" } };
+    expect(requests.slice(before)).toEqual([grant, monday, grant, monday]);
+    expect(urls.slice(before)).toEqual([
+      endpoint,
+      prefix + "full-verification.yml/dispatches",
+      endpoint,
+      prefix + "tugling.yml/dispatches",
+    ]);
+    fault = "timeout";
+    expect(await run("2026-03-10", "01:37")).toBe(503);
+    expect(await run("2026-03-10", "01:37")).toBe(204);
+    expect(urls).toHaveLength(before + 6);
   } finally {
     await runtime.dispose();
   }
