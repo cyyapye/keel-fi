@@ -218,6 +218,7 @@ describe("Plaid webhook queue recovery", () => {
       DB: database as unknown as D1Database,
       DOCUMENTS: bucket,
       ENVIRONMENT: "local",
+      PLAID_WEBHOOK_ENABLED: "true",
       INGESTION_QUEUE: {} as Queue,
       PLAID_CLIENT_ID: "synthetic-client-id",
       PLAID_ENVIRONMENT: "sandbox",
@@ -628,6 +629,45 @@ describe("Plaid webhook queue recovery", () => {
       else expect(object).not.toBeNull(); // An uncertain D1 outcome must preserve evidence.
     },
   );
+
+  it("does not admit a webhook when a pause wins the delivery race", async ({
+    task,
+  }) => {
+    const { repository, database, env, connection, sqlite } =
+      await setupDelivery();
+    database.beforeNextBatch(async () => {
+      await repository.setConnectionPaused(
+        accessSubject,
+        connection.connectionId,
+        true,
+      );
+    });
+    const result = await repository.claimPlaidWebhookDelivery({
+      providerAccountKey: await plaidInvestmentsSourceKey(
+        env,
+        "synthetic-item",
+      ),
+      signatureSha256: "f".repeat(64),
+      bodySha256: "d".repeat(64),
+      issuedAt: new Date().toISOString(),
+      receivedAt: new Date().toISOString(),
+    });
+    prove(
+      { task },
+      "A stale owner lookup reserves a webhook after a pause",
+      "Interleave the committed lifecycle change directly before the actual delivery batch",
+      result.status === "claimed",
+      true,
+      (value) => {
+        expect(value).toBe(false);
+      },
+    );
+    expect(
+      sqlite
+        .prepare("SELECT count(*) AS n FROM plaid_webhook_deliveries")
+        .get(),
+    ).toEqual({ n: 1 });
+  });
 
   it("honors a distinct delivery on the same connection during the automatic cooldown", async ({
     task,

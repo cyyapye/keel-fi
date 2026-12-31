@@ -1221,6 +1221,7 @@ async function serve(
 }
 
 async function main(): Promise<void> {
+  await import("./require-hybrid-tls");
   const options = parseOptions(process.argv.slice(2));
   if (options.command === "setup") {
     await setup(options.keelOrigin);

@@ -1140,6 +1140,9 @@ export function createApp(options: AppOptions = {}) {
       "plaid",
     );
     if (denied) return denied;
+    if (context.env.PLAID_WEBHOOK_ENABLED !== "true") {
+      return context.body(null, 401, { "Cache-Control": "no-store" });
+    }
     if (!investmentsConfiguredFor(context.env)) {
       return context.body(null, 503, { "Cache-Control": "no-store" });
     }

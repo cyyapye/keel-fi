@@ -156,12 +156,19 @@ covers those database records. Recovery of missing PDF bytes requires the
 matching original from the provider or another retained copy. See the
 [private agreement storage baseline](../security/private-document-baseline.md).
 
+Preview release steps preload the
+[Node transport policy](../../scripts/require-hybrid-tls.ts) through step-level
+`NODE_OPTIONS`. It also runs inside Wrangler, including the signed SQL download
+before local encryption, migration and secret uploads, and the R2 client. A
+failed handshake stops the step. Never log the signed URL or disable certificate
+checks.
+
 ## Manual D1 export
 
 Command shape for an authorized export:
 
 ```sh
-pnpm exec wrangler d1 export keel-production \
+NODE_OPTIONS="--import=$PWD/scripts/require-hybrid-tls.ts" pnpm exec wrangler d1 export keel-production \
   --remote --output /restricted/encrypted-staging/keel.sql \
   --config apps/api/wrangler.jsonc
 ```

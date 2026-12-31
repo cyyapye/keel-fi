@@ -58,8 +58,8 @@ For each of `angellist`, `tokenfolio`, and `sydecar`:
    addition to the gateway's own verification. Preserve the original public Host
    header. Install the
    [post-quantum tunnel policy](#post-quantum-tunnel-policy). Use `cloudflared`
-   2025.4.0 or later for
-   [the token-file option](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/run-parameters/).
+   2026.12.2 or later for
+   [ML-DSA endpoint authentication](https://developers.cloudflare.com/changelog/post/2026-12-17-pq-mldsa-certificates/).
 6. Store the tunnel token, readiness credentials, and configuration under the
    corresponding provider's private credential directory. Each file must be
    owned by that provider UID, be a regular file, and have mode 0400 or 0600.
@@ -107,9 +107,12 @@ loaded for each reconnect, so a correction takes effect on the next attempt.
 Keel launches each named Tunnel with `--protocol quic` and `--post-quantum`. The
 first flag prevents fallback to HTTP/2. The second requires a post-quantum key
 agreement even if the default QUIC negotiation would fall back to a classical
-exchange. This covers the Linux worker's connection to Cloudflare. The viewer's
-HTTPS connection to Cloudflare and Chrome's connections to providers negotiate
-TLS separately. See the
+exchange. Verify the release as well as the flags. Starting at 2026.12.2 the
+same flag also authenticates the endpoint with ML-DSA-44 (beta). Installing the
+client and obtaining the trust anchor still depend on the public Web PKI. This
+covers the Linux worker's connection to Cloudflare. The viewer's HTTPS
+connection to Cloudflare and Chrome's connections to providers negotiate TLS
+separately. See the
 [Cloudflare Tunnel parameters](https://developers.cloudflare.com/tunnel/reference/run-parameters/#post-quantum).
 
 For a **system service**, install the checked-in
@@ -215,6 +218,16 @@ authenticated POST with a required custom header. Only POST consumes the link.
 The API accepts destinations only on the independently derived provider origin.
 
 ## Tailscale enrollment and private SSH
+
+Require a hybrid key exchange on the private SSH server. Use
+`mlkem768x25519-sha256` when supported by both peers. On older OpenSSH, select
+the vendor-qualified `sntrup761x25519-sha512` entry reported by `ssh -Q kex`.
+Treat host and operator authentication as separate controls. Verify the pinned
+RSA host key and RSA/SHA-2 signatures before restricting host algorithms. Keep
+the existing session open, validate with `sshd -t` and `sshd -T`, arrange timed
+rollback, reload, prove a new login with sudo, then confirm a classical-only
+client fails. Replace operator keys only after an independent login using the
+new key. Keep private key material in the operator's credential manager.
 
 Use an organization-owned tailnet with MFA and device approval. Enroll the
 operator Mac and the worker, approve both devices, and remove the default

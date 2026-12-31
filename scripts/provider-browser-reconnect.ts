@@ -1063,7 +1063,7 @@ export async function validateProviderBrowserRuntime(): Promise<void> {
   if (!supportsReconnectTunnel(requiredExecutable("cloudflared"))) {
     throw new ProviderBrowserRuntimeError(
       "browser_unavailable",
-      "Install cloudflared with support for --protocol quic, --post-quantum and --token-file.",
+      "Install cloudflared 2026.12.2 or newer with support for --protocol quic, --post-quantum and --token-file.",
     );
   }
   await noVncRoot();

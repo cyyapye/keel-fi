@@ -166,6 +166,7 @@ export type InvestmentSyncRun = {
 };
 
 export type PlaidWebhookDeliveryClaim =
+  | { readonly status: "limited" }
   | { readonly status: "unknown" }
   | { readonly status: "duplicate"; readonly deliveryId: string }
   | { readonly status: "claimed"; readonly deliveryId: string };
@@ -1153,23 +1154,22 @@ export class D1InvestmentConnectionsRepository
         `SELECT
            account.id,
            account.household_id,
+           link.id AS link_id, state.id AS state_id,
            link.connection_id AS investment_connection_id
          FROM connector_accounts account
          JOIN connector_investment_connection_versions link
-           ON link.connector_account_id = account.id
-          AND NOT EXISTS (
-            SELECT 1
-            FROM connector_investment_connection_versions later
-            WHERE later.supersedes_link_id = link.id
-          )
+           ON link.id = (
+             SELECT current_link.id FROM connector_investment_connection_versions current_link
+             WHERE current_link.connector_account_id = account.id
+             ORDER BY current_link.version DESC LIMIT 1
+           ) AND link.household_id = account.household_id
          JOIN investment_connection_versions state
-           ON state.connection_id = link.connection_id
-          AND state.lifecycle_state = 'active'
-          AND NOT EXISTS (
-            SELECT 1
-            FROM investment_connection_versions later
-            WHERE later.supersedes_version_id = state.id
-          )
+           ON state.id = (
+             SELECT current_state.id FROM investment_connection_versions current_state
+             WHERE current_state.connection_id = link.connection_id
+             ORDER BY current_state.version DESC LIMIT 1
+           ) AND state.household_id = account.household_id
+           AND state.lifecycle_state = 'active'
          WHERE account.connector_type = ? AND account.provider_account_key = ?
            AND account.status = 'active'`,
       )
@@ -1178,78 +1178,115 @@ export class D1InvestmentConnectionsRepository
         id: string;
         household_id: string;
         investment_connection_id: string;
+        link_id: string;
+        state_id: string;
       }>();
     if (connection === null) {
       return { status: "unknown" };
     }
-    const existing = await this.db
-      .prepare(
-        `SELECT id, status
-         FROM plaid_webhook_deliveries
-         WHERE signature_sha256 = ?`,
-      )
-      .bind(parsed.signatureSha256)
-      .first<{ id: string; status: string }>();
-    if (existing !== null && existing.status !== "received") {
-      return { status: "duplicate", deliveryId: existing.id };
-    }
-    if (existing !== null) {
-      return { status: "claimed", deliveryId: existing.id };
-    }
-
+    // A pause, disconnect or replacement between lookup and write must not
+    // reserve a slot or release a pending dispatch on the old connection.
+    const stillActive = `EXISTS (
+      SELECT 1 FROM connector_accounts
+      WHERE id = ? AND status = 'active' AND provider_account_key = ?
+    ) AND NOT EXISTS (
+      SELECT 1 FROM connector_investment_connection_versions WHERE supersedes_link_id = ?
+    ) AND NOT EXISTS (
+      SELECT 1 FROM investment_connection_versions WHERE supersedes_version_id = ?
+    )`;
+    const current = [
+      connection.id,
+      parsed.providerAccountKey,
+      connection.link_id,
+      connection.state_id,
+    ];
     const deliveryId = crypto.randomUUID();
-    try {
-      await this.db.batch([
-        this.db
-          .prepare(
-            `INSERT INTO plaid_webhook_deliveries (
-               id, household_id, connector_account_id, signature_sha256,
-               body_sha256, issued_at, received_at, status, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, 'received', ?)`,
-          )
-          .bind(
-            deliveryId,
-            connection.household_id,
-            connection.id,
-            parsed.signatureSha256,
-            parsed.bodySha256,
-            parsed.issuedAt,
-            parsed.receivedAt,
-            parsed.receivedAt,
-          ),
-        this.db
-          .prepare(
-            `INSERT INTO plaid_webhook_investment_connections (
-               id, household_id, delivery_id, connection_id, created_at,
-               immutable
-             ) VALUES (?, ?, ?, ?, ?, 1)`,
-          )
-          .bind(
-            crypto.randomUUID(),
-            connection.household_id,
-            deliveryId,
-            connection.investment_connection_id,
-            parsed.receivedAt,
-          ),
-      ]);
-      return { status: "claimed", deliveryId };
-    } catch (error) {
-      const raced = await this.db
+    const now = Date.parse(parsed.receivedAt);
+    const receivedAt = new Date(now).toISOString();
+    const cutoff = new Date(now - 86_400_000).toISOString();
+    // The count and both writes share one D1 transaction. The covering
+    // (household_id, connection_id, created_at) index stops at the third row.
+    const [inserted] = await this.db.batch<{ id: string }>([
+      this.db
         .prepare(
-          `SELECT id, status
-           FROM plaid_webhook_deliveries
-           WHERE signature_sha256 = ?`,
+          `INSERT INTO plaid_webhook_deliveries (
+           id, household_id, connector_account_id, signature_sha256,
+           body_sha256, issued_at, received_at, status, updated_at
+         ) SELECT ?, ?, ?, ?, ?, ?, ?, 'received', ?
+         WHERE ${stillActive} AND NOT EXISTS (
+           SELECT 1 FROM plaid_webhook_investment_connections
+           WHERE household_id = ? AND connection_id = ? AND created_at > ?
+           LIMIT 1 OFFSET 2
+         )
+         ON CONFLICT(signature_sha256) DO NOTHING RETURNING id`,
         )
-        .bind(parsed.signatureSha256)
-        .first<{ id: string; status: string }>();
-      if (raced === null) {
-        throw error;
-      }
-      return {
-        status: raced.status === "received" ? "claimed" : "duplicate",
-        deliveryId: raced.id,
-      };
-    }
+        .bind(
+          deliveryId,
+          connection.household_id,
+          connection.id,
+          parsed.signatureSha256,
+          parsed.bodySha256,
+          parsed.issuedAt,
+          receivedAt,
+          receivedAt,
+          ...current,
+          connection.household_id,
+          connection.investment_connection_id,
+          cutoff,
+        ),
+      this.db
+        .prepare(
+          `INSERT INTO plaid_webhook_investment_connections (
+           id, household_id, delivery_id, connection_id, created_at, immutable
+         ) SELECT ?, ?, id, ?, ?, 1 FROM plaid_webhook_deliveries WHERE id = ?`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          connection.household_id,
+          connection.investment_connection_id,
+          receivedAt,
+          deliveryId,
+        ),
+    ]);
+    if (inserted?.results[0]?.id === deliveryId)
+      return { status: "claimed", deliveryId };
+
+    const prior = await this.db
+      .prepare(
+        `SELECT d.id, d.status
+       FROM plaid_webhook_deliveries d
+       JOIN plaid_webhook_investment_connections s ON s.delivery_id=d.id
+       WHERE d.signature_sha256=? AND s.household_id=? AND s.connection_id=? AND d.connector_account_id=?`,
+      )
+      .bind(
+        parsed.signatureSha256,
+        connection.household_id,
+        connection.investment_connection_id,
+        connection.id,
+      )
+      .first<{ id: string; status: string }>();
+    if (!prior) return { status: "limited" };
+    if (prior.status !== "received")
+      return { status: "duplicate", deliveryId: prior.id };
+
+    // Allow recovery from an interrupted queue send, but never let racing
+    // replays fan out. Return a retryable failure while another sender owns it.
+    const retry = await this.db
+      .prepare(
+        `UPDATE plaid_webhook_deliveries SET updated_at=?
+       WHERE id=? AND status='received' AND updated_at <= ? AND received_at > ? AND ${stillActive}
+       RETURNING id`,
+      )
+      .bind(
+        receivedAt,
+        prior.id,
+        new Date(now - 60_000).toISOString(),
+        cutoff,
+        ...current,
+      )
+      .first<{ id: string }>();
+    if (!retry) throw new Error("Webhook dispatch pending.");
+    return { status: "claimed", deliveryId: retry.id };
   }
 
   public async getPlaidWebhookDelivery(

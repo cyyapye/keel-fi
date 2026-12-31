@@ -158,6 +158,9 @@ export const PreviewDeploymentEnvironmentSchema = z
     KEEL_PREVIEW_AGENT_GOAL_WRITE_HOUSEHOLD_ID: OptionalEnvironmentValue(
       z.string().trim().min(1).max(256),
     ),
+    KEEL_PREVIEW_PLAID_WEBHOOK_ENABLED: OptionalEnvironmentValue(
+      z.enum(["true", "false"]),
+    ),
     KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN: OptionalEnvironmentValue(
       z.enum(["free", "paid"]),
     ),
@@ -176,6 +179,15 @@ export const PreviewDeploymentEnvironmentSchema = z
   .superRefine(validatePriceCredential)
   .superRefine(validateCompletePlaidEnvironment)
   .superRefine((value, ctx) => {
+    if (
+      value.KEEL_PREVIEW_PLAID_WEBHOOK_ENABLED === "true" &&
+      value.KEEL_PREVIEW_PLAID_SECRET === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Enabling webhooks requires the complete Plaid configuration.",
+      });
+    }
     const jobs = value.KEEL_PREVIEW_JOBS_SERVICE_SUBJECT;
     if (
       (jobs === undefined) !==
@@ -339,6 +351,8 @@ function apiConfiguration(configuration: PreviewDeploymentEnvironment) {
       APP_ACCESS_API_ORIGIN: agentApiOrigin.origin,
       APP_ACCESS_WEB_ORIGIN: configuration.KEEL_PREVIEW_URL.origin,
       PLAID_WEBHOOK_URL: webhookUrl.href,
+      PLAID_WEBHOOK_ENABLED:
+        configuration.KEEL_PREVIEW_PLAID_WEBHOOK_ENABLED ?? "false",
     },
     secrets: {
       required: [
