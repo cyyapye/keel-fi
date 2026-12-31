@@ -64,6 +64,7 @@ export class PlaidWebhookRequestError extends Error {
       | "body_invalid"
       | "body_too_large"
       | "configuration_invalid"
+      | "webhook_disabled"
       | "signature_invalid"
       | "temporary_failure",
   ) {
@@ -253,7 +254,7 @@ async function verifyPlaidSignature(input: {
 }
 
 export type PlaidWebhookReceipt =
-  "accepted" | "duplicate" | "ignored" | "unknown_item";
+  "accepted" | "duplicate" | "ignored" | "unknown_item" | "limited";
 
 export async function receivePlaidWebhook(input: {
   client: PlaidInvestmentsClient;
@@ -262,6 +263,10 @@ export async function receivePlaidWebhook(input: {
   repository: InvestmentConnectionsRepository;
   request: Request;
 }): Promise<PlaidWebhookReceipt> {
+  if (input.env.PLAID_WEBHOOK_ENABLED !== "true") {
+    // Permanent rejection avoids a full day of provider retries when disabled.
+    throw new PlaidWebhookRequestError(401, "webhook_disabled");
+  }
   const contentType = input.request.headers
     .get("Content-Type")
     ?.split(";", 1)[0]
@@ -324,6 +329,7 @@ export async function receivePlaidWebhook(input: {
     issuedAt: verified.issuedAt,
     receivedAt: now.toISOString(),
   });
+  if (claim.status === "limited") return "limited";
   if (claim.status === "unknown") {
     return "unknown_item";
   }
@@ -352,6 +358,9 @@ export async function processPlaidHoldingsWebhookJob(
   env: Env,
 ): Promise<"processed" | "retry"> {
   const message = PlaidHoldingsWebhookJobMessageSchema.parse(rawMessage);
+  // Stop messages already in the queue as well as new deliveries. The
+  // scheduled and manual reads have independent admission and remain available.
+  if (env.PLAID_WEBHOOK_ENABLED !== "true") return "processed";
   const repository = new D1InvestmentConnectionsRepository(env.DB);
   const delivery = await repository.getPlaidWebhookDelivery(message.deliveryId);
   if (delivery === null || delivery.status === "processed") {

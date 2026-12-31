@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __plaidWebhookTest,
   PlaidWebhookRequestError,
+  processPlaidHoldingsWebhookJob,
   receivePlaidWebhook,
 } from "./plaid-webhook";
 import type {
@@ -104,6 +105,7 @@ function testEnv(send: ReturnType<typeof vi.fn>): Env {
     DB: {} as D1Database,
     DOCUMENTS: {} as R2Bucket,
     ENVIRONMENT: "local",
+    PLAID_WEBHOOK_ENABLED: "true",
     INGESTION_QUEUE: { send } as unknown as Queue,
     PLAID_CLIENT_ID: "synthetic-client-id",
     PLAID_ENVIRONMENT: "sandbox",
@@ -145,7 +147,9 @@ async function signedRequest(
 describe("Plaid holdings webhooks", () => {
   beforeEach(() => __plaidWebhookTest.clearKeyCache());
 
-  it("verifies the raw body, stores only opaque identifiers, and queues one job", async () => {
+  it("verifies the raw body, stores only opaque identifiers, and queues one job", async ({
+    task,
+  }) => {
     const body = JSON.stringify(holdingsWebhook);
     const { sign, verificationKey } = await signer();
     const send = vi.fn().mockResolvedValue(undefined);
@@ -172,6 +176,16 @@ describe("Plaid holdings webhooks", () => {
       repository.claimPlaidWebhookDelivery.mock.calls[0]?.[0]
         .providerAccountKey,
     ).not.toContain(holdingsWebhook.item_id);
+    prove(
+      { task },
+      "A signed delivery schedules duplicate jobs",
+      "The actual queue boundary records how many messages left the receiver",
+      send.mock.calls.length,
+      2,
+      (v) => {
+        expect(v).toEqual(1);
+      },
+    );
     expect(send).toHaveBeenCalledWith({
       type: "plaid_holdings_webhook",
       messageId: expect.any(String),
@@ -184,7 +198,9 @@ describe("Plaid holdings webhooks", () => {
     );
   });
 
-  it("rejects a tampered body and a stale signed delivery", async () => {
+  it("rejects a tampered body and a stale signed delivery", async ({
+    task,
+  }) => {
     const originalBody = JSON.stringify(holdingsWebhook);
     const tamperedBody = JSON.stringify({
       ...holdingsWebhook,
@@ -228,7 +244,16 @@ describe("Plaid holdings webhooks", () => {
         ),
       }),
     ).rejects.toMatchObject({ status: 401, code: "signature_invalid" });
-    expect(send).not.toHaveBeenCalled();
+    prove(
+      { task },
+      "A stale or altered body enters the queue",
+      "The sender records side effects even when a later error is returned",
+      send.mock.calls.length,
+      1,
+      (v) => {
+        expect(v).toEqual(0);
+      },
+    );
   });
 
   it("fails closed on a missing signature and an oversized body", async ({
@@ -306,7 +331,9 @@ describe("Plaid holdings webhooks", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("ignores signed unrelated events and environment mismatches", async () => {
+  it("ignores signed unrelated events and environment mismatches", async ({
+    task,
+  }) => {
     const { sign, verificationKey } = await signer();
     const send = vi.fn();
     const repository = testRepository();
@@ -329,11 +356,22 @@ describe("Plaid holdings webhooks", () => {
         }),
       ).resolves.toBe("ignored");
     }
-    expect(repository.claimPlaidWebhookDelivery).not.toHaveBeenCalled();
+    prove(
+      { task },
+      "An unrelated event spends a connection allowance",
+      "Observe the claim boundary after signature and event checks",
+      repository.claimPlaidWebhookDelivery.mock.calls.length,
+      1,
+      (v) => {
+        expect(v).toEqual(0);
+      },
+    );
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("acknowledges unknown and replayed items without adding queue work", async () => {
+  it("acknowledges unknown and replayed items without adding queue work", async ({
+    task,
+  }) => {
     const body = JSON.stringify(holdingsWebhook);
     const { sign, verificationKey } = await signer();
     for (const claim of [
@@ -352,11 +390,22 @@ describe("Plaid holdings webhooks", () => {
       ).resolves.toBe(
         claim.status === "unknown" ? "unknown_item" : "duplicate",
       );
-      expect(send).not.toHaveBeenCalled();
+      prove(
+        { task },
+        "A duplicate or unrecognized item is queued",
+        "Issuer validation alone cannot establish replay protection",
+        send.mock.calls.length,
+        1,
+        (v) => {
+          expect(v).toEqual(0);
+        },
+      );
     }
   });
 
-  it("returns a retryable failure when the queue cannot accept a claimed delivery", async () => {
+  it("returns a retryable failure when the queue cannot accept a claimed delivery", async ({
+    task,
+  }) => {
     const body = JSON.stringify(holdingsWebhook);
     const { sign, verificationKey } = await signer();
     const send = vi.fn().mockRejectedValue(new Error("queue unavailable"));
@@ -371,6 +420,65 @@ describe("Plaid holdings webhooks", () => {
         request: await signedRequest(body, sign),
       }),
     ).rejects.toMatchObject({ status: 503, code: "temporary_failure" });
-    expect(repository.markPlaidWebhookDelivery).not.toHaveBeenCalled();
+    prove(
+      { task },
+      "A failed send marks a delivery queued",
+      "The repository transition controls whether a later notification can recover",
+      repository.markPlaidWebhookDelivery.mock.calls.length,
+      1,
+      (v) => {
+        expect(v).toEqual(0);
+      },
+    );
   });
+});
+
+it("stops even signed webhooks and pending jobs unless explicitly enabled", async ({
+  task,
+}) => {
+  const { sign, verificationKey } = await signer();
+  const send = vi.fn();
+  const client = testClient(verificationKey);
+  const keyLookup = vi.spyOn(client, "getWebhookVerificationKey");
+  const env = testEnv(send);
+  delete env.PLAID_WEBHOOK_ENABLED;
+  const results = [];
+  for (const setting of [undefined, "false", "TRUE", "true"]) {
+    if (setting) env.PLAID_WEBHOOK_ENABLED = setting;
+    results.push(
+      await receivePlaidWebhook({
+        client,
+        env,
+        now: () => now,
+        repository: testRepository({ status: "limited" }).repository,
+        request: await signedRequest(JSON.stringify(holdingsWebhook), sign),
+      }).catch((e: unknown) =>
+        e instanceof PlaidWebhookRequestError ? e.status : "error",
+      ),
+    );
+  }
+  prove(
+    { task },
+    "Missing or malformed enablement admits a verified webhook",
+    "A correctly signed notification must still respect the emergency switch and connection allowance",
+    results,
+    ["limited", 401, 401, "limited"],
+    (v) => {
+      expect(v).toEqual([401, 401, 401, "limited"]);
+    },
+  );
+  expect(keyLookup).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  env.PLAID_WEBHOOK_ENABLED = "false";
+  await expect(
+    processPlaidHoldingsWebhookJob(
+      {
+        type: "plaid_holdings_webhook",
+        deliveryId,
+        messageId: crypto.randomUUID(),
+        requestedAt: now.toISOString(),
+      },
+      env,
+    ),
+  ).resolves.toBe("processed");
 });

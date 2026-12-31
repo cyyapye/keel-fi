@@ -109,6 +109,14 @@ bounded setup-required state.
   connection lineage; a different Item starts a distinct lineage and cannot
   inherit another Item's run, import, or omission state. Several Items may stay
   connected at once, even when their institution labels match.
+- Webhook processing requires `PLAID_WEBHOOK_ENABLED=true`. In Preview use the
+  protected environment variable `KEEL_PREVIEW_PLAID_WEBHOOK_ENABLED` and deploy
+  the reviewed revision. Missing or false disables ingress (401) and
+  acknowledges pending messages without a sync. For emergency shutoff set it to
+  false and redeploy. Verify the deployed binding and confirm an unsigned
+  request returns 401. In-flight work may finish. Keep disabled while the
+  required Plaid signature algorithm is outside the deployment's trust policy.
+  Daily, on-load and manual checks remain independent.
 - Keel accepts only `HOLDINGS: DEFAULT_UPDATE` on the dedicated webhook host.
   The API verifies Plaid's `ES256` JWT, fetches the exact `kid`, rejects keys or
   deliveries outside their time bounds, and compares the signed SHA-256 claim
@@ -125,8 +133,8 @@ bounded setup-required state.
   cross-provider overlaps, and any quarantined update still require the existing
   explicit baseline flow.
 - Keel relies on Plaid's periodic Investments refresh and `DEFAULT_UPDATE`
-  notification. The optional on-demand Investments Refresh add-on is not
-  required for this flow; “Check now” remains a manual fallback.
+  notification when enabled. The optional on-demand Investments Refresh add-on
+  is not required for this flow; “Check now” remains a manual fallback.
 - Opening Holdings also starts a non-blocking standard holdings read when an
   active connection has no sync attempt in the preceding 24 hours and no review
   is waiting. The server claims that cooldown atomically, so reloads, tabs, and
@@ -139,8 +147,8 @@ bounded setup-required state.
   connection.
 - Both backstops use Plaid's standard cached Investments holdings read. They do
   not call the paid `/investments/refresh` add-on or claim real-time market
-  prices. `DEFAULT_UPDATE` remains the primary automatic signal and “Check now”
-  remains available on demand.
+  prices. `DEFAULT_UPDATE` is the primary automatic signal when enabled and
+  “Check now” remains available on demand.
 - Disconnect removes the Plaid Item and encrypted R2 credential, appends a
   disconnected canonical state, and preserves accepted holdings, baselines, and
   prior run/import provenance.

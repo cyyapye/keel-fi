@@ -45,6 +45,7 @@ export interface Env {
   PLAID_REDIRECT_URI?: string;
   PLAID_SECRET?: string;
   PLAID_WEBHOOK_URL?: string;
+  PLAID_WEBHOOK_ENABLED?: string;
 }
 
 export type AccessIdentity =

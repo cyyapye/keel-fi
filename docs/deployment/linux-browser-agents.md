@@ -56,9 +56,26 @@ Install:
 - Google Chrome Stable (preferred) or a supported Chromium package; and
 - `xvfb`, `x11vnc`, `xauth`, `novnc`, and `websockify` from the Linux
   distribution; and
-- `cloudflared` on the service `PATH` with support for `--protocol quic`,
-  `--post-quantum` and `--token-file`. Setup checks the installed command before
-  opening Chrome for sign-in.
+- `cloudflared` 2026.12.2 or newer on the service `PATH` with support for
+  `--protocol quic`, `--post-quantum` and `--token-file`. Setup checks the
+  installed command before opening Chrome for sign-in.
+
+Both portfolio CLIs load the
+[strict TLS policy](../../scripts/require-hybrid-tls.ts) before connecting. Node
+HTTPS (including agreement downloads, agent uploads and readiness checks)
+requires TLS 1.3 and X25519MLKEM768. A peer without that group fails before the
+HTTP request. Chrome negotiates its own connections. Retain normal certificate
+checks and verify any new provider before enabling it.
+
+The
+[tunnel bootstrap](https://developers.cloudflare.com/tunnel/configuration/#post-quantum-authentication-beta)
+requires outbound HTTPS to `api.cftunnel.com` on TCP 443 for the ML-DSA trust
+anchor. Check this from each service network namespace before restarting. For
+example, run
+`openssl s_client -connect api.cftunnel.com:443 -servername api.cftunnel.com -verify_hostname api.cftunnel.com -verify_return_error -brief </dev/null`
+there and require successful certificate verification. A restricted egress
+policy must allow that hostname. Do not open a general firewall exception. The
+helper below only handles port 7844.
 
 Allow outbound **UDP port 7844** to Cloudflare's documented Tunnel endpoints.
 Every managed reconnect requires QUIC with post-quantum key exchange. If UDP is

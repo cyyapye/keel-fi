@@ -1,3 +1,4 @@
+import { prove } from "./test-support/prove";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, writeFile, chmod, rm, symlink } from "node:fs/promises";
@@ -453,7 +454,9 @@ describe("authenticated reconnect admission", () => {
 });
 
 describe("private named reconnect configuration", () => {
-  it("requires post-quantum QUIC on upgrade and rejects unsupported clients that exit zero", async () => {
+  it("requires post-quantum QUIC on upgrade and rejects unsupported clients that exit zero", async ({
+    task,
+  }) => {
     temporary = await mkdtemp(path.join(os.tmpdir(), "keel-tunnel-synthetic-"));
     const executable = path.join(temporary, "cloudflared");
     vi.stubEnv("TUNNEL_POST_QUANTUM", "false");
@@ -462,6 +465,8 @@ describe("private named reconnect configuration", () => {
       executable,
       `#!/bin/sh
 set -eu
+if [ "$1" = --version ]; then echo 'cloudflared version 2026.12.2'; exit; fi
+if [ "$8" = /dev/null ]; then echo 'NAME: cloudflared tunnel run - options --post-quantum --token-file'; exit; fi
 test "$1 $2 $3 $4 $5 $6 $7" = "tunnel --no-autoupdate --protocol quic run --post-quantum --token-file"
 test "$8" = "/synthetic/private token-file"
 test "$#" = 8
@@ -480,14 +485,43 @@ test "$TUNNEL_TRANSPORT_PROTOCOL" = quic
     await writeFile(
       executable,
       `#!/bin/sh
+if [ "$1" = --version ]; then echo 'cloudflared version 2026.12.2'; exit; fi
 echo 'Incorrect Usage. flag provided but not defined: -protocol'
 echo 'NAME: cloudflared tunnel run - options --post-quantum --token-file'
 `,
     );
     expect(supportsReconnectTunnel(executable)).toBe(false);
+    const supported = [];
+    for (const version of [
+      "2026.12.1",
+      "2026.12.2",
+      "2027.1.0",
+      "2026.12.2-beta",
+    ]) {
+      await writeFile(
+        executable,
+        `#!/bin/sh
+if [ "$1" = --version ]; then echo 'cloudflared version ${version} (built 2026-12-17-17:19 UTC)'; exit; fi
+echo 'NAME: cloudflared tunnel run - options --post-quantum --token-file'
+`,
+      );
+      supported.push(supportsReconnectTunnel(executable));
+    }
+    prove(
+      { task },
+      "An old tunnel supports only key agreement",
+      "Probe the actual CLI parser and installed release before starting a private session",
+      supported,
+      [true, true, true, false],
+      (v) => {
+        expect(v).toEqual([false, true, true, false]);
+      },
+    );
   });
 
-  it("reports every provider and fails on deployed API origin drift", async () => {
+  it("reports every provider and fails on deployed API origin drift", async ({
+    task,
+  }) => {
     temporary = await mkdtemp(path.join(os.tmpdir(), "keel-access-synthetic-"));
     vi.stubEnv("XDG_CONFIG_HOME", temporary);
     vi.stubEnv("PATH", temporary);
@@ -497,6 +531,7 @@ echo 'NAME: cloudflared tunnel run - options --post-quantum --token-file'
       path.join(temporary, "cloudflared"),
       `#!/bin/sh
 set -eu
+if [ "$1" = --version ]; then echo 'cloudflared version 2026.12.2'; exit; fi
 test "$*" = "tunnel --no-autoupdate --protocol quic run --post-quantum --token-file /dev/null --help"
 test -z "\${KEEL_RECONNECT_CONFIG_FILE:-}"
 echo 'NAME: cloudflared tunnel run - options --post-quantum --token-file'
@@ -560,7 +595,18 @@ echo 'NAME: cloudflared tunnel run - options --post-quantum --token-file'
       return { result, lines: report.mock.calls.flat() };
     }
 
-    await expect(runCheck(true)).resolves.toEqual({
+    const drift = await runCheck(true);
+    prove(
+      { task },
+      "Matching web hosts conceal a wrong agent API origin",
+      "The per-provider check must return a nonzero process status on partial failure",
+      drift.result,
+      0,
+      (v) => {
+        expect(v).toEqual(1);
+      },
+    );
+    expect(drift).toEqual({
       result: 1,
       lines: ["angellist: FAIL", "tokenfolio: PASS", "sydecar: PASS"],
     });

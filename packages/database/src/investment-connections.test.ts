@@ -1,3 +1,4 @@
+import { prove } from "../../../scripts/test-support/prove";
 import { readdirSync } from "node:fs";
 import { createSqliteFixture } from "../../../scripts/test-support/sqlite-fixture";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
@@ -56,8 +57,8 @@ class TestD1Statement {
     return Promise.resolve({ meta: { changes: Number(result.changes) } });
   }
 
-  public execute(): void {
-    this.database.prepare(this.sql).run(...this.values);
+  public execute() {
+    return { results: this.database.prepare(this.sql).all(...this.values) };
   }
 }
 
@@ -74,19 +75,19 @@ class TestD1Database {
     this.beforeBatchOnce = callback;
   }
 
-  public batch(statements: readonly TestD1Statement[]): Promise<void> {
+  public batch(statements: readonly TestD1Statement[]) {
     const beforeBatch = this.beforeBatchOnce;
     this.beforeBatchOnce = null;
     beforeBatch?.();
     this.database.exec("BEGIN");
     try {
-      statements.forEach((statement) => statement.execute());
+      const results = statements.map((statement) => statement.execute());
       this.database.exec("COMMIT");
+      return Promise.resolve(results);
     } catch (error) {
       this.database.exec("ROLLBACK");
       throw error;
     }
-    return Promise.resolve();
   }
 }
 
@@ -164,8 +165,21 @@ describe("Plaid Investments connection state", () => {
 
   afterEach(() => sqlite.close());
 
-  it("reports deployment configuration separately from connection state", async () => {
-    await expect(repository.getState(accessSubject, false)).resolves.toEqual({
+  it("reports deployment configuration separately from connection state", async ({
+    task,
+  }) => {
+    const unconfigured = await repository.getState(accessSubject, false);
+    prove(
+      { task },
+      "An unconfigured deployment appears ready",
+      "Read configuration alongside the persisted empty connection list",
+      unconfigured.configured,
+      true,
+      (v) => {
+        expect(v).toEqual(false);
+      },
+    );
+    expect(unconfigured).toEqual({
       version: 1,
       configured: false,
       connections: [],
@@ -179,7 +193,9 @@ describe("Plaid Investments connection state", () => {
     });
   });
 
-  it("keeps multiple Plaid Items as independent institution connections", async () => {
+  it("keeps multiple Plaid Items as independent institution connections", async ({
+    task,
+  }) => {
     const robinhood = await repository.upsertConnection(
       accessSubject,
       "connector-secrets/synthetic-robinhood.enc",
@@ -202,7 +218,16 @@ describe("Plaid Investments connection state", () => {
       "Fidelity",
     );
 
-    expect(fidelity.id).not.toBe(robinhood.id);
+    prove(
+      { task },
+      "Distinct items share a connection",
+      "Compare persisted canonical identities across two institutions",
+      fidelity.id === robinhood.id,
+      true,
+      (v) => {
+        expect(v).toEqual(false);
+      },
+    );
     expect(fidelity.connectorAccountId).not.toBe(robinhood.connectorAccountId);
     expect(secondFidelity.id).not.toBe(fidelity.id);
     expect(secondFidelity.connectorAccountId).not.toBe(
@@ -266,7 +291,9 @@ describe("Plaid Investments connection state", () => {
     ).rejects.toThrow("institution identity changed");
   });
 
-  it("scopes concurrent sync runs and completion to the selected connection", async () => {
+  it("scopes concurrent sync runs and completion to the selected connection", async ({
+    task,
+  }) => {
     const robinhood = await repository.upsertConnection(
       accessSubject,
       "connector-secrets/synthetic-robinhood.enc",
@@ -290,7 +317,16 @@ describe("Plaid Investments connection state", () => {
     const fidelityRun = await repository.beginSync(accessSubject, fidelity.id);
     expect(duplicate).toMatchObject({ id: robinhoodRun.id, created: false });
     expect(fidelityRun).toMatchObject({ created: true });
-    expect(fidelityRun.id).not.toBe(robinhoodRun.id);
+    prove(
+      { task },
+      "A lease is shared across institutions",
+      "Compare leases acquired concurrently through the same repository",
+      fidelityRun.id === robinhoodRun.id,
+      true,
+      (v) => {
+        expect(v).toEqual(false);
+      },
+    );
 
     await repository.failSync(
       accessSubject,
@@ -321,7 +357,9 @@ describe("Plaid Investments connection state", () => {
     });
   });
 
-  it("turns an abandoned investment check into a retryable failure", async () => {
+  it("turns an abandoned investment check into a retryable failure", async ({
+    task,
+  }) => {
     const robinhood = await repository.upsertConnection(
       accessSubject,
       "connector-secrets/synthetic-robinhood.enc",
@@ -348,7 +386,16 @@ describe("Plaid Investments connection state", () => {
 
     const retry = await repository.beginSync(accessSubject, robinhood.id);
     expect(retry).toMatchObject({ created: true });
-    expect(retry.id).not.toBe(abandoned.id);
+    prove(
+      { task },
+      "Abandoned runs prevent a new lease",
+      "Recovery must allocate a fresh stored run",
+      retry.id === abandoned.id,
+      true,
+      (v) => {
+        expect(v).toEqual(false);
+      },
+    );
     expect(
       sqlite
         .prepare(
@@ -360,7 +407,9 @@ describe("Plaid Investments connection state", () => {
     ).toEqual({ status: "failed", error_code: "unexpected_failure" });
   });
 
-  it("claims at most one automatic sync attempt per connection every 24 hours", async () => {
+  it("claims at most one automatic sync attempt per connection every 24 hours", async ({
+    task,
+  }) => {
     const robinhood = await repository.upsertConnection(
       accessSubject,
       "connector-secrets/synthetic-robinhood.enc",
@@ -392,7 +441,16 @@ describe("Plaid Investments connection state", () => {
       robinhood.id,
       new Date(Date.now() + 1_000).toISOString(),
     );
-    expect(afterCooldown).toMatchObject({ created: true });
+    prove(
+      { task },
+      "Expired cooldowns permanently suppress updates",
+      "Only a fresh scheduled claim can prove recovery at the deadline",
+      afterCooldown?.created,
+      false,
+      (v) => {
+        expect(v).toEqual(true);
+      },
+    );
     expect(
       sqlite
         .prepare(`SELECT cursor FROM connector_sync_runs WHERE id = ?`)
@@ -400,7 +458,9 @@ describe("Plaid Investments connection state", () => {
     ).toEqual({ cursor: "investment-holdings-auto-v1" });
   });
 
-  it("keeps due checks available around unresolved evidence while admitting one attempt per rolling day", async () => {
+  it("keeps due checks available around unresolved evidence while admitting one attempt per rolling day", async ({
+    task,
+  }) => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2026-11-01T12:00:00.000Z"));
@@ -488,7 +548,16 @@ describe("Plaid Investments connection state", () => {
         connection.id,
         cutoff,
       );
-      expect(next?.created).toBe(true);
+      prove(
+        { task },
+        "Unresolved evidence suppresses next-day checks",
+        "The virtual clock advances past the stored failed attempt",
+        next?.created,
+        false,
+        (v) => {
+          expect(v).toEqual(true);
+        },
+      );
       await repository.failSync(accessSubject, next!.id, "unexpected_failure");
       await expect(
         repository.getConnectionStatus(accessSubject, connection.id),
@@ -516,7 +585,9 @@ describe("Plaid Investments connection state", () => {
     }
   });
 
-  it("lists a bounded daily batch from more than 120 due investment connections", async () => {
+  it("lists a bounded daily batch from more than 120 due investment connections", async ({
+    task,
+  }) => {
     const connections = await Promise.all(
       Array.from({ length: 130 }, (_, index) => {
         const sequence = index + 1;
@@ -535,7 +606,16 @@ describe("Plaid Investments connection state", () => {
       syncedAfter,
       100,
     );
-    expect(firstBatch).toHaveLength(100);
+    prove(
+      { task },
+      "Daily discovery admits all due accounts",
+      "Measure the public batch returned from a populated database",
+      firstBatch.length,
+      130,
+      (v) => {
+        expect(v).toEqual(100);
+      },
+    );
     expect(new Set(firstBatch).size).toBe(100);
     expect(connections.map((connection) => connection.id)).toEqual(
       expect.arrayContaining([...firstBatch]),
@@ -573,7 +653,9 @@ describe("Plaid Investments connection state", () => {
     );
   });
 
-  it("resolves only an active scheduled investment connection owner", async () => {
+  it("resolves only an active scheduled investment connection owner", async ({
+    task,
+  }) => {
     const fidelity = await repository.upsertConnection(
       accessSubject,
       "connector-secrets/synthetic-fidelity.enc",
@@ -586,12 +668,21 @@ describe("Plaid Investments connection state", () => {
       repository.findAutomaticSyncAccessSubject(fidelity.id),
     ).resolves.toBe(accessSubject);
     await repository.setConnectionPaused(accessSubject, fidelity.id, true);
-    await expect(
-      repository.findAutomaticSyncAccessSubject(fidelity.id),
-    ).resolves.toBeNull();
+    prove(
+      { task },
+      "Scheduled sync keeps a paused owner",
+      "Read the real owner after the pause is committed",
+      await repository.findAutomaticSyncAccessSubject(fidelity.id),
+      accessSubject,
+      (v) => {
+        expect(v).toEqual(null);
+      },
+    );
   });
 
-  it("does not claim an automatic sync when a connection pauses before the atomic write", async () => {
+  it("does not claim an automatic sync when a connection pauses before the atomic write", async ({
+    task,
+  }) => {
     const robinhood = await repository.upsertConnection(
       accessSubject,
       "connector-secrets/synthetic-robinhood.enc",
@@ -609,13 +700,20 @@ describe("Plaid Investments connection state", () => {
         .run(robinhood.connectorAccountId);
     });
 
-    await expect(
-      repository.beginAutomaticSync(
+    prove(
+      { task },
+      "A pause races past lease acquisition",
+      "Interleave a committed pause directly before the atomic batch",
+      (await repository.beginAutomaticSync(
         accessSubject,
         robinhood.id,
-        new Date(Date.now() - 24 * 60 * 60 * 1_000).toISOString(),
-      ),
-    ).resolves.toBeNull();
+        new Date(Date.now() - 86400000).toISOString(),
+      )) === null,
+      false,
+      (v) => {
+        expect(v).toEqual(true);
+      },
+    );
     expect(
       sqlite
         .prepare(
@@ -627,7 +725,9 @@ describe("Plaid Investments connection state", () => {
     ).toEqual({ count: 0 });
   });
 
-  it("pauses and resumes one connection through append-only lifecycle state", async () => {
+  it("pauses and resumes one connection through append-only lifecycle state", async ({
+    task,
+  }) => {
     const fidelity = await repository.upsertConnection(
       accessSubject,
       "connector-secrets/synthetic-fidelity.enc",
@@ -654,9 +754,16 @@ describe("Plaid Investments connection state", () => {
       automaticUpdatesEnabled: false,
       lastSyncedAt: expect.any(String),
     });
-    await expect(
-      repository.getConnection(accessSubject, fidelity.id),
-    ).resolves.toBeNull();
+    prove(
+      { task },
+      "Paused credentials remain available for a sync",
+      "Read the default credential scope after changing lifecycle state",
+      (await repository.getConnection(accessSubject, fidelity.id)) === null,
+      false,
+      (v) => {
+        expect(v).toEqual(true);
+      },
+    );
     await expect(
       repository.getConnection(accessSubject, fidelity.id, true),
     ).resolves.toMatchObject({ id: fidelity.id });
@@ -703,7 +810,9 @@ describe("Plaid Investments connection state", () => {
     ).toEqual({ count: 3 });
   });
 
-  it("stages a non-Robinhood Item and links its review evidence to one run", async () => {
+  it("stages a non-Robinhood Item and links its review evidence to one run", async ({
+    task,
+  }) => {
     const robinhood = await repository.upsertConnection(
       accessSubject,
       "connector-secrets/synthetic-robinhood.enc",
@@ -796,7 +905,16 @@ describe("Plaid Investments connection state", () => {
       },
     });
 
-    expect(staged.preview.provider).toBe("plaid_investments");
+    prove(
+      { task },
+      "The staged import loses provider provenance",
+      "The staged preview is the first persisted review boundary",
+      String(staged.preview.provider),
+      "manual",
+      (v) => {
+        expect(v).toEqual("plaid_investments");
+      },
+    );
     await expect(
       repository.getConnectionStatus(accessSubject, fidelity.id),
     ).resolves.toMatchObject({
@@ -859,7 +977,9 @@ describe("Plaid Investments connection state", () => {
     }
   });
 
-  it("proves Fidelity account lineage, shared exposure, and baseline behavior end to end", async () => {
+  it("proves Fidelity account lineage, shared exposure, and baseline behavior end to end", async ({
+    task,
+  }) => {
     const robinhood = await repository.upsertConnection(
       accessSubject,
       "connector-secrets/synthetic-robinhood.enc",
@@ -1044,7 +1164,16 @@ describe("Plaid Investments connection state", () => {
       accessSubject,
       fidelityInput,
     );
-    expect(repeated.created).toBe(false);
+    prove(
+      { task },
+      "An identical observation creates a second review",
+      "Replay through the actual connection with existing accepted state",
+      repeated.created,
+      true,
+      (v) => {
+        expect(v).toEqual(false);
+      },
+    );
     expect(
       sqlite
         .prepare(
@@ -1279,7 +1408,9 @@ describe("Plaid Investments connection state", () => {
     ).toEqual({ credential_reference: null });
   });
 
-  it("disconnects and routes webhooks by exact connection", async () => {
+  it("disconnects and routes webhooks by exact connection", async ({
+    task,
+  }) => {
     const robinhood = await repository.upsertConnection(
       accessSubject,
       "connector-secrets/synthetic-robinhood.enc",
@@ -1302,7 +1433,16 @@ describe("Plaid Investments connection state", () => {
       issuedAt: "2026-08-14T12:00:00.000Z",
       receivedAt: "2026-08-14T12:00:01.000Z",
     });
-    expect(claim.status).toBe("claimed");
+    prove(
+      { task },
+      "An active connection drops its first delivery",
+      "The claim must survive the atomic delivery and scope inserts",
+      claim.status,
+      "limited",
+      (v) => {
+        expect(v).toEqual("claimed");
+      },
+    );
     if (claim.status !== "claimed") {
       throw new Error("Expected a claimed webhook delivery.");
     }

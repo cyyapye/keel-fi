@@ -1220,7 +1220,9 @@ describe("post-merge preview deployment workflow", () => {
     expect(postMergeWorkflow).not.toContain("playwright install --with-deps");
   });
 
-  it("preserves exact-SHA gates, safe ordering, and the no-seed boundary", async () => {
+  it("preserves exact-SHA gates, safe ordering, and the no-seed boundary", async ({
+    task,
+  }) => {
     const workflow = await readFile(".github/workflows/post-merge.yml", "utf8");
     const deploymentStart = workflow.indexOf("  deploy-preview:");
     expect(deploymentStart).toBeGreaterThan(-1);
@@ -1287,6 +1289,25 @@ describe("post-merge preview deployment workflow", () => {
     }
 
     const steps = deploymentSteps(workflow);
+    const unprotected = steps
+      .filter(
+        (step) =>
+          (step.env?.CLOUDFLARE_API_TOKEN ||
+            step.env?.KEEL_PREVIEW_ACCESS_CLIENT_SECRET) &&
+          step.env.NODE_OPTIONS !==
+            "--import=${{ github.workspace }}/scripts/require-hybrid-tls.ts",
+      )
+      .map((step) => step.name);
+    prove(
+      { task },
+      "A release downloads an export over classical TLS",
+      "Check the actual environment of every private release network step including Wrangler child processes",
+      unprotected,
+      ["Export and encrypt D1 before migration"],
+      (value) => {
+        expect(value).toEqual([]);
+      },
+    );
     const guarded = [
       "Export and encrypt D1 before migration",
       "Retain encrypted pre-migration D1 backup",

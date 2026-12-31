@@ -380,6 +380,8 @@ jobs:
       - name: Validate preview environment and generate private configuration
         env:
           KEEL_PREVIEW_URL: ${{ secrets.KEEL_PREVIEW_URL }}
+          NODE_OPTIONS:
+            --import=${{ github.workspace }}/scripts/require-hybrid-tls.ts
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_ACCESS_AUD: ${{ secrets.KEEL_PREVIEW_ACCESS_AUD }}
@@ -402,6 +404,8 @@ jobs:
           KEEL_PREVIEW_ACCESS_TEAM_DOMAIN:
             ${{ secrets.KEEL_PREVIEW_ACCESS_TEAM_DOMAIN }}
           KEEL_PREVIEW_API_WORKER: ${{ secrets.KEEL_PREVIEW_API_WORKER }}
+          KEEL_PREVIEW_PLAID_WEBHOOK_ENABLED:
+            ${{ vars.KEEL_PREVIEW_PLAID_WEBHOOK_ENABLED }}
           KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN:
             ${{ secrets.KEEL_PREVIEW_PLAID_CASH_USAGE_PLAN }}
           KEEL_PREVIEW_D1_ID: ${{ secrets.KEEL_PREVIEW_D1_ID }}
@@ -431,6 +435,8 @@ jobs:
       - name: Inspect applied Preview D1 migrations
         id: schema
         env:
+          NODE_OPTIONS:
+            --import=${{ github.workspace }}/scripts/require-hybrid-tls.ts
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node --import tsx scripts/preview-deployment-migrations.ts plan
@@ -439,6 +445,8 @@ jobs:
         env:
           KEEL_PREVIEW_BACKUP_PASSPHRASE:
             ${{ secrets.KEEL_PREVIEW_BACKUP_PASSPHRASE }}
+          NODE_OPTIONS:
+            --import=${{ github.workspace }}/scripts/require-hybrid-tls.ts
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_D1_NAME: ${{ secrets.KEEL_PREVIEW_D1_NAME }}
@@ -483,6 +491,8 @@ jobs:
         if: steps.schema.outputs.action == 'apply'
         env:
           KEEL_PREVIEW_BACKUP_BUCKET: ${{ secrets.KEEL_PREVIEW_BACKUP_BUCKET }}
+          NODE_OPTIONS:
+            --import=${{ github.workspace }}/scripts/require-hybrid-tls.ts
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
@@ -491,6 +501,8 @@ jobs:
         env:
           KEEL_PREVIEW_MIGRATION_ACTION: ${{ steps.schema.outputs.action }}
           KEEL_PREVIEW_BACKUP_BUCKET: ${{ secrets.KEEL_PREVIEW_BACKUP_BUCKET }}
+          NODE_OPTIONS:
+            --import=${{ github.workspace }}/scripts/require-hybrid-tls.ts
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
@@ -498,6 +510,8 @@ jobs:
       - name: Apply forward-only D1 migrations
         if: steps.schema.outputs.action == 'apply'
         env:
+          NODE_OPTIONS:
+            --import=${{ github.workspace }}/scripts/require-hybrid-tls.ts
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_D1_NAME: ${{ secrets.KEEL_PREVIEW_D1_NAME }}
@@ -511,6 +525,8 @@ jobs:
           node --import tsx scripts/preview-deployment-migrations.ts verify
       - name: Deploy private API Worker
         env:
+          NODE_OPTIONS:
+            --import=${{ github.workspace }}/scripts/require-hybrid-tls.ts
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_ACCESS_AUD: ${{ secrets.KEEL_PREVIEW_ACCESS_AUD }}
@@ -554,6 +570,8 @@ jobs:
           trap - EXIT
       - name: Deploy web Worker
         env:
+          NODE_OPTIONS:
+            --import=${{ github.workspace }}/scripts/require-hybrid-tls.ts
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ env.KEEL_WEB_WRANGLER_OUTPUT_PATH }}
@@ -569,6 +587,8 @@ jobs:
           fi
       - name: Run protected post-deploy smokes
         env:
+          NODE_OPTIONS:
+            --import=${{ github.workspace }}/scripts/require-hybrid-tls.ts
           KEEL_PREVIEW_URL: ${{ secrets.KEEL_PREVIEW_URL }}
           KEEL_PREVIEW_API_WORKER: ${{ secrets.KEEL_PREVIEW_API_WORKER }}
           KEEL_PREVIEW_WEB_WORKER: ${{ secrets.KEEL_PREVIEW_WEB_WORKER }}
@@ -588,6 +608,8 @@ jobs:
       - name: Retain preview release evidence
         env:
           KEEL_PREVIEW_BACKUP_BUCKET: ${{ secrets.KEEL_PREVIEW_BACKUP_BUCKET }}
+          NODE_OPTIONS:
+            --import=${{ github.workspace }}/scripts/require-hybrid-tls.ts
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}

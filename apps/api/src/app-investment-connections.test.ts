@@ -1,3 +1,4 @@
+import { prove } from "../../../scripts/test-support/prove";
 import type {
   InvestmentConnectionsRepository,
   InvestmentExposureViewRepository,
@@ -169,7 +170,15 @@ function env(): Env {
 }
 
 describe("investment-connections API", () => {
-  it("rejects unsigned Plaid webhooks before repository state", async () => {
+  it("rejects unsigned Plaid webhooks before repository state", async ({
+    task,
+  }) => {
+    const disabled = await createApp().request(
+      "/webhooks/plaid",
+      { method: "POST" },
+      { ...env(), PLAID_WEBHOOK_ENABLED: "false" },
+    );
+    expect(disabled.status).toBe(401);
     const investmentConnectionsRepository = repository();
     const app = createApp({
       investmentConnectionsRepository,
@@ -188,10 +197,19 @@ describe("investment-connections API", () => {
           webhook_code: "DEFAULT_UPDATE",
         }),
       },
-      env(),
+      { ...env(), PLAID_WEBHOOK_ENABLED: "true" },
     );
 
-    expect(response.status).toBe(401);
+    prove(
+      { task },
+      "An unsigned webhook appears accepted",
+      "Only the routed HTTP response establishes that verification failed closed",
+      response.status,
+      202,
+      (v) => {
+        expect(v).toEqual(401);
+      },
+    );
     expect(await response.text()).toBe("");
     expect(
       investmentConnectionsRepository.claimPlaidWebhookDelivery,

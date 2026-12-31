@@ -8,6 +8,19 @@ Access application, credential or database is a separate
 [deployment](cloudflare.md#production-configuration). There is no scheduled
 reconciliation or automatic production deployment.
 
+## Transport checks
+
+The deployed web Worker requires Cloudflare's
+[negotiated group](https://developers.cloudflare.com/changelog/post/2026-12-15-tls-client-key-exchange-group/)
+to be `X25519MLKEM768` on every dashboard, webhook, agent and app-access
+request. Missing, unknown and classical groups get an empty uncached 403 before
+assets or API dispatch. A Worker cannot change the handshake or protect request
+bytes already sent. Use hybrid-only senders for machine credentials. The
+protected smoke must pass using the pinned Node runtime. Separately check that a
+classical-only client cannot fetch public agent discovery. Keep all hostnames,
+tokens and connection records private. Reconnect viewer hosts, external provider
+browsers, Worker outbound fetches and Access sign-in have separate TLS owners.
+
 ## Set up an environment
 
 Use the existing private Preview resources or the separately approved production

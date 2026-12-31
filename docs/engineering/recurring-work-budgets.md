@@ -1549,6 +1549,29 @@ recovery producer or shared account allowance is created. An unchanged source
 watermark creates no new application receipt; a newly verified source
 observation records its dated inventory even when financial facts are unchanged.
 
+Webhook admission defaults off. Disabled traffic consumes only the existing
+edge, API and source limits. A queued message is acknowledged without D1, R2 or
+provider calls. No new polling, heartbeat or idle calls. With explicit opt-in,
+admit three distinct verified deliveries per investment connection per rolling
+24 hours using the indexed immutable delivery links inside the D1 insert batch.
+The fourth is acknowledged without queue work. For N connections a normal day
+adds up to 3N new jobs and a failed day up to 12N consumer attempts including
+the three configured retries. These bounds count distinct admissions.
+Interrupted sends can reclaim the same delivery at most once per minute inside
+its five-minute signature lifetime plus 30 seconds of clock skew. Even six send
+attempts per delivery give at most 18N sends and 72N consumer attempts including
+ambiguous sends. Existing leases and processed receipts still guard duplicate
+work. The automatic backstop remains daily. Signature verification, source
+limits and separate automatic read admission are unchanged.
+
+On synthetic D1 with 120 prior lifecycle transitions, 1,200 expired deliveries
+and 1,200 deliveries for another household, four racing deliveries used nine
+trips, 61 rows read and 27 index-inclusive writes. A duplicate and fourth
+notification together used six trips, 28 reads and no writes. This admission
+test does not measure the subsequent import. Keep the existing three-capture
+reserve and inspect household capacity before opt-in across multiple
+connections.
+
 For a Plaid webhook, the lease insert rechecks the exact delivery and current
 connection. A successful run records the delivery as processed in its D1 batch.
 A busy consumer still retries after 120 seconds. The last of three retries can

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ownerOperationScopes } from "@keel/domain/app-access";
 
 type FetchBinding = {
@@ -129,6 +130,20 @@ export async function handleRequest(
   return bindings.ASSETS.fetch(request);
 }
 
+// Only Cloudflare's connection metadata is authoritative. Never trust a
+// client-supplied header, including when an edge request lacks TLS metadata.
+const hybridConnection = z.object({
+  tlsClientKeyExchangeGroup: z.literal("X25519MLKEM768"),
+});
+
 export default {
-  fetch: handleRequest,
+  fetch(request: Request & { cf?: unknown }, bindings: WebWorkerBindings) {
+    if (!hybridConnection.safeParse(request.cf).success) {
+      return new Response(null, {
+        status: 403,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+    return handleRequest(request, bindings);
+  },
 };

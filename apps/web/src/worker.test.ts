@@ -1,7 +1,7 @@
 import { prove } from "../../../scripts/test-support/prove";
 import { describe, expect, it, vi } from "vitest";
 
-import { handleRequest, type WebWorkerBindings } from "./worker";
+import worker, { handleRequest, type WebWorkerBindings } from "./worker";
 
 function bindings() {
   const apiFetch = vi.fn((request: Request) => {
@@ -37,7 +37,16 @@ describe("web Worker routing", () => {
 
       const response = await handleRequest(request, testBindings.value);
 
-      expect(await response.text()).toBe("api");
+      prove(
+        { task },
+        "An authorized agent route falls through to assets",
+        "Sending each operation through the dedicated host covers the path and method filter",
+        await response.text(),
+        "assets",
+        (v) => {
+          expect(v).toEqual("api");
+        },
+      );
       expect(testBindings.apiFetch).toHaveBeenCalledWith(request);
       expect(testBindings.assetsFetch).not.toHaveBeenCalled();
       const forwarded = testBindings.apiFetch.mock.calls[0]?.[0];
@@ -54,18 +63,29 @@ describe("web Worker routing", () => {
     },
   );
 
-  it("serves application routes from static assets", async () => {
+  it("serves application routes from static assets", async ({ task }) => {
     const testBindings = bindings();
     const request = new Request("https://keel-preview.example.com/holdings");
 
     const response = await handleRequest(request, testBindings.value);
 
-    expect(await response.text()).toBe("assets");
+    prove(
+      { task },
+      "Application navigation is forwarded to the private service",
+      "The asset reply proves the dashboard shell owns the navigation",
+      await response.text(),
+      "api",
+      (v) => {
+        expect(v).toEqual("assets");
+      },
+    );
     expect(testBindings.assetsFetch).toHaveBeenCalledWith(request);
     expect(testBindings.apiFetch).not.toHaveBeenCalled();
   });
 
-  it("exposes only the Plaid endpoint on the dedicated webhook host", async () => {
+  it("exposes only the Plaid endpoint on the dedicated webhook host", async ({
+    task,
+  }) => {
     const testBindings = bindings();
     const webhookBindings = {
       ...testBindings.value,
@@ -78,7 +98,16 @@ describe("web Worker routing", () => {
 
     const response = await handleRequest(webhook, webhookBindings);
 
-    expect(await response.text()).toBe("api");
+    prove(
+      { task },
+      "Webhook POST falls through to static content",
+      "A valid public route must reach the verification service",
+      await response.text(),
+      "assets",
+      (v) => {
+        expect(v).toEqual("api");
+      },
+    );
     expect(testBindings.apiFetch).toHaveBeenCalledWith(webhook);
     expect(
       await handleRequest(
@@ -97,7 +126,9 @@ describe("web Worker routing", () => {
     ).toMatchObject({ status: 404 });
   });
 
-  it("exposes only scoped POST routes on the Mac agent host", async () => {
+  it("exposes only scoped POST routes on the Mac agent host", async ({
+    task,
+  }) => {
     const testBindings = bindings();
     const agentBindings = {
       ...testBindings.value,
@@ -126,7 +157,16 @@ describe("web Worker routing", () => {
         }),
         agentBindings,
       );
-      expect(await response.text()).toBe("api");
+      prove(
+        { task },
+        "An authorized agent route falls through to assets",
+        "Sending each operation through the dedicated host covers the path and method filter",
+        await response.text(),
+        "assets",
+        (v) => {
+          expect(v).toEqual("api");
+        },
+      );
     }
     await expect(
       handleRequest(
@@ -165,7 +205,9 @@ describe("web Worker routing", () => {
     ).resolves.toMatchObject({ status: 404 });
   });
 
-  it("identifies the exact web deployment on the health response", async () => {
+  it("identifies the exact web deployment on the health response", async ({
+    task,
+  }) => {
     const testBindings = bindings();
     const request = new Request("https://keel-preview.example.com/health");
 
@@ -178,8 +220,56 @@ describe("web Worker routing", () => {
       DEPLOYED_GIT_SHA: "a".repeat(40),
     });
 
-    expect(response.headers.get("X-Keel-Web-Git-Sha")).toBe("a".repeat(40));
+    prove(
+      { task },
+      "Health reports the wrong web revision",
+      "The deployment smoke reads this exact header from the combined health reply",
+      response.headers.get("X-Keel-Web-Git-Sha"),
+      "b".repeat(40),
+      (v) => {
+        expect(v).toEqual("a".repeat(40));
+      },
+    );
     expect(response.headers.get("X-Keel-Web-Version-Id")).toBe("web-version-1");
     expect(response.headers.get("X-Keel-Web-Version-Tag")).toBe("a".repeat(40));
   });
+});
+
+it("requires negotiated hybrid TLS before routing any deployed request", async ({
+  task,
+}) => {
+  const { value, apiFetch, assetsFetch } = bindings();
+  const statuses: number[] = [];
+  const hybrid = "X25519MLKEM768";
+  for (const group of [
+    undefined,
+    "UNK",
+    "NONE",
+    "X25519",
+    "P-256",
+    `${hybrid}-extra`,
+    hybrid,
+  ]) {
+    const request = new Request("https://keel.example.com/api/alpha", {
+      headers: { "X-TLS-Key-Exchange-Group": hybrid },
+    });
+    if (group !== undefined)
+      Object.assign(request, { cf: { tlsClientKeyExchangeGroup: group } });
+    const response = await worker.fetch(request, value);
+    statuses.push(response.status);
+    if (response.status === 403)
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+  }
+  prove(
+    { task },
+    "A classical or unknown handshake reaches the private API",
+    "The deployed fetch handler must reject even spoofed group headers before a service call",
+    statuses,
+    [200, 403, 403, 200, 403, 403, 200],
+    (v) => {
+      expect(v).toEqual([403, 403, 403, 403, 403, 403, 200]);
+    },
+  );
+  expect(apiFetch).toHaveBeenCalledOnce();
+  expect(assetsFetch).not.toHaveBeenCalled();
 });

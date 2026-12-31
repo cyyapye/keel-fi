@@ -1,3 +1,4 @@
+import { prove } from "./test-support/prove";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -88,7 +89,32 @@ describe("preview deployment configuration", () => {
     ).toBe("https://keel-preview-agents.example.com/");
   });
 
-  it("fails closed on a non-origin preview URL or partial Git SHA", () => {
+  it("fails closed on a non-origin preview URL or partial Git SHA", ({
+    task,
+  }) => {
+    const enabled = environment("/tmp/unused");
+    enabled.KEEL_PREVIEW_PLAID_WEBHOOK_ENABLED = "true";
+    expect(PreviewDeploymentEnvironmentSchema.safeParse(enabled).success).toBe(
+      true,
+    );
+    for (const key of Object.keys(enabled)) {
+      if (
+        key.startsWith("KEEL_PREVIEW_PLAID_") &&
+        key !== "KEEL_PREVIEW_PLAID_WEBHOOK_ENABLED"
+      )
+        delete enabled[key];
+    }
+    delete enabled.KEEL_PREVIEW_CONNECTOR_CREDENTIAL_KEY;
+    prove(
+      { task },
+      "An enabled webhook deploys without any Plaid credentials",
+      "The Preview schema is the last boundary before generation of deployed bindings",
+      PreviewDeploymentEnvironmentSchema.safeParse(enabled).success,
+      true,
+      (value) => {
+        expect(value).toBe(false);
+      },
+    );
     const invalid = environment("/tmp/unused");
     invalid.GITHUB_SHA = "abc123";
     invalid.KEEL_PREVIEW_URL = "https://keel-preview.example.com/path";
@@ -185,7 +211,6 @@ describe("preview deployment configuration", () => {
       JOBS_HOUSEHOLD_ID: "hh_demo",
     });
     expect(webConfig.vars).not.toHaveProperty("JOBS_SERVICE_SUBJECT");
-    const { prove } = await import("./test-support/prove");
     const { z } = await import("zod");
     const limits = z
       .array(
@@ -231,6 +256,7 @@ describe("preview deployment configuration", () => {
         MAC_AGENT_API_ORIGIN: "https://keel-preview-agents.example.com",
         APP_ACCESS_API_ORIGIN: "https://keel-preview-agents.example.com",
         APP_ACCESS_WEB_ORIGIN: "https://keel-preview.example.com",
+        PLAID_WEBHOOK_ENABLED: "false",
         PLAID_WEBHOOK_URL:
           "https://keel-preview-webhooks.example.com/webhooks/plaid",
         PLAID_CASH_USAGE_PLAN: "paid",

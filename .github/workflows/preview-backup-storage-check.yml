@@ -30,6 +30,8 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
       - name: Check private storage with synthetic bytes
         env:
+          NODE_OPTIONS:
+            --import=${{ github.workspace }}/scripts/require-hybrid-tls.ts
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KEEL_PREVIEW_R2_BUCKET: ${{ secrets.KEEL_PREVIEW_R2_BUCKET }}
