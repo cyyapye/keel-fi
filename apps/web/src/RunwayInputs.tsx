@@ -1,25 +1,29 @@
-import { useState, type ReactNode } from "react";
+import { decimal } from "./runway-format";
+import {
+  Amount,
+  Day,
+  Choice,
+  Fold,
+  type Unit,
+  type Edit,
+} from "./RunwayFields";
+export { Amount, Fold, Choice } from "./RunwayFields";
+import { Spending } from "./RunwaySpending";
+import { Cash, Remaining } from "./RunwayProjection";
+import { useState } from "react";
 import {
   ActionGroup,
   Button,
   Checkbox,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  DatePicker,
-  DisclosureIndicator,
   Field,
   Input,
-  InputGroup,
   Panel,
   RecordGroup,
   RecordRow,
-  Select,
-  SelectTrigger,
-  SelectContent,
-  SelectItem,
-  SelectValue,
   TextLink,
+  Tabs,
+  TabsContent,
+  SectionNavigation,
 } from "@keel/ui";
 import {
   cashAsset,
@@ -27,93 +31,13 @@ import {
   defaultRule,
   PPM,
   type Settings,
-  type RunwaySource,
+  type Report,
   type Rule,
   type Asset,
 } from "@keel/domain/runway";
 import { holdingPositionPath } from "./holding-position-route";
 import { formatDate, formatMoney } from "./format";
 
-export function Fold({
-  label,
-  children,
-}: {
-  label: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <Collapsible>
-      <CollapsibleTrigger layout="inline">
-        {label}
-        <DisclosureIndicator />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="runway-stack">{children}</div>
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-export function Choice<T extends string>({
-  label,
-  items,
-  value,
-  set,
-}: {
-  label: string;
-  items: Record<T, string>;
-  value: T;
-  set: (v: T) => void;
-}) {
-  const options = (Object.keys(items) as T[]).map((value) => ({
-    value,
-    label: items[value],
-  }));
-  return (
-    <Field label={label}>
-      <Select
-        items={options}
-        value={value}
-        onValueChange={(v) => {
-          const chosen = options.find((item) => item.value === v);
-          if (chosen) set(chosen.value);
-        }}
-      >
-        <SelectTrigger aria-label={label}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </Field>
-  );
-}
-function Day({
-  label,
-  value,
-  set,
-  required = false,
-}: {
-  label: string;
-  value: string;
-  set: (s: string) => void;
-  required?: boolean;
-}) {
-  return (
-    <Field label={label}>
-      <DatePicker
-        aria-label={label}
-        required={required}
-        value={value}
-        onValueChange={set}
-      />
-    </Field>
-  );
-}
 function delayedDate(day: string) {
   const next = dateAt(day, 1);
   const last = new Date(Date.parse(dateAt(day, 2)) - 86400000)
@@ -122,79 +46,6 @@ function delayedDate(day: string) {
   const proposed = next.slice(0, 8) + day.slice(-2);
   return proposed > last ? last : proposed;
 }
-type Unit = "%" | "$" | "";
-function parse(text: string, digits: number) {
-  const [whole = "", fraction = ""] = text.replaceAll(",", "").split(".");
-  if (
-    !/^-?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?$/.test(text) ||
-    fraction.length > digits
-  )
-    return NaN;
-  const n =
-    Number(BigInt(whole.replace("-", "") + fraction.padEnd(digits, "0"))) *
-    (text.startsWith("-") ? -1 : 1);
-  return Number.isSafeInteger(n) ? n : NaN;
-}
-export function Amount({
-  label,
-  value,
-  set,
-  unit = "$",
-  optional = false,
-}: {
-  label: string;
-  value: number | null;
-  set: (n: number) => void;
-  unit?: Unit;
-  optional?: boolean;
-}) {
-  const digits = unit === "%" ? 4 : unit === "$" ? 2 : 0;
-  const [text, edit] = useState<string | null>(null);
-  const display =
-    value === null || !Number.isFinite(value)
-      ? ""
-      : unit === "$"
-        ? formatMoney(value).replaceAll("$", "").replace(/\.00$/, "")
-        : String(value / 10 ** digits);
-  const invalid = value !== null && !Number.isSafeInteger(value);
-  return (
-    <Field
-      label={label}
-      error={
-        invalid
-          ? "Enter " +
-            (digits
-              ? "up to " + digits + " decimal places."
-              : "a whole number.")
-          : undefined
-      }
-    >
-      <InputGroup
-        prefix={unit === "$" ? "$" : undefined}
-        suffix={unit === "%" ? "%" : undefined}
-      >
-        <Input
-          inputMode={digits ? "decimal" : "numeric"}
-          aria-label={label}
-          value={text ?? display}
-          onBlur={() => {
-            if (!invalid) edit(null);
-          }}
-          onChange={(e) => {
-            const raw = e.target.value;
-            edit(raw);
-            set(!raw && optional ? Infinity : parse(raw, digits));
-          }}
-        />
-      </InputGroup>
-    </Field>
-  );
-}
-type Edit = {
-  source: RunwaySource;
-  p: Settings;
-  change: (v: Partial<Settings>) => void;
-};
 const kinds = {
   cash: "Cash",
   treasury: "Short Treasury",
@@ -233,12 +84,15 @@ function AssetEditor({
         <>
           <div className="plan-inputs__fields">
             <Field label="Asset name">
-              <Input
-                value={a.name}
-                onChange={(e) =>
-                  amend({ name: e.target.value, account: e.target.value })
-                }
-              />
+              {(control) => (
+                <Input
+                  {...control}
+                  value={a.name}
+                  onChange={(e) =>
+                    amend({ name: e.target.value, account: e.target.value })
+                  }
+                />
+              )}
             </Field>
             <Amount
               label="Opening value"
@@ -258,6 +112,16 @@ function AssetEditor({
                 })
               }
             />
+            {a.kind !== "cash" && a.kind !== "treasury" && (
+              <Amount
+                label="Opening shares"
+                unit=""
+                precision={6}
+                optional
+                value={a.quantityMicros ?? null}
+                set={(q) => amend({ quantityMicros: optional(q) })}
+              />
+            )}
             {privateAsset && (
               <Choice
                 label="Mark treatment"
@@ -370,13 +234,18 @@ function AssetEditor({
                 />
               </>
             )}
-            <Amount
-              label="Company cumulative change"
-              unit="%"
-              optional
-              value={r.override}
-              set={(override) => update({ override: optional(override) })}
-            />
+            {a.kind !== "cash" &&
+              a.kind !== "treasury" &&
+              !a.treasuryEligible &&
+              r.annualRate == null && (
+                <Amount
+                  label="Company cumulative change"
+                  unit="%"
+                  optional
+                  value={r.override}
+                  set={(override) => update({ override: optional(override) })}
+                />
+              )}
           </div>
           <p className="plan-inputs__copy">
             Lowest number sells first. A blank access date keeps{" "}
@@ -387,7 +256,8 @@ function AssetEditor({
               : a.mark === "unknown"
                 ? "Unknown carry treatment requires all-in retention."
                 : ""}{" "}
-            Blank change uses the group or annual rate.
+            {r.annualRate == null &&
+              "Blank change uses the group or annual rate."}
           </p>
           {privateAsset && (
             <>
@@ -485,7 +355,10 @@ function Assets(props: Edit) {
   const rules = new Map(p.rules.map((r) => [r.id, r]));
   const offset = Math.min(page, Math.max(0, Math.ceil(assets.length / 8) - 1));
   const grouped = assets.filter(
-    (x) => rules.get(x.id)?.shock || rules.get(x.id)?.override != null,
+    (x) =>
+      rules.get(x.id)?.shock ||
+      rules.get(x.id)?.override != null ||
+      rules.get(x.id)?.annualRate != null,
   );
   const matched = new Set(grouped.map((a) => a.company ?? a.id));
   return (
@@ -499,12 +372,16 @@ function Assets(props: Edit) {
     >
       <div className="runway-stack">
         <p className="plan-inputs__copy">
-          Sales need a date and net proceeds. Linked positions share company
-          returns and keep individual sale rules.
+          Annual growth compounds monthly on unsold holdings, including locked
+          shares. Linked positions share a rate. Leave it blank to use the
+          annual equity return. At diversification, Keel sells only what it
+          needs from companies with a rate or group change.
         </p>
         {grouped.length > 0 && (
           <p>
-            {matched.size} companies · {grouped.length} positions ·{" "}
+            <strong>With a growth rate or cumulative change</strong> ·{" "}
+            {matched.size} {matched.size === 1 ? "company" : "companies"} ·{" "}
+            {grouped.length} {grouped.length === 1 ? "position" : "positions"} ·{" "}
             {formatMoney(
               grouped.reduce(
                 (n, a) =>
@@ -558,59 +435,150 @@ function Assets(props: Edit) {
                 (x) =>
                   x.id === a.id ||
                   ((patch.shock !== undefined ||
-                    patch.override !== undefined) &&
+                    patch.override !== undefined ||
+                    patch.annualRate !== undefined) &&
+                    !x.treasuryEligible &&
+                    x.kind !== "treasury" &&
+                    x.kind !== "cash" &&
                     a.company &&
                     x.company === a.company),
               );
-              for (const x of targets)
-                rules.set(x.id, {
-                  ...(rules.get(x.id) ?? defaultRule(x)),
-                  ...patch,
-                });
+              for (const x of targets) {
+                const current = rules.get(x.id) ?? defaultRule(x);
+                const next = { ...current, ...patch };
+                if (current.cashDefaults)
+                  next.cashDefaults = {
+                    access:
+                      current.cashDefaults.access && patch.access === undefined,
+                    terms:
+                      current.cashDefaults.terms && patch.terms === undefined,
+                  };
+                rules.set(x.id, next);
+              }
               change({ rules: [...rules.values()] });
             }
             const open = selected === a.id;
+            const growth =
+              a.kind !== "cash" &&
+              a.kind !== "treasury" &&
+              !a.treasuryEligible &&
+              !a.excluded &&
+              a.value !== null;
+            const hypothetical = a.id.startsWith("draft-");
+            const dated = a.observed
+              ? formatDate(a.observed) +
+                (Date.parse(p.start) - Date.parse(a.observed) > 90 * 86400000
+                  ? " · over 90 days old"
+                  : "")
+              : hypothetical
+                ? ""
+                : "Date unknown";
+            const access =
+              a.kind === "private" && !r.distributions.length
+                ? "Locked"
+                : !r.access
+                  ? r.distributions.length
+                    ? "Dated payouts"
+                    : "Locked"
+                  : r.terms.method === "unknown"
+                    ? "Net proceeds unknown"
+                    : "Priority " +
+                      r.priority +
+                      " · " +
+                      (r.access <= p.start
+                        ? "available at start"
+                        : formatDate(r.access));
+            const quantity =
+              a.quantityMicros != null && Number.isSafeInteger(a.quantityMicros)
+                ? (a.estimatedShares ? "≈ " : "") +
+                  decimal(a.quantityMicros, 6) +
+                  " shares"
+                : null;
             return (
               <div role="listitem" key={a.id} className="runway-stack">
-                <RecordRow
-                  title={a.name || "New asset"}
-                  detail={
-                    a.id.startsWith("draft-")
-                      ? "Hypothetical · " + kinds[a.kind]
-                      : a.account + " · " + kinds[a.kind]
-                  }
-                  value={
-                    a.value === null || !Number.isFinite(a.value)
-                      ? "Unknown"
-                      : formatMoney(a.value)
-                  }
-                  metadata={
-                    a.excluded ??
-                    (a.valuation ? a.valuation + " · " : "") +
-                      (a.observed
-                        ? formatDate(a.observed) +
-                          (Date.parse(p.start) - Date.parse(a.observed) >
-                          90 * 86400000
-                            ? " · over 90 days old"
-                            : "")
-                        : "Date unknown")
-                  }
-                  action={
-                    <Button
-                      aria-expanded={open}
-                      onClick={() => select(open ? "" : a.id)}
-                    >
-                      {open ? "Close" : "Edit access"}
-                    </Button>
-                  }
-                />
+                <div className={growth ? "runway-company" : undefined}>
+                  <RecordRow
+                    title={
+                      (a.name || "New asset") +
+                      " · " +
+                      (a.value == null || !Number.isFinite(a.value)
+                        ? "Unknown"
+                        : formatMoney(a.value).replace(/\.00$/, ""))
+                    }
+                    detail={
+                      <>
+                        {[
+                          hypothetical ? "Hypothetical" : a.account,
+                          kinds[a.kind],
+                          quantity,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                        <br />
+                        {a.excluded ??
+                          [access, a.valuation, dated]
+                            .filter(Boolean)
+                            .join(" · ")}
+                      </>
+                    }
+                    action={
+                      <Button
+                        aria-expanded={open}
+                        onClick={() => select(open ? "" : a.id)}
+                      >
+                        {open ? "Close" : "Edit access"}
+                      </Button>
+                    }
+                  />
+                  {growth &&
+                    (r.override != null || r.shock ? (
+                      <p>
+                        {r.override != null
+                          ? "Company cumulative change"
+                          : "Common shock"}{" "}
+                        · {(r.override ?? p.shock) / 10000}%{" "}
+                        <Button
+                          tone="quiet"
+                          onClick={() =>
+                            update({
+                              override: null,
+                              shock: false,
+                              annualRate: p.equityRate,
+                            })
+                          }
+                        >
+                          Use annual growth
+                        </Button>
+                      </p>
+                    ) : (
+                      <Amount
+                        label={(a.name || "Asset") + " annual growth"}
+                        unit="%"
+                        optional
+                        value={r.annualRate ?? null}
+                        set={(v) =>
+                          update({
+                            annualRate: v === Infinity ? null : v,
+                            shock: false,
+                            override: null,
+                          })
+                        }
+                      />
+                    ))}
+                </div>
                 {open && (
                   <>
-                    <Checkbox
-                      label="Include company in common shock"
-                      checked={r.shock}
-                      onCheckedChange={(shock) => update({ shock })}
-                    />
+                    {a.kind !== "cash" &&
+                      a.kind !== "treasury" &&
+                      !a.treasuryEligible && (
+                        <Checkbox
+                          label="Include company in common shock"
+                          checked={r.shock}
+                          onCheckedChange={(shock) =>
+                            update({ shock, annualRate: null })
+                          }
+                        />
+                      )}
                     <AssetEditor {...props} a={a} r={r} update={update} />
                   </>
                 )}
@@ -623,11 +591,32 @@ function Assets(props: Edit) {
   );
 }
 
-export function RunwayInputs(props: Edit) {
+const sections = [
+  { value: "cash", label: "Cash policy", status: "When to sell" },
+  { value: "spending", label: "Spending", status: "Recurring costs" },
+  { value: "growth", label: "Companies", status: "Growth & access" },
+  { value: "left", label: "Holdings left", status: "Years 3, 5, 7 & 10" },
+];
+
+export type RunwayNavigation = {
+  value: string;
+  onValueChange: (tab: string) => void;
+};
+
+export function RunwayInputs(
+  props: Edit & {
+    result: Report | null;
+    busy: boolean;
+    navigation?: RunwayNavigation | undefined;
+  },
+) {
+  const [localTab, setLocalTab] = useState("cash");
+  const tab = props.navigation?.value ?? localTab;
+  const select = props.navigation?.onValueChange ?? setLocalTab;
   const { source, p, change } = props;
   function field(
     key: {
-      [K in keyof Settings]: Settings[K] extends number ? K : never;
+      [K in keyof Settings]-?: Settings[K] extends number ? K : never;
     }[keyof Settings],
     label: string,
     unit: Unit = "$",
@@ -643,174 +632,198 @@ export function RunwayInputs(props: Edit) {
   }
   return (
     <>
-      <Panel title="Spending" eyebrow="Monthly plan · USD">
-        <div className="runway-stack">
-          <div className="plan-inputs__fields">
-            {field("budget", "First-year budget")}
-            {field("rent", "Rent within budget")}
-            {field("setup", "One-time setup")}
-            <Day
-              label="Start month"
-              value={p.start}
-              required
-              set={(s) => change({ start: s.slice(0, 7) + "-01" })}
-            />
-            {field("months", "Duration in months", "")}
-            {field("bridge", "Months to diversify", "")}
-          </div>
-          <p className="plan-inputs__copy">
-            Rent starts on the first of the month and repeats annually. Include
-            ordinary taxes in spending. Setup and exit costs are extra.
-          </p>
-          {!source.debts.length && (
-            <Checkbox
-              label="Assume no additional debt payments"
-              description="No reviewed obligations are available."
-              checked={p.assumeNoDebt}
-              onCheckedChange={(assumeNoDebt) => change({ assumeNoDebt })}
-            />
-          )}
-          {source.debts.map((d) => (
-            <Checkbox
-              key={d.id}
-              disabled={d.treatment === "already_in_plan"}
-              label={d.name + " included in budget"}
-              description={
-                d.date +
-                " · " +
-                (d.treatment === "already_in_plan"
-                  ? "Already included"
-                  : d.treatment === "reserve_from_liquidity"
-                    ? "Upfront " +
-                      (d.balance === null ? "unknown" : formatMoney(d.balance))
-                    : "Monthly " +
-                      (d.payment === null ? "unknown" : formatMoney(d.payment)))
-              }
-              checked={
-                d.treatment === "already_in_plan" ||
-                p.includedDebts.includes(d.id)
-              }
-              onCheckedChange={(on) =>
-                change({
-                  includedDebts: on
-                    ? [...p.includedDebts, d.id]
-                    : p.includedDebts.filter((id) => id !== d.id),
-                })
-              }
-            />
-          ))}
-          <Fold label="Inflation, reserve & dated cash flows">
+      <Tabs value={tab} onValueChange={select}>
+        <SectionNavigation
+          items={sections}
+          label="Runway section"
+          value={tab}
+          onValueChange={select}
+        />
+        <TabsContent value="cash">
+          <Cash {...props} />
+        </TabsContent>
+        <TabsContent value="spending" keepMounted>
+          <div className="runway-stack">
+            <Spending {...props} />
             <div className="plan-inputs__fields">
-              {field("inflation", "Other spending growth", "%")}
-              {field("rentInflation", "Annual rent growth", "%")}
-              {field("reserve", "Cash reserve floor")}
-              {field("terminal", "Required end balance")}
+              {field("setup", "One-time setup")}
+              <Day
+                label="Start month"
+                value={p.start}
+                required
+                set={(s) => change({ start: s.slice(0, 7) + "-01" })}
+              />
+              {field("months", "Duration in months", "")}
+              {field("bridge", "Months to diversify", "")}
             </div>
-            <p>
-              Add only payments outside the budget, on their actual dates. No
-              growth before the start.
+            <p className="plan-inputs__copy">
+              Rent starts on the first of the month and repeats annually.
+              Include ordinary taxes in spending. Setup and exit costs are
+              extra.
             </p>
-            {p.events.map((e, i) => {
-              const set = (patch: Partial<typeof e>) =>
-                change({
-                  events: p.events.map((v, j) =>
-                    i === j ? { ...v, ...patch } : v,
-                  ),
-                });
-              return (
-                <div className="plan-inputs__fields" key={i}>
-                  <Field label="Purpose">
-                    <Input
-                      value={e.name}
-                      onChange={(ev) => set({ name: ev.target.value })}
-                    />
-                  </Field>
-                  <Choice
-                    label="Direction"
-                    value={e.type}
-                    set={(type) => set({ type })}
-                    items={{ income: "Inflow", expense: "Outflow" }}
-                  />
-                  <Amount
-                    label="Amount"
-                    value={e.amount}
-                    set={(amount) => set({ amount })}
-                  />
-                  <Day
-                    label="Payment date"
-                    required
-                    value={e.date}
-                    set={(date) => set({ date })}
-                  />
-                  <Button
-                    onClick={() =>
-                      change({ events: p.events.filter((_, j) => i !== j) })
-                    }
-                  >
-                    Remove payment
-                  </Button>
-                </div>
-              );
-            })}
-            <ActionGroup>
-              <Button
-                onClick={() =>
+            {!source.debts.length && (
+              <Checkbox
+                label="Assume no additional debt payments"
+                description="No reviewed obligations are available."
+                checked={p.assumeNoDebt}
+                onCheckedChange={(assumeNoDebt) => change({ assumeNoDebt })}
+              />
+            )}
+            {source.debts.map((d) => (
+              <Checkbox
+                key={d.id}
+                disabled={d.treatment === "already_in_plan"}
+                label={d.name + " included in budget"}
+                description={
+                  d.date +
+                  " · " +
+                  (d.treatment === "already_in_plan"
+                    ? "Already included"
+                    : d.treatment === "reserve_from_liquidity"
+                      ? "Upfront " +
+                        (d.balance === null
+                          ? "unknown"
+                          : formatMoney(d.balance))
+                      : "Monthly " +
+                        (d.payment === null
+                          ? "unknown"
+                          : formatMoney(d.payment)))
+                }
+                checked={
+                  d.treatment === "already_in_plan" ||
+                  p.includedDebts.includes(d.id)
+                }
+                onCheckedChange={(on) =>
                   change({
-                    events: [
-                      ...p.events,
-                      {
-                        name: "Contribution",
-                        date: p.start,
-                        amount: 0,
-                        type: "income",
-                      },
-                    ],
+                    includedDebts: on
+                      ? [...p.includedDebts, d.id]
+                      : p.includedDebts.filter((id) => id !== d.id),
                   })
                 }
-              >
-                Add dated payment
-              </Button>
-            </ActionGroup>
-          </Fold>
-        </div>
-      </Panel>
-      <Assets {...props} />
-      <Panel title="Investment assumptions">
-        <div className="runway-stack">
-          <div className="plan-inputs__fields">
-            {field("shock", "Cumulative group change", "%")}
-            <Choice
-              label="Bridge path"
-              items={{
-                smooth: "Linear change",
-                early: "Change in month one",
-                late: "Change in last month",
-                recovery: "Early 50% fall, then recovery",
-              }}
-              value={p.path}
-              set={(path) => change({ path })}
-            />
-            {field("confidence", "Target success", "%")}
-            {field("cashRate", "Annual cash return", "%")}
-            {field("equityRate", "Annual equity return", "%")}
+              />
+            ))}
+            <Fold label="End balance & dated cash flows">
+              <div className="plan-inputs__fields">
+                {field("terminal", "Required end balance")}
+              </div>
+              <p>
+                Add only payments outside the budget, on their actual dates. No
+                growth before the start.
+              </p>
+              {p.events.map((e, i) => {
+                const set = (patch: Partial<typeof e>) =>
+                  change({
+                    events: p.events.map((v, j) =>
+                      i === j ? { ...v, ...patch } : v,
+                    ),
+                  });
+                return (
+                  <div className="plan-inputs__fields" key={i}>
+                    <Field label="Purpose">
+                      {(control) => (
+                        <Input
+                          {...control}
+                          value={e.name}
+                          onChange={(ev) => set({ name: ev.target.value })}
+                        />
+                      )}
+                    </Field>
+                    <Choice
+                      label="Direction"
+                      value={e.type}
+                      set={(type) => set({ type })}
+                      items={{ income: "Inflow", expense: "Outflow" }}
+                    />
+                    <Amount
+                      label="Amount"
+                      value={e.amount}
+                      set={(amount) => set({ amount })}
+                    />
+                    <Day
+                      label="Payment date"
+                      required
+                      value={e.date}
+                      set={(date) => set({ date })}
+                    />
+                    <Button
+                      onClick={() =>
+                        change({ events: p.events.filter((_, j) => i !== j) })
+                      }
+                    >
+                      Remove payment
+                    </Button>
+                  </div>
+                );
+              })}
+              <ActionGroup>
+                <Button
+                  onClick={() =>
+                    change({
+                      events: [
+                        ...p.events,
+                        {
+                          name: "Contribution",
+                          date: p.start,
+                          amount: 0,
+                          type: "income",
+                        },
+                      ],
+                    })
+                  }
+                >
+                  Add dated payment
+                </Button>
+              </ActionGroup>
+            </Fold>
           </div>
-          <Fold label="Diversified returns & simulation">
-            <p>
-              Set return and risk separately from weights. The remaining
-              allocation goes to cash.
-            </p>
-            <div className="plan-inputs__fields">
-              {field("stocks", "Stocks", "%")}
-              {field("bonds", "Bonds", "%")}
-              {field("mean", "Annual arithmetic mean", "%")}
-              {field("volatility", "Annual volatility", "%")}
-              {field("fee", "Annual fee", "%")}
-              {field("paths", "Paths (100–4,096)", "")}
-              {field("seed", "Random seed", "")}
+        </TabsContent>
+        <TabsContent value="growth" keepMounted>
+          <Assets {...props} />
+          <Panel title="Investment assumptions">
+            <div className="runway-stack">
+              <div className="plan-inputs__fields">
+                {field("shock", "Cumulative group change", "%")}
+                <Choice
+                  label="Bridge path"
+                  items={{
+                    smooth: "Linear change",
+                    early: "Change in month one",
+                    late: "Change in last month",
+                    recovery: "Early 50% fall, then recovery",
+                  }}
+                  value={p.path}
+                  set={(path) => change({ path })}
+                />
+                {field("confidence", "Target success", "%")}
+                {field("cashRate", "Annual cash return", "%")}
+                {field("equityRate", "Annual equity return", "%")}
+              </div>
+              <Fold label="Diversified returns & simulation">
+                <p>
+                  Set return and risk separately from weights. The remaining
+                  allocation goes to cash.
+                </p>
+                <div className="plan-inputs__fields">
+                  {field("stocks", "Stocks", "%")}
+                  {field("bonds", "Bonds", "%")}
+                  {field("mean", "Annual arithmetic mean", "%")}
+                  {field("volatility", "Annual volatility", "%")}
+                  {field("fee", "Annual fee", "%")}
+                  {field("paths", "Paths (100–4,096)", "")}
+                  {field("seed", "Random seed", "")}
+                </div>
+              </Fold>
             </div>
-          </Fold>
-        </div>
-      </Panel>
+          </Panel>
+        </TabsContent>
+        <TabsContent value="left" keepMounted>
+          {props.result ? (
+            <Remaining {...props} report={props.result} />
+          ) : (
+            <p>Preview runway to see the remaining holdings.</p>
+          )}
+        </TabsContent>
+      </Tabs>
     </>
   );
 }

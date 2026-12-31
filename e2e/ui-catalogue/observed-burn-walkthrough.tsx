@@ -75,7 +75,7 @@ export function ObservedBurnWalkthrough() {
       <section aria-label={area + " capture"} ref={screenRegion} tabIndex={-1}>
         <Screen>
           {!overview && (
-            /* @journey-screen observed-burn | Scenario workspace */ <ScenariosHeader />
+            /* @journey-screen observed-burn | Scenario workspace */ <ScenariosHeader runwayHref="#journeys/runway" />
           )}
           {overview ? (
             /* @journey-screen observed-burn@overview | Monitor actuals */

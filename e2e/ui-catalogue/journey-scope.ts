@@ -142,6 +142,30 @@ const fixed: Record<string, JourneyScope | undefined> = {
     "holdings",
   ),
   "observed-burn": observedBurn,
+  runway: capture(
+    "Full screen",
+    "Cash policy and monthly sales",
+    "Runway",
+    "scenarios",
+  ),
+  "runway-spending": capture(
+    "Full screen",
+    "Recurring costs and currencies",
+    "Runway",
+    "scenarios",
+  ),
+  "runway-companies": capture(
+    "Full screen",
+    "Company growth and access",
+    "Runway",
+    "scenarios",
+  ),
+  "runway-holdings": capture(
+    "Full screen",
+    "Holdings left and scenario saves",
+    "Runway",
+    "scenarios",
+  ),
   "planning-overview": capture(
     "Component excerpt",
     "Goal and runway meter",

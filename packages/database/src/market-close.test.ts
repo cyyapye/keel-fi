@@ -465,6 +465,13 @@ it("keeps the accepted private-share proxy and dated value anchor through closes
     expect.soft(opening).toMatchObject({
       excluded: null,
       value: 312000,
+      quantityMicros: 60_000_000,
+      // The Class A proxy prices Preferred lots. A price is not an ownership class.
+      shareBasis: JSON.stringify([
+        "Preferred",
+        firstCedarClose.shareBasis.key,
+        firstCedarClose.shareBasis.unitsPerOriginal,
+      ]),
       observed: "2026-09-28",
       valuation: "Closing-price proxy",
     });

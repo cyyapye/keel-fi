@@ -86,3 +86,196 @@
     padding-block-end: var(--space-3);
   }
 }
+
+.runway .field__value {
+  column-gap: var(--space-2);
+}
+.runway-cost {
+  padding-inline: var(--space-4);
+}
+.runway-cost:nth-child(odd) {
+  background: var(--wash);
+}
+.runway .record-group:has(.runway-cost) {
+  padding-inline: 0;
+}
+.runway-stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.runway-impact {
+  background: var(--wash);
+  padding: var(--space-4);
+}
+.runway-company,
+.runway-fx,
+.runway-chart-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+}
+.runway-fx {
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr);
+}
+.runway-rate-source {
+  row-gap: 0;
+}
+.runway-rate-source .plan-inputs__copy {
+  margin: 0;
+}
+.runway-chart-heading {
+  grid-template-columns: minmax(0, 1fr) 8rem;
+}
+.runway-company {
+  padding-block: var(--space-3);
+}
+.runway-editor {
+  display: grid;
+  gap: var(--space-4);
+  padding-block: var(--space-2) var(--space-4);
+}
+.runway-expense {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--space-4);
+}
+.runway-expense:has(> :nth-child(3):last-child) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.runway-remaining {
+  container: positions / inline-size;
+}
+.runway-retention-heading {
+  display: flex;
+  gap: var(--space-3) var(--space-6);
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.runway-values {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+.runway-values :is(th, td) {
+  padding: var(--space-4);
+  font-weight: 600;
+}
+.runway-values th:first-child {
+  text-align: left;
+}
+.runway-values span {
+  display: block;
+  font-size: var(--text-supporting);
+  color: var(--muted);
+  font-weight: 400;
+  margin-top: var(--space-1);
+}
+.runway-values thead th {
+  padding-block: var(--space-2) var(--space-3);
+  vertical-align: bottom;
+}
+.runway-values tbody tr:nth-child(odd) {
+  background-color: var(--wash);
+}
+.runway-values tfoot {
+  border-top: 1px solid var(--line);
+}
+.runway-wide {
+  table-layout: fixed;
+}
+.runway-narrow {
+  display: none;
+}
+@container positions (max-width: 52rem) {
+  .runway-wide :is(th, td) {
+    padding-inline: var(--space-2);
+  }
+  .runway-wide span {
+    font-size: var(--text-sm);
+  }
+}
+@container positions (max-width: 43rem) {
+  .runway-wide {
+    display: none;
+  }
+  .runway-narrow {
+    display: grid;
+    gap: var(--space-6);
+  }
+  .runway-narrow table {
+    table-layout: fixed;
+  }
+  .runway-narrow thead th:first-child {
+    width: 26%;
+  }
+  .runway-narrow thead th:last-child {
+    width: 39%;
+  }
+  .runway-narrow caption {
+    text-align: left;
+    font-weight: 600;
+    padding-bottom: var(--space-2);
+  }
+  .runway-narrow caption span {
+    display: inline;
+    margin-left: var(--space-2);
+  }
+  .runway-narrow :is(th, td) {
+    padding: var(--space-2);
+  }
+  .runway-narrow :is(th, td:not(:last-child)) {
+    color: var(--muted);
+    font-weight: 400;
+    font-size: var(--text-supporting);
+  }
+}
+@container positions (max-width: 23rem) {
+  .runway-narrow :is(th, td) {
+    padding-inline: var(--space-1);
+    font-size: var(--text-sm);
+  }
+}
+.runway-months {
+  margin-top: var(--space-2);
+  display: grid;
+
+  text-align: center;
+  font-size: var(--text-sm);
+}
+.runway-months .runway-sale {
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: var(--space-1);
+  justify-self: center;
+}
+@media (max-width: 50rem) {
+  .runway-editor .runway-expense,
+  .runway-editor .runway-expense:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .runway-company,
+  .runway-fx {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .runway-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+  .runway-stats > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 24rem) {
+  .runway-stats,
+  .runway-editor .runway-expense,
+  .runway-editor .runway-expense:has(> :nth-child(3):last-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .runway-months {
+    font-size: var(--text-xs);
+  }
+}

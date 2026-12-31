@@ -14,12 +14,16 @@ import {
   holdingDetail,
   obligations,
   runway,
+  runwayPlanning,
   spending,
 } from "./recipes.mjs";
 import { queued } from "./queued-recipes.mjs";
 
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const documents = {
+  runwayPlanning: [
+    "d0287a0a3f766ce05c38de0c2cf46feb715225ae292000e68654d8697c2bf516",
+  ],
   performance: [
     "5f4ab29b16ca1419712acd6247144d139acb65f5bcc9e3e3afe81da29ae0fd4f",
   ],
@@ -237,6 +241,10 @@ try {
       obligations,
       reconciliation,
       baseline,
+      runwayPlanning: {
+        ...runwayPlanning,
+        "evidence-scenario": canonical["evidence-scenario"],
+      },
       scenarios: {
         ...runway,
         "planning-scenario": canonical["planning-scenario"],

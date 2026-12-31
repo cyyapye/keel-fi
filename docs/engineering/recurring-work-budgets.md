@@ -5,6 +5,21 @@ full producer-to-storage path before choosing a timer, including auxiliary
 polls, retries, authentication, heartbeats, and proxy fanout. Empty work and a
 provider outage both need explicit budgets.
 
+## Runway currency reference
+
+The signed-in Runway editor can request a public daily ECB table when a user
+opens a foreign expense with no saved rate. One request adds one owner POST and
+at most one fixed-origin outbound fetch. The API rejects redirects, limits the
+response to 32 KiB and uses a five-second deadline. The browser shares that
+request and the successful response across currencies while the list is mounted.
+A failed lookup leaves manual entry available. Opening an uncovered expense
+again after failure can initiate a new request. There are no automatic retries
+or scheduled refreshes. With no user action the daily cost is zero, including
+during an outage. For N attempts the upper bound is N authenticated requests and
+N ECB fetches. Beyond normal request authentication the lookup performs no D1 or
+object-storage operations. Only an explicit scenario save persists an
+assumption.
+
 ## Change requirements
 
 Before changing polling, retries, heartbeats, schedules, or authentication on

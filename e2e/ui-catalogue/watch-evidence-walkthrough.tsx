@@ -404,7 +404,7 @@ export function WatchEvidenceWalkthrough({ stepId }: { stepId: string }) {
         /* @journey-screen evidence-scenario | Reviewed report context */
         <section aria-label="Scenario workspace excerpt">
           <Screen>
-            <ScenariosHeader />
+            <ScenariosHeader runwayHref="#journeys/runway" />
             <div>
               {scenario ? (
                 <div className="scenario-context" role="status">

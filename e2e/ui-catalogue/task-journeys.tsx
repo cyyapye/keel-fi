@@ -1,3 +1,4 @@
+import { RunwayWalkthrough } from "./runway-walkthrough";
 import { JourneySteps } from "./journey-steps";
 import { BaselineWalkthrough } from "./baseline-walkthrough";
 import { ObservedBurnWalkthrough } from "./observed-burn-walkthrough";
@@ -32,6 +33,7 @@ export function TaskJourney({ stepId }: { stepId: string }) {
         <PortfolioWalkthrough stepId={step.id} />
       </Screen>
     );
+  if (journey.id === "runway") return <RunwayWalkthrough stepId={stepId} />;
   if (journey.id === "observed-burn") return <ObservedBurnWalkthrough />;
   if (journey.id === "cash" || journey.id === "baseline") {
     return (

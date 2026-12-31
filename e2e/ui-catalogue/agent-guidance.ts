@@ -26,6 +26,12 @@ const composition = (symbol: string): Guidance["examples"] => [
 ];
 
 export const guidance: Record<string, Guidance> = {
+  Switch: {
+    useWhen:
+      "An immediate on/off preference with a stable visible label. Use Checkbox for choices submitted with a form.",
+    rules: [controls],
+    examples: example("Forms", "Display preferences"),
+  },
   Choices: {
     useWhen:
       "Independent checkbox choices or compact exclusive radio choices. Use ChoiceGroup for richer comparisons.",

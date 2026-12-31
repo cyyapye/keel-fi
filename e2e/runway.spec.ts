@@ -1,12 +1,26 @@
 import { PortfolioBaselineStateSchema } from "../packages/domain/src/index";
 import assert from "node:assert/strict";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { prove } from "../scripts/test-support/prove";
 import { providerHoldingsTemplateCsv } from "../packages/connectors/src/provider-holdings-template-csv";
 import { runwayDetail, runwayList } from "../packages/domain/src/runway";
 import { savingReviewImages } from "./stable-capture";
 import { waitForView } from "./stateful-view";
 
+async function choose(page: Page, name: string, option: string) {
+  await page.getByRole("combobox", { name, exact: true }).click();
+  await page.getByRole("option", { name: new RegExp("^" + option) }).click();
+}
+async function section(page: Page, label: string) {
+  const tab = page.getByRole("tab", { name: label, exact: true });
+  if (await tab.isVisible()) await tab.click();
+  else await choose(page, "Runway section", label);
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+}
 test("delays an exit, reconciles a missed bill and reopens the isolated scenario", async ({
   page,
   request,
@@ -105,6 +119,7 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   });
   await page.getByRole("link", { name: "Plan long-term runway" }).click();
   await button("Use $125k example").click();
+  await section(page, "Spending");
   if (!live.source.debts.length)
     await page
       .getByRole("checkbox", { name: "Assume no additional debt payments" })
@@ -115,6 +130,8 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   await page.getByRole("alert").first().scrollIntoViewIfNeeded();
   await capture("invalid");
   await input("Duration in months").fill("300");
+  await expect(input("First-year budget")).toHaveValue("125,000");
+  await section(page, "Companies");
   await button("Add hypothetical asset").click();
   await input("Asset name").fill("Bridge reserve");
   await input("Opening value").fill("300000");
@@ -130,14 +147,37 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
     holding.getByText(title + " · Synthetic trust").first(),
   ).toBeVisible();
   await holding.close();
-  await expect(input("First-year budget")).toHaveValue("125,000");
   await page.getByRole("combobox", { name: "Net proceeds" }).click();
   await page.getByRole("option", { name: "All-in retention" }).click();
   await button("Add distribution").click();
-  await button("Preview changes").click();
+  await button("Preview runway").click();
   await expect(
     page.getByRole("heading", { name: "25 years covered" }),
   ).toBeVisible();
+  const unsold = page
+    .locator(".stat")
+    .filter({ hasText: "Year 10 holdings left" });
+  // Northwind pays out in full. All other investments in this baseline
+  // remain locked at their opening marks under the example's zero growth.
+  const remaining = live.source.assets
+    .filter(
+      (a) =>
+        a.id !== asset!.id &&
+        !a.excluded &&
+        a.kind !== "cash" &&
+        a.kind !== "treasury" &&
+        !a.treasuryEligible,
+    )
+    .reduce((sum, a) => sum + BigInt(a.value ?? 0), 0n);
+  const cents = remaining % 100n;
+  await expect(unsold.locator(".stat__value")).toHaveText(
+    "$" +
+      (remaining / 100n).toLocaleString("en-US") +
+      (cents ? "." + String(cents).padStart(2, "0") : ""),
+  );
+  await expect(unsold).toContainText(
+    "Excludes cash, Treasury funds and the diversified portfolio.",
+  );
   const funding = page.getByRole("meter", {
     name: "Capital at diversification",
   });
@@ -194,7 +234,7 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   await expect(
     page.getByRole("heading", { name: "25 years covered" }),
   ).toHaveCount(0);
-  await button("Preview changes").click();
+  await button("Preview runway").click();
   await expect(
     page.getByText("$1,290.00", { exact: true }).first(),
   ).toBeVisible();
@@ -218,8 +258,9 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
     .getByRole("row", { name: /Diversify now/ })
     .evaluate((row) => row.scrollIntoView({ block: "center" }));
   await capture("compare");
+  await section(page, "Spending");
   await input("Months to diversify").fill("25");
-  await button("Preview changes").click();
+  await button("Preview runway").click();
   await expect(
     page.getByRole("heading", { name: /unpaid on Mar 1, 2029/ }),
   ).toBeVisible();
@@ -237,6 +278,7 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   ).toBeVisible();
   await capture("ledger");
   await input("Months to diversify").fill("24");
+  await section(page, "Companies");
   await page
     .getByRole("button", { name: "Edit access" })
     .filter({ visible: true })
@@ -245,7 +287,7 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   await button("Remove distribution").click();
   await button("Add distribution").click();
   await input("Scenario name").fill(title);
-  await button("Preview changes").click();
+  await button("Preview runway").click();
   await expect(button("Save scenario")).toBeEnabled();
   let release!: () => void;
   const pending = new Promise<void>((resolve) => {
@@ -264,8 +306,6 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   );
   await input("Scenario name").click();
   await page.keyboard.press("Tab");
-  await expect(button("Preview changes")).toBeFocused();
-  await page.keyboard.press("Tab");
   await expect(button("Save scenario")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(button("Save scenario")).toBeDisabled();
@@ -277,13 +317,14 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
     "Could not save. Retry.",
   );
   await expect(input("Scenario name")).toHaveValue(title);
+  await expect(page.getByRole("button", { name: /^Preview/ })).toHaveCount(0);
   await page.getByRole("alert").last().scrollIntoViewIfNeeded();
   await capture("rejected");
   const response = page.waitForResponse(
     (r) =>
       r.url().endsWith("/api/v1/runway") && r.request().method() === "POST",
   );
-  await button("Save scenario").click();
+  await button("Retry save").click();
   const saved = runwayDetail.parse(await (await response).json());
   await expect(
     page.getByText(/Scenario saved and reopened/).first(),
@@ -333,4 +374,306 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
       assert.equal(v, "2029-03-01");
     },
   );
+});
+
+test("pins refills, annual growth and itemized payments independently of display precision", async ({
+  page,
+  request,
+  baseURL,
+}, info) => {
+  const { cashAsset, planDefaults, defaultRule } =
+    await import("../packages/domain/src/runway");
+  const live = runwayList.parse(
+    await (await request.get("/api/v1/runway")).json(),
+  );
+  const cash = cashAsset("draft-cash", "Reserve", 9_400_000);
+  const stock = {
+    ...cashAsset("draft-stock", "Northstar", 60_000_000),
+    kind: "taxable" as const,
+    quantityMicros: 6_000_000_000,
+  };
+  const locked = {
+    ...cashAsset("draft-locked", "Grove", 15_000_000),
+    kind: "restricted" as const,
+    quantityMicros: 1_500_000_000,
+  };
+  const seed = {
+    ...planDefaults(live.source, "2027-01-01"),
+    budget: 9600000,
+    rent: 1200000,
+    months: 120,
+    bridge: 120,
+    additions: [cash, stock, locked],
+    assumeNoDebt: true,
+    includedDebts: live.source.debts.map((d) => d.id),
+    rules: [
+      ...live.source.assets.map((a) => ({ ...defaultRule(a), access: null })),
+      {
+        ...defaultRule(stock),
+        access: "2027-01-01",
+        terms: { method: "net", retention: 1000000 },
+      },
+    ],
+  };
+  const title = "Spending trial";
+  const id = crypto.randomUUID();
+  const start = await request.post("/api/v1/runway", {
+    headers: { Origin: new URL(baseURL!).origin },
+    data: { id, name: title, revision: live.revision, settings: seed },
+  });
+  expect(start.ok(), await start.text()).toBeTruthy();
+  const mobile = info.project.name === "mobile-chromium";
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const input = (name: string) =>
+    page.getByRole("textbox", { name, exact: true });
+  async function open(name: string) {
+    await page.getByRole("button", { name: /Saved scenarios/ }).click();
+    await page
+      .locator(".record-row")
+      .filter({ hasText: name })
+      .getByRole("button", { name: "Open" })
+      .first()
+      .click();
+    await expect(
+      page.getByText(name + " · baseline ", { exact: false }).first(),
+    ).toBeVisible();
+    await expect(button("Duplicate")).toBeEnabled();
+  }
+  async function capture(state: string) {
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      )
+      .toBe(true);
+    if (savingReviewImages()) {
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({
+        path: info.outputPath(state + ".png"),
+        scale: "css",
+        animations: "disabled",
+      });
+    }
+  }
+  async function currency(code: string) {
+    await page.getByLabel("Currency", { exact: true }).click();
+    await page.getByLabel("Find a currency", { exact: true }).fill(code);
+    await page
+      .getByRole("option", { name: new RegExp("^" + code + " ") })
+      .click();
+  }
+  let reads = 0;
+  await page.route("**/api/v1/runway/rates", async (route) => {
+    reads++;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postData()).toBeNull();
+    await route.fulfill({
+      json: { date: "2026-12-29", rates: { EUR: 833333, JPY: 150000000 } },
+    });
+  });
+  await page.goto("/scenarios?view=runway");
+  await open(title);
+  await expect(
+    page.getByRole("combobox", { name: "Sale policy" }),
+  ).toContainText("Warn only");
+  await input("Minimum cash").fill("60000");
+  await choose(page, "Sale policy", "Sell even in downturns");
+  await input("Refill to").fill("50000");
+  await expect(input("Refill to")).toHaveAttribute("aria-invalid", "true");
+  await input("Refill to").evaluate((el) =>
+    el.scrollIntoView({ block: "center" }),
+  );
+  await capture("reserve");
+  await button("Preview runway").click();
+  await expect(page.getByRole("alert").last()).toContainText(/minimum/);
+  await input("Refill to").fill("100000");
+  await section(page, "Companies");
+  await input("Northstar annual growth").fill("4");
+  await input("Grove annual growth").fill("8");
+  await expect(
+    page.getByText("With a growth rate or cumulative change").locator(".."),
+  ).toContainText("2 companies · 2 positions · $750,000.00 known marked value");
+  await input("Northstar annual growth").evaluate((e) =>
+    e.scrollIntoView({ block: "center" }),
+  );
+  await capture("growth");
+  await section(page, "Spending");
+  await choose(page, "Recurring spending", "Itemized expenses");
+  await button("Edit Rent").click();
+  await expect(
+    page.getByRole("textbox", { name: /per US dollar/ }),
+  ).toHaveCount(0);
+  await input("Annual inflation").fill("5");
+  expect(reads).toBe(0);
+  await currency("EUR");
+  await expect(input("EUR per US dollar")).toHaveValue("0.833333");
+  await input("Annual rent (EUR)").fill("9600");
+  await input("EUR per US dollar").fill("");
+  await expect(button("Preview runway")).toBeDisabled();
+  await button("Close Rent").click();
+  await expect(page.getByText(/Edit Rent to set/).last()).toBeVisible();
+  await button("Edit Rent").click();
+  await expect(input("EUR per US dollar")).toHaveValue("");
+  await button("Use 0.833333 EUR per USD").click();
+  await input("EUR per US dollar").fill("0.8");
+  await expect(page.getByText(/EUR 9.6K ≈ \$12K each January/)).toBeVisible();
+  await input("Annual rent (EUR)").evaluate((e) =>
+    e.scrollIntoView({ block: "center" }),
+  );
+  await capture("conversion");
+  await button("Close Rent").click();
+  await expect(input("EUR per US dollar")).toHaveCount(0);
+  await button("Add monthly expense").click();
+  await input("Expense name").fill("Food");
+  await currency("EUR");
+  await expect(input("EUR per US dollar")).toHaveValue("0.8");
+  await input("Monthly amount (EUR)").fill("800");
+  await input("Annual inflation").fill("4");
+  await button("Close Food").click();
+  await button("Edit Other spending").click();
+  await input("Monthly amount (USD)").fill("6000");
+  await input("Annual inflation").fill("3");
+  await button("Close Other spending").click();
+  await expect(page.getByText(/EUR 800 ≈ \$1,000 monthly/)).toBeVisible();
+  await button("Edit Other spending").evaluate((e) =>
+    e.scrollIntoView({ block: "center" }),
+  );
+  await capture("expenses");
+  await section(page, "Cash policy");
+  await button("Preview runway").click();
+  const sale = page.locator(".stat").filter({ hasText: "First stock sale" });
+  await expect(sale).toContainText("Northstar · Apr 30, 2027");
+  prove(
+    info,
+    "The reserve changes only the warning date",
+    "The real owner projection must replace bill-only liquidation",
+    await sale.locator(".stat__value").innerText(),
+    "$2,000",
+    (v) => assert.equal(v, "$46,000"),
+  );
+  const graph = page.getByRole("application", { name: "2027 month-end cash" });
+  await graph.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await capture("cash");
+  const tooltip = page.locator(".keel-chart-tooltip");
+  await input("Refill to").click();
+  await page.mouse.move(1, 1);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("combobox", { name: "Ledger year" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(graph).toBeFocused();
+  await expect(tooltip).toContainText("Jan 2027");
+  await page.keyboard.press("ArrowRight");
+  await expect(tooltip).toContainText("Feb 2027");
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+  const bar = graph.locator(".recharts-bar-rectangle").nth(3);
+  if (mobile) await bar.tap();
+  else await bar.hover();
+
+  await expect(tooltip).toContainText("Apr 2027");
+  await expect(tooltip).toContainText("Closing cash$100,000");
+  await expect(tooltip).toContainText("Stock sales$46,000");
+  await expect(graph.locator(".recharts-tooltip-cursor")).toHaveCSS(
+    "stroke",
+    "none",
+  );
+  await capture("inspect");
+  await page.mouse.move(1, 1);
+  await choose(page, "Ledger year", "2028");
+  await expect(
+    page.getByRole("application", { name: "2028 month-end cash" }),
+  ).toBeVisible();
+  await section(page, "Holdings left");
+  const exact = page.getByRole("switch", { name: "Exact figures" });
+  const grove = mobile
+    ? page.getByRole("table", { name: /Grove/ })
+    : page.getByRole("row", { name: /Grove/ });
+  await expect(grove).toContainText("1.5K");
+  await expect(grove).toContainText("$323.8K");
+  await exact.evaluate((e) => e.scrollIntoView({ block: "start" }));
+  await page.evaluate(() => window.scrollBy(0, -195));
+  await capture("retention");
+  await exact.click();
+  await expect(grove).toContainText("1,500");
+  await expect(grove).toContainText("$323,838.68");
+  await capture("precise");
+  await input("Scenario name").fill("Edited payments");
+  await button("Save scenario").click();
+  await expect(page.getByText(/Scenario saved and reopened/)).toBeVisible();
+  await exact.click();
+  await expect(button("Save scenario")).toBeDisabled();
+  await page.reload();
+  await open("Edited payments");
+  await expect(sale).toContainText("$46,000");
+  await section(page, "Spending");
+  await button("Edit Food").click();
+  await expect(input("EUR per US dollar")).toHaveValue("0.8");
+  expect(reads).toBe(1);
+  await input("Monthly amount (EUR)").evaluate((e) =>
+    e.scrollIntoView({ block: "center" }),
+  );
+  await capture("pinned");
+  await input("Monthly amount (EUR)").fill("820");
+  await expect(button("Save scenario")).toBeDisabled();
+  await expect(sale).toHaveCount(0);
+  const before = runwayDetail.parse(
+    await (await request.get("/api/v1/runway/" + id)).json(),
+  );
+  expect(before.snapshot.settings.itemized).toBeUndefined();
+  expect(before.snapshot.settings.reserve).toBe(seed.reserve);
+
+  // A quote that arrives after an uncertain save must not replace a manual
+  // assumption, dismiss the retry or rotate the idempotency key.
+  let release!: () => void;
+  const pendingRate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "**/api/v1/runway/rates",
+    async (route) => {
+      await pendingRate;
+      await route.fulfill({
+        json: { date: "2026-12-29", rates: { JPY: 150000000 } },
+      });
+    },
+    { times: 1 },
+  );
+  await currency("JPY");
+  await input("Monthly amount (JPY)").fill("140000");
+  await input("JPY per US dollar").fill("140");
+  await button("Preview runway").click();
+  await expect(sale).toContainText("$46,000");
+  let originalSave = "";
+  await page.route(
+    "**/api/v1/runway",
+    async (route) => {
+      const committed = await route.fetch();
+      originalSave = runwayDetail.parse(await committed.json()).id;
+      await route.fulfill({
+        status: 503,
+        json: { error: "Save unconfirmed. Retry." },
+      });
+    },
+    { times: 1 },
+  );
+  await button("Save scenario").click();
+  await expect(button("Retry save")).toBeEnabled();
+  release();
+  await expect(button("Use 150 JPY per USD")).toBeVisible();
+  await expect(input("JPY per US dollar")).toHaveValue("140");
+  await expect(button("Retry save")).toBeEnabled({ timeout: 2500 });
+  const retried = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/v1/runway") && r.request().method() === "POST",
+  );
+  await button("Retry save").click();
+  expect(runwayDetail.parse(await (await retried).json()).id).toBe(
+    originalSave,
+  );
+  await expect(
+    page.getByText(/Scenario saved and reopened/).first(),
+  ).toBeVisible();
 });

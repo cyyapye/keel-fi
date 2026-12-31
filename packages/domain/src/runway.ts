@@ -1,3 +1,5 @@
+import { spending } from "./runway-spending";
+export * from "./runway-spending";
 import { z } from "zod";
 import {
   checkPlan,
@@ -37,7 +39,11 @@ export function solveShock(source: RunwaySource, p: Settings, target: number) {
     const r = ledger(source, { ...p, shock }, flows, target, false);
     return !r.bridgeFailed && r.available >= target;
   };
-  if (!p.bridge || !p.rules.some((r) => r.shock && r.override === null))
+  if (
+    p.refill ||
+    !p.bridge ||
+    !p.rules.some((r) => r.shock && r.override === null)
+  )
     return null;
   return first(funded, 20 * PPM);
 }
@@ -84,6 +90,20 @@ export const runwayReport = z.object({
   breakEven: z.int().nullable(),
   alternatives: z.array(comparison),
   firstSale: movement.nullable(),
+  yearOne: z.int(),
+  checkpoints: z.array(
+    z.object({
+      year: z.int(),
+      date: z.iso.date(),
+      positions: z.array(
+        z.object({
+          id: z.string(),
+          value: z.int(),
+          shares: z.int().nullable(),
+        }),
+      ),
+    }),
+  ),
   lines: z.array(
     z.object({
       start: z.string(),
@@ -94,6 +114,16 @@ export const runwayReport = z.object({
       income: z.int(),
       expenses: z.int(),
       sales: z.int(),
+      refills: z.int(),
+      closingCash: z.int().nullable(),
+      reserveChecks: z.array(
+        z.object({
+          date: z.iso.date(),
+          afterBills: z.int(),
+          raised: z.int(),
+          remaining: z.int(),
+        }),
+      ),
       distributions: z.int(),
       costs: z.int(),
       shortfall: z.int(),
@@ -112,7 +142,7 @@ function coverage(source: RunwaySource, p: Settings) {
     missing.push(
       "No opening balances. Add a hypothetical asset or accept a baseline in Holdings.",
     );
-  if (!p.budget)
+  if (!(p.itemized ? spending(p.itemized) : p.budget))
     warnings.push("The recurring budget is zero. Check your spending.");
   if (source.observed && source.observed > p.start)
     warnings.push(
@@ -211,12 +241,15 @@ export function previewRunway(input: RunwaySource, plan: Settings): Report {
         shock: shock * 10000,
       });
   }
-  const extra = c.incomplete
-    ? null
-    : first((value) => {
-        const trial = ledger(source, p, flows, m.required, false, value);
-        return !trial.bridgeFailed && trial.available >= m.required;
-      }, 10_000_000_000_000);
+  // A one-cent change can advance a refill by months. Binary searches
+  // cannot certify a minimum or maximum across those discontinuities.
+  const extra =
+    c.incomplete || p.refill
+      ? null
+      : first((value) => {
+          const trial = ledger(source, p, flows, m.required, false, value);
+          return !trial.bridgeFailed && trial.available >= m.required;
+        }, 10_000_000_000_000);
   // Fixed rent and one-time expenses do not scale with discretionary spending.
   function affordable(variable: number) {
     const changed = calendar(source, { ...p, budget: p.rent + variable });
@@ -226,7 +259,7 @@ export function previewRunway(input: RunwaySource, plan: Settings): Report {
     );
   }
   let sustainable = null;
-  if (!c.incomplete && affordable(0)) {
+  if (!c.incomplete && !p.refill && !p.itemized && affordable(0)) {
     let low = 0,
       high = Math.max(1, p.budget - p.rent);
     const cap = 10_000_000_000_000 - p.rent;
@@ -244,6 +277,7 @@ export function previewRunway(input: RunwaySource, plan: Settings): Report {
   return runwayReport.parse({
     ...r,
     engine: ENGINE,
+    yearOne: p.itemized ? spending(p.itemized) : p.budget,
     alternatives,
     required: m.required,
     at90: m.at90,
@@ -252,7 +286,9 @@ export function previewRunway(input: RunwaySource, plan: Settings): Report {
     warnings: [...new Set([...c.warnings, ...r.warnings])],
     incomplete: c.incomplete,
     firstSale:
-      r.lines.flatMap((l) => l.events).find((e) => e.kind === "Sale") ?? null,
+      r.lines
+        .flatMap((l) => l.events)
+        .find((e) => e.kind === "Sale" || e.kind === "Refill") ?? null,
     success:
       qualified && p.bridge < p.months
         ? m.success(r.available - r.retainable)

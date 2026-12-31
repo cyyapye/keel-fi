@@ -1,3 +1,4 @@
+import { usdCents } from "./runway-spending";
 import {
   dateAt,
   PPM,
@@ -16,6 +17,8 @@ export type Payment = {
 export function calendar(source: RunwaySource, p: Settings) {
   let variable = p.budget - p.rent,
     rent = p.rent;
+  const items = p.itemized?.expenses.map((e) => ({ ...e }));
+  if (items) variable = rent = 0;
   const payments = p.events.slice();
   let monthlyDebt = 0;
   for (const d of source.debts) {
@@ -50,9 +53,20 @@ export function calendar(source: RunwaySource, p: Settings) {
       variable = scale(variable, PPM + p.inflation);
       rent = scale(rent, PPM + p.rentInflation);
     }
-    const end =
-      Number(BigInt(variable) / 12n) +
-      (index < Number(BigInt(variable) % 12n) ? 1 : 0);
+    const monthly: Payment[] = [];
+    if (items && p.itemized) {
+      for (const e of items) {
+        if (i && !index) e.amount = scale(e.amount, PPM + e.inflation);
+        const amount = usdCents(e, p.itemized.quotes);
+        if (e.id === "rent") rent = amount;
+        else
+          monthly.push({ date: last, name: e.name, type: "expense", amount });
+      }
+    }
+    const end = items
+      ? safe(monthly.reduce((n, e) => n + e.amount, 0))
+      : Number(BigInt(variable) / 12n) +
+        (index < Number(BigInt(variable) % 12n) ? 1 : 0);
     const rows = byMonth.get(start.slice(0, 7)) ?? [];
     // Same-day payments share a ledger entry. The pinned debts retain the breakdown.
     if (monthlyDebt)
@@ -90,6 +104,7 @@ export function calendar(source: RunwaySource, p: Settings) {
       last,
       days,
       end,
+      monthly,
       rows,
       opening: [...opening]
         .sort(([a], [b]) => a.localeCompare(b))

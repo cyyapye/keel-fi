@@ -1,3 +1,4 @@
+import { isRunwayHash } from "./runway-sections";
 import { formatHoldingsAmount } from "@keel/ui/money";
 import { JourneyHeader } from "./journey-header";
 import { journeyScope } from "./journey-scope";
@@ -60,6 +61,7 @@ const {
   InputGroup,
   Textarea,
   SearchField,
+  Switch,
   SearchHighlight,
   ChoiceGroup,
   Badge,
@@ -373,6 +375,7 @@ function Interactions() {
 }
 
 function Forms({ navigate }: { navigate: (page: Page) => void }) {
+  const [exact, setExact] = useState(false);
   const [note, setNote] = useState("Subscription signed June 3, 2024.");
   const [saved, setSaved] = useState(note);
   const [status, setStatus] = useState<"idle" | "saving" | "error" | "success">(
@@ -623,6 +626,36 @@ function Forms({ navigate }: { navigate: (page: Page) => void }) {
         >
           Try another search.
         </EmptyState>
+      </Example>
+      <Example title="Display preferences" components="Switch">
+        <p className="catalogue-note">
+          A switch takes effect immediately. Use a checkbox for a choice that
+          takes effect on save.
+        </p>
+        <ActionGroup>
+          <Switch
+            label="Exact figures"
+            checked={exact}
+            onCheckedChange={setExact}
+          />
+        </ActionGroup>
+        <p>{exact ? "$31,215.47" : "$31.2K"}</p>
+        <ActionGroup>
+          <Switch
+            label="Show history"
+            checked={false}
+            disabled
+            onCheckedChange={setExact}
+          />
+        </ActionGroup>
+        <ActionGroup>
+          <Switch
+            label="Show totals"
+            checked
+            disabled
+            onCheckedChange={setExact}
+          />
+        </ActionGroup>
       </Example>
     </div>
   );
@@ -1305,9 +1338,11 @@ function App() {
   const [page, setPage] = useState<CataloguePage>(pageFromHash);
   const [route, setRoute] = useState(location.hash);
   useEffect(() => {
-    const followLink = () => {
+    const followLink = (event: HashChangeEvent) => {
       setPage(pageFromHash());
       setRoute(location.hash);
+      // Changing Runway tabs preserves the app’s scroll position and draft.
+      if (isRunwayHash(event.oldURL) && isRunwayHash(event.newURL)) return;
       window.scrollTo({ top: 0 });
     };
     window.addEventListener("hashchange", followLink);
