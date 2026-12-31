@@ -32,10 +32,22 @@ Thereafter the native schedule path is supported only when the expected clock
 actor is empty and the repository variable is absent; its dispatch-only gate is
 skipped by design.
 
+When the collector exits nonzero, check the private `failure.json` for the
+stage, a fixed reason and the number of attempted reads. Discovery saves
+`snapshot.json` before slot validation. Invalid or ambiguous slots stop before
+requesting logs. For a completed failed run, require the same repository,
+revision, actor, timing, attempt and day gates, all five completed jobs and
+matching run and job conclusions. Only then fetch the archive once for
+diagnosis. Keep the failed job names even if the archive cannot be verified.
+Complete evidence adds both audit scopes, image counts and alerts to the failure
+record. Zero counts cannot clear a failed job. A blocked review issues no
+`summary.json`, current-revision coverage or shipment approval. If the private
+directory itself is unavailable, report the gap.
+
 Daily health binds the admitted run's exact main SHA. `current_revision_covered`
-independently reports whether it equals current main. A later merge leaves daily
-health intact and makes coverage false. `findings_clear` requires both audits,
-the independent CodeQL alert list and both Dependabot alert states to be clear.
+requires a successful scan of current main. A later merge leaves daily health
+intact and makes coverage false. `findings_clear` requires both audits, the
+independent CodeQL alert list and both Dependabot alert states to be clear.
 Three successful analyses are not evidence of zero open CodeQL alerts. Critical
 and high CodeQL counts are reported separately. Lower-severity image matches
 retain `image_reproduction_required`; no local summary admits shipment.

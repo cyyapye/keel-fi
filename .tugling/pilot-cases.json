@@ -2328,6 +2328,7 @@
     "test_security_review.SecurityReview.test_discovery_and_logs_are_bounded_without_pagination",
     "test_security_review.SecurityReview.test_dispatch_actor_day_attempt_and_each_job_fail_closed",
     "test_security_review.SecurityReview.test_dispatch_window_tolerates_jitter_without_admitting_other_slots",
+    "test_security_review.SecurityReview.test_failed_audit_retains_diagnostics_without_admitting_the_revision",
     "test_security_review.SecurityReview.test_only_fully_skipped_native_runs_are_ignored_and_duplicates_block",
     "test_security_review.SecurityReview.test_release_requires_separate_candidate_and_merged_evidence_on_unchanged_base",
     "test_security_review.SecurityReview.test_scopes_analyses_and_private_image_gaps_are_independent",
