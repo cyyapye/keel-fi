@@ -11,6 +11,7 @@ import {
   hasDistributions,
   reviewedInvestmentFromReceipt,
   PurchaseReceiptSchema,
+  purchaseShares,
 } from "@keel/domain/position-purchases";
 const baselineQuery = `SELECT id,created_at recorded,source_revision revision,substr(source_observed_at,1,10) observed
  FROM portfolio_baselines WHERE household_id=? ORDER BY created_at DESC,rowid DESC`;
@@ -20,6 +21,7 @@ const latestRunwayBaseline = baselineQuery + " LIMIT 1";
 const runwayPositions = `WITH b AS MATERIALIZED (${latestRunwayBaseline})
  SELECT p.id,p.legal_vehicle_name name,i.value_minor value,substr(i.observed_at,1,10) observed,i.snapshot_id revision,
  COALESCE(cv.display_label,p.owner_label) account,s.cost_basis_minor basis,pr.receipt_json receipt,
+ CASE WHEN cv.tax_treatment='taxable' AND upper(s.ticker)='SGOV' THEN 1 ELSE 0 END treasury,
  p.provider='plaid_investments' brokerage, s.realized_value_minor realized,s.invested_minor invested,
  s.unrealized_value_minor reported,s.unrealized_value_state reportState,
  (SELECT la.snapshot_id FROM holding_position_link_heads l CROSS JOIN holding_import_application_heads la ON la.position_id=l.source_position_id
@@ -80,6 +82,7 @@ const position = z.object({
   company: val,
   receipt: val,
   marketQuote: val,
+  treasury: z.literal([0, 1]).optional(),
   brokerage: z.union([z.literal(0), z.literal(1)]),
   realized: z.int().nullable(),
   invested: z.int().nullable(),
@@ -96,6 +99,7 @@ function holding({
   receipt: json,
   marketQuote,
   brokerage,
+  treasury,
   realized,
   invested,
   reported,
@@ -104,7 +108,17 @@ function holding({
   ...a
 }: z.infer<typeof position>): Asset {
   const asset: Asset = { ...a, positionId: a.id, mark: "gross" };
-  if (brokerage || a.kind !== "private") return asset;
+  if (brokerage || a.kind !== "private") {
+    if (
+      brokerage &&
+      treasury &&
+      a.kind === "taxable" &&
+      !a.excluded &&
+      a.value !== null
+    )
+      asset.treasuryEligible = true;
+    return asset;
+  }
   // The approved closing-price basis debits shares already delivered to the
   // brokerage. A stale or unapproved quote cannot establish remaining shares.
   const receipt = json
@@ -154,6 +168,23 @@ function holding({
         ? "net"
         : "unknown";
   if (mark) {
+    // A proxy can price a different class from the shares owned.
+    const lots = receipt?.details.lots ?? [];
+    const shareClass = lots[0]?.shareClass;
+    if (
+      mark.quantityMicros !== null &&
+      shareClass &&
+      lots.every((l) => l.shareClass === shareClass)
+    ) {
+      asset.quantityMicros = mark.quantityMicros;
+      asset.estimatedShares = "estimatedShares" in mark && mark.estimatedShares;
+      if (mark.shareBasis)
+        asset.shareBasis = JSON.stringify([
+          shareClass,
+          mark.shareBasis.key,
+          mark.shareBasis.unitsPerOriginal,
+        ]);
+    }
     asset.observed = mark.effectiveDate;
     asset.valuation =
       mark.origin === "proxy"
@@ -190,6 +221,47 @@ function holding({
       asset.observed = null;
     }
   }
+  // A reviewed total can have independently supported economic shares.
+  // Keep partial, undated, stale and unreconciled quantities unavailable.
+  const details = receipt?.details;
+  if (
+    asset.quantityMicros == null &&
+    details?.coversPosition &&
+    !distributed &&
+    !asset.excluded &&
+    (details.investmentSnapshotId ?? receipt?.snapshotId) === a.revision &&
+    details.lots.length &&
+    asset.observed &&
+    mark?.method !== "price_change"
+  ) {
+    const first = details.lots[0]!;
+    const basis = first.quantityDetails?.shareBasis;
+    const lots = details.lots.map((l) => purchaseShares(l));
+    if (
+      first.shareClass &&
+      details.lots.every(
+        (l, i) =>
+          lots[i] &&
+          l.sharesAsOf &&
+          l.sharesAsOf <= asset.observed! &&
+          l.shareClass === first.shareClass &&
+          l.quantityDetails?.shareBasis.key === basis?.key &&
+          l.quantityDetails?.shareBasis.unitsPerOriginal ===
+            basis?.unitsPerOriginal,
+      )
+    ) {
+      asset.quantityMicros = lots.reduce((n, l) => n + l!.quantityMicros, 0);
+      asset.estimatedShares =
+        lots.some((l) => l!.derived) ||
+        details.lots.some((l) => l.quantityDetails?.status === "estimated");
+      if (basis)
+        asset.shareBasis = JSON.stringify([
+          first.shareClass,
+          basis.key,
+          basis.unitsPerOriginal,
+        ]);
+    }
+  }
   return asset;
 }
 export async function runwayHoldings(
@@ -210,6 +282,20 @@ export async function runwayHoldings(
         state.byId.get(item.id)?.snapshot_id !== item.revision
       )
         asset.excluded ??= "superseded";
+      const current = state.byId.get(item.id);
+      if (!asset.excluded && current && asset.kind !== "cash") {
+        asset.quantityMicros = z
+          .int()
+          .nonnegative()
+          .nullable()
+          .catch(null)
+          .parse(current.quantity_micros);
+        if (current.identity_kind && current.identity_key)
+          asset.shareBasis = JSON.stringify([
+            current.identity_kind,
+            current.identity_key,
+          ]);
+      }
       asset.company = companies.get(item.id) ?? null;
     }
     return asset;

@@ -1,3 +1,4 @@
+import { itemizedBudget, budgetProblem } from "./runway-spending";
 import { z } from "zod";
 
 export const ENGINE = "runway-1" as const;
@@ -24,6 +25,10 @@ const asset = z.strictObject({
     .enum(["remaining_only", "includes_distributions", "unknown"])
     .optional(),
   value: amount.nullable(),
+  quantityMicros: z.int().nonnegative().nullable().optional(),
+  shareBasis: z.string().min(1).max(8192).optional(),
+  estimatedShares: z.boolean().optional(),
+  treasuryEligible: z.boolean().optional(),
   basis: amount.nullable(),
   mark: z.enum(["gross", "net", "unknown"]),
   kind: z.enum(["cash", "treasury", "taxable", "restricted", "private"]),
@@ -77,6 +82,11 @@ export const rule = z.strictObject({
   access: day.nullable(),
   shock: z.boolean(),
   override: change.nullable(),
+  annualRate: annual.nullable().optional(),
+  cashEquivalent: z.boolean().optional(),
+  cashDefaults: z
+    .strictObject({ access: z.boolean(), terms: z.boolean() })
+    .optional(),
   terms,
   distributions: z
     .array(
@@ -106,6 +116,11 @@ export const settings = z.strictObject({
   rentInflation: annual,
   terminal: amount,
   reserve: amount,
+  refill: z
+    .strictObject({ policy: z.enum(["refill", "pause"]), target: amount })
+    .nullable()
+    .optional(),
+  itemized: itemizedBudget.nullable().optional(),
   cashRate: annual,
   equityRate: annual,
   shock: change,
@@ -192,6 +207,31 @@ export function defaultRule(a: Asset): Rule {
     distributions: [],
   };
 }
+// Only undo terms supplied by this switch, including after save and reopen.
+export function treasuryCashRule(rule: Rule, on: boolean): Rule {
+  if (!!rule.cashEquivalent === on) return rule;
+  const next: Rule = { ...rule, cashEquivalent: on };
+  if (on) {
+    next.cashDefaults = {
+      access: rule.access === null,
+      terms: rule.terms.method === "unknown",
+    };
+    next.access ??= "1900-01-01";
+    if (next.cashDefaults.terms) next.terms = { method: "net", retention: PPM };
+  } else {
+    if (rule.cashDefaults?.access && rule.access === "1900-01-01")
+      next.access = null;
+    if (
+      rule.cashDefaults?.terms &&
+      rule.terms.method === "net" &&
+      rule.terms.retention === PPM
+    )
+      next.terms = { method: "unknown" };
+    delete next.cashDefaults;
+  }
+  return next;
+}
+
 export function cashAsset(id: string, name: string, value: number): Asset {
   return {
     id,
@@ -267,7 +307,23 @@ export function checkPlan(source: RunwaySource, p: Settings) {
         p.months +
         " or less, or extend the plan.",
     );
-  if (p.budget < p.rent)
+  if (p.refill && (!p.reserve || p.refill.target < p.reserve))
+    throw new RangeError(
+      "Set a positive minimum cash balance and a refill target at least as high.",
+    );
+  if (p.itemized) {
+    const issue = budgetProblem(p.itemized);
+    if (issue) throw new RangeError(issue);
+    if (
+      Object.keys(p.itemized.quotes).some(
+        (code) =>
+          code === "USD" ||
+          !p.itemized!.expenses.some((e) => e.currency === code),
+      )
+    )
+      throw new RangeError("Keep one rate per foreign currency in use.");
+  }
+  if (!p.itemized && p.budget < p.rent)
     throw new RangeError("The annual budget must include rent.");
   if (p.stocks + p.bonds > PPM)
     throw new RangeError("Stocks and bonds together cannot exceed 100%.");
@@ -283,6 +339,55 @@ export function checkPlan(source: RunwaySource, p: Settings) {
     throw new RangeError(
       "Each source must appear once. Review the asset list.",
     );
+  const rules = new Map(p.rules.map((r) => [r.id, r]));
+  const rates = new Map<string, number | null>();
+  for (const a of assets) {
+    const r = rules.get(a.id);
+    if (
+      r?.cashEquivalent &&
+      (a.kind !== "taxable" ||
+        !a.treasuryEligible ||
+        !a.positionId ||
+        a.excluded ||
+        a.value === null ||
+        !r.access ||
+        r.terms.method === "unknown" ||
+        r.shock ||
+        r.override !== null ||
+        r.annualRate != null)
+    )
+      throw new RangeError(
+        "Count only an eligible short Treasury with a settlement date and known proceeds as cash.",
+      );
+    if (
+      r?.annualRate != null &&
+      (r.shock ||
+        r.override !== null ||
+        a.kind === "cash" ||
+        a.kind === "treasury" ||
+        a.treasuryEligible)
+    )
+      throw new RangeError(
+        "Choose annual growth or a cumulative change for " + a.name + ".",
+      );
+    if (
+      !a.company ||
+      a.excluded ||
+      a.value === null ||
+      a.kind === "cash" ||
+      a.kind === "treasury" ||
+      a.treasuryEligible
+    )
+      continue;
+    const rate = r?.annualRate ?? null;
+    if (rates.has(a.company) && rates.get(a.company) !== rate)
+      throw new RangeError(
+        "Use the same annual growth rate for linked positions in " +
+          a.name +
+          ".",
+      );
+    rates.set(a.company, rate);
+  }
   const identities = source.assets.flatMap((a) =>
     a.positionId ? [a.positionId] : [],
   );

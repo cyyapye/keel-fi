@@ -8,6 +8,11 @@ after costs at transition, and the amount needed for the remaining term. Check
 the shortfall even when the constant-return projection pays every bill. A plan
 can pass that projection and still miss the modeled success target.
 
+To practice, open **Journeys** in the UI catalogue and search for **Runway**.
+The [Runway walkthrough](ui-library.md#runway-in-journeys) starts with an
+example scenario. Its rates are illustrative and its saved copies disappear when
+you leave the walkthrough.
+
 ## Try a decision
 
 1. Review the dated baseline, spending and obligations. **Use $125k example**
@@ -15,13 +20,13 @@ can pass that projection and still miss the modeled success target.
    funding sources, dated payments and debt choices. It supplies no portfolio or
    forecast of a company's exit. Confirm the no-debt assumption only if
    appropriate. With no baseline you can add hypothetical assets.
-2. In **Funding order & exits**, add a hypothetical cash reserve of
-   $300,000. For a
-   standalone exercise use a hypothetical $5 million private
-   position and no other spendable assets. Set all-in retention to 70% and add
-   one full cash distribution on March 1, 2029. Preview. Before the third rent
-   payment the available amount is $3,501,290. Pin this result in **Compare
-   paths**.
+2. In **Companies** under **Funding order & exits**, add a hypothetical cash
+   reserve of $300,000. For a
+   standalone exercise use a hypothetical $5
+   million private position and no other spendable assets. Set all-in retention
+   to 70% and add one full cash distribution on March 1, 2029. Preview. Before
+   the third rent payment the available amount is $3,501,290. Pin this result in
+   **Compare paths**.
 3. Delay the distribution a month and preview. Only $1,290 remains for $11,025
    rent on March 1. The first unpaid amount is $9,735. Inspect year three and
    March in **Timeline & monthly ledger**. The table gives exact monthly values
@@ -40,6 +45,65 @@ Saving, previewing or refreshing a Runway scenario leaves Plan inputs, Goals,
 forecast history, holdings and source decisions unchanged. The short-term
 protected runway still uses the saved cash-flow plan. A Runway sale is always
 hypothetical. Save before leaving the workspace to preserve a draft.
+
+## Cash policy
+
+**Warn only** keeps the original sale order and draws just enough for bills. New
+drafts start here and earlier saved scenarios keep this behavior. For automatic
+replenishment, set **Minimum cash**, choose **Sell even in downturns**, and set
+**Refill to** at or above the minimum. Preview the change. Until
+diversification, Runway uses accessible cash first and checks the balance at the
+start, after payments and at month-end. A balance strictly below the minimum
+triggers sales in priority order toward the target. Access dates, available
+holdings and net proceeds limit each sale. A missed refill and an unpaid bill
+are separate outcomes. **Skip stocks below opening price** skips those holdings
+for optional refills. They can still pay bills.
+
+An eligible taxable SGOV holding can count as cash. Selecting it assumes
+immediate access at full value unless you set other terms in **Companies**.
+Runway counts the accessible net proceeds once, applies the cash return and
+reduces the holding as cash is spent. Verify the assumed settlement date. Hover,
+tap or use the arrow keys on **Month-end cash** to inspect a month. The monthly
+ledger separates sales for bills from sales for refills.
+
+## Spending
+
+Use **Annual budget** for one total including rent. **Itemized expenses**
+replaces that total with one annual rent payment and up to eleven monthly
+expenses. The first breakdown rounds the non-rent share to the nearest monthly
+cent. Review the new year-one total. Each category increases on the plan
+anniversary at its own inflation rate in the original currency.
+
+Expenses start in USD. Edit a payment and select another currency to see the
+native amount alongside its USD equivalent for the same period. Runway requests
+the public
+[ECB reference table](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
+without sending expense details. It divides the currency's euro quote by the USD
+euro quote and rounds to six decimal places. Enter a rate manually if the table
+is unavailable or lacks a quote. A missing or invalid rate blocks preview and
+saving.
+
+Each currency shares one fixed rate in units per dollar. Change it inside any
+expense in that currency or restore the dated reference. Review the effect on
+year-one spending if a dollar buys 10% less of that currency. Saving pins the
+rate. Reopening keeps that version's assumptions. Each payment converts to USD
+cents after inflation. The projection, comparisons and simulation use the same
+payment calendar.
+
+## Companies and holdings left
+
+Set **Annual growth** independently for each company, including locked holdings.
+The rate compounds monthly on the unsold value, including shares received in a
+distribution. Linked positions share the assumption and retain their own costs
+and access dates. A blank rate uses the general equity assumption. **Use annual
+growth** replaces a cumulative change or common shock.
+
+**Holdings left** compares unsold market value and shares at the close of plan
+years 3, 5, 7 and 10 within the selected horizon. The close precedes any
+diversification on the following day. It includes locked positions and excludes
+cash and Treasury funds. Missing or incompatible share quantities appear as
+unknown. **Exact figures** switches between abbreviated and full values without
+changing the draft. Share quantities have up to six decimal places.
 
 ## What can pay a bill
 
@@ -63,9 +127,8 @@ verified mark date shows **Date unknown**.
   Verify maturity and settlement dates. Other securities, including retirement
   holdings, need an access date and net terms. Granting access means the modeled
   sale can settle that day. Priority runs from lowest number to highest, with
-  stable inventory order for ties. Cash receipts are spent first. A cash reserve
-  breach is an early warning. The floor is never added to the diversified
-  target.
+  stable inventory order for ties. Cash receipts are spent first. The cash
+  minimum is never added to the diversified target.
 - Choose a common cumulative change across linked single-company positions, or
   enter a company override. Partially allocated, multi-company or unmapped
   positions require individual selection. Each wrapper has its own basis, sale
@@ -103,9 +166,9 @@ probabilities in parts per million. The start is the first day of a month.
 Before that date balances earn nothing. Enter planned net contributions once
 after the opening observation. The first ledger row includes these pre-start
 flows. Exact duplicate dated payments are rejected. Rent is payable immediately
-and on anniversaries. Other annual spending is split into twelve month-end
-amounts with the remainder assigned one cent at a time to the first months.
-Escalate each category on its anniversary, rounding to the nearest cent.
+and on anniversaries. In annual budget mode, other spending is split into twelve
+month-end amounts with the remainder assigned one cent at a time to the first
+months. Escalate each category on its anniversary, rounding to the nearest cent.
 
 On a date, settle private distributions, then measure capital if this is the
 transition. That measurement precedes recurring and dated cash flows for the new
@@ -138,6 +201,12 @@ change through +2,000% with other assumptions fixed. The engine searches integer
 cents or parts per million and rechecks the selected boundary. No group gain can
 solve a missed payment before access. Unknown inputs and unreachable targets can
 leave a result unavailable.
+
+With automatic refills, a small change can move a sale by months and reverse the
+outcome of a search. Runway leaves extra opening cash, sustainable spending and
+the break-even change unavailable for these policies. Itemized spending also has
+no single non-rent amount to vary for the spending search. Compare specific
+drafts by pinning a preview.
 
 ## Reproducing the success estimate
 

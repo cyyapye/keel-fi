@@ -12,6 +12,12 @@ export const groups: Record<
   string,
   { page: Page; names: string[]; states: string }
 > = {
+  Switch: {
+    page: "forms",
+    names: ["Switch"],
+    states:
+      "Off, on, keyboard focus, disabled in both positions, touch and forced colors",
+  },
   Choices: {
     page: "forms",
     names: ["Checkbox", "RadioGroup", "FieldGroup"],

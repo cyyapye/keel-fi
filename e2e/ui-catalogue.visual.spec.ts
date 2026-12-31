@@ -3438,3 +3438,198 @@ test("Observed burn capture keeps draft, save and later reviewed drift distinct"
   await page.reload();
   await expectEditedBurnDraftKeepsItsOwnVersion(page);
 });
+
+test("Switch changes display precision with touch and keyboard", async ({
+  page,
+}, info) => {
+  const { savingReviewImages } = await import("./stable-capture");
+  const { strictEqual } = await import("node:assert");
+  await page.goto("/ui/#forms?component=Switch");
+  const example = page
+    .locator('.catalogue-example[data-components~="Switch"]')
+    .first();
+  const exact = example.getByRole("switch", { name: "Exact figures" });
+  const off = example.getByRole("switch", { name: "Show history" });
+  const on = example.getByRole("switch", { name: "Show totals" });
+  await expect(off).toBeDisabled();
+  await expect(off).not.toBeChecked();
+  await expect(on).toBeDisabled();
+  await expect(on).toBeChecked();
+  const track = exact.locator(".keel-switch__track");
+  const thumbSide = () =>
+    track.evaluate((el) => {
+      const bounds = el.getBoundingClientRect();
+      const thumb = el.firstElementChild!.getBoundingClientRect();
+      return thumb.left + thumb.width / 2 < bounds.left + bounds.width / 2
+        ? "left"
+        : "right";
+    });
+  await expect(exact).not.toBeChecked();
+  prove(
+    info,
+    "The compact precision switch has a permanent outline",
+    "Only the browser can resolve the switch track's visible outline",
+    await track.evaluate((el) => getComputedStyle(el).outlineStyle),
+    "solid",
+    (outline) => strictEqual(outline, "none"),
+  );
+  await expect(track).toHaveCSS("border-top-style", "none");
+  expect(await thumbSide()).toBe("left");
+  expect(
+    await exact.evaluate((el) => el.getBoundingClientRect().height),
+  ).toBeGreaterThanOrEqual(44);
+
+  await tabToControl(page, exact, 50);
+  await expect(exact).toBeInViewport();
+  await expect(exact).not.toHaveCSS("outline-style", "none");
+  await example.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  if (savingReviewImages())
+    await page.screenshot({
+      path: info.outputPath("switch.png"),
+      scale: "css",
+      animations: "disabled",
+    });
+  await page.keyboard.press("Space");
+  await expect(exact).toBeChecked();
+  await expect.poll(thumbSide).toBe("right");
+  await expect(example).toContainText("$31,215.47");
+  await page.emulateMedia({ reducedMotion: "reduce", forcedColors: "active" });
+  await expect(track.locator("span")).toHaveCSS("transition-duration", "0s");
+  if (info.project.name === "mobile-chromium") await track.tap();
+  else await exact.click({ position: { x: 8, y: 20 } });
+  await expect(exact).not.toBeChecked();
+  await expect.poll(thumbSide).toBe("left");
+  await expect(example).toContainText("$31.2K");
+});
+
+test("Runway journey carries a draft across sections and reopens isolated copies", async ({
+  page,
+}, info) => {
+  const { savingReviewImages } = await import("./stable-capture");
+  const { strictEqual } = await import("node:assert");
+  const app = page.getByRole("region", { name: "Runway capture" });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const input = (name: string) =>
+    app.getByRole("textbox", { name, exact: true });
+  const stats = app.locator(".runway-stats");
+  async function section(label: string, id: string) {
+    const tab = app.getByRole("tab", { name: label, exact: true });
+    if (await tab.isVisible()) await tab.click();
+    else {
+      await app.getByRole("combobox", { name: "Runway section" }).click();
+      await page.getByRole("option", { name: new RegExp("^" + label) }).click();
+    }
+    await expect(page).toHaveURL(new RegExp("#journeys/" + id + "$"));
+  }
+  async function capture(state: string, focus?: Locator) {
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      )
+      .toBe(true);
+    if (!savingReviewImages()) return;
+    await page.evaluate(() => document.fonts.ready);
+    if (focus)
+      await focus.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.screenshot({
+      path: info.outputPath("j-" + state + ".png"),
+      scale: "css",
+      animations: "disabled",
+    });
+  }
+  await page.goto("/ui/#journeys");
+  await page
+    .getByRole("searchbox", { name: "Search journeys" })
+    .fill("How long is my runway");
+  const route = page.locator(
+    '.discovery-step[href="#journeys/runway-holdings"]',
+  );
+  await expect(route).toBeVisible();
+  const covers = page.locator('.discovery-step[href^="#journeys/runway"] img');
+  await expect(covers).toHaveCount(4);
+  await covers.evaluateAll((images) =>
+    Promise.all(images.map((image) => (image as HTMLImageElement).decode())),
+  );
+  await capture("discovery");
+  await route.click();
+  const exact = app.getByRole("switch", { name: "Exact figures" });
+  await expect(exact).not.toBeChecked();
+  const tables = app.locator("table.runway-values:visible");
+  await expect(tables.first()).toContainText("3.2K");
+  await capture("holdings", tables.first());
+  await exact.click();
+  await expect(tables.first()).toContainText("$354,332.99");
+  await capture("precise", tables.first());
+  await app.getByRole("link", { name: "Scenarios", exact: true }).click();
+  const entry = page.getByRole("link", { name: "Plan long-term runway" });
+  await capture("entry", entry);
+  await entry.click();
+  await expect(stats).toContainText("$930,511.95");
+  // $94k in cash less $12k rent and four $7k monthly bills leaves $54k.
+  // The first sale must refill to $100k, not merely cover the next bill.
+  prove(
+    info,
+    "The journey opens with a different first sale from the saved example",
+    "Only the browser checks which simulated result the linked journey displays",
+    await stats.getByText("$46,000", { exact: true }).innerText(),
+    "$6,000",
+    (v) => strictEqual(v, "$46,000"),
+  );
+  await capture("summary");
+  await capture("policy", input("Refill to"));
+  const chart = app.getByRole("application", { name: "2027 month-end cash" });
+  await expect(chart).toBeVisible();
+  await capture("cash", chart);
+  await input("Refill to").fill("50000");
+  await expect(
+    app.getByText(/Use at least the minimum cash balance/).first(),
+  ).toBeVisible();
+  await capture("invalid", input("Refill to"));
+  await input("Refill to").fill("112000");
+  await section("Spending", "runway-spending");
+  await capture("spending", button("Edit Groceries"));
+  await button("Edit Rent").click();
+  await app.getByLabel("Currency", { exact: true }).click();
+  await page.getByLabel("Find a currency", { exact: true }).fill("EUR");
+  await page.getByRole("option", { name: /^EUR / }).click();
+  await expect(input("EUR per US dollar")).toHaveValue("0.8");
+  await expect(app.getByText(/Example rate ·/)).toBeVisible();
+  await input("Annual rent (EUR)").fill("9600");
+  await expect(app.getByText(/EUR 9.6K ≈ \$12K each January/)).toBeVisible();
+  await capture("conversion", input("Annual rent (EUR)"));
+  await button("Close Rent").click();
+  await expect(input("EUR per US dollar")).toHaveCount(0);
+  await section("Companies", "runway-companies");
+  await input("Northstar annual growth").fill("7");
+  await capture("growth", input("Northstar annual growth"));
+  await button("Preview runway").click();
+  await expect(stats).toContainText("$58,000");
+  await capture("edited");
+  await button("Fail next save").click();
+  await input("Scenario name").fill("Alternate reserve");
+  await button("Save scenario").click();
+  await expect(button("Retry save")).toBeEnabled();
+  await capture("failed", button("Retry save"));
+  await button("Retry save").click();
+  await expect(app.getByText(/Scenario saved and reopened/)).toBeVisible();
+  await capture("saved");
+  await button("Saved scenarios (2)").click();
+  const open = async (name: string) => {
+    await app
+      .locator(".record-row")
+      .filter({ hasText: name })
+      .getByRole("button", { name: "Open" })
+      .click();
+  };
+  await open("Runway demo");
+  await expect(stats).toContainText("$46,000");
+  await open("Alternate reserve");
+  await expect(stats).toContainText("$58,000");
+  await expect(input("Northstar annual growth")).toHaveValue("7");
+  await section("Spending", "runway-spending");
+  await expect(app.getByText(/EUR 9.6K ≈ \$12K each January/)).toBeVisible();
+  await button("Restart walkthrough").click();
+  await expect(button("Saved scenarios (1)")).toBeVisible();
+  await expect(stats).toContainText("$46,000");
+});

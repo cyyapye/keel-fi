@@ -1,3 +1,4 @@
+import { fetchRunwayRates } from "./runway-fx";
 import { z } from "zod";
 import type { Hono, Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -159,6 +160,22 @@ export async function saveRunway(
 export function registerRunway(app: Hono<AppEnvironment>) {
   const path = "/api/v1/runway",
     empty = z.strictObject({});
+  app.post(path + "/rates", async (c) => {
+    if (c.get("identity").kind !== "user" || c.get("appAccess"))
+      return c.json(
+        { code: "forbidden", error: "Owner session required." },
+        403,
+      );
+    parameters(c, empty);
+    try {
+      return c.json(await fetchRunwayRates());
+    } catch {
+      return c.json(
+        { code: "unavailable", error: "Reference unavailable. Enter a rate." },
+        503,
+      );
+    }
+  });
   app.get(path, async (c) => {
     const q = parameters(
       c,

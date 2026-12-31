@@ -68,6 +68,7 @@ export { TextLink, type TextLinkProps } from "./components/text-link";
 export { ChoiceGroup, type ChoiceOption } from "./components/choice-group";
 export { InfoTip } from "./components/info-tip";
 
+export { Switch } from "./components/switch";
 export { Checkbox } from "./components/checkbox";
 export { RadioGroup, type RadioOption } from "./components/radio-group";
 export { LoadingStatus, Spinner } from "./components/loading";

@@ -84,6 +84,14 @@ The `obligations` capture uses `buildUiCatalogue("/")` with the approved v2
 single statement, payment choices and saved comparison. Keep the existing three
 route IDs when installing the resulting WebPs.
 
+The `runwayPlanning` capture uses `buildUiCatalogue("/")` with the Runway
+workspace in Journeys. Install the four Runway crops and the updated Evidence
+Scenarios excerpt with its shared Runway link.
+
+```sh
+node e2e/ui-catalogue/journey-thumbnails/capture.mjs runwayPlanning "$runway_html" "$runway_output"
+```
+
 ## Check coverage
 
 Export an independent JSON array of IDs from the consuming catalogue's index,

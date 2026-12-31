@@ -140,6 +140,76 @@ export const taskJourneys: TaskJourney[] = [
     ],
   },
   {
+    id: "runway",
+    title: "How long is my runway if I sell investments?",
+    areas: ["scenarios"],
+    steps: [
+      {
+        id: "runway",
+        title: "Set a cash policy",
+        route: "/scenarios?view=runway",
+        source: "apps/web/src/Runway.tsx",
+        owner:
+          "Scenarios models cash after bills and sales from eligible investments.",
+        action:
+          "Change the minimum and refill target, then preview runway and inspect the month-end cash chart.",
+        result:
+          "The first sale and monthly ledger show when the plan needs cash and which investments cover it.",
+        context:
+          "This saved example uses hypothetical balances. Sales are simulated and leave holdings unchanged.",
+        alternate:
+          "Choose Warn only to compare immediate spending with reserve replenishment.",
+      },
+      {
+        id: "runway-spending",
+        title: "Edit recurring spending",
+        route: "/scenarios?view=runway",
+        source: "apps/web/src/RunwaySpending.tsx",
+        owner:
+          "Runway records each cost, payment currency and annual inflation rate.",
+        action:
+          "Edit rent or another expense. Choose a currency and review its dollar equivalent before previewing.",
+        result:
+          "The preview recalculates spending and sales using one rate per currency.",
+        context:
+          "The walkthrough uses example rates. Saved scenarios retain their assumptions.",
+        alternate:
+          "Supply a manual rate if the example has no quote for a currency.",
+      },
+      {
+        id: "runway-companies",
+        title: "Adjust growth and access",
+        route: "/scenarios?view=runway",
+        source: "apps/web/src/RunwayInputs.tsx",
+        owner:
+          "Runway keeps each company's growth assumption separate from the date its shares can be sold.",
+        action:
+          "Change annual growth, inspect the sale order and review the two Cedar distributions.",
+        result:
+          "Preview runway to see how prices and access dates affect the sales needed for bills.",
+        context:
+          "Unsold shares continue to change in value, including restricted holdings.",
+        alternate: "Keep a holding unavailable to exclude it from sales.",
+      },
+      {
+        id: "runway-holdings",
+        title: "Check holdings left",
+        route: "/scenarios?view=runway",
+        source: "apps/web/src/RunwayProjection.tsx",
+        owner:
+          "Runway reports remaining shares and market values by company at each available checkpoint.",
+        action:
+          "Switch on Exact figures, compare years, then name and save a copy of the scenario.",
+        result:
+          "A saved copy reopens with its assumptions and can be compared with the original.",
+        context:
+          "Examples stay in this walkthrough. The active plan and portfolio stay unchanged.",
+        alternate:
+          "Use Fail next save to retry a draft, or restart to return to the original example.",
+      },
+    ],
+  },
+  {
     id: "planning",
     title: "How does a goal become a saved plan?",
     areas: ["overview", "goals", "scenarios", "forecasts"],

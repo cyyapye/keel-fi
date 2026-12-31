@@ -67,6 +67,13 @@ export const reconciliation = {
   ),
 };
 
+export const runwayPlanning = {
+  runway: crop(".runway-chart-heading", ".runway-months"),
+  "runway-spending": crop(row("Rent"), row("Groceries")),
+  "runway-companies": crop('.runway-company:has-text("Northstar")'),
+  "runway-holdings": crop(".runway-narrow .runway-values:first-child"),
+};
+
 export const runway = {
   "planning-overview": crop(".hero .runway-comparison"),
   "planning-goal": crop(

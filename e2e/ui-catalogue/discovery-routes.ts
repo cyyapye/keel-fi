@@ -31,6 +31,41 @@ const entryAreas = new Map(
   ]),
 );
 const searchAliases: Record<string, string[]> = {
+  runway: [
+    "Plan long-term runway",
+    "Cash policy",
+    "reserve",
+    "replenishment",
+    "monthly ledger",
+    "Scenarios",
+  ],
+  "runway-spending": [
+    "Scenarios",
+    "Runway",
+    "Spending",
+    "itemized expenses",
+    "FX",
+    "currency",
+    "inflation",
+  ],
+  "runway-companies": [
+    "Scenarios",
+    "Runway",
+    "Companies",
+    "growth",
+    "access",
+    "sale order",
+    "distributions",
+  ],
+  "runway-holdings": [
+    "Scenarios",
+    "Runway",
+    "Holdings left",
+    "retention",
+    "shares",
+    "Exact figures",
+    "save scenario",
+  ],
   "portfolio-performance": [
     "Portfolio value",
     "Cost basis",

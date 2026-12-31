@@ -64,6 +64,14 @@ function line(start: string) {
     income: 0,
     expenses: 0,
     sales: 0,
+    refills: 0,
+    closingCash: null as number | null,
+    reserveChecks: [] as {
+      date: string;
+      afterBills: number;
+      raised: number;
+      remaining: number;
+    }[],
     distributions: 0,
     costs: 0,
     shortfall: 0,
@@ -84,6 +92,8 @@ type Book = {
   current: number;
   at: number;
   shares: boolean;
+  quantity: number | null;
+  relativePrice: number;
 };
 function book(a: Asset, r: Rule): Book {
   return {
@@ -96,6 +106,8 @@ function book(a: Asset, r: Rule): Book {
     current: PPM,
     at: PPM,
     shares: false,
+    quantity: a.quantityMicros ?? null,
+    relativePrice: 1,
   };
 }
 function slice(b: Book, value: number) {
@@ -124,6 +136,11 @@ export function ledger(
     .sort((a, b) => a.r.priority - b.r.priority);
   const warnings = new Set<string>();
   const lines: LedgerLine[] = [];
+  const checkpoints: {
+    year: number;
+    date: string;
+    positions: { id: string; value: number; shares: number | null }[];
+  }[] = [];
   const transition = dateAt(p.start, p.bridge);
   let unpledged = 0,
     cash = extra,
@@ -137,17 +154,33 @@ export function ledger(
   let gap: { date: string; amount: number } | null = null,
     breach: string | null = null;
   const cashLike = (b: Book) =>
-    !b.shares && (b.a.kind === "cash" || b.a.kind === "treasury");
-  const group = (b: Book) => b.r.shock || b.r.override !== null;
+    !b.shares &&
+    (b.a.kind === "cash" ||
+      b.a.kind === "treasury" ||
+      b.r.cashEquivalent === true);
+  const group = (b: Book) =>
+    b.r.shock || b.r.override !== null || b.r.annualRate != null;
   const eligible = (b: Book, date: string) =>
     (b.a.kind !== "private" || b.shares) &&
     b.r.access !== null &&
-    b.r.access <= date;
+    // The fund's automatic settlement follows the plan start. Existing
+    // bank cash and explicitly settled holdings can pay earlier bills.
+    (b.r.cashEquivalent &&
+    b.r.cashDefaults?.access &&
+    b.r.access === "1900-01-01"
+      ? p.start
+      : b.r.access) <= date;
   const released = new Map<
     string,
     { b: Book; d: Rule["distributions"][number] }[]
   >();
   for (const b of accounts) {
+    if (b.r.cashEquivalent && !slice(b, b.value).result?.net)
+      throw new RangeError(
+        "Check the net proceeds for " +
+          b.a.name +
+          " before counting it as cash.",
+      );
     for (const d of b.r.distributions) {
       if (b.a.kind !== "private")
         throw new RangeError("Only private holdings can distribute.");
@@ -175,13 +208,40 @@ export function ledger(
       retained: safe(retained),
     };
   }
-  function move(b: Book, date: string, value: number, kind: string) {
+  function move(
+    b: Book,
+    date: string,
+    value: number,
+    kind: string,
+    releasedQuantity?: number | null,
+  ) {
     const { basis, result } = slice(b, value);
     if (!result) {
       warnings.add(b.a.name + " has unknown net proceeds.");
       return;
     }
+    // A sale retires gross exposure. A payout retires its original-stake
+    // fraction, even if its rounded monetary value is zero.
+    const quantity =
+      releasedQuantity !== undefined
+        ? releasedQuantity
+        : b.quantity === null
+          ? null
+          : b.value
+            ? scale(b.quantity, value, b.value)
+            : 0;
+    if (quantity !== null && b.quantity !== null) b.quantity -= quantity;
+    const soldOut =
+      b.value > 0 &&
+      value === b.value &&
+      kind !== "Distribution" &&
+      kind !== "Shares";
     b.value -= value;
+    if (
+      soldOut ||
+      ((kind === "Distribution" || kind === "Shares") && b.remaining === 0)
+    )
+      b.quantity = 0;
     b.anchor = b.value;
     b.at = b.current;
     if (b.basis !== null) b.basis -= basis!;
@@ -191,6 +251,14 @@ export function ledger(
         { ...b.r, terms: { method: "net", retention: PPM }, distributions: [] },
       );
       shares.shares = true;
+      shares.relativePrice = b.relativePrice;
+      // Fees on a delivery are withheld in kind, never charged on resale.
+      shares.quantity =
+        quantity === null
+          ? null
+          : result.gross
+            ? scale(quantity, result.net, result.gross)
+            : quantity;
       shares.current = shares.at = b.at;
       accounts.push(shares);
       accounts.sort((a, c) => a.r.priority - c.r.priority);
@@ -200,7 +268,8 @@ export function ledger(
     if (detail) {
       if (kind === "Distribution" || kind === "Shares")
         row.distributions += result.net;
-      if (kind === "Sale") row.sales += result.net;
+      if (kind === "Sale" || kind === "Refill") row.sales += result.net;
+      if (kind === "Refill") row.refills += result.net;
       row.costs += result.gross - result.net;
       row.events.push({
         date,
@@ -211,7 +280,7 @@ export function ledger(
       });
     }
   }
-  function draw(b: Book, date: string, want: number) {
+  function draw(b: Book, date: string, want: number, refill = false) {
     const full = quote(b, date);
     if (!full?.net || want <= 0) return;
     let gross = b.value;
@@ -223,23 +292,50 @@ export function ledger(
         else low = mid + 1;
       }
     }
-    move(b, date, gross, cashLike(b) ? "Cash" : "Sale");
+    move(b, date, gross, cashLike(b) ? "Cash" : refill ? "Refill" : "Sale");
   }
-  function checkReserve(date: string) {
-    if (breach || switched || !p.reserve) return;
-    const liquid = accounts.reduce(
-      (n, b) => n + (cashLike(b) ? (quote(b, date)?.net ?? 0) : 0),
-      cash,
+  function liquid(date: string) {
+    return safe(
+      accounts.reduce(
+        (n, b) => n + (cashLike(b) ? (quote(b, date)?.net ?? 0) : 0),
+        cash,
+      ),
     );
-    if (liquid < p.reserve) breach = date;
+  }
+  function warn(date: string) {
+    if (!switched && !breach && p.reserve && liquid(date) < p.reserve)
+      breach = date;
+  }
+  function replenish(date: string) {
+    if (switched || !p.refill) return;
+    const afterBills = liquid(date);
+    if (afterBills >= p.reserve) return;
+    const before = cash;
+    for (const b of accounts) {
+      const want = p.refill.target - afterBills - (cash - before);
+      if (want <= 0) break;
+      if (cashLike(b) || (p.refill.policy === "pause" && b.relativePrice < 1))
+        continue;
+      draw(b, date, want, true);
+    }
+    const raised = cash - before;
+    const remaining = p.refill.target - afterBills - raised;
+    if (afterBills + raised < p.reserve) breach ??= date;
+    if (detail) row.reserveChecks.push({ date, afterBills, raised, remaining });
   }
   function pay(date: string, amount: number) {
-    if (!amount) return;
     row.expenses = safe(row.expenses + amount);
-    if (!switched) {
+    if (!switched && amount) {
+      // Active policies draw cash equivalents before stock. An unchanged
+      // warning-only scenario retains the original priority order.
+      if (p.refill)
+        for (const b of accounts) {
+          if (cash >= amount) break;
+          if (cashLike(b)) draw(b, date, amount - cash);
+        }
       for (const b of accounts) {
         if (cash >= amount) break;
-        draw(b, date, amount - cash);
+        if (!p.refill || !cashLike(b)) draw(b, date, amount - cash);
       }
     }
     const due = Math.max(0, amount - cash - pool);
@@ -251,13 +347,23 @@ export function ledger(
       if (!switched) bridgeFailed = true;
       row.shortfall += due;
     }
-    checkReserve(date);
+    if (p.refill) {
+      if (amount || date === p.start) replenish(date);
+    } else if (amount) warn(date);
   }
   function receipts(date: string) {
     for (const { b, d } of released.get(date) ?? []) {
       const gross = scale(b.value, d.portion, b.remaining);
+      const quantity =
+        b.quantity === null ? null : scale(b.quantity, d.portion, b.remaining);
       b.remaining -= d.portion;
-      move(b, date, gross, d.type === "cash" ? "Distribution" : "Shares");
+      move(
+        b,
+        date,
+        gross,
+        d.type === "cash" ? "Distribution" : "Shares",
+        quantity,
+      );
     }
   }
   function diversify() {
@@ -330,7 +436,7 @@ export function ledger(
         row.income += batch.income;
         if (switched) pool = safe(pool + batch.income);
         else cash = safe(cash + batch.income);
-        checkReserve(date);
+        if (!p.refill) warn(date);
         pay(date, batch.expense);
       }
       const until = dates[j + 1] ? Number(dates[j + 1]!.slice(-2)) - 1 : m.days;
@@ -344,7 +450,11 @@ export function ledger(
       for (const b of accounts) {
         if (!b.value) continue;
         const before = b.value;
-        if (group(b) && !switched && p.bridgeGrowth !== "annual") {
+        if (b.r.annualRate != null && p.bridgeGrowth !== "annual") {
+          const growth = (1 + b.r.annualRate / PPM) ** (part / 12);
+          b.value = grow(b.value, factor(growth));
+          b.relativePrice *= growth;
+        } else if (group(b) && !switched && p.bridgeGrowth !== "annual") {
           const current = fractionOfPath(
             p.path,
             (i + until / m.days) / p.bridge,
@@ -352,34 +462,68 @@ export function ledger(
           );
           b.value = scale(b.anchor, current, b.at);
           b.current = current;
+          b.relativePrice = current / PPM;
         } else if (
           (!switched && p.bridgeGrowth === "annual") ||
           !group(b) ||
           b.a.kind !== "private"
-        )
+        ) {
           b.value = grow(b.value, cashLike(b) ? c : e);
+          b.relativePrice *= equityFactor ** part;
+        }
         row.growth += b.value - before;
       }
     }
     if (switched && !detail) break;
     pay(m.last, m.end);
+    if (!m.end) replenish(m.last);
     if (detail) {
       row.events.push(
-        ...m.rows.map((e) => ({
+        ...[...m.rows, ...m.monthly].map((e) => ({
           ...movement,
           date: e.date,
           name: e.name,
           kind: e.type,
           net: e.amount,
         })),
-        {
-          ...movement,
-          date: m.last,
-          name: "Other spending",
-          kind: "expense",
-          net: m.end,
-        },
+        ...(p.itemized
+          ? []
+          : [
+              {
+                ...movement,
+                date: m.last,
+                name: "Other spending",
+                kind: "expense",
+                net: m.end,
+              },
+            ]),
       );
+      if (!switched) row.closingCash = liquid(m.last);
+      // Checkpoints are the actual month close, before any next-day
+      // diversification. Combine unsold deliveries with the remaining wrapper.
+      const year = (i + 1) / 12;
+      if ([3, 5, 7, 10].includes(year)) {
+        const positions = new Map<
+          string,
+          { id: string; value: number; shares: number | null }
+        >();
+        for (const b of accounts) {
+          if (cashLike(b) || b.a.treasuryEligible) continue;
+          const id = b.a.id;
+          const pos = positions.get(id) ?? { id, value: 0, shares: 0 };
+          pos.value = safe(pos.value + b.value);
+          pos.shares =
+            pos.shares === null || b.quantity === null
+              ? null
+              : safe(pos.shares + b.quantity);
+          positions.set(id, pos);
+        }
+        checkpoints.push({
+          year,
+          date: m.last,
+          positions: [...positions.values()],
+        });
+      }
       Object.assign(row, balances(m.last));
       lines.push(row);
     }
@@ -391,6 +535,7 @@ export function ledger(
   }
   return {
     lines,
+    checkpoints,
     transition,
     bridgeFailed,
     available,

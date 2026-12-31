@@ -50,7 +50,20 @@ const simplifiedEvidence: StepStatus = {
     "0ccde30ba8feb7144d69218cd21ac2e21edd8fc992b2860a9a5c2bf9edbed523",
 };
 
+const runway: StepStatus = {
+  stage: "Approved for implementation",
+  detail:
+    "Runway v7 uses the application workspace with synthetic balances, exchange rates and temporary scenario saves.",
+  evidence: "apps/web/src/Runway.tsx",
+  approvalSha256:
+    "ad6a2abeef5668e333ed8f2a2218cad9fadeca9613df918bb497325ae15ea9ef",
+};
+
 const byId: Readonly<Record<string, StepStatus | undefined>> = {
+  runway,
+  "runway-spending": runway,
+  "runway-companies": runway,
+  "runway-holdings": runway,
   "baseline-refresh": shipped(
     "Holdings updates the liquid assets counted toward the financial independence target.",
     app,

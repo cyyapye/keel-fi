@@ -311,7 +311,7 @@ export function PlanningWalkthrough({
           ) : stepId === "planning-scenario" ? (
             /* @journey-screen planning-scenario |  */
             <Screen>
-              <ScenariosHeader />
+              <ScenariosHeader runwayHref="#journeys/runway" />
               <section aria-label="Scenario comparison">
                 <SectionHeader title="Base case" />
                 <StatGroup className="planning-scenario-metrics">

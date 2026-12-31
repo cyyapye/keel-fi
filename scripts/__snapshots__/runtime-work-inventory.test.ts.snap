@@ -6,6 +6,7 @@ exports[`accounts for every runtime timer, network and queue call in the entrypo
   ".github/workflows/full-verification.yml | deployment configuration | b05108d2c21a02db",
   ".github/workflows/security.yml | deployment configuration | 72404f7ba5699f58",
   ".github/workflows/tugling.yml | deployment configuration | f4210fcbb7e9ec94",
+  "apps/api/src/agent-api/runway-fx.ts | fetchRunwayRates | network | fetch | 25a1d9f5319bd777",
   "apps/api/src/app.ts | createApp | queue | context.env.INGESTION_QUEUE.sendBatch | 667187b3e793d3ae",
   "apps/api/src/app.ts | discardPrivateObject | storage | bucket.delete | 984b4f530e6644a4",
   "apps/api/src/app.ts | stageAngelListUpload | storage | env.DOCUMENTS.put | 561ebb7c0a9a6413",

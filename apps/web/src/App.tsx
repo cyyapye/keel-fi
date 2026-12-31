@@ -8224,11 +8224,6 @@ function Scenarios({
         }
       />
 
-      <ActionGroup>
-        <ButtonLink href="/scenarios?view=runway">
-          Plan long-term runway
-        </ButtonLink>
-      </ActionGroup>
       <ObservedCashFlow planDraft={planDraft} />
       <PlanInputsEditor planDraft={planDraft} onSaved={onPlanSaved} />
 

@@ -1,5 +1,5 @@
-import { requestKeel } from "./api-request";
-import { useEffect, useEffectEvent, useState, useRef } from "react";
+import { RunwayRequests } from "./runway-request";
+import { useContext, useEffect, useEffectEvent, useState, useRef } from "react";
 import {
   ActionGroup,
   Badge,
@@ -24,6 +24,7 @@ import {
   runwayReport,
   settings,
   checkPlan,
+  budgetProblem,
   type Report,
   type RunwayDetail,
   type RunwayList,
@@ -31,39 +32,13 @@ import {
 } from "@keel/domain/runway";
 import { z } from "zod";
 import { formatMoney, formatDate } from "./format";
-import { RunwayInputs, Fold } from "./RunwayInputs";
-import { RunwayResults } from "./RunwayResults";
+import { RunwayInputs, Fold, type RunwayNavigation } from "./RunwayInputs";
+import { RunwayAnalysis, RunwayResults } from "./RunwayResults";
 import "./runway.css";
 
-const root = "/api/v1/runway";
-async function request<T extends z.ZodType>(
-  path: string,
-  schema: T,
-  body?: unknown,
-) {
-  const res = await requestKeel(
-    root + path,
-    body
-      ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      : { cache: "no-store" },
-  ).catch((error: unknown) => {
-    if (path === "/preview")
-      throw new Error(
-        "Preview failed. Check your connection and try again. Your draft is unchanged.",
-      );
-    throw error;
-  });
-  const raw: unknown = await res.json();
-  if (!res.ok)
-    throw new Error(z.object({ error: z.string() }).parse(raw).error);
-  return schema.parse(raw);
-}
 const preview = z.object({ saved: z.literal(false), report: runwayReport });
 export function Runway() {
+  const { request } = useContext(RunwayRequests);
   const [data, setData] = useState<RunwayList | null>(null),
     [error, fail] = useState(false),
     [retry, reload] = useState(0);
@@ -79,7 +54,7 @@ export function Runway() {
     return () => {
       active = false;
     };
-  }, [retry]);
+  }, [retry, request]);
   if (!data)
     return error ? (
       <Panel title="Runway could not load">
@@ -95,18 +70,32 @@ export function Runway() {
     ) : (
       <LoadingStatus>Loading runway…</LoadingStatus>
     );
-  return <Workspace initial={data} />;
+  return <RunwayWorkspace initial={data} />;
 }
-function Workspace({ initial }: { initial: RunwayList }) {
+const savingLabel = "Saving…";
+export function RunwayWorkspace({
+  initial,
+  opened,
+  navigation,
+  scenariosHref = "/scenarios",
+}: {
+  initial: RunwayList;
+  opened?: { scenario: RunwayDetail; report: Report };
+  navigation?: RunwayNavigation;
+  scenariosHref?: string;
+}) {
+  const { request } = useContext(RunwayRequests);
   const [live, setLive] = useState(initial),
-    [saved, open] = useState<RunwayDetail | null>(null);
-  const [p, set] = useState(() =>
-    planDefaults(initial.source, dateAt(new Date().toISOString(), 1)),
+    [saved, open] = useState<RunwayDetail | null>(opened?.scenario ?? null);
+  const [p, set] = useState(
+    () =>
+      opened?.scenario.snapshot.settings ??
+      planDefaults(initial.source, dateAt(new Date().toISOString(), 1)),
   );
-  const [result, show] = useState<Report | null>(null),
-    [name, rename] = useState(""),
+  const [result, show] = useState<Report | null>(opened?.report ?? null),
+    [name, rename] = useState(opened?.scenario.name ?? ""),
     [message, status] = useState(""),
-    [error, fail] = useState(""),
+    [error, fail] = useState<{ message: string; saving: boolean } | null>(null),
     [busy, wait] = useState("");
   const [previous, pin] = useState<{
     name: string;
@@ -118,16 +107,17 @@ function Workspace({ initial }: { initial: RunwayList }) {
   const id = useRef(crypto.randomUUID());
   const source = saved?.snapshot.source ?? live.source;
   const revision = saved?.snapshot.revision ?? live.revision;
+  const budgetError = p.itemized ? budgetProblem(p.itemized) : null;
   const dirty =
     !saved ||
     JSON.stringify(saved.snapshot.settings) !== JSON.stringify(p) ||
     saved.name !== name;
   const binding = { revision, ...(saved ? { savedId: saved.id } : {}) };
   function change(v: Partial<Settings>) {
-    set({ ...p, ...v });
+    set((current) => ({ ...current, ...v }));
     show(null);
     status("");
-    fail("");
+    fail(null);
     id.current = crypto.randomUUID();
   }
   function replace(q: Settings) {
@@ -141,18 +131,21 @@ function Workspace({ initial }: { initial: RunwayList }) {
     if (busy) return;
     wait(label);
     status("");
-    fail("");
+    fail(null);
     void fn()
       .catch((e: unknown) =>
-        fail(
-          e instanceof Error
-            ? e.message
-            : "Unable to finish. Your draft is unchanged.",
-        ),
+        fail({
+          message:
+            e instanceof Error
+              ? e.message
+              : "Unable to finish. Your draft is unchanged.",
+          saving: label === savingLabel,
+        }),
       )
       .finally(() => wait(""));
   }
   function check() {
+    if (budgetError) throw new Error(budgetError);
     const parsed = settings.safeParse(p);
     if (!parsed.success) {
       const issue = parsed.error.issues[0]!;
@@ -170,7 +163,7 @@ function Workspace({ initial }: { initial: RunwayList }) {
     });
   }
   const onInitialize = useEffectEvent(calculate);
-  const initialized = useRef(false);
+  const initialized = useRef(!!opened);
   useEffect(() => {
     if (initialized.current || !initial.source.baseline) return;
     initialized.current = true;
@@ -189,7 +182,7 @@ function Workspace({ initial }: { initial: RunwayList }) {
     });
   }
   function save() {
-    work("Saving…", async () => {
+    work(savingLabel, async () => {
       check();
       if (!name.trim()) throw new Error("Name the scenario before saving.");
       const v = await request("", runwayDetail, {
@@ -213,13 +206,21 @@ function Workspace({ initial }: { initial: RunwayList }) {
   }
   const actions = (
     <ActionGroup wrap>
-      <Button tone="primary" onClick={calculate} disabled={!!busy}>
-        Preview runway
-      </Button>
+      {!result && (
+        <Button
+          tone="primary"
+          onClick={calculate}
+          disabled={!!busy || !!budgetError}
+        >
+          Preview runway
+        </Button>
+      )}
       <Button
         onClick={() => {
           change({
             ...examplePlan(source),
+            itemized: null,
+            refill: null,
             rules: p.rules,
             additions: p.additions,
             events: p.events,
@@ -236,6 +237,7 @@ function Workspace({ initial }: { initial: RunwayList }) {
         <Button
           onClick={() => {
             rename(saved.name.slice(0, 95) + " copy");
+            fail(null);
             id.current = crypto.randomUUID();
             status("Copy ready. Save under a new name.");
           }}
@@ -248,14 +250,14 @@ function Workspace({ initial }: { initial: RunwayList }) {
   const previewStatus = (
     <>
       {busy && <LoadingStatus>{busy}</LoadingStatus>}
-      {error && <FormMessage tone="error">{error}</FormMessage>}
+      {error && <FormMessage tone="error">{error.message}</FormMessage>}
     </>
   );
   return (
     <Screen className="runway">
       <PageHeader
         title="Runway"
-        eyebrow={<TextLink href="/scenarios">Scenarios</TextLink>}
+        eyebrow={<TextLink href={scenariosHref}>Scenarios</TextLink>}
         description={
           saved
             ? (dirty ? "Editing a copy of " : "") +
@@ -265,8 +267,8 @@ function Workspace({ initial }: { initial: RunwayList }) {
             : result
               ? formatDate(p.start) +
                 " · " +
-                formatMoney(p.budget).replace(/\.00$/, "") +
-                " in year one" +
+                p.months +
+                " months" +
                 (p.setup
                   ? " + " + formatMoney(p.setup).replace(/\.00$/, "") + " setup"
                   : "")
@@ -278,25 +280,39 @@ function Workspace({ initial }: { initial: RunwayList }) {
         {previewStatus}
         {message && <FormMessage role="status">{message}</FormMessage>}
         {result ? (
-          <RunwayResults
-            r={result}
-            p={p}
-            previous={previous}
-            pin={() => pin({ r: result, p, name: name || "Pinned draft" })}
-          />
+          <RunwayResults r={result} p={p} />
         ) : (
           !busy &&
           !error &&
           !message && (
             <p>
-              {!source.baseline && !p.additions.length
-                ? "No accepted baseline yet. Add a hypothetical asset below or review your holdings."
-                : "Preview to update results."}
+              {budgetError
+                ? "Spending · " + budgetError
+                : !source.baseline && !p.additions.length
+                  ? "No accepted baseline yet. Add a hypothetical asset in Companies or review your holdings."
+                  : "Preview to update results."}
             </p>
           )
         )}
       </div>
       <fieldset disabled={!!busy} className="runway-work">
+        <RunwayInputs
+          navigation={navigation}
+          result={result}
+          busy={!!busy}
+          key={epoch}
+          p={p}
+          source={source}
+          change={change}
+        />
+        {result && (
+          <RunwayAnalysis
+            r={result}
+            p={p}
+            previous={previous}
+            pin={() => pin({ r: result, p, name: name || "Pinned draft" })}
+          />
+        )}
         <div className="runway-stack">
           {actions}
           <Fold label={"Saved scenarios (" + live.saved.length + ")"}>
@@ -454,31 +470,34 @@ function Workspace({ initial }: { initial: RunwayList }) {
             )}
           </Fold>
         </div>
-        <RunwayInputs key={epoch} p={p} source={source} change={change} />
         <Panel title="Save a new scenario">
           <div className="runway-stack">
-            <Field label="Scenario name">
-              <Input
-                maxLength={100}
-                value={name}
-                onChange={(e) => {
-                  rename(e.target.value);
-                  id.current = crypto.randomUUID();
-                }}
-              />
+            <Field label="Scenario name" variant="filled">
+              {(control) => (
+                <Input
+                  {...control}
+                  maxLength={100}
+                  value={name}
+                  onChange={(e) => {
+                    rename(e.target.value);
+                    if (error?.saving) fail(null);
+                    id.current = crypto.randomUUID();
+                  }}
+                />
+              )}
             </Field>
             <p className="plan-inputs__copy">
-              Saves a copy. Your holdings, goals and plan stay unchanged.
+              {result
+                ? "Saves a copy. Your holdings, goals and plan stay unchanged."
+                : "Preview your changes above before saving a copy."}
             </p>
             <ActionGroup wrap>
-              <Button tone="primary" onClick={calculate}>
-                Preview changes
-              </Button>
               <Button
+                tone="primary"
                 disabled={!result || !name.trim() || !dirty || !!busy}
                 onClick={save}
               >
-                Save scenario
+                {error?.saving ? "Retry save" : "Save scenario"}
               </Button>
             </ActionGroup>
             {previewStatus}

@@ -16,6 +16,21 @@ read-only replay send the scenario ID as `savedId` to `previewRunway`
 `revision`. Optional `changes` replace individual settings, including whole
 arrays. A changed live revision returns 409. Use USD cents and integer ppm.
 
+For an active reserve, set `reserve` in cents and `refill` to an object with a
+`target` in cents and `policy` of `refill` (sell through declines) or `pause`
+(skip below-opening prices for optional sales). A null `refill` keeps warnings
+only. Each company's linked rules share the same `annualRate` in ppm. Access and
+costs remain specific to each position. Use `cashEquivalent` only on an eligible
+Treasury position with a settlement date and known proceeds.
+
+An `itemized` budget replaces the annual total. Supply `expenses` with one
+annual `rent` ID and distinct monthly IDs. Use each currency's minor units for
+`amount` and ppm for `inflation`. Provide one `quotes` entry per non-USD code.
+Its `rate` is foreign units per USD in millionths. A quote of 800000 for EUR
+means EUR 0.80 per dollar. Check `yearOne` for the converted annual total and
+`checkpoints` for remaining values in USD cents and quantities in millionths of
+a share. A null quantity is unknown.
+
 For example, the following API body models flat annual spending with a two-year
 bridge on the current household projection.
 

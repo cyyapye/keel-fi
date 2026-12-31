@@ -226,6 +226,13 @@ inline links when they form part of that prose. Put standalone controls and
 ActionGroup in its `actions` prop. The separate slot keeps block controls
 outside the paragraph and retains the shared text sizing and spacing.
 
+Use Switch for a preference that takes effect immediately, such as **Exact
+figures**. Keep the label stable. The label and track share one 44px keyboard
+and touch target. The light track has no border. Thumb position and the
+accessible checked state identify the current value. Keep the keyboard focus
+outline on the whole control. Disable both parts together when unavailable. Use
+Checkbox for a choice submitted with a form.
+
 Checkbox carries its own visible label, optional description and disabled/mixed
 states. Use `accessibleLabel` when a short visible label needs record context
 for assistive technology. Keep the domain's actual boolean decision in the
@@ -769,13 +776,13 @@ manual entry outside this composition.
 
 ## Current-state task walkthroughs
 
-`task-journey-spec.ts` records five additional independent paths for planning,
-Watch/evidence, obligations, source exceptions, and app access, alongside the
-existing detailed Holdings fixture. Each step names its product route, source
-owner, inspected revision, action, result, carried context and alternate
-boundary. Manual main-navigation transitions are explicitly distinguished from
-product redirects and in-memory selections. These paths cover the nine major
-areas, not every possible product edge case.
+`task-journey-spec.ts` records independent paths for planning, Runway, observed
+spending, Watch/evidence, obligations, source exceptions, portfolio changes,
+cash, baselines and app access, alongside the detailed Holdings fixture. Each
+step names its product route, source owner, inspected revision, action, result,
+carried context and alternate boundary. Manual main-navigation transitions are
+explicitly distinguished from product redirects and in-memory selections. These
+paths cover the nine major areas, not every possible product edge case.
 
 `task-journeys.tsx` reuses the approved task cards, ordered step navigation,
 inline source treatment and shared reference controls. Some walkthroughs
@@ -833,6 +840,23 @@ the goal editor. Show the observation date and period outside the captured
 screen. The later Overview opens at the same Plan vs actual monitoring section
 used in the app. It keeps the review and return actions separate from the
 walkthrough’s change of date.
+
+### Runway in Journeys
+
+The owner approved Runway v7, SHA-256
+`ad6a2abeef5668e333ed8f2a2218cad9fadeca9613df918bb497325ae15ea9ef`. **Plan
+long-term runway** in the Scenarios excerpts opens the same `RunwayWorkspace`
+used at `/scenarios?view=runway`. The journey starts with an open synthetic
+scenario. The app's own section navigation moves between `#journeys/runway`,
+`#journeys/runway-spending`, `#journeys/runway-companies` and
+`#journeys/runway-holdings` without discarding the draft. Each URL also opens
+its section directly.
+
+The catalogue runs the domain engine on hypothetical additions. It supplies
+example rates and saves versions in memory. **Fail next save** exercises retry
+with the current draft. Leaving Runway or restarting clears the example copies.
+The normal application still obtains rates and saved scenarios from its API. The
+[Runway guide](runway.md) covers the cash policy and projection assumptions.
 
 ### Approved Planning screen walkthrough
 
