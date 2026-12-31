@@ -544,36 +544,6 @@ function Forms({ navigate }: { navigate: (page: Page) => void }) {
           <FormMessage tone="success">Changes saved.</FormMessage>
         )}
       </Example>
-      <Example title="Display preferences" components="Switch">
-        <p className="catalogue-note">
-          A switch takes effect immediately. Use a checkbox for a choice that
-          takes effect on save.
-        </p>
-        <ActionGroup>
-          <Switch
-            label="Exact figures"
-            checked={exact}
-            onCheckedChange={setExact}
-          />
-        </ActionGroup>
-        <p>{exact ? "$31,215.47" : "$31.2K"}</p>
-        <ActionGroup>
-          <Switch
-            label="Show history"
-            checked={false}
-            disabled
-            onCheckedChange={setExact}
-          />
-        </ActionGroup>
-        <ActionGroup>
-          <Switch
-            label="Show totals"
-            checked
-            disabled
-            onCheckedChange={setExact}
-          />
-        </ActionGroup>
-      </Example>
       <CheckboxExample />
       <RadioExample />
       <FieldSaveExample />
@@ -656,6 +626,36 @@ function Forms({ navigate }: { navigate: (page: Page) => void }) {
         >
           Try another search.
         </EmptyState>
+      </Example>
+      <Example title="Display preferences" components="Switch">
+        <p className="catalogue-note">
+          A switch takes effect immediately. Use a checkbox for a choice that
+          takes effect on save.
+        </p>
+        <ActionGroup>
+          <Switch
+            label="Exact figures"
+            checked={exact}
+            onCheckedChange={setExact}
+          />
+        </ActionGroup>
+        <p>{exact ? "$31,215.47" : "$31.2K"}</p>
+        <ActionGroup>
+          <Switch
+            label="Show history"
+            checked={false}
+            disabled
+            onCheckedChange={setExact}
+          />
+        </ActionGroup>
+        <ActionGroup>
+          <Switch
+            label="Show totals"
+            checked
+            disabled
+            onCheckedChange={setExact}
+          />
+        </ActionGroup>
       </Example>
     </div>
   );
