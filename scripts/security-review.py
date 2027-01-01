@@ -31,9 +31,13 @@ PNPM_CHECKSUM = "2b567aa66026238078ac2e0a33bec3febd60e962987aac697456f3180819b28
 GRYPE_CHECKSUM = "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe"
 
 
+class EvidenceError(ValueError):
+    """Only fixed, locally defined reasons can be reported outside the snapshot."""
+
+
 def require(ok, reason):
     if not ok:
-        raise ValueError(reason)
+        raise EvidenceError(reason)
 
 
 def stamp(value):
@@ -79,7 +83,7 @@ def valid_jobs(run, listing, day, dispatched):
     for job in jobs:
         require(job["run_id"] == run["id"] and job["head_sha"] == run["head_sha"]
                 and type(job["run_attempt"]) is int and job["run_attempt"] == 1 and job["status"] == "completed"
-                and job["conclusion"] == "success", "failed or substituted job")
+                and job["conclusion"] in ("success", "failure"), "incomplete or substituted job")
         gates = [s for s in job["steps"] if s["name"] == DAY_STEP]
         require(len(gates) == 1, "missing day gate")
         gate, = gates
@@ -91,7 +95,7 @@ def valid_jobs(run, listing, day, dispatched):
     return jobs
 
 
-def daily(snapshot, day, expected_actor, now):
+def daily(snapshot, day, expected_actor, now, *, diagnose=False):
     """Later main changes affect coverage, not the completed slot's health."""
     require(day <= now.date() and SHA.fullmatch(snapshot["current_sha"]), "invalid review date or main")
     repo = snapshot["repository"]
@@ -127,12 +131,16 @@ def daily(snapshot, day, expected_actor, now):
         admitted.append(run)
     require(len(admitted) == 1, "missing or duplicate daily slot")
     run, = admitted
-    require(run["status"] == "completed" and run["conclusion"] == "success"
+    require(run["status"] == "completed" and run["conclusion"] in ("success", "failure")
             and stamp(run["created_at"]) <= stamp(run["updated_at"]) <= now, "incomplete or future daily run")
-    valid_jobs(run, snapshot["jobs"][str(run["id"])], day, dispatched)
-    return {"daily_status": "passed", "run": run["id"], "date": str(day), "dispatched": dispatched,
+    jobs = valid_jobs(run, snapshot["jobs"][str(run["id"])], day, dispatched)
+    failed = [job["name"] for job in jobs if job["conclusion"] == "failure"]
+    require(bool(failed) == (run["conclusion"] == "failure"), "run and job conclusions disagree")
+    require(not failed or diagnose, "daily security scan failed")
+    return {"daily_status": "failed" if failed else "passed", "failed_jobs": failed,
+            "run": run["id"], "date": str(day), "dispatched": dispatched,
             "scanned_sha": run["head_sha"], "current_sha": snapshot["current_sha"],
-            "current_revision_covered": run["head_sha"] == snapshot["current_sha"]}
+            "current_revision_covered": not failed and run["head_sha"] == snapshot["current_sha"]}
 
 
 def logs(raw):
@@ -206,7 +214,8 @@ def findings(snapshot, output, report):
                 codeql_critical=sum(a["rule"]["security_severity_level"] == "critical" for a in code),
                 codeql_high=sum(a["rule"]["security_severity_level"] == "high" for a in code),
                 dependabot_open=len(opened), dependabot_auto_dismissed=len(dismissed),
-                findings_clear=not (opened or dismissed or code or any(sum(v.values()) for v in scopes.values())
+                findings_clear=not (report.get("daily_status") == "failed" or opened or dismissed or code
+                                    or any(sum(v.values()) for v in scopes.values())
                                     or any(v["urgent"] for v in counts.values())),
                 image_reproduction_required=any(v["total"] for v in counts.values()),
                 shipment="not_evaluated")
@@ -264,12 +273,14 @@ class GitHub:
     def __init__(self, budget=32):
         require(type(budget) is int and 1 <= budget <= 64, "invalid read budget")
         self.remaining = budget
+        self.requests = 0
         self.deadline = time.monotonic() + 300
 
     def __call__(self, endpoint, binary=False):
         require(self.remaining > 0 and time.monotonic() < self.deadline, "review budget exhausted")
         require(endpoint == ROOT or endpoint.startswith(ROOT + "/"), "foreign API")
         self.remaining -= 1
+        self.requests += 1
         data = bounded(["gh", "api", endpoint], 16 * 1024 * 1024 if binary else 8 * 1024 * 1024,
                        min(30, self.deadline - time.monotonic()))
         return data if binary else json.loads(data)
@@ -281,6 +292,8 @@ def collect(read, day):
                 "runs": read(ROOT + "/actions/workflows/security.yml/runs?created=" + str(day) + "&per_page=100")}
     runs = page(snapshot["runs"], "workflow_runs")
     require(len(runs) <= 4, "unexpected security run volume")
+    require(all(type(r["id"]) is int and r["id"] > 0 for r in runs)
+            and len({r["id"] for r in runs}) == len(runs), "invalid or duplicate run ID")
     snapshot["jobs"] = {str(r["id"]): read(ROOT + f'/actions/runs/{r["id"]}/attempts/1/jobs?per_page=100') for r in runs}
     for name, endpoint in (("analyses", "code-scanning/analyses?ref=refs/heads/main&per_page=100"),
                            ("codeql_open", "code-scanning/alerts?state=open&ref=refs/heads/main&per_page=100"),
@@ -303,12 +316,30 @@ def main():
             and directory.parent.resolve() == directory.parent, "private output must be outside checkout")
     directory.mkdir(mode=0o700)
     read = GitHub()
-    snapshot = collect(read, args.day)
-    report = daily(snapshot, args.day, args.clock_actor, datetime.now(timezone.utc))
-    raw = read(ROOT + f'/actions/runs/{report["run"]}/attempts/1/logs', binary=True)
-    (directory / "snapshot.json").write_text(json.dumps(snapshot))
-    (directory / "logs.zip").write_bytes(raw)
-    result = findings(snapshot, raw, report)
+    stage, failed = "discovery", {}
+    try:
+        snapshot = collect(read, args.day)
+        (directory / "snapshot.json").write_text(json.dumps(snapshot))
+        stage = "slot"
+        report = daily(snapshot, args.day, args.clock_actor, datetime.now(timezone.utc), diagnose=True)
+        if report["daily_status"] == "failed":
+            failed = report
+        stage = "archive"
+        raw = read(ROOT + f'/actions/runs/{report["run"]}/attempts/1/logs', binary=True)
+        (directory / "logs.zip").write_bytes(raw)
+        stage = "findings"
+        result = findings(snapshot, raw, report)
+        if failed:
+            stage, failed = "jobs", result
+            raise EvidenceError("daily security scan failed")
+    except Exception as error:
+        # Untrusted decoder and transport errors can include response bytes.
+        reason = str(error) if isinstance(error, EvidenceError) else "unavailable or malformed evidence"
+        failure = {"daily_status": "unverified", **failed, "stage": stage, "reason": reason,
+                   "requests": read.requests, "current_revision_covered": False,
+                   "findings_clear": False, "shipment": "not_evaluated"}
+        (directory / "failure.json").write_text(json.dumps(failure, indent=2) + "\n")
+        sys.exit(f"Security review blocked at {stage} after {read.requests} reads ({reason}).")
     (directory / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
 

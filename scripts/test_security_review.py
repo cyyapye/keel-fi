@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 import runpy
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 security = runpy.run_path(str(Path(__file__).with_name("security-review.py")))
@@ -55,6 +57,67 @@ def archive(**changes):
 
 
 class SecurityReview(unittest.TestCase):
+    def test_failed_audit_retains_diagnostics_without_admitting_the_revision(self):
+        data = fixture()
+        run = data["runs"]["workflow_runs"][0]
+        run["conclusion"] = "failure"
+        job = data["jobs"]["5"]["jobs"][0]
+        job["conclusion"] = "failure"
+        with self.assertRaises(ValueError):
+            security["daily"](data, DAY, "73", NOW)
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz):
+                return NOW
+
+        def invoke(raw):
+            with tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp).resolve() / "evidence"
+                argv = ["review", "--day", str(DAY), "--clock-actor", "73", "--private-output", str(directory)]
+                requests = []
+
+                def transport(command, limit, seconds):
+                    requests.append(command[-1])
+                    return raw
+
+                with patch.dict(security["main"].__globals__, bounded=transport, datetime=Clock,
+                                collect=lambda read, day: data), patch.object(sys, "argv", argv):
+                    with self.assertRaises(SystemExit) as stopped:
+                        security["main"]()
+                self.assertTrue(stopped.exception.code)
+                self.assertFalse((directory / "summary.json").exists())
+                self.assertEqual(json.loads((directory / "snapshot.json").read_text()), data)
+                error = (directory / "failure.json").read_text()
+                self.assertNotIn("synthetic-untrusted-detail", error + str(stopped.exception))
+                if requests:
+                    self.assertEqual(requests, [security["ROOT"] + "/actions/runs/5/attempts/1/logs"])
+                    self.assertEqual((directory / "logs.zip").read_bytes(), raw)
+                return json.loads(error)
+
+        report = invoke(archive())
+        prove(self, "A failed scan loses its evidence or looks clean when counters are zero",
+              "The CLI must deny coverage and retain a separate private failure record",
+              (report["daily_status"], report["failed_jobs"], report["findings_clear"],
+               report["current_revision_covered"], report["shipment"], report["requests"]),
+              ("passed", [], True, True, "not_evaluated", 1),
+              lambda value: self.assertEqual(value, ("failed", [job["name"]], False, False, "not_evaluated", 1)))
+        body = security["logs"](archive())[job["name"]]
+        production, full = body.split("Audit scope full")
+        report = invoke(archive(**{job["name"]: production + "Audit scope full" + full.replace('"high": 0', '"high": 4')}))
+        self.assertEqual(report["audits"]["full"]["high"], 4)
+        self.assertEqual(report["audits"]["production"]["high"], 0)
+        incomplete = invoke(b"invalid")
+        self.assertEqual((incomplete["failed_jobs"], incomplete["stage"]), ([job["name"]], "findings"))
+        run["conclusion"] = "success"
+        self.assertEqual(invoke(b"")["requests"], 0)
+        run["conclusion"] = "failure"
+        job["steps"][0]["conclusion"] = "failure"
+        self.assertEqual(invoke(b"")["requests"], 0)
+        run["created_at"] = "synthetic-untrusted-detail"
+        invalid = invoke(b"")
+        self.assertEqual((invalid["daily_status"], invalid["requests"]), ("unverified", 0))
+
     def test_daily_snapshot_survives_later_main_without_claiming_release_coverage(self):
         data = fixture()
         data["current_sha"] = NEW
@@ -182,6 +245,11 @@ class SecurityReview(unittest.TestCase):
 
     def test_discovery_and_logs_are_bounded_without_pagination(self):
         rejected = []
+        for ids in (["unexpected/path"], [5, 5]):
+            responses = iter([{}, {}, {"object": {"sha": SHA}},
+                              {"total_count": len(ids), "workflow_runs": [{"id": value} for value in ids]}])
+            with self.assertRaisesRegex(ValueError, "run ID"):
+                security["collect"](lambda endpoint: next(responses), DAY)
         for listing in (dict(total_count=101, jobs=[]), dict(total_count=100, jobs=[{}] * 100)):
             with self.assertRaisesRegex(ValueError, "incomplete"):
                 security["page"](listing, "jobs")
