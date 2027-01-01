@@ -1,5 +1,22 @@
 import { z } from "zod";
 import { ownerOperationScopes } from "@keel/domain/app-access";
+import { dashboardHeaders } from "./dashboard-security";
+
+function protectAsset(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(dashboardHeaders)) {
+    // Browsers enforce multiple policies independently. Keep stricter asset rules.
+    if (name === "Content-Security-Policy") headers.append(name, value);
+    else headers.set(name, value);
+  }
+  if (/^text\/html(?:\s*;|$)/iu.test(headers.get("Content-Type") ?? ""))
+    headers.set("Cache-Control", "private, no-store");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 type FetchBinding = {
   fetch(request: Request): Promise<Response>;
@@ -127,7 +144,7 @@ export async function handleRequest(
     });
   }
 
-  return bindings.ASSETS.fetch(request);
+  return protectAsset(await bindings.ASSETS.fetch(request));
 }
 
 // Only Cloudflare's connection metadata is authoritative. Never trust a

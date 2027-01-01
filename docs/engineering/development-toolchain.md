@@ -8,11 +8,12 @@ The isolated Compose image uses Node 26.15.1 and a checksum-verified pnpm
 11.29.1 installer for the frozen lockfile. The installer warns on the host pin
 and stays on its patched version during the image build. Only the Node binary
 and installed workspace cross from the Debian builder into the Wolfi runtime.
-Both services invoke their local tools directly. Wolfi supplies the shell used
-by the command wrappers and the glibc runtime required by Node and workerd. The
-[Wolfi security feed](https://packages.wolfi.dev/os/security.json) records the
-fix for CVE-2026-5450 in glibc 2.43-r7. Keep the APK database in the image so
-the scanner can identify installed packages.
+Both services invoke their local tools directly. Install signed Wolfi packages
+into a fresh root. Dash, coreutils and sed support the command wrappers without
+copying the builder's BusyBox into any service layer. Node and workerd require
+glibc. The [Wolfi security feed](https://packages.wolfi.dev/os/security.json)
+records the fix for CVE-2026-5450 in glibc 2.43-r7. Keep the APK database in the
+image so the scanner can identify installed packages.
 
 The final Wolfi build runs `node scripts/check-dev-compiler.mjs`. It checks the
 locked and installed compiler versions, loads the native TypeScript API and

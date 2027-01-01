@@ -1,3 +1,4 @@
+import "../../apps/web/src/browser-validation";
 import { isRunwayHash } from "./runway-sections";
 import { formatHoldingsAmount } from "@keel/ui/money";
 import { JourneyHeader } from "./journey-header";

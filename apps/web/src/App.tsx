@@ -1,3 +1,4 @@
+import "./browser-validation";
 import { Runway } from "./Runway";
 import { GoalHeroContent, RunwayComparison } from "./GoalProgress";
 import { PositionCompanyGrouping } from "./PositionCompanyGrouping";

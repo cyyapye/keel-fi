@@ -53,7 +53,10 @@ function visualFixture(path, bytes) {
 }
 
 const secretPatterns = [
-  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+  /keel_(?:agent_v1|key|access|refresh|code)_[A-Za-z0-9_-]{43}/u,
+  /-----BEGIN (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----/u,
+  /\bAuthorization:[ \t]*Basic[ \t]+[A-Za-z0-9+/]{2,}={0,2}/iu,
+  /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^\s/:@]*:[^\s/@]+@/iu,
   /\bAKIA[0-9A-Z]{16}\b/,
   /\bgh[opusr]_[A-Za-z0-9_]{30,}\b/,
   /\bgithub_pat_[A-Za-z0-9_]{60,}\b/,

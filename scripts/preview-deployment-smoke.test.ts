@@ -6,6 +6,7 @@ import { setImmediate } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 import { prove } from "./test-support/prove";
+import { dashboardHeaders } from "../apps/web/src/dashboard-security";
 
 import {
   runPreviewDeploymentSmoke,
@@ -151,7 +152,11 @@ function successfulFetch(dashboardHtml = applicationHtml) {
     }
     return Promise.resolve(
       new Response(dashboardHtml, {
-        headers: { "Content-Type": "text/html" },
+        headers: {
+          ...dashboardHeaders,
+          "Content-Type": "text/html",
+          "Cache-Control": "private, no-store",
+        },
       }),
     );
   });
@@ -314,6 +319,38 @@ describe("preview deployment runtime verification", () => {
       );
     },
   );
+
+  it("rejects a dashboard with its content security policy stripped at the edge", async ({
+    task,
+  }) => {
+    const base = successfulFetch();
+    const outcome = await runPreviewDeploymentSmoke(
+      environment(),
+      async (input, init) => {
+        const response = await base(input, init);
+        response.headers.delete("Content-Security-Policy");
+        return response;
+      },
+      () => Promise.resolve(),
+    ).then(
+      () => "accepted",
+      (error: unknown) => (error instanceof Error ? error.message : "unknown"),
+    );
+    prove(
+      { task },
+      "A deployment loses the dashboard policy without failing verification",
+      "The deployment check sees the headers delivered through the edge",
+      { outcome },
+      { outcome: "accepted" },
+      (result) => {
+        expect(result).toEqual({
+          outcome: expect.stringContaining(
+            "Dashboard smoke is missing Content-Security-Policy",
+          ),
+        });
+      },
+    );
+  });
 
   it("settles independent public probes before retry or authenticated access", async ({
     task,
