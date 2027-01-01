@@ -55,6 +55,31 @@ function zone(stage: "preview" | "production" = "preview") {
     })),
     { ...sibling },
   ];
+  // Independent examples of the separately administered Preview controls.
+  const tls: LiveRule = {
+    id: id(19),
+    description: "Keel Preview - require TLS 1.3 for HTTPS requests",
+    action: "block",
+    enabled: true,
+    expression:
+      '(ssl and cf.tls_version ne "TLSv1.3" and http.host in {"keel-preview.example.com" "keel-preview-agents.example.com" "keel-preview-webhooks.example.com"})',
+  };
+  const hsts = {
+    id: id(20),
+    description: "Keel Preview - HSTS on missing HTTPS responses",
+    action: "rewrite",
+    enabled: true,
+    expression:
+      '(ssl and http.host in {"keel-preview.example.com" "keel-preview-agents.example.com" "keel-preview-webhooks.example.com"} and not any(lower(http.response.headers.names[*])[*] eq "strict-transport-security"))',
+    action_parameters: {
+      headers: {
+        "Strict-Transport-Security": {
+          operation: "set",
+          value: "max-age=63072000",
+        },
+      },
+    },
+  };
   const account = "/accounts/" + t.account;
   const root = "/zones/" + t.zoneId + "/rulesets";
   const entry = root + "/phases/" + Phase + "/entrypoint";
@@ -82,8 +107,18 @@ function zone(stage: "preview" | "production" = "preview") {
   }));
   const routes = [{ script: "shop", pattern: "shop.example.com/*" }];
   const accessSecret = { type: "secret_text", name: "ACCESS_AUD" };
+  const application = {
+    id: t.appId,
+    type: "self_hosted",
+    domain: t.hostname,
+    aud: t.aud,
+    ...(stage === "preview" && {
+      http_only_cookie_attribute: true,
+      enable_binding_cookie: true,
+    }),
+  };
   const data: Record<string, unknown> = {
-    [app]: { id: t.appId, type: "self_hosted", domain: t.hostname, aud: t.aud },
+    [app]: application,
     [app + "/policies"]: structuredClone(policies),
     [domains + t.web]: attached,
     [domains + t.api]: [],
@@ -118,6 +153,16 @@ function zone(stage: "preview" | "production" = "preview") {
     [root]: [],
   };
   const writes: string[] = [];
+  const transforms: LiveRule[] = [hsts];
+  if (stage === "preview") {
+    rules.push(tls);
+    const phase = "http_response_headers_transform";
+    data[root + "/phases/" + phase + "/entrypoint"] = {
+      kind: "zone",
+      phase,
+      rules: transforms,
+    };
+  }
   const state = { absent: false, concurrent: false, loseWrite: false };
   const ok = (result: unknown) => Response.json({ success: true, result });
   const send: typeof fetch = async (input, init) => {
@@ -170,7 +215,8 @@ function zone(stage: "preview" | "production" = "preview") {
       } else throw new Error("Unexpected shared-zone write");
     }
     if (state.concurrent)
-      rules.at(-1)!.description = "Sibling edited concurrently";
+      rules.find((r) => r.id === sibling.id)!.description =
+        "Sibling edited concurrently";
     return ok({});
   };
   const run = (mode: string) => runSecurity(mode, env, send);
@@ -195,9 +241,89 @@ function zone(stage: "preview" | "production" = "preview") {
     accessSecret,
     data,
     app,
+    application,
+    tls,
+    hsts,
+    transforms,
     state,
   };
 }
+
+it("requires Preview TLS, HSTS and cookie controls without adopting the shared-host block for writes", async ({
+  task,
+}) => {
+  const f = zone();
+  await f.run("verify");
+  await f.approve();
+  await f.run("apply");
+  const expression = f.tls.expression;
+  f.tls.expression = expression.replace(
+    "keel-preview.example.com",
+    "shop.example.com",
+  );
+  const refused = await f.run("verify").then(
+    () => "accepted",
+    () => "rejected",
+  );
+  prove(
+    { task },
+    "An unrelated host replaces the Preview dashboard in the TLS block",
+    "Validate all three exact hosts independently of route policy ownership",
+    refused,
+    "accepted",
+    (value) => {
+      expect(value).toBe("rejected");
+    },
+  );
+  f.tls.expression = expression;
+  f.tls.enabled = false;
+  await expect(f.run("plan")).rejects.toThrow("TLS");
+  f.tls.enabled = true;
+  f.rules.splice(-1, 0, {
+    ...sibling,
+    id: id(21),
+    action: "skip",
+    expression: '(http.host eq "keel-preview.example.com")',
+  });
+  await expect(f.run("verify")).rejects.toThrow("skip");
+  f.rules.splice(-2, 1);
+  f.rules.pop();
+  await expect(f.run("verify")).rejects.toThrow("TLS");
+  f.rules.push(f.tls);
+  const headers = f.hsts.action_parameters.headers;
+  headers["Strict-Transport-Security"].value = "max-age=0";
+  await expect(f.run("verify")).rejects.toThrow("HSTS");
+  headers["Strict-Transport-Security"].value = "max-age=63072000";
+  const guard = f.hsts.expression;
+  f.hsts.expression = "ssl";
+  await expect(f.run("verify")).rejects.toThrow("HSTS");
+  f.hsts.expression = guard;
+  const removal = {
+    ...sibling,
+    action: "rewrite",
+    expression: "ssl",
+    action_parameters: {
+      headers: { "strict-transport-security": { operation: "remove" } },
+    },
+  };
+  f.transforms.push(removal);
+  await expect(f.run("verify")).rejects.toThrow("HSTS");
+  removal.expression = '(http.host eq "shop.example.com")';
+  f.transforms[0] = {
+    ...f.hsts,
+    action_parameters: {
+      headers: {
+        "strict-transport-security": headers["Strict-Transport-Security"],
+      },
+    },
+  };
+  await f.run("verify");
+  for (const name of ["http_only_cookie_attribute", "enable_binding_cookie"]) {
+    f.data[f.app] = { ...f.application, [name]: false };
+    await expect(f.run("verify")).rejects.toThrow("cookie");
+  }
+  expect(f.writes).toEqual([]);
+});
 
 it("recognizes the dashboard rules and keeps Worker limits separate across environments", async ({
   task,

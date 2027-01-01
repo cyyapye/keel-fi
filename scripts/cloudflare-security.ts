@@ -3,11 +3,13 @@ import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import {
   changes,
+  checkPreviewHsts,
   CloudflareId,
   configuration,
   fingerprint,
   Phase,
   requireSecurity,
+  responsePhase,
   Ruleset,
   SecurityError,
   type Snapshot,
@@ -281,6 +283,16 @@ async function checkAccess(t: Target, read: Reader) {
     })
     .safeParse(application);
   const result = z.array(Policy).safeParse(policies);
+  if (t.stage === "preview")
+    requireSecurity(
+      z
+        .object({
+          http_only_cookie_attribute: z.literal(true),
+          enable_binding_cookie: z.literal(true),
+        })
+        .safeParse(application).success,
+      "Preview Access cookie protection missing",
+    );
   requireSecurity(
     app.success &&
       result.success &&
@@ -304,6 +316,16 @@ async function inspect(target: Target, api: ReturnType<typeof client>) {
     api.snapshot(),
     checkAccess(target, api.read),
     checkWorkers(target, api.read),
+    target.stage === "preview" &&
+      api
+        .read(
+          "/zones/" +
+            target.zoneId +
+            "/rulesets/phases/" +
+            responsePhase +
+            "/entrypoint",
+        )
+        .then((ruleset) => checkPreviewHsts(target, ruleset)),
   ]);
   const plan = changes(target, snapshot);
   return {
