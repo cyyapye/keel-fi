@@ -118,6 +118,15 @@ checkout, lease and process cleanup. The current trusted driver can reproduce a
 source revision that predates the helper. It verifies copied files against the
 immutable Git blobs at the supplied SHA and rejects dirty or substituted source.
 
+The Docker client and daemon must support platform-specific image inspection.
+For a containerd image store the driver also needs platform-specific image
+export and `tar`. It streams the export through a pipe, retains only the
+original manifest in scratch space and checks its digest before comparing the
+configuration ID with Grype. It never extracts or saves the layers. This step
+allows 45 seconds per target within the existing deadline, a 2 GiB ceiling on
+the size reported by Docker and 64 KiB for the manifest and diagnostics. The
+reported size is not a byte count of the stream.
+
 ```sh
 KEEL_SECURITY_PRIVATE_CAPTURE=1 python3 -I scripts/security-images.py \
   --source "$SYNTHETIC_CHECKOUT" --source-sha "$SCANNED_SHA" \
@@ -144,6 +153,13 @@ No additional scanner package is introduced. Receipts retain source SHA, UTC
 build date, platform, build arguments, base references, image ID, scanner
 archive hash, database archive hash and status, and report/SBOM/package/finding
 hashes.
+
+Capture completeness and release eligibility are separate. When Grype supplies
+an empty or unknown fix state for a high or critical finding, the private
+summary counts it under `unknown_fix`. Preserve the raw evidence for review. The
+command exits nonzero and private release verification stops even with zero
+confirmed fixable findings. Missing fields and unrecognized nonempty states
+still fail validation. A fresh scan cannot recover an earlier report.
 
 The comparison reports image, package and finding drift separately. Mutable
 package indexes can produce different bytes from the same Dockerfile and date. A

@@ -141,6 +141,8 @@ def private_result(capture_path, expected, *, attestations=None, scan_job=None, 
     capture_path = Path(capture_path)
     capture = authenticated_capture(capture_path, expected, scan_job, attestations)
     require(not any(item["counts"]["urgent"] for item in capture["images"].values()), "urgent image finding")
+    require(not any(item["counts"].get("unknown_fix") for item in capture["images"].values()),
+            "severe image finding with unknown fix status")
     # A complete scan with lower-severity findings is not a completed reproduction.
     if any(item["counts"]["total"] for item in capture["images"].values()):
         reproduction_jobs(scan_job, reproduction_job, expected)

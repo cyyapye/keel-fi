@@ -88,10 +88,14 @@ def counts(report):
         vuln = item["vulnerability"]
         severity, state = vuln["severity"], vuln["fix"]["state"]
         require(severity in ("Negligible", "Low", "Medium", "High", "Critical", "Unknown")
-                and state in ("fixed", "not-fixed", "unknown", "wont-fix"), "unknown vulnerability classification")
+                and state in ("fixed", "not-fixed", "unknown", "wont-fix", ""), "unknown vulnerability classification")
         if severity in ("High", "Critical"):
             result[severity.lower()] += 1
             result["urgent"] += state == "fixed"
+            # The pinned scanner also emits an empty fix state. Retain the
+            # evidence without treating a missing decision as a cleared risk.
+            if state in ("", "unknown"):
+                result["unknown_fix"] = result.get("unknown_fix", 0) + 1
     return result
 
 
@@ -137,7 +141,7 @@ def load_capture(receipt_path):
 
 def database_identity(status, day):
     require(status["valid"] is True and not status.get("error")
-            and re.fullmatch(r"6\.[0-9]+\.[0-9]+", status["schemaVersion"]), "invalid scanner database")
+            and re.fullmatch(r"v?6\.[0-9]+\.[0-9]+", status["schemaVersion"]), "invalid scanner database")
     built = datetime.fromisoformat(status["built"].replace("Z", "+00:00"))
     require(built.tzinfo is not None and 0 <= (day - built.astimezone(timezone.utc).date()).days <= 5,
             "stale or future scanner database")
@@ -146,10 +150,13 @@ def database_identity(status, day):
 
 def report_identity(report, image, status, day):
     descriptor = report["descriptor"]
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}", image)
+            and report["source"]["target"]["imageID"] == image, "wrong scanned image")
     require(descriptor["name"] == "grype" and descriptor["version"].removeprefix("v") == GRYPE_VERSION
-            and report["source"]["type"] == "image" and report["source"]["target"]["imageID"] == image,
+            and report["source"]["type"] == "image",
             "wrong scanned image or scanner")
-    require(database_identity(descriptor["db"], day) == database_identity(status, day), "scanner database changed")
+    require(database_identity(descriptor["db"]["status"], day) == database_identity(status, day),
+            "scanner database changed")
     require(not report.get("ignoredMatches"), "suppressed private findings")
 
 
@@ -178,7 +185,7 @@ class Commands:
         self.deadline = time.monotonic() + 35 * 60
         self.sequence = 0
 
-    def run(self, args, seconds, *, env=None, limit=REPORT_LIMIT, extra=()):
+    def run(self, args, seconds, *, env=None, limit=REPORT_LIMIT, extra=(), producer=None):
         if time.monotonic() >= self.deadline:
             raise ResourceLimit("image job deadline exhausted")
         self.sequence += 1
@@ -188,10 +195,16 @@ class Commands:
         def output_size():
             return sum(p.stat().st_size for p in (output, errors, *extra) if p.exists())
         with output.open("xb") as out, errors.open("xb") as err:
-            child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                                     env=env, cwd=self.cwd)
+            source = child = None
             try:
-                while child.poll() is None:
+                if producer:
+                    source = subprocess.Popen(producer, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                              stderr=err, env=env, cwd=self.cwd)
+                child = subprocess.Popen(args, stdin=source.stdout if source else subprocess.DEVNULL,
+                                         stdout=out, stderr=err, env=env, cwd=self.cwd)
+                if source:
+                    source.stdout.close()
+                while child.poll() is None or (source and source.poll() is None):
                     if time.monotonic() >= end:
                         raise ResourceLimit("image command deadline exhausted")
                     if output_size() > limit:
@@ -199,11 +212,34 @@ class Commands:
                     time.sleep(0.05)
                 if output_size() > limit:
                     raise ResourceLimit("image command output exhausted")
-                require(child.returncode == 0, "image command failed")
+                require(child.returncode == 0 and (not source or source.returncode == 0), "image command failed")
                 return output
             finally:
-                child.kill()
-                child.wait()
+                for process in (child, source):
+                    if process:
+                        process.kill()
+                        process.wait()
+
+
+def image_config(commands, tag):
+    inspect = ["docker", "image", "inspect", "--platform", "linux/amd64", tag]
+    rows = json.loads(commands.run(inspect, 15).read_bytes())
+    require(len(rows) == 1 and re.fullmatch(r"sha256:[a-f0-9]{64}", rows[0]["Id"]), "invalid image identity")
+    item = rows[0]
+    if "Descriptor" not in item:
+        return item["Id"]  # Classic image store identifies the configuration directly.
+
+    # Containerd identifies the platform manifest. Grype may convert its media
+    # type, so use Docker's original bytes to bind the inspected ID to the config.
+    require(item["Descriptor"]["digest"] == item["Id"]
+            and 0 < item["Size"] <= 2 * 1024**3, "invalid platform image")
+    blob = "blobs/sha256/" + item["Id"].split(":")[1]
+    export = ["docker", "image", "save", "--platform", "linux/amd64", tag]
+    manifest = commands.run(["tar", "-xOf", "-", "--", blob], 45, limit=64 * 1024, producer=export)
+    require("sha256:" + digest(manifest) == item["Id"], "wrong image manifest")
+    config = json.loads(manifest.read_bytes())["config"]["digest"]
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}", config), "invalid image configuration")
+    return config
 
 
 def build_args(target, tag, day):
@@ -326,15 +362,14 @@ def scan(checkout, output, source_sha, day, grype_archive, database_archive, dat
                 owned.append(tag)
                 try:
                     commands.run(build_args(target, tag, day), 300)
-                    identity = json.loads(commands.run(["docker", "image", "inspect", tag], 15).read_bytes())
-                    require(len(identity) == 1 and re.fullmatch(r"sha256:[a-f0-9]{64}", identity[0]["Id"]), "invalid image identity")
+                    image = image_config(commands, tag)
                     raw, sbom = work / (target + "-grype.json"), work / (target + "-sbom.json")
                     commands.run(prefix + ["docker:" + tag, "-o", "json=" + str(raw),
                                            "-o", "cyclonedx-json=" + str(sbom)], 120, env=env, extra=(raw, sbom))
                     regular(raw, REPORT_LIMIT)
                     regular(sbom, REPORT_LIMIT)
                     report = json.loads(raw.read_bytes())
-                    report_identity(report, identity[0]["Id"], status, day)
+                    report_identity(report, image, status, day)
                     packages = inventory(json.loads(sbom.read_bytes()))
                     summary = counts(report)
                     findings = finding_inventory(report)
@@ -343,7 +378,7 @@ def scan(checkout, output, source_sha, day, grype_archive, database_archive, dat
                             "private report budget exhausted")
                     shutil.copyfile(raw, destination / (target + ".json"))
                     shutil.copyfile(sbom, destination / (target + "-sbom.json"))
-                    receipt["images"][target] = dict(image=identity[0]["Id"], counts=summary,
+                    receipt["images"][target] = dict(image=image, counts=summary,
                         report_sha256=digest(destination / (target + ".json")),
                         sbom_sha256=digest(destination / (target + "-sbom.json")),
                         packages_sha256=canonical_hash(packages), findings_sha256=canonical_hash(findings),
@@ -406,9 +441,12 @@ def main():
                                 args.grype_archive, args.database_archive, args.database_sha256)
     if original and receipt["complete"]:
         (destination / "drift.json").write_text(json.dumps(compare(original, receipt), indent=2) + "\n")
+    unknown = sum(i["counts"].get("unknown_fix", 0) for i in receipt["images"].values())
+    urgent = sum(i["counts"]["urgent"] for i in receipt["images"].values())
     print(json.dumps({"complete": receipt["complete"], "targets": len(receipt["images"]),
-                      "private_report": "written", "reproduction": original is not None}))
-    return 0 if receipt["complete"] and all(not i["counts"]["urgent"] for i in receipt["images"].values()) else 1
+                      "private_report": "written", "reproduction": original is not None,
+                      "urgent": urgent, "unknown_fix": unknown}))
+    return 0 if receipt["complete"] and not (urgent or unknown) else 1
 
 
 if __name__ == "__main__":
