@@ -83,6 +83,72 @@ describe("web Worker routing", () => {
     expect(testBindings.apiFetch).not.toHaveBeenCalled();
   });
 
+  it("protects the dashboard shell on deep links while keeping provider flows available", async ({
+    task,
+  }) => {
+    const { value, assetsFetch } = bindings();
+    assetsFetch.mockResolvedValueOnce(
+      new Response("<!doctype html>", {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=0",
+          ETag: '"shell"',
+        },
+      }),
+    );
+    const reply = await handleRequest(
+      new Request("https://keel.example.com/oauth/authorize"),
+      value,
+    );
+    const policy = reply.headers.get("Content-Security-Policy");
+    const directives = new Map(
+      policy?.split(";").map((rule) => {
+        const [name, ...sources] = rule.trim().split(/\s+/u);
+        return [name, sources] as const;
+      }),
+    );
+    prove(
+      { task },
+      "The sign-in and consent screen can be embedded by another site",
+      "Only the public Worker sees the final headers of a fallback HTML response",
+      directives.get("frame-ancestors"),
+      ["*"],
+      (sources) => {
+        expect(sources).toEqual(["'none'"]);
+      },
+    );
+    for (const rule of ["default-src", "base-uri", "object-src"])
+      expect(directives.get(rule)).toEqual(["'none'"]);
+    expect(directives.get("script-src")).toEqual(
+      expect.arrayContaining([
+        "'self'",
+        "https://cdn.plaid.com/link/v2/stable/link-initialize.js",
+        "https://accounts.google.com/gsi/client",
+      ]),
+    );
+    for (const source of ["'unsafe-inline'", "'unsafe-eval'", "*", "https:"])
+      expect(directives.get("script-src")).not.toContain(source);
+    expect(directives.get("connect-src")).toEqual(
+      expect.arrayContaining([
+        "'self'",
+        "https://sheets.googleapis.com",
+        "https://production.plaid.com",
+        "https://sandbox.plaid.com",
+      ]),
+    );
+    expect(directives.get("frame-src")).toEqual(
+      expect.arrayContaining([
+        "https://cdn.plaid.com",
+        "https://accounts.google.com/gsi/",
+      ]),
+    );
+    expect(reply.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(reply.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(reply.headers.get("Referrer-Policy")).toBe("strict-origin");
+    expect(reply.headers.get("Cache-Control")).toContain("no-store");
+    expect(await reply.text()).toBe("<!doctype html>");
+  });
+
   it("exposes only the Plaid endpoint on the dedicated webhook host", async ({
     task,
   }) => {

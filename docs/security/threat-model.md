@@ -3,10 +3,9 @@
 ## Scope and assumptions
 
 This model covers the private single-user alpha on Cloudflare Workers, D1, R2,
-Access, and Queues-compatible ingestion. Repository source and fixtures must
-contain fabricated data only, including while the repository is private. The
-owner's endpoint, GitHub account, and Cloudflare account are high-value
-administrative boundaries.
+Access, and Queues-compatible ingestion. Public source and fixtures must contain
+fabricated data only. The owner's endpoint, GitHub account, and Cloudflare
+account are high-value administrative boundaries.
 
 Protected assets include financial facts, forecasts, private-company documents,
 connector tokens, Access identities, backup exports, and the integrity of review
@@ -55,32 +54,36 @@ decisions.
 
 ## Operator controls and publication
 
-Source configuration cannot prove GitHub or Cloudflare account settings. Verify
-these controls against the live deployment before admitting public
-contributions:
+Verify GitHub and Cloudflare controls against the live services. Source
+configuration alone cannot establish enforcement.
 
-- Keep repository visibility private until the owner explicitly authorizes
-  publication. Complete the privacy review of Git history and retained logs.
+- Review Git history and retained logs for private data. Refresh local hooks
+  with `make privacy-hooks` from a trusted checkout. The publication scanner
+  blocks Keel credentials, private key markers, Basic authentication headers and
+  common database URLs containing passwords. Treat any match as potentially live
+  without transmitting the credential to a provider for testing.
 - Prove the complete native gate on disposable workers and remove all persistent
   runner registrations. Follow the
   [CI migration procedure](../deployment/disposable-ci.md).
-- Configure protected `main` and required checks when the repository plan
-  permits them. The current private Free plan does not enforce those branch
-  protections. Exact-revision post-merge gates protect deployment, but do not
-  prevent an administrator from merging unverified source.
+- Keep pull requests and all six required checks on `main`, including for
+  administrators. Keep formal approvals at zero while there is only one eligible
+  writer. Revisit the approval requirement when a second reviewer is available.
+  Preserve the independent pre-merge review in the
+  [development workflow](../../CONTRIBUTING.md#development-workflow).
 - Verify read-only default workflow permissions and main-only protected
   deployment environments. Preserve account spending hard stops and
   included-compute admission.
 - Verify Dependabot alerts. The checked-in update schedule does not enable
   alerts. Gitleaks is an existing repository check; GitHub secret scanning and
   code scanning require separate availability, configuration and verification.
-- Enable and test private vulnerability reporting when making the repository
-  public. [SECURITY.md](../../SECURITY.md) describes the private reporting
-  policy.
+- Verify [private vulnerability reporting](../../SECURITY.md) remains enabled.
 
-These are release requirements, not evidence that the repository is ready to
-become public. A plan limitation does not authorize a visibility or billing
-change.
+The web Worker applies the
+[dashboard policy](../../apps/web/src/dashboard-security.ts) to static assets,
+including single-page application fallbacks. HTML must carry `no-store`. Only
+styles allow inline content. Keep the hosted catalogue script external. Exercise
+Plaid Link and Google Sheets when changing the allowed origins. The
+authenticated Preview check verifies the delivered headers.
 
 ## Logging boundary
 

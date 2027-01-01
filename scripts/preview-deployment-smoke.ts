@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { z } from "zod";
 
 import { DeploymentSmokeResultSchema } from "../apps/api/src/deployment-smoke";
+import { dashboardHeaders } from "../apps/web/src/dashboard-security";
 import {
   macAgentApiOrigin,
   plaidWebhookUrl,
@@ -315,6 +316,24 @@ export async function runPreviewDeploymentSmoke(
     headers: authenticatedHeaders,
   });
   await requireSuccessfulResponse(dashboardResponse, "Dashboard smoke");
+  for (const [name, expected] of Object.entries(dashboardHeaders)) {
+    const value = dashboardResponse.headers.get(name);
+    if (
+      name === "Content-Security-Policy"
+        ? !value?.split(",").some((policy) => policy.trim() === expected)
+        : value !== expected
+    ) {
+      throw new Error(`Dashboard smoke is missing ${name} protection.`);
+    }
+  }
+  if (
+    !dashboardResponse.headers
+      .get("Cache-Control")
+      ?.split(",")
+      .some((rule) => rule.trim().toLowerCase() === "no-store")
+  ) {
+    throw new Error("Dashboard smoke is missing no-store protection.");
+  }
   const dashboardHtml = await dashboardResponse.text();
   if (!/<div\s+id=["']root["']>/.test(dashboardHtml)) {
     throw new Error(

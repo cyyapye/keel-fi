@@ -3,7 +3,7 @@ import thumbnailFiles from "../e2e/ui-catalogue/journey-thumbnails/routes.json";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
 import {
-  buildUiCatalogue,
+  cataloguePageAssets,
   catalogueSourceAssets,
   catalogueContentType,
   catalogueThumbnailAssets,
@@ -15,7 +15,7 @@ const repository = resolve(import.meta.dirname, "..");
 export async function catalogueAssets() {
   const guide = buildUiGuide();
   return new Map<string, string | Buffer>([
-    ["/ui/index.html", await buildUiCatalogue()],
+    ...(await cataloguePageAssets()),
     ...(await catalogueSourceAssets()),
     ...(await catalogueThumbnailAssets()),
     [

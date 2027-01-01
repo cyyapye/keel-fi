@@ -16,6 +16,7 @@ import {
   searchUiGuide,
 } from "./ui-guide";
 import { catalogueAssets } from "./ui-catalogue-plugin";
+import { prove } from "./test-support/prove";
 
 const repository = resolve(import.meta.dirname, "..");
 const temporary: string[] = [];
@@ -109,12 +110,30 @@ describe("agent UI guide", () => {
 
   it("ships the same searchable guide and standalone catalogue in the preview asset set", async ({
     onTestFinished,
+    task,
   }) => {
     // Compare with the TypeScript-derived references from this build. Do not
     // start another compiler to check the serialized browser input.
     const analysis = vi.spyOn(journeys, "buildJourneyComponentIndex");
     onTestFinished(() => analysis.mockRestore());
     const assets = await catalogueAssets();
+    const page = String(assets.get("/ui/index.html"));
+    const source = /<script src="(\/ui\/[^"]+\.js)"><\/script>/u.exec(
+      page,
+    )?.[1];
+    prove(
+      { task },
+      "The hosted catalogue needs inline scripts blocked by the dashboard policy",
+      "Only the assembled asset set pairs the HTML with the executable bundle",
+      {
+        bundled: source !== undefined && Boolean(assets.get(source)),
+        inline: page.includes("<script>"),
+      },
+      { bundled: false, inline: true },
+      (result) => {
+        expect(result).toEqual({ bundled: true, inline: false });
+      },
+    );
     const index = analysis.mock.results[0]!.value as ReturnType<
       typeof journeys.buildJourneyComponentIndex
     >;
@@ -124,7 +143,7 @@ describe("agent UI guide", () => {
       ),
     );
     const encoded = /<meta name="journey-components" content="([^"]+)">/u.exec(
-      String(assets.get("/ui/index.html")),
+      page,
     )?.[1];
     expect(decodeURIComponent(encoded ?? "").split(" ")).toEqual(
       [...targets].sort(),

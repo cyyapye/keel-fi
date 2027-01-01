@@ -58,6 +58,44 @@ function withRepository(
 }
 
 describe("public-data safety scan", () => {
+  it("blocks Keel and generic credentials without printing their values", ({
+    task,
+  }) => {
+    const inputs = new Map([
+      ["basic", "Authorization: Basic " + "a".repeat(24)],
+      [
+        "short",
+        "Authorization:Basic " + Buffer.from("a:bc").toString("base64"),
+      ],
+      ["database", "postgresql://test:" + "a".repeat(16) + "@db.example.com"],
+      ["encrypted", "-----BEGIN " + "ENCRYPTED PRIVATE KEY-----"],
+      ["pgp", "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----"],
+    ]);
+    for (const kind of ["agent_v1", "key", "access", "refresh", "code"]) {
+      inputs.set(kind, ["keel", kind, "a".repeat(41) + "_-"].join("_"));
+    }
+    const leaked = [];
+    for (const [kind, input] of inputs) {
+      const result = spawnSync(process.execPath, [scannerPath, "--text"], {
+        encoding: "utf8",
+        input,
+      });
+      expect(result.stdout + result.stderr).not.toContain(input);
+      if (result.status !== 1 || !result.stderr.includes("possible secret"))
+        leaked.push(kind);
+    }
+    prove(
+      { task },
+      "An issued credential passes the publication check",
+      "The scanner CLI reads the exact text used for commits and PRs",
+      leaked,
+      ["key"],
+      (kinds) => {
+        expect(kinds).toEqual([]);
+      },
+    );
+  });
+
   it("refuses forced private files and checks the staged bytes even after a clean rewrite", () => {
     withRepository(({ root, git, write, scan }) => {
       copyFileSync(".gitignore", path.join(root, ".gitignore"));

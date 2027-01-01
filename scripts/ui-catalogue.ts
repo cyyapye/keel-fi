@@ -24,6 +24,7 @@ export async function catalogueThumbnailAssets(): Promise<[string, Buffer][]> {
   );
 }
 export function catalogueContentType(path: string) {
+  if (path.endsWith(".js")) return "text/javascript; charset=utf-8";
   if (path.endsWith(".png")) return "image/png";
   if (path.endsWith(".webp")) return "image/webp";
   return path.endsWith(".json")
@@ -47,7 +48,7 @@ export async function catalogueSourceAssets(): Promise<[string, string][]> {
 }
 
 /** Synthetic fixtures stay under e2e; the catalogue always bundles production UI. */
-export async function buildUiCatalogue(returnUrl = "/"): Promise<string> {
+async function catalogueBundle(returnUrl: string) {
   const paths = [
     "packages/ui/src/styles.css",
     "apps/web/src/styles.css",
@@ -106,11 +107,31 @@ export async function buildUiCatalogue(returnUrl = "/"): Promise<string> {
     file.path.endsWith(".css"),
   );
   if (componentStyles) styles.splice(2, 0, componentStyles.text);
-  const script = result.outputFiles
-    .find((file) => file.path.endsWith(".js"))
-    ?.text.replaceAll("</script", "<\\/script");
+  const script = result.outputFiles.find((file) =>
+    file.path.endsWith(".js"),
+  )?.text;
   if (!script) throw new Error("Catalogue bundle is empty.");
-  return `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="journey-components" content="${targets}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>Keel · Theme &amp; components</title><style>${styles.join("\n")}</style></head><body><div id="root"></div><script>${script}</script></body></html>`;
+  const shell = `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="journey-components" content="${targets}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>Keel · Theme &amp; components</title><style>${styles.join("\n")}</style></head><body><div id="root"></div>`;
+  return { shell, script };
+}
+
+// Keep single-file captures portable. The hosted catalogue uses the same
+// bundle as a separate asset so it obeys the dashboard script policy.
+export async function buildUiCatalogue(returnUrl = "/"): Promise<string> {
+  const { shell, script } = await catalogueBundle(returnUrl);
+  return `${shell}<script>${script.replaceAll("</script", "<\\/script")}</script></body></html>`;
+}
+
+export async function cataloguePageAssets(): Promise<[string, string][]> {
+  const { shell, script } = await catalogueBundle("/");
+  const source = "/ui/catalogue.js";
+  return [
+    [
+      "/ui/index.html",
+      `${shell}<script src="${source}"></script></body></html>`,
+    ],
+    [source, script],
+  ];
 }
 
 if (
