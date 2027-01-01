@@ -23,11 +23,13 @@ def context(purpose, run):
                 ref="refs/pull/17/head" if purpose == "candidate" else "refs/heads/main", job="containers")
 
 
-def capture(parent, ctx, *, number=None, matches=False):
+def capture(parent, ctx, *, number=None, matches=False, unknown_fix=False):
     path = parent / ("scan-" + f'{number or ctx["run"]:032x}')
     path.mkdir(mode=0o700)
     report = image_cases["report"]()
-    if not matches:
+    if unknown_fix:
+        report["matches"][0]["vulnerability"].update(severity="High", fix={"state": "", "versions": []})
+    elif not matches:
         report["matches"] = []
     sbom = image_cases["sbom"]()
     receipt = dict(schema=1, capture_id=path.name, complete=True, failures=[], source_sha=ctx["sha"], platform="linux/amd64",
@@ -177,6 +179,9 @@ class SecurityRelease(unittest.TestCase):
             jobs = dict(scan_job=job("Scan development and PDF images", 1),
                         reproduction_job=job("Reproduce private image findings", 2))
             attestations = [commitment(original, ctx, 1, 1), commitment(reproduced, ctx | {"job": "reproduction"}, 2, 2)]
+            uncertain = capture(original.parent.parent, ctx, number=101, unknown_fix=True)
+            with self.assertRaisesRegex(ValueError, "unknown fix"):
+                release["private_result"](uncertain, ctx, attestations=[commitment(uncertain, ctx, 1, 1)], **jobs)
             with self.assertRaisesRegex(ValueError, "authenticated private"):
                 release["private_result"](original, ctx, **jobs)
             failed = deepcopy(jobs)

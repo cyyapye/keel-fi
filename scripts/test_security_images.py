@@ -24,13 +24,13 @@ prove = runpy.run_path(str(Path(__file__).with_name("test-effectiveness.py")))["
 def report():
     package = dict(name="synthetic-package", version="1.0", type="deb")
     return dict(source=dict(type="image", target=dict(imageID="sha256:" + "a" * 64)),
-                descriptor=dict(name="grype", version="0.124.0", db=db_status()),
+                descriptor=dict(name="grype", version="0.124.0", db=dict(status=db_status(), providers={})),
                 matches=[dict(artifact=package, vulnerability=dict(
         id="SYNTHETIC-1", namespace="synthetic", severity="Medium", fix=dict(state="not-fixed", versions=[])))])
 
 
 def db_status():
-    return dict(valid=True, built="2027-01-12T00:00:00Z", schemaVersion="6.1.3")
+    return dict(valid=True, built="2027-01-12T00:00:00Z", schemaVersion="v6.1.3")
 
 
 def sbom():
@@ -75,7 +75,21 @@ class SecurityImages(unittest.TestCase):
             docker.write_text(f'''#!{sys.executable}
 import json,os,sys
 with open(os.environ['SYNTHETIC_CALLS'],'a') as f: f.write(json.dumps(sys.argv[1:])+'\\n')
-if sys.argv[1:3] == ['image','inspect']: print(json.dumps([{{'Id':'sha256:'+'a'*64}}]))
+if sys.argv[1:3] in (['image','inspect'], ['image','save']):
+ import hashlib,io,tarfile
+ config='sha256:'+'a'*64
+ raw=json.dumps({{'config':{{'digest':config}}}}).encode()
+ sha=hashlib.sha256(raw).hexdigest()
+ manifest='sha256:'+sha
+ if sys.argv[2]=='inspect':
+  if '--platform' not in sys.argv: sys.exit(1)
+  if sys.argv[-1].endswith('-development'): print(json.dumps([{{'Id':config}}]))
+  else: print(json.dumps([{{'Id':manifest,'Descriptor':{{'digest':manifest}},'Size':1024}}]))
+ else:
+  with tarfile.open(fileobj=sys.stdout.buffer,mode='w|') as archive:
+   info=tarfile.TarInfo('blobs/sha256/'+sha)
+   info.size=len(raw)
+   archive.addfile(info,io.BytesIO(raw))
 if sys.argv[1] == 'build' and sys.argv[-1] == 'scripts/pdf-sandbox' and 'probe' in sys.argv: sys.exit(2)
 ''')
             docker.chmod(0o700)
@@ -114,6 +128,15 @@ elif args[0].startswith('docker:'):
                   (saved, len(builds), removed), (saved, 1, ["unrelated-image"]),
                   lambda value: self.assertEqual(value, (report(), 4, owned)))
             self.assertEqual(receipt["images"]["reader"]["counts"]["total"], 1)
+            # Valid config with a substituted manifest must never establish provenance.
+            manifest = root / "substituted"
+            manifest.write_text(json.dumps({"config": {"digest": "sha256:" + "a" * 64}}))
+            identity = "sha256:" + "c" * 64
+            inspected = root / "inspected"
+            inspected.write_text(json.dumps([{"Id": identity, "Descriptor": {"digest": identity}, "Size": 1024}]))
+            with patch.object(images["Commands"], "run", side_effect=[inspected, manifest]):
+                with self.assertRaisesRegex(ValueError, "wrong image manifest"):
+                    images["image_config"](images["Commands"](root), "synthetic")
             self.assertEqual(len(receipt["images"]["reader"]["base_references"]), 1)
             self.assertTrue(all("--platform" in command and "linux/amd64" in command for command in builds))
 
@@ -139,7 +162,13 @@ elif args[0].startswith('docker:'):
               "Validated vulnerability enums and fixed state own urgent admission",
               images["counts"](high), dict(total=1, high=0, critical=0, urgent=0),
               lambda value: self.assertEqual(value, dict(total=1, high=1, critical=0, urgent=1)))
-        high["matches"][0]["vulnerability"]["severity"] = "unexpected"
+        for state in ("", "unknown"):
+            high["matches"][0]["vulnerability"]["fix"] = dict(state=state, versions=[])
+            self.assertEqual(images["counts"](high), dict(total=1, high=1, critical=0, urgent=0, unknown_fix=1))
+        high["matches"][0]["vulnerability"]["fix"]["state"] = "unexpected"
+        with self.assertRaises(ValueError):
+            images["counts"](high)
+        high["matches"][0]["vulnerability"].update(severity="unexpected", fix=dict(state="fixed"))
         with self.assertRaises(ValueError):
             images["counts"](high)
 
@@ -151,6 +180,11 @@ elif args[0].startswith('docker:'):
                 runner.run([sys.executable, "-c", "print('x'*4096)"], 2, limit=100)
             with self.assertRaisesRegex(ValueError, "deadline"):
                 runner.run([sys.executable, "-c", "import time; time.sleep(10)"], 0.1)
+            drain = [sys.executable, "-c", "import sys; sys.stdin.read()"]
+            with self.assertRaisesRegex(ValueError, "image command failed"):
+                runner.run(drain, 2, producer=[sys.executable, "-c", "raise SystemExit(1)"])
+            with self.assertRaisesRegex(ValueError, "deadline"):
+                runner.run(drain, 0.2, producer=[sys.executable, "-c", "import time; time.sleep(10)"])
             actual = runner.run([sys.executable, "-c", "print('synthetic')"], 2).read_text()
             prove(self, "A stopped child poisons the next bounded command",
                   "Real processes prove cleanup and continued isolated command execution",
@@ -263,9 +297,13 @@ elif args[0].startswith('docker:'):
             (root / "reader.json").write_text("{}")
             with self.assertRaisesRegex(ValueError, "report changed"):
                 images["load_capture"](path)
-            for change in (dict(valid=False), dict(built="2025-01-12T00:00:00Z"), dict(schemaVersion="5.0.0")):
+            for change in (dict(valid=False), dict(built="2025-01-12T00:00:00Z"),
+                           dict(schemaVersion="v5.0.0"), dict(schemaVersion="vv6.1.3")):
                 with self.assertRaises(ValueError):
                     images["database_identity"](db_status() | change, date(2027, 1, 12))
+            with self.assertRaisesRegex(ValueError, "database changed"):
+                images["report_identity"](report(), "sha256:" + "a" * 64,
+                                          db_status() | dict(schemaVersion="v6.1.4"), date(2027, 1, 12))
             with self.assertRaisesRegex(ValueError, "image"):
                 images["report_identity"](report(), "sha256:" + "b" * 64, db_status(), date(2027, 1, 12))
 
