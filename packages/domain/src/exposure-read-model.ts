@@ -508,21 +508,80 @@ function privatePositionCostBasis(
   });
 }
 
+function privateEstimateCandidate(
+  position: InvestmentPositionRecord,
+  companyId: string | undefined,
+) {
+  if (
+    position.manualContext != null ||
+    companyId === undefined ||
+    position.openedOn === null
+  )
+    return null;
+  const costBasisMinor = privatePositionCostBasis(position);
+  if (costBasisMinor === null || costBasisMinor <= 0) return null;
+
+  const adjustment = position.acceptedValueAdjustment ?? null;
+  const acceptedGpMark =
+    adjustment?.sourceKind === "gp_update" ? adjustment : null;
+  const providerMark =
+    adjustment === null && reportedPositionValue(position).state === "reported"
+      ? reportedPositionValue(position).minor
+      : null;
+  const currentValueMinor = acceptedGpMark?.valueMinor ?? providerMark ?? null;
+  return {
+    positionId: position.id,
+    companyId,
+    openedOn: position.openedOn,
+    currency: position.snapshot.currency,
+    costBasisMinor,
+    currentValueMinor,
+    markEffectiveDate:
+      acceptedGpMark?.effectiveDate ??
+      (providerMark === null
+        ? null
+        : (
+            position.linkedReportedValue?.observedAt ??
+            position.snapshot.observedAt
+          ).slice(0, "YYYY-MM-DD".length)),
+    markSourceLabel:
+      acceptedGpMark?.sourceLabel ??
+      (providerMark === null
+        ? null
+        : (position.linkedReportedValue?.sourceLabel ?? position.source.label)),
+    estimateEligible:
+      position.linkedReportedValue == null &&
+      adjustment === null &&
+      position.snapshot.providerStatus === "live" &&
+      reportedPositionValue(position).state === "not_reported" &&
+      position.snapshot.instrumentType.trim().toLowerCase() !== "cash",
+  };
+}
+
 export function createInvestmentExposureView(
   rawPositionView: InvestmentPositionView,
   rawExposures: readonly CanonicalExposure[],
   rawMappings: readonly PositionExposureMapping[],
   rawPrivateCompanyValuations: readonly PrivateCompanyRoundValuation[] = [],
 ): InvestmentExposureView {
+  return projectInvestmentExposures(
+    prepareInvestmentExposures(rawPositionView, rawExposures, rawMappings),
+    rawPrivateCompanyValuations,
+  );
+}
+
+// Resolve ownership, current mappings and estimation eligibility once, before
+// storage requests any financing history.
+export function prepareInvestmentExposures(
+  rawPositionView: InvestmentPositionView,
+  rawExposures: readonly CanonicalExposure[],
+  rawMappings: readonly PositionExposureMapping[],
+) {
   const positionView = InvestmentPositionViewSchema.parse(rawPositionView);
   const exposures = CanonicalExposureSchema.array().parse(rawExposures);
   const mappings = PositionExposureMappingSchema.array()
     .parse(rawMappings)
     .filter((mapping) => mapping.status === "active");
-  const privateCompanyValuations =
-    PrivateCompanyRoundValuationSchema.array().parse(
-      rawPrivateCompanyValuations,
-    );
   const exposureById = new Map<string, CanonicalExposure>();
   for (const exposure of exposures) {
     if (exposureById.has(exposure.id)) {
@@ -582,63 +641,38 @@ export function createInvestmentExposureView(
       privateCompanyByPositionId.set(position.id, exposure.companyId);
     }
   }
+  const candidates = positionRecords.flatMap((position) => {
+    const candidate = privateEstimateCandidate(
+      position,
+      privateCompanyByPositionId.get(position.id),
+    );
+    return candidate ? [candidate] : [];
+  });
+  return {
+    positionView,
+    exposures,
+    mappingsByPosition,
+    privateCompanyByPositionId,
+    candidates,
+  };
+}
+
+export function projectInvestmentExposures(
+  {
+    positionView,
+    exposures,
+    mappingsByPosition,
+    privateCompanyByPositionId,
+    candidates,
+  }: ReturnType<typeof prepareInvestmentExposures>,
+  rawPrivateCompanyValuations: readonly PrivateCompanyRoundValuation[],
+): InvestmentExposureView {
   const privateValueEstimates = new Map(
     estimatePrivatePositionValues(
-      positionRecords.flatMap((position) => {
-        const companyId = privateCompanyByPositionId.get(position.id);
-        const costBasisMinor = privatePositionCostBasis(position);
-        if (
-          position.manualContext != null ||
-          companyId === undefined ||
-          position.openedOn === null ||
-          costBasisMinor === null ||
-          costBasisMinor <= 0
-        ) {
-          return [];
-        }
-
-        const adjustment = position.acceptedValueAdjustment ?? null;
-        const acceptedGpMark =
-          adjustment?.sourceKind === "gp_update" ? adjustment : null;
-        const providerMark =
-          adjustment === null &&
-          reportedPositionValue(position).state === "reported"
-            ? reportedPositionValue(position).minor
-            : null;
-        const currentValueMinor =
-          acceptedGpMark?.valueMinor ?? providerMark ?? null;
-        return [
-          {
-            positionId: position.id,
-            companyId,
-            openedOn: position.openedOn,
-            currency: position.snapshot.currency,
-            costBasisMinor,
-            currentValueMinor,
-            markEffectiveDate:
-              acceptedGpMark?.effectiveDate ??
-              (providerMark === null
-                ? null
-                : (
-                    position.linkedReportedValue?.observedAt ??
-                    position.snapshot.observedAt
-                  ).slice(0, "YYYY-MM-DD".length)),
-            markSourceLabel:
-              acceptedGpMark?.sourceLabel ??
-              (providerMark === null
-                ? null
-                : (position.linkedReportedValue?.sourceLabel ??
-                  position.source.label)),
-            estimateEligible:
-              position.linkedReportedValue == null &&
-              adjustment === null &&
-              position.snapshot.providerStatus === "live" &&
-              reportedPositionValue(position).state === "not_reported" &&
-              position.snapshot.instrumentType.trim().toLowerCase() !== "cash",
-          },
-        ];
-      }),
-      privateCompanyValuations,
+      candidates,
+      PrivateCompanyRoundValuationSchema.array().parse(
+        rawPrivateCompanyValuations,
+      ),
     ).map((estimate) => [estimate.positionId, estimate] as const),
   );
 

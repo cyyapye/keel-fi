@@ -554,6 +554,27 @@ test("leads with the investment and opens a truthful holding detail", async ({
     .check();
   const companyName = assignment.getByRole("textbox", { name: "Company name" });
   await companyName.fill("Synthetic Cedar Labs");
+  const refreshed = page.waitForResponse("**/api/private-exposure-reviews");
+  await page.clock.setFixedTime(new Date("2026-08-24T12:02:00.000Z"));
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  expect((await refreshed).status()).toBe(200);
+  await expect(assignment).toBeVisible();
+  const { prove } = await import("../scripts/test-support/prove");
+  const { default: assert } = await import("node:assert/strict");
+  prove(
+    testInfo,
+    "An unchanged position loses the unsaved company draft when its review refreshes",
+    "Refresh the collection and wait for current company choices before inspecting the editor",
+    await assignment
+      .getByRole("textbox", { name: "Company name" })
+      .evaluateAll((nodes) =>
+        nodes.map((node) => (node as HTMLInputElement).value),
+      ),
+    [],
+    (drafts) => assert.deepEqual(drafts, ["Synthetic Cedar Labs"]),
+  );
   await allTab.click();
   await expect(assignment).toBeHidden();
   await resolutionTab.click();

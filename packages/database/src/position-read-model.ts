@@ -13,7 +13,7 @@ import {
   LegalEntityNameEvidenceSchema,
   importedLegalEntityNameEvidence,
   reviewedInvestmentNameEvidence,
-  type InvestmentCoverageCompleteness,
+  InvestmentCoverageCompletenessSchema,
   type InvestmentPositionConnection,
   type InvestmentPositionContainer,
   type InvestmentPositionRecord,
@@ -68,8 +68,7 @@ type InvestmentContainerRow = {
     | "unresolved"
     | "other";
   tax_treatment: "taxable" | "tax_deferred" | "tax_exempt" | "unknown";
-  coverage_completeness: InvestmentCoverageCompleteness | null;
-  coverage_observed_at: string | null;
+  coverage_json: string | null;
 };
 
 type InvestmentPositionRow = {
@@ -509,22 +508,24 @@ function groupRows(
     if (connection === undefined) {
       throw new Error("Investment container is missing its connection.");
     }
+    const coverage =
+      row.coverage_json === null
+        ? null
+        : z
+            .object({
+              completeness: InvestmentCoverageCompletenessSchema,
+              observedAt: z.string(),
+            })
+            .parse(JSON.parse(row.coverage_json));
     const container: InvestmentPositionContainer = {
       id: row.container_id,
       label: row.container_label,
       kind: row.container_kind,
       taxTreatment: row.tax_treatment,
-      coverage:
-        row.coverage_completeness === null || row.coverage_observed_at === null
-          ? null
-          : {
-              completeness: row.coverage_completeness,
-              observedAt: row.coverage_observed_at,
-              freshness: investmentSourceFreshness(
-                row.coverage_observed_at,
-                asOf,
-              ),
-            },
+      coverage: coverage && {
+        ...coverage,
+        freshness: investmentSourceFreshness(coverage.observedAt, asOf),
+      },
       positions: [],
     };
     connection.containers.set(row.container_id, container);
@@ -616,6 +617,7 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
                 householdId,
               ),
           );
+    if (scope?.length === 0) return { asOf, connections: [] };
     const selected = (
       field: "position_id" | "connection_id" | "container_id",
     ) =>
@@ -653,18 +655,7 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
              container_version.display_label AS container_label,
              container_version.container_kind,
              container_version.tax_treatment,
-             coverage.completeness AS coverage_completeness,
-             coverage.observed_at AS coverage_observed_at
-           FROM ${privatePositionId === undefined ? "ownership_containers container" : "json_each(?) chosen CROSS JOIN ownership_containers container ON container.id=chosen.value"}
-           JOIN ownership_container_versions container_version
-             ON container_version.id = (
-               SELECT id FROM ownership_container_versions latest
-               WHERE latest.container_id = container.id
-               ORDER BY version DESC LIMIT 1
-             )
-           LEFT JOIN holding_import_coverages coverage
-             ON coverage.id = (
-               SELECT latest_coverage.id
+             (SELECT json_object('completeness',latest_coverage.completeness,'observedAt',latest_coverage.observed_at)
                FROM holding_import_coverages latest_coverage
                WHERE latest_coverage.container_id = container.id
                  AND latest_coverage.household_id = container.household_id
@@ -672,6 +663,13 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
                         latest_coverage.created_at DESC,
                         latest_coverage.id DESC
                LIMIT 1
+             ) AS coverage_json
+           FROM ${privatePositionId === undefined ? "ownership_containers container" : "json_each(?) chosen CROSS JOIN ownership_containers container ON container.id=chosen.value"}
+           JOIN ownership_container_versions container_version
+             ON container_version.id = (
+               SELECT id FROM ownership_container_versions latest
+               WHERE latest.container_id = container.id
+               ORDER BY version DESC LIMIT 1
              )
            WHERE container.household_id = ?
            ORDER BY container.connection_id,
@@ -870,14 +868,13 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
            LEFT JOIN holding_positions proxy_position ON proxy_position.id=proxy_link.source_position_id
            LEFT JOIN provider_portfolio_agents proxy_agent ON proxy_agent.household_id=position.household_id AND proxy_agent.provider=proxy_position.provider
            CROSS JOIN holding_position_ownerships ownership
-             ON ownership.position_id = position.id
-            AND NOT EXISTS (
-              SELECT 1
-              FROM holding_position_ownerships later_ownership
-              WHERE later_ownership.supersedes_ownership_id = ownership.id
-            )
-           CROSS JOIN ownership_containers container
-             ON container.id = ownership.container_id
+             -- Ownership corrections form a single immutable version chain.
+             -- Seek its tip without probing the successor of every prior row.
+             ON ownership.id = (
+               SELECT latest.id FROM holding_position_ownerships latest
+               WHERE latest.position_id = position.id
+               ORDER BY latest.version DESC LIMIT 1
+             )
            ${
              history === "current"
                ? `CROSS JOIN holding_import_application_heads accepted ON accepted.position_id=position.id

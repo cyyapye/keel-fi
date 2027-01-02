@@ -317,6 +317,44 @@ export class D1InvestmentConnectionsRepository
     });
   }
 
+  // The overview only needs to know whether to request the existing
+  // guarded sync. Avoid loading reports, decision counts and source history.
+  public async hasDueSync(householdId: string, now: number): Promise<boolean> {
+    const cutoff = new Date(now - 86_400_000).toISOString();
+    const row = await this.db
+      .prepare(
+        `
+      SELECT 1 AS due FROM connector_accounts account
+      JOIN connector_investment_connection_versions link
+        ON link.connector_account_id=account.id AND link.household_id=account.household_id
+        AND NOT EXISTS (SELECT 1 FROM connector_investment_connection_versions later
+                        WHERE later.supersedes_link_id=link.id)
+      JOIN investment_connection_versions state
+        ON state.connection_id=link.connection_id AND state.household_id=account.household_id
+        AND NOT EXISTS (SELECT 1 FROM investment_connection_versions later
+                        WHERE later.supersedes_version_id=state.id)
+      LEFT JOIN connector_sync_runs run ON run.id=(
+        SELECT candidate.id
+        FROM connector_sync_runs candidate INDEXED BY connector_sync_runs_account_started_idx
+        CROSS JOIN connector_sync_investment_connections scope ON scope.sync_run_id=candidate.id
+        WHERE candidate.connector_account_id=account.id AND candidate.household_id=account.household_id
+          AND scope.household_id=account.household_id AND scope.connection_id=link.connection_id
+        ORDER BY candidate.started_at DESC,candidate.id DESC LIMIT 1)
+      WHERE account.household_id=? AND account.connector_type='plaid-investments' AND account.status='active'
+        AND account.provider_account_key IS NOT NULL AND state.lifecycle_state='active'
+        AND (account.last_synced_at IS NULL OR account.last_synced_at < ?)
+        -- A failed attempt also consumes the rolling day. The sync lease
+        -- rechecks the same cutoff atomically before admitting any work.
+        AND (run.id IS NULL OR (run.started_at < ? AND (
+          run.status IN ('succeeded','running','queued')
+          OR (run.status='failed' AND run.error_code='unexpected_failure'))))
+      LIMIT 1`,
+      )
+      .bind(householdId, cutoff, cutoff)
+      .first();
+    return row !== null;
+  }
+
   public async listDueAutomaticSyncConnectionIds(
     rawSyncedAfter: string,
     rawLimit: number,

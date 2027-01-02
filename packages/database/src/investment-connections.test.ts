@@ -471,7 +471,11 @@ describe("Plaid Investments connection state", () => {
         "ins_robinhood",
         "Synthetic brokerage",
       );
+      const dueOnOverview = () => repository.hasDueSync("hh_demo", Date.now());
+      expect(await dueOnOverview()).toBe(true);
+      expect(await repository.hasDueSync("unrelated", Date.now())).toBe(false);
       const initial = await repository.beginSync(accessSubject, connection.id);
+      expect(await dueOnOverview()).toBe(false);
       const holdings = new D1HoldingImportRepository(
         new TestD1Database(sqlite) as unknown as D1Database,
       );
@@ -530,6 +534,7 @@ describe("Plaid Investments connection state", () => {
           100,
         );
         expect(due).toEqual([]);
+        expect(await dueOnOverview()).toBe(false);
         expect(
           await repository.beginAutomaticSync(
             accessSubject,
@@ -539,6 +544,7 @@ describe("Plaid Investments connection state", () => {
         ).toBeNull();
       }
       vi.setSystemTime(new Date("2026-11-02T12:00:00.001Z"));
+      expect(await dueOnOverview()).toBe(true);
       const cutoff = new Date(Date.now() - 24 * 3600000).toISOString();
       expect(
         await repository.listDueAutomaticSyncConnectionIds(cutoff, 100),
@@ -559,6 +565,7 @@ describe("Plaid Investments connection state", () => {
         },
       );
       await repository.failSync(accessSubject, next!.id, "unexpected_failure");
+      expect(await dueOnOverview()).toBe(false);
       await expect(
         repository.getConnectionStatus(accessSubject, connection.id),
       ).resolves.toMatchObject({
