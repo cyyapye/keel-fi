@@ -8,6 +8,28 @@ Access application, credential or database is a separate
 [deployment](cloudflare.md#production-configuration). There is no scheduled
 reconciliation or automatic production deployment.
 
+## Preview edge controls
+
+Provision these separately before running the operator on Preview. The operator
+verifies these controls and never creates or edits them. Keep the shared zone
+defaults unchanged. Use only the three exact Preview hosts listed below.
+
+- Enable HttpOnly and Binding Cookie on the dashboard Access application.
+- Add an active custom Block rule named
+  `Keel Preview - require TLS 1.3 for HTTPS requests`. Use the exact expression
+  in `previewTransport` in the
+  [policy](../../scripts/cloudflare-security-policy.ts). This filters HTTPS
+  requests after negotiation. A per-host handshake minimum requires
+  [Advanced Certificate Manager](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/minimum-tls/).
+- Add the response header transform named
+  `Keel Preview - HSTS on missing HTTPS responses`. Use the expression and
+  static header setting in `checkPreviewHsts`. Match header names
+  case-insensitively to preserve stronger policies. Verify that unauthenticated
+  Access redirects and both machine host roots send exactly one two-year HSTS
+  header and that agent discovery retains its additional directives. Check TLS
+  1.2 receives 403 and hybrid TLS 1.3 retains normal responses. Use no
+  credentials for these probes.
+
 ## Transport checks
 
 The deployed web Worker requires Cloudflare's
@@ -65,16 +87,16 @@ values in Git, command-line arguments, shared logs or the worktree. Prefix each
 suffix below with `KEEL_PREVIEW_` or `KEEL_PRODUCTION_` for the selected target.
 Use separate credentials and approvals. The command has no default environment.
 
-| Suffix                             | Required value                                                                                                          |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `URL`                              | Exact HTTPS dashboard origin                                                                                            |
-| `ACCOUNT_ID`, `ZONE_ID`            | Cloudflare account and zone IDs                                                                                         |
-| `ACCESS_APP_ID`, `ACCESS_AUD`      | Dashboard Access application UUID and audience                                                                          |
-| `SECURITY_READ_TOKEN`              | Read access to the target zone WAF and Worker routes, account Worker domains and settings, and Access apps and policies |
-| `ACCESS_POLICY_SHA256`             | Privately reviewed fingerprint of the dashboard application's policy list                                               |
-| `SECURITY_WRITE_TOKEN`             | Apply only, a distinct short-lived WAF write token scoped to that zone                                                  |
-| `SECURITY_APPROVAL`                | Apply only, the environment and digest from an approved plan                                                            |
-| `WEBHOOK_RULE_ID`, `AGENT_RULE_ID` | Optional private pins for existing dashboard-created rules                                                              |
+| Suffix                             | Required value                                                                                                                                                         |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `URL`                              | Exact HTTPS dashboard origin                                                                                                                                           |
+| `ACCOUNT_ID`, `ZONE_ID`            | Cloudflare account and zone IDs                                                                                                                                        |
+| `ACCESS_APP_ID`, `ACCESS_AUD`      | Dashboard Access application UUID and audience                                                                                                                         |
+| `SECURITY_READ_TOKEN`              | Read access to the target zone WAF and Worker routes, account Worker domains and settings, and Access apps and policies. Preview also needs Zone Transform Rules Read. |
+| `ACCESS_POLICY_SHA256`             | Privately reviewed fingerprint of the dashboard application's policy list                                                                                              |
+| `SECURITY_WRITE_TOKEN`             | Apply only, a distinct short-lived WAF write token scoped to that zone                                                                                                 |
+| `SECURITY_APPROVAL`                | Apply only, the environment and digest from an approved plan                                                                                                           |
+| `WEBHOOK_RULE_ID`, `AGENT_RULE_ID` | Optional private pins for existing dashboard-created rules                                                                                                             |
 
 Keep the write credential out of regular deployments. Cloudflare permissions can
 cover other apps in the same zone. Review the plan and the code that will use
@@ -122,8 +144,9 @@ Preview plan, secrets or application audience.
   binding names for the Access audience and issuer. The authenticated release
   smoke checks the configured values in use.
 - Keep the Free path-only rate rule unused by Keel. The two environments
-  together use four custom rules. The tool counts unrelated rules against the
-  five-slot ceiling and never upgrades a plan.
+  together use five custom rules including the Preview TLS block. The tool
+  counts unrelated rules against the five-slot ceiling and never upgrades a
+  plan.
 - Existing dashboard rules must have the matching description, Block action and
   exact expression. Future updates to a changed allowlist require the managed
   reference or the reviewed private ID of the legacy rule. An ambiguous match or

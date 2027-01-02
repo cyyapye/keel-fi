@@ -180,14 +180,125 @@ const laterPhases = z.strictObject({
     .min(1),
 });
 
+type LiveRule = z.infer<typeof Rule>;
+
+function otherHost(expression: string, hosts: string[]) {
+  const host = /^\(?http\.host eq "([a-z0-9.-]+)"\)?$/i.exec(
+    normalized(expression),
+  )?.[1];
+  return !!host && !hosts.includes(host.toLowerCase());
+}
+
+function checkEarlierSkips(
+  rules: LiveRule[],
+  live: LiveRule | undefined,
+  hosts: string[],
+) {
+  const earlier = live ? rules.slice(0, rules.indexOf(live)) : rules;
+  for (const other of earlier) {
+    if (!other.enabled || other.action !== "skip") continue;
+    if (laterPhases.safeParse(other.action_parameters).success) continue;
+    requireSecurity(
+      otherHost(other.expression, hosts),
+      "Review preceding skip rule before continuing",
+    );
+  }
+}
+
+const hostSet = (t: Target) => `{"${t.hostname}" "${t.agent}" "${t.webhook}"}`;
+
+// This rule covers all three hosts and is never a route-rule write target.
+// Keep it in the snapshot for quota, approval and concurrent-change checks.
+function previewTransport(t: Target, rules: LiveRule[]) {
+  const matches = rules.filter(
+    (r) =>
+      r.description === "Keel Preview - require TLS 1.3 for HTTPS requests",
+  );
+  const rule = matches[0];
+  requireSecurity(
+    rule &&
+      matches.length === 1 &&
+      rule.enabled &&
+      rule.action === "block" &&
+      normalized(rule.expression) ===
+        `(ssl and cf.tls_version ne "TLSv1.3" and http.host in ${hostSet(t)})` &&
+      !firewallRules(t).some(
+        ({ role, rule: expected }) =>
+          rule.id === t.legacyIds[role] || rule.ref === expected.ref,
+      ),
+    "Preview TLS request block missing or changed",
+  );
+  checkEarlierSkips(rules, rule, [t.hostname, t.agent, t.webhook]);
+  return rule;
+}
+
+export const responsePhase = "http_response_headers_transform";
+const hstsName = "strict-transport-security";
+const hstsSetting = z.strictObject({
+  headers: z
+    .record(
+      z.string().refine((name) => name.toLowerCase() === hstsName),
+      z.strictObject({
+        operation: z.literal("set"),
+        value: z.literal("max-age=63072000"),
+      }),
+    )
+    .refine((headers) => Object.keys(headers).length === 1),
+});
+
+export function checkPreviewHsts(t: Target, value: unknown) {
+  const { rules } = z
+    .object({
+      kind: z.literal("zone"),
+      phase: z.literal(responsePhase),
+      rules: z.array(Rule),
+    })
+    .parse(value);
+  const matches = rules.filter(
+    (r) => r.description === "Keel Preview - HSTS on missing HTTPS responses",
+  );
+  const rule = matches[0];
+  const expected = `(ssl and http.host in ${hostSet(t)} and not any(lower(http.response.headers.names[*])[*] eq "strict-transport-security"))`;
+  requireSecurity(
+    rule &&
+      matches.length === 1 &&
+      rule.enabled &&
+      rule.action === "rewrite" &&
+      normalized(rule.expression) === expected &&
+      hstsSetting.safeParse(rule.action_parameters).success,
+    "Preview HSTS response rule missing or changed",
+  );
+  for (const other of rules) {
+    if (
+      other === rule ||
+      !other.enabled ||
+      otherHost(other.expression, [t.hostname, t.agent, t.webhook])
+    )
+      continue;
+    const actions = z
+      .object({ headers: z.record(z.string(), z.unknown()) })
+      .safeParse(other.action_parameters);
+    requireSecurity(
+      actions.success &&
+        !Object.keys(actions.data.headers).some(
+          (name) => name.toLowerCase() === hstsName,
+        ),
+      "Review overlapping Preview HSTS transforms",
+    );
+  }
+}
+
 export function changes(target: Target, snapshot: Snapshot) {
   const rules = snapshot?.rules ?? [];
   requireSecurity(
     new Set(rules.map((r) => r.id)).size === rules.length,
     "Duplicate rule IDs",
   );
+  const transport =
+    target.stage === "preview" ? previewTransport(target, rules) : undefined;
+  const candidates = rules.filter((r) => r !== transport);
   const plan = firewallRules(target).map(({ role, host, rule }) => {
-    const matches = rules.filter(
+    const matches = candidates.filter(
       (r) =>
         r.id === target.legacyIds[role] ||
         r.ref === rule.ref ||
@@ -196,20 +307,7 @@ export function changes(target: Target, snapshot: Snapshot) {
     );
     requireSecurity(matches.length <= 1, "Ambiguous Keel rule ownership");
     const live = matches[0];
-    // A skip earlier in the same ruleset could render a perfectly matched
-    // rule ineffective. Only exempt a proven exact other-host skip.
-    const earlier = live ? rules.slice(0, rules.indexOf(live)) : rules;
-    for (const other of earlier) {
-      if (!other.enabled || other.action !== "skip") continue;
-      if (laterPhases.safeParse(other.action_parameters).success) continue;
-      const exactHost = /^\(?http\.host eq "([a-z0-9.-]+)"\)?$/i.exec(
-        normalized(other.expression),
-      )?.[1];
-      requireSecurity(
-        exactHost && exactHost.toLowerCase() !== host,
-        "Review preceding skip rule before continuing",
-      );
-    }
+    checkEarlierSkips(rules, live, [host]);
     if (!live) {
       requireSecurity(
         !target.legacyIds[role],

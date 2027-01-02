@@ -1313,6 +1313,7 @@
     "scripts/cloudflare-security.test.ts :: limits writes to a reviewed Keel rule ID and appends a missing rule without replacing the zone",
     "scripts/cloudflare-security.test.ts :: recognizes the dashboard rules and keeps Worker limits separate across environments",
     "scripts/cloudflare-security.test.ts :: rejects shared-host collisions, approval races and unverified writes",
+    "scripts/cloudflare-security.test.ts :: requires Preview TLS, HSTS and cookie controls without adopting the shared-host block for writes",
     "scripts/cloudflare-security.test.ts :: withholds approval on Worker, origin and Access drift without making a write",
     "scripts/company-identity-d1-cost.test.ts :: bounds company catalog and 120-position alias review including actual D1 history and unrelated-household costs",
     "scripts/d1-migration-safety.test.ts :: populated D1 migration evidence > admits only the certified terminal suffix and preserves earlier cases",
