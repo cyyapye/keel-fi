@@ -244,7 +244,32 @@ export const InvestmentPositionConnectionSchema = z.object({
   containers: z.array(InvestmentPositionContainerSchema),
 });
 
+const DuplicateReportSchema = z.strictObject({
+  applicationId: z.string().min(1),
+  positionId: z.string().min(1),
+  snapshotId: z.string().min(1),
+  account: z.string().min(1),
+  reportedAt: IsoTimestampSchema,
+  ticker: z.string().min(1),
+  quantityMicros: z.int().positive(),
+  costBasisMinor: NonNegativeIntegerSchema,
+  valueMinor: NonNegativeIntegerSchema,
+});
+export const BrokerageDuplicateSchema = z.strictObject({
+  older: DuplicateReportSchema,
+  retained: DuplicateReportSchema.nullable(),
+  reviewId: z.string().min(1).nullable(),
+  excluded: z.boolean(),
+});
+export type BrokerageDuplicate = z.infer<typeof BrokerageDuplicateSchema>;
+export const DuplicateDecisionSchema = z.strictObject({
+  decision: z.enum(["exclude", "restore"]),
+  comparison: BrokerageDuplicateSchema,
+});
+export type DuplicateDecision = z.infer<typeof DuplicateDecisionSchema>;
+
 export const InvestmentPositionViewSchema = z.object({
+  duplicates: z.array(BrokerageDuplicateSchema).optional(),
   asOf: IsoTimestampSchema,
   connections: z.array(InvestmentPositionConnectionSchema),
 });

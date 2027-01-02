@@ -182,6 +182,7 @@ import {
   type ProviderPortfolioAgentProvider,
   type MacAgentTarget,
 } from "@keel/domain";
+import { DuplicateDecisionSchema } from "@keel/domain/position-read-model";
 import { InvestmentHoldingsViewSchema } from "@keel/domain/investment-holdings-view";
 import { HoldingsPageSchema } from "@keel/domain/holdings-page";
 import {
@@ -2556,6 +2557,39 @@ export function createApp(options: AppOptions = {}) {
       );
     }
   });
+  app.post("/api/brokerage-duplicates", async (context) => {
+    const input = DuplicateDecisionSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success)
+      return context.json({ error: "Choose a valid account comparison." }, 400);
+    const headers = { "Cache-Control": "private, no-store" };
+    try {
+      const saved = await new D1HoldingImportRepository(
+        context.env.DB,
+      ).reviewBrokerageDuplicate(context.get("identity").subject, input.data);
+      if (!saved)
+        return context.json(
+          {
+            error:
+              "The account comparison changed. Reload the holding to review it again.",
+          },
+          409,
+          headers,
+        );
+      return context.json(input.data, 201, headers);
+    } catch {
+      return context.json(
+        {
+          error:
+            "The decision could not be confirmed. Reload to check the accounts.",
+        },
+        503,
+        headers,
+      );
+    }
+  });
+
   app.post("/api/investment-position-links", async (context) => {
     const input = AcceptPositionLinkSchema.safeParse(
       await context.req.json().catch(() => null),

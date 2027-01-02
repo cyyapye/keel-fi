@@ -737,3 +737,153 @@ describe("real D1 reads at collection scale", () => {
     ).toEqual([]);
   }, 60_000);
 });
+
+it("bounds an unresolved duplicate decision across a full brokerage and rejects a changed snapshot", async ({
+  task,
+}) => {
+  const { createCostDatabase } = await import("./test-support/d1-cost");
+  const { publicSourceCaptureInput } =
+    await import("./test-support/public-source-capture-cost-worker");
+  const { createHash } = await import("node:crypto");
+  const { currentPosition } =
+    await import("../apps/api/src/agent-api/resources");
+  const fixture = await createCostDatabase();
+  const db = fixture.database;
+  const subject = "synthetic-access-subject";
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  try {
+    const imports = new D1HoldingImportRepository(db);
+    for (const label of ["Original", "Current"]) {
+      const connection = await new D1InvestmentConnectionsRepository(
+        db,
+      ).upsertConnection(
+        subject,
+        "synthetic-cost-secret",
+        hash(label),
+        "synthetic-" + label,
+        label,
+      );
+      const input = publicSourceCaptureInput(12, "public");
+      input.canonicalScope.connection = {
+        mode: "existing",
+        connectionId: connection.id,
+      };
+      input.canonicalScope.containers[0]!.displayLabel = label;
+      if (label === "Original") {
+        input.objectKey = "synthetic/previous.json";
+        input.normalizedFingerprint = hash(label + "-rows");
+        input.sha256 = hash(label + "-source");
+        input.effectiveDate = "2026-08-10";
+        input.retrievedAt = "2026-08-10T12:00:00.000Z";
+        input.rows = [
+          {
+            ...input.rows[0]!,
+            observedOn: input.effectiveDate,
+            marketValueMinor: 10100,
+            naturalKeySha256: hash(label + "-position"),
+          },
+        ];
+        input.canonicalScope.rows = [
+          {
+            ...input.canonicalScope.rows[0]!,
+            protectedPositionKey: hash("old-key"),
+          },
+        ];
+      }
+      const staged = await imports.stagePlaidInvestmentsHoldingImport(
+        subject,
+        input,
+      );
+      const accepted =
+        await imports.autoAdjudicatePlaidInvestmentsHoldingImport(
+          subject,
+          staged.preview.id,
+        );
+      expect(accepted.autoAppliedCount).toBe(input.rows.length);
+      if (label === "Original")
+        await db
+          .prepare(
+            `INSERT INTO ownership_container_versions
+        SELECT 'old-account-scope',v.household_id,v.container_id,2,v.display_label,'unresolved','unknown',
+          v.id,v.recorded_by_user_id,v.recorded_at,1 FROM ownership_container_versions v JOIN ownership_containers c ON c.id=v.container_id
+        WHERE c.connection_id=? AND v.version=1`,
+          )
+          .bind(connection.id)
+          .run();
+    }
+    const measured = measureD1(db);
+    const repo = new D1HoldingImportRepository(measured.database);
+    const view = await new D1InvestmentPositionViewRepository(
+      measured.database,
+    ).list(subject);
+    expect(view.duplicates).toHaveLength(1);
+    expect(measured.cost.roundTrips).toBe(5);
+    expect(measured.cost.rowsWritten).toBe(0);
+    const comparison = view.duplicates![0]!;
+    const decision = { comparison, decision: "exclude" as const };
+    measured.reset();
+    expect(
+      await repo.reviewBrokerageDuplicate(subject, {
+        ...decision,
+        comparison: {
+          ...comparison,
+          retained: { ...comparison.retained!, snapshotId: "replaced" },
+        },
+      }),
+    ).toBe(false);
+    expect(measured.cost.rowsWritten).toBe(0);
+    measured.reset();
+    expect(await repo.reviewBrokerageDuplicate(subject, decision)).toBe(true);
+    const saved = { ...measured.cost };
+    expect(saved.roundTrips).toBe(6);
+    expect(saved.rowsRead).toBeLessThan(15000);
+    expect(saved.rowsWritten).toBeLessThan(40);
+    const older = await currentPosition(
+      measured.database,
+      "hh_demo",
+      comparison.older.positionId,
+    );
+    prove(
+      { task },
+      "The ignored historical holding is still presented as unresolved",
+      "Real D1 review triggers and the position read model must agree about the saved exclusion",
+      older?.ownership,
+      "unresolved",
+      (result) => {
+        expect(result).toBe("superseded");
+      },
+    );
+    expect(
+      (await currentPosition(db, "hh_demo", comparison.retained!.positionId))
+        ?.ownership,
+    ).toBe("recorded");
+    const plans = await Promise.all(
+      [...measured.queries]
+        .filter(
+          (sql) =>
+            sql.includes("INSERT INTO public_holding_source_reviews") ||
+            sql.includes("ignored.decision"),
+        )
+        .map(async (sql) => {
+          const result = await db
+            .prepare("EXPLAIN QUERY PLAN " + sql)
+            .bind(...Array(sql.match(/\?/gu)?.length ?? 0).fill(null))
+            .all<{ detail: string }>();
+          return result.results.map((row) => row.detail);
+        }),
+    );
+    expect(plans).toHaveLength(2);
+    expect(
+      plans
+        .flat()
+        .filter((x) =>
+          /SCAN (active|kept|ignored|other|ownership_container_versions)\b/u.test(
+            x,
+          ),
+        ),
+    ).toEqual([]);
+    console.log(JSON.stringify({ brokerageDuplicate: saved }));
+  } finally {
+    await fixture.close();
+  }
+}, 120_000);

@@ -210,11 +210,13 @@ import {
   minorUnitsToDollarInput,
   formatCompactMoney,
   formatDate,
+  formatQuantityMicros,
   formatMoney,
   formatProbability,
 } from "./format";
 import { useBoundedPolling } from "./use-bounded-polling";
 import { openPlaidLink, PLAID_FLOW_KEY, returningToPlaid } from "./plaid-link";
+import { BrokerageDuplicateReview } from "./BrokerageDuplicateReview";
 import { PublicSourceUpdate } from "./PublicSourceUpdate";
 import { InvestmentHoldings, type ExposureTab } from "./InvestmentHoldings";
 import { LegalEntities } from "./LegalEntities";
@@ -1925,21 +1927,6 @@ function holdingLegalPositionLabel(holding: Holding): string {
   return holding.positionKind === "spv_interest"
     ? "Legal SPV"
     : "Legal fund position";
-}
-
-function formatQuantityMicros(value: number | null): string {
-  if (value === null) {
-    return "Not reported";
-  }
-  const micros = BigInt(value);
-  const whole = micros / 1_000_000n;
-  const fraction = (micros % 1_000_000n)
-    .toString()
-    .padStart(6, "0")
-    .replace(/0+$/u, "");
-  return fraction.length === 0
-    ? whole.toLocaleString("en-US")
-    : `${whole.toLocaleString("en-US")}.${fraction}`;
 }
 
 function holdingImportProviderName(
@@ -7357,6 +7344,29 @@ function Holdings({
     [onPositionRouteChange],
   );
 
+  const [duplicateLimit, setDuplicateLimit] = useState(
+    HOLDINGS_POSITION_PAGE_SIZE,
+  );
+  const duplicates = data.investmentHoldings.positionView.duplicates ?? [];
+  const comparison = duplicates.find(
+    (item) =>
+      item.older.positionId === selectedHoldingId ||
+      (item.excluded && item.retained?.positionId === selectedHoldingId),
+  );
+  const excludedDetail =
+    selectedHoldingId !== null &&
+    selectedHolding === null &&
+    comparison?.excluded;
+  const duplicateReview = comparison && (
+    <BrokerageDuplicateReview
+      key={JSON.stringify(comparison)}
+      comparison={comparison}
+      standalone={!!excludedDetail}
+      onRefresh={onExposureResolved}
+      onOpen={openHoldingDetail}
+    />
+  );
+
   const closingPosition = useRef<string | null>(null);
   const closeHoldingDetail = () => {
     if (publicPositionExposure !== undefined) {
@@ -7456,7 +7466,7 @@ function Holdings({
           : undefined
       }
     >
-      {selectedHolding !== null ? (
+      {selectedHolding !== null || excludedDetail ? (
         <HoldingPositionBack
           disabled={manualNavigationLocked}
           onClick={closeHoldingDetail}
@@ -7500,22 +7510,27 @@ function Holdings({
         />
       )}
 
-      {selectedHolding === null && !importerVisible && !sourcesVisible && (
-        <SearchField
-          className="holdings-search"
-          label="Search holdings"
-          placeholder="Search holdings, companies, or tickers…"
-          onValueChange={(query) => {
-            setSearchQuery(query);
-            setVisibleExposureCount(HOLDINGS_EXPOSURE_PAGE_SIZE);
-            setVisiblePositionCounts(new Map());
-          }}
-          resultLabel={searchMatches?.resultLabel}
-          value={searchQuery}
-        />
-      )}
+      {selectedHolding === null &&
+        !excludedDetail &&
+        !importerVisible &&
+        !sourcesVisible && (
+          <SearchField
+            className="holdings-search"
+            label="Search holdings"
+            placeholder="Search holdings, companies, or tickers…"
+            onValueChange={(query) => {
+              setSearchQuery(query);
+              setVisibleExposureCount(HOLDINGS_EXPOSURE_PAGE_SIZE);
+              setVisiblePositionCounts(new Map());
+            }}
+            resultLabel={searchMatches?.resultLabel}
+            value={searchQuery}
+          />
+        )}
 
-      {selectedHoldingId !== null && selectedHolding === null ? (
+      {excludedDetail ? (
+        duplicateReview
+      ) : selectedHoldingId !== null && selectedHolding === null ? (
         <Notice tone="error">
           This position is unavailable.
           <TextLink onClick={closeHoldingDetail}>Back to holdings</TextLink>
@@ -7562,7 +7577,12 @@ function Holdings({
               review.positions.some((p) => p.id === selectedHolding.id),
             )}
             onManualNavigationLockChange={onManualNavigationLockChange}
-            companyGroupingAction={companyGroupingAction}
+            companyGroupingAction={
+              <>
+                {companyGroupingAction}
+                {duplicateReview}
+              </>
+            }
             related={relatedPositions}
             onValueAccepted={onExposureResolved}
             onPositionSaved={() => onPositionSaved(selectedHolding.id)}
@@ -7664,6 +7684,27 @@ function Holdings({
                 }
               />
             </div>
+          )}
+          {sourcesVisible &&
+            duplicates.slice(0, duplicateLimit).map((item) => (
+              <TextLink
+                key={item.older.positionId}
+                onClick={() => openHoldingDetail(item.older.positionId)}
+              >
+                {item.excluded ? "Excluded duplicate" : "Possible duplicate"} ·{" "}
+                {item.older.ticker} · {item.older.account}
+              </TextLink>
+            ))}
+          {sourcesVisible && duplicates.length > duplicateLimit && (
+            <Button
+              onClick={() =>
+                setDuplicateLimit(
+                  (limit) => limit + HOLDINGS_POSITION_PAGE_SIZE,
+                )
+              }
+            >
+              Show more duplicate records
+            </Button>
           )}
           <InvestmentHoldings
             market={market}

@@ -1,3 +1,7 @@
+import {
+  DuplicateDecisionSchema,
+  type DuplicateDecision,
+} from "@keel/domain/position-read-model";
 import { reserveHoldingsRead } from "./holdings-budget";
 import { wealthHistory, type WealthRange } from "@keel/domain/wealth-history";
 import { requestKeel } from "./api-request";
@@ -2198,6 +2202,18 @@ export async function loadPositionLinks(signal?: AbortSignal) {
     throw new Error("Investment records are unavailable. Try again.");
   return PositionLinkWorkspaceSchema.parse(await response.json());
 }
+export async function reviewBrokerageDuplicate(input: DuplicateDecision) {
+  const response = await fetch("/api/brokerage-duplicates", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(DuplicateDecisionSchema.parse(input)),
+  });
+  if (response.status === 409) return false;
+  if (!response.ok) throw new Error("Decision not confirmed");
+  DuplicateDecisionSchema.parse(await response.json());
+  return true;
+}
+
 export async function acceptPositionLink(input: AcceptPositionLink) {
   const response = await fetch("/api/investment-position-links", {
     method: "POST",

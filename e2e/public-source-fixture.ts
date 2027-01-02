@@ -52,6 +52,7 @@ export const test = base.extend<
       verified?: boolean,
       addition?: boolean,
       inventory?: boolean,
+      duplicate?: "older" | "current",
     ) => ReturnType<typeof createPublicSourceFixture>;
   }
 >({
@@ -110,6 +111,7 @@ export const test = base.extend<
             verified = false,
             addition = false,
             inventory = false,
+            duplicate,
           ) => {
             const result = createdFixture.parse(
               await dispatch({
@@ -118,6 +120,7 @@ export const test = base.extend<
                 verified,
                 addition,
                 inventory,
+                duplicate,
               }),
             );
             return {

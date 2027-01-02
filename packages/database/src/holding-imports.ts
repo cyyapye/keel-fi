@@ -1,3 +1,8 @@
+import {
+  DuplicateDecisionSchema,
+  type DuplicateDecision,
+} from "@keel/domain/position-read-model";
+import { D1InvestmentPositionViewRepository } from "./position-read-model";
 import { D1PriceProxyRepository } from "./price-proxies";
 import { D1GpReportedTotalRepository } from "./gp-reported-totals";
 import { reviewedRenameScopes } from "./reviewed-rename-scope";
@@ -34,6 +39,7 @@ import { z } from "zod";
 import { D1ExposureRepository } from "./exposures";
 import {
   publicSourceState,
+  publicSourceStateFor,
   buildPublicSourceState,
   type PublicSourcePosition,
   type PublicSourceState,
@@ -2449,9 +2455,11 @@ export class D1HoldingImportRepository {
     );
     for (const [id, position] of preserved) prior.set(id, position);
     for (const row of rows) {
-      const position = row.source_review_prior_position_id
-        ? state.byId.get(row.source_review_prior_position_id)
-        : undefined;
+      const position =
+        row.source_review_decision === "same" &&
+        row.source_review_prior_position_id
+          ? state.byId.get(row.source_review_prior_position_id)
+          : undefined;
       if (position) prior.set(position.id, position);
     }
     const display = (position: PublicSourcePosition) => ({
@@ -2515,6 +2523,79 @@ export class D1HoldingImportRepository {
         input.createdAt,
         input.initial ? 1 : 0,
       );
+  }
+
+  public async reviewBrokerageDuplicate(
+    accessSubject: string,
+    raw: DuplicateDecision,
+  ) {
+    const { decision, comparison } = DuplicateDecisionSchema.parse(raw);
+    const identity = await this.findIdentity(accessSubject);
+    const now = new Date().toISOString();
+    const view = await new D1InvestmentPositionViewRepository(
+      this.db,
+    ).listForHousehold(identity.household_id, now, false, "current");
+    const state = publicSourceStateFor(view);
+    const match = view.duplicates?.find(
+      (item) => item.older.positionId === comparison.older.positionId,
+    );
+    if (
+      !state ||
+      !match ||
+      match.excluded !== (decision === "restore") ||
+      JSON.stringify(match) !== JSON.stringify(comparison)
+    )
+      return false;
+
+    // The review trigger checks provenance, source version, prior decision and
+    // older snapshot. Bind the active pair again in the same write. A restore
+    // can still undo its own exclusion after the other account has closed.
+    const { older, retained, reviewId } = match;
+    const result = await this.db
+      .prepare(
+        `INSERT INTO public_holding_source_reviews(
+        id,household_id,review_key,import_row_id,position_id,source_snapshot_id,
+        prior_position_id,prior_snapshot_id,prior_review_id,expected_household_version,
+        decision,decision_source,policy_version,reviewer_user_id,created_at,initial_acceptance
+      ) SELECT ?,active.household_id,active.container_id||':'||r.position_fingerprint,r.id,
+        active.position_id,s.id,?,?,?,?,?,'manual',NULL,?,?,0
+      FROM public_holding_active_positions active
+      JOIN holding_import_application_heads head ON head.position_id=active.position_id
+      JOIN holding_position_snapshots s ON s.id=head.snapshot_id AND s.position_id=active.position_id
+      JOIN holding_import_applications applied ON applied.id=head.application_id
+      JOIN holding_import_rows r ON r.id=applied.import_row_id
+      WHERE active.household_id=? AND active.position_id=? AND head.snapshot_id=? AND head.application_id=?
+        AND (?='restore' OR (
+          (SELECT container_kind FROM ownership_container_versions WHERE container_id=active.container_id ORDER BY version DESC LIMIT 1)='unresolved'
+          AND EXISTS(SELECT 1 FROM public_holding_active_positions kept
+            JOIN holding_import_application_heads other ON other.position_id=kept.position_id
+            JOIN ownership_containers owner ON owner.id=kept.container_id
+            WHERE (SELECT lifecycle_state FROM investment_connection_versions WHERE connection_id=owner.connection_id ORDER BY version DESC LIMIT 1)='active'
+            AND kept.household_id=active.household_id AND kept.position_id=? AND other.snapshot_id=? AND other.application_id=?
+            AND (SELECT container_kind FROM ownership_container_versions WHERE container_id=kept.container_id ORDER BY version DESC LIMIT 1)<>'unresolved')
+        ))`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        retained?.positionId ?? null,
+        retained?.snapshotId ?? null,
+        reviewId,
+        state.version,
+        decision === "exclude" ? "ignore" : "separate",
+        identity.user_id,
+        now,
+        identity.household_id,
+        older.positionId,
+        older.snapshotId,
+        older.applicationId,
+        decision,
+        retained?.positionId ?? null,
+        retained?.snapshotId ?? null,
+        retained?.applicationId ?? null,
+      )
+      .run();
+    // D1 includes the head and version changes made by the ledger trigger.
+    return result.meta.changes > 0;
   }
 
   public async reviewPublicHoldingImport(
@@ -3179,7 +3260,11 @@ export class D1HoldingImportRepository {
                     ? {
                         id: row.source_review_id,
                         decision: row.source_review_decision,
-                        priorPositionId: row.source_review_prior_position_id,
+                        // Only an identity match supplies a same-account candidate.
+                        priorPositionId:
+                          row.source_review_decision === "same"
+                            ? row.source_review_prior_position_id
+                            : null,
                         decisionSource: row.source_review_source,
                         createdAt: row.source_review_created_at,
                         appliesToThisReport:

@@ -121,6 +121,7 @@ export const positionPage = z.object({
 const positionSQL = `SELECT p.id,p.provider,COALESCE(iv.legal_vehicle_name,p.legal_vehicle_name) name,COALESCE(iv.position_kind,p.position_kind) kind,p.instrument_type instrument,COALESCE(iv.owner_label,p.owner_label) owner,p.currency,
  'container:'||o.container_id accountId, container.connection_id connectionId,cv.tax_treatment taxTreatment,
  CASE WHEN EXISTS(SELECT 1 FROM holding_position_continuities prior WHERE prior.predecessor_position_id=p.id)
+    OR EXISTS(SELECT 1 FROM public_holding_source_heads ignored WHERE ignored.position_id=p.id AND ignored.decision='ignore' AND ignored.prior_position_id IS NOT NULL)
     OR EXISTS(SELECT 1 FROM holding_position_link_heads link WHERE link.source_position_id=p.id AND link.state='linked') THEN 'superseded'
     WHEN (k.position_id IS NOT NULL AND a.position_id IS NULL)
       OR COALESCE(json_extract(review.state_json,'$.participationStatus'),CASE WHEN s.provider_status='realized' THEN 'historical' ELSE 'current' END) IN ('historical','cancelled') THEN 'closed'

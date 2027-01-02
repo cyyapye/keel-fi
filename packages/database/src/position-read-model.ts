@@ -1,3 +1,4 @@
+import { brokerageDuplicates } from "./brokerage-duplicates";
 import { currentIssuerEvidence } from "./legal-issuer-scans";
 import {
   PriceProxyStatusSchema,
@@ -1053,6 +1054,24 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
           for (const record of account.positions)
             if (sourceState.byId.get(record.id)?.review_decision === "separate")
               record.separateSource = true;
+    if (sourceState && privatePositionId === undefined) {
+      const eligible = new Set(
+        positionRows
+          .filter(
+            (row) =>
+              row.position_kind === "direct" &&
+              row.provider_status === "live" &&
+              !row.has_linked_records &&
+              !row.adjustment_id &&
+              !row.purchase_receipt_json &&
+              sourceState.byId.get(row.position_id)?.snapshot_id ===
+                row.snapshot_id,
+          )
+          .map((row) => row.position_id),
+      );
+      const duplicates = brokerageDuplicates(view, sourceState, eligible);
+      if (duplicates.length) view.duplicates = duplicates;
+    }
     return bindPublicSourceState(view, sourceState);
   }
 

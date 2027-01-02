@@ -25,6 +25,7 @@ export async function createPublicSourceFixture(
   verified = false,
   addition = false,
   inventory = false,
+  duplicate?: "older" | "current",
 ): Promise<{
   connectionId: string;
   importId: string;
@@ -33,7 +34,8 @@ export async function createPublicSourceFixture(
     mode: "returned" | "empty" | "partial" | "cash-missing" | "prior-value",
   ) => Promise<string>;
 }> {
-  if (inventory) return createInventoryFixture(env, label);
+  if (inventory || duplicate)
+    return createInventoryFixture(env, label, duplicate);
   if (addition) return createAdditionFixture(env, label);
   const db = env.DB;
   const nonce = randomUUID();
@@ -351,7 +353,14 @@ async function createAdditionFixture(env: Env, label: string) {
   throw new Error("Synthetic addition report was not created.");
 }
 
-async function createInventoryFixture(env: Env, label: string) {
+async function createInventoryFixture(
+  env: Env,
+  label: string,
+  duplicate?: "older" | "current",
+) {
+  const earlier = duplicate === "older";
+  const symbol = "IDX" + hash(label).slice(0, 4).toUpperCase();
+  if (duplicate) label = earlier ? "Original" : "Current";
   const nonce = randomUUID();
   const connections = new D1InvestmentConnectionsRepository(env.DB);
   const imports = new D1HoldingImportRepository(env.DB);
@@ -366,7 +375,7 @@ async function createInventoryFixture(env: Env, label: string) {
     core: {
       key: "core",
       name: "Synthetic Core Index",
-      ticker: "CORE",
+      ticker: duplicate ? symbol : "CORE",
       type: "etf",
       quantity: "20",
       value: "2000",
@@ -425,7 +434,7 @@ async function createInventoryFixture(env: Env, label: string) {
         account_id: "brokerage",
         security_id: row.key,
         institution_value: row.value,
-        cost_basis: row.type === "cash" ? null : row.value,
+        cost_basis: row.type === "cash" ? null : duplicate ? "1350" : row.value,
         quantity: row.quantity,
         institution_price_as_of: observedOn ?? date,
         iso_currency_code: "USD",
@@ -501,14 +510,21 @@ async function createInventoryFixture(env: Env, label: string) {
     });
     return report.preview.id;
   };
-  const first = await capture(4, [entries.core, entries.syn, entries.cash]);
+  const first = duplicate
+    ? await capture(
+        earlier ? 2 : 8,
+        [{ ...entries.core, value: earlier ? "1700" : "2000" }, entries.cash],
+        false,
+        earlier ? undefined : "2026-11-01",
+      )
+    : await capture(4, [entries.core, entries.syn, entries.cash]);
   const run = await connections.beginSync(subject, connection.id);
   const adjudication =
     await imports.autoAdjudicatePlaidInvestmentsHoldingImport(subject, first);
   await new D1RetainedPublicExposureReconciler(env).reconcile(subject, first);
   await connections.completeSync(subject, run.id, {
-    discoveredCount: 3,
-    proposedCount: 3,
+    discoveredCount: duplicate ? 2 : 3,
+    proposedCount: duplicate ? 2 : 3,
     importId: first,
     adjudication: {
       policyVersion: adjudication.policyVersion,
@@ -519,6 +535,19 @@ async function createInventoryFixture(env: Env, label: string) {
       portfolioBaselineId: null,
     },
   });
+  // Simulate a pre-connection holding with unresolved ownership. A live
+  // import deliberately won't auto-accept a new unresolved account.
+  if (earlier)
+    await env.DB.prepare(
+      `INSERT INTO ownership_container_versions
+    SELECT ?,v.household_id,v.container_id,v.version+1,v.display_label,'unresolved','unknown',
+      v.id,v.recorded_by_user_id,v.recorded_at,1
+    FROM ownership_container_versions v JOIN ownership_containers c ON c.id=v.container_id
+    WHERE c.connection_id=? AND v.version=1`,
+    )
+      .bind(randomUUID(), connection.id)
+      .run();
+  if (duplicate) return { connectionId: connection.id, importId: first, nonce };
   // This isolated browser account keeps its visible check date stable.
   await env.DB.prepare(
     "UPDATE connector_accounts SET last_synced_at=? WHERE id=?",
@@ -566,6 +595,7 @@ const operation = z.discriminatedUnion("operation", [
       verified: z.boolean(),
       addition: z.boolean(),
       inventory: z.boolean(),
+      duplicate: z.enum(["older", "current"]).optional(),
     })
     .strict(),
   z
@@ -611,6 +641,7 @@ export class PublicSourceFixture extends WorkerEntrypoint<Env> {
         input.verified,
         input.addition,
         input.inventory,
+        input.duplicate,
       );
       if (result.next) nextReports.set(result.nonce, result.next);
       return Response.json({
