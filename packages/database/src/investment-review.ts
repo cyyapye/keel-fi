@@ -719,6 +719,95 @@ export class D1InvestmentReviewRepository implements InvestmentReviewRepository 
     }
     return plan.receipt;
   }
+  // Prepare the same append-only participation decision as the review editor.
+  // The distribution owner must commit it together with the replacement receipt.
+  async retireTransitEstimate(
+    subject: string,
+    replacement: string,
+    estimate: {
+      positionId: string;
+      snapshotId: string;
+      receiptId: string;
+      identityVersion: number;
+    },
+    mark: { date: string; value: bigint },
+  ) {
+    const identity = await this.identity(subject);
+    const positionId = estimate.positionId;
+    const { context, position, guard } = await this.load(identity, positionId);
+    const receipt = context.purchaseContext?.receipt;
+    const valuation = receipt?.details.valuation;
+    const selected = valuation?.records.find(
+      (r) => r.id === valuation.selected?.recordId,
+    );
+    if (
+      selected?.origin !== "judgment" ||
+      valuation?.selected?.method !== "total" ||
+      selected.effectiveDate !== mark.date ||
+      selected.totalMinor == null ||
+      BigInt(selected.totalMinor) !== mark.value ||
+      position.provider !== "manual" ||
+      position.position_kind !== "direct" ||
+      positionId === replacement ||
+      context.snapshotId !== estimate.snapshotId ||
+      !receipt ||
+      receipt.id !== estimate.receiptId ||
+      receipt.details.lots.some(
+        (l) => l.grossCashMinor != null || l.netCapitalMinor != null,
+      ) ||
+      receipt.details.distributionReview?.events.length ||
+      (context.review?.participationStatus ??
+        context.defaultParticipationStatus) !== "current"
+    )
+      throw stale();
+    const input = ReviewInvestmentInputSchema.parse({
+      requestId: crypto.randomUUID(),
+      expectedReviewId: context.review?.id ?? null,
+      expectedSnapshotId: context.snapshotId,
+      expectedEvidenceRevision: context.evidenceRevision,
+      participationStatus: "historical",
+      closure: {
+        endedOn: null,
+        reason: "other",
+        note: "Manual estimate replaced by reviewed shares in transit.",
+        replacementPositionId: null,
+      },
+    });
+    const state = InvestmentReviewStateSchema.parse({
+      ...context.review,
+      id: crypto.randomUUID(),
+      positionId,
+      version: (context.review?.version ?? 0) + 1,
+      participationStatus: "historical",
+      closure: { ...input.closure, replacementPositionLabel: null },
+      ownershipObservations: context.review?.ownershipObservations ?? [],
+      documentAssignments: context.review?.documentAssignments ?? [],
+      recordedAt: new Date().toISOString(),
+    });
+    const hash = await investmentEvidenceRevision({ positionId, input });
+    return [
+      this.db
+        .prepare(
+          `SELECT CASE WHEN NOT EXISTS(
+        SELECT 1 FROM manual_holding_identity_heads m
+        CROSS JOIN manual_holding_identity_versions v ON v.id=m.version_id
+        CROSS JOIN holding_purchase_heads p ON p.position_id=m.position_id AND p.review_id=?
+        CROSS JOIN holding_position_exposure_heads a ON a.position_id=m.position_id AND a.household_id=m.household_id AND a.status='active'
+        CROSS JOIN holding_position_exposure_heads b ON b.position_id=? AND b.household_id=m.household_id AND b.status='active' AND b.exposure_id=a.exposure_id
+        WHERE m.household_id=? AND m.position_id=? AND v.version=?
+      ) THEN json('stale estimate') ELSE 1 END`,
+        )
+        .bind(
+          estimate.receiptId,
+          replacement,
+          identity.household_id,
+          positionId,
+          estimate.identityVersion,
+        ),
+      this.reviewStatement(identity, context, input, hash, state, guard),
+    ];
+  }
+
   public async review(
     subject: string,
     positionId: string,

@@ -3441,7 +3441,10 @@ export function createApp(options: AppOptions = {}) {
         const repository = options.positionPurchaseRepository
           ?.acceptDistributions
           ? options.positionPurchaseRepository
-          : new D1PositionPurchaseRepository(context.env.DB);
+          : new D1PositionPurchaseRepository(
+              context.env.DB,
+              new D1InvestmentReviewRepository(context.env.DB),
+            );
         const receipt = await repository.acceptDistributions!(
           context.get("identity").subject,
           context.req.param("positionId"),

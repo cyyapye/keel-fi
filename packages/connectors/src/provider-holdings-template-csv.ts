@@ -1,3 +1,4 @@
+import { TokenfolioHistorySchema } from "@keel/domain/investment-details";
 import { ShareBasisSchema } from "@keel/domain/valuation-record";
 import {
   IsoDateSchema,
@@ -55,6 +56,7 @@ const LEGACY_SYDECAR_HOLDINGS_TEMPLATE_CSV_PREAMBLE =
 
 export const ProviderSharePricesSchema = z
   .object({
+    exitHistory: TokenfolioHistorySchema.optional(),
     shareBasis: ShareBasisSchema.nullable().optional(),
     costMicros: z
       .number()

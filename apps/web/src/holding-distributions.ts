@@ -6,6 +6,11 @@ import type { DistributionReview } from "@keel/domain/investment-details";
 import type { MarketQuote } from "@keel/domain/market-close";
 import { decimal, scaled } from "./decimal-input";
 
+export type BrokerAnchor = {
+  snapshotId: string;
+  containerId: string;
+  quantityMicros: number;
+};
 export type DistributionEventDraft = {
   id: string;
   kind: "cash" | "in_kind";
@@ -18,6 +23,13 @@ export type DistributionEventDraft = {
         positionId: string;
         ticker: string;
         basis: string;
+        tracking?: {
+          anchor: BrokerAnchor | null;
+          received: string;
+          price: string;
+          date: string;
+          remainingOnly: boolean;
+        };
         sold: string;
         delivery: "pending" | "received";
       }
@@ -28,6 +40,9 @@ export type DistributionEventDraft = {
   note: string;
 };
 export type DistributionDraft = {
+  remainingSnapshotId: string;
+  remainingSelection: string | null;
+  replaceEstimate?: AcceptDistributions["replaceEstimate"];
   snapshotId: string;
   receiptId: string | null;
   realizedValueMinor: number;
@@ -64,6 +79,8 @@ export function newDistribution(): DistributionEventDraft {
   };
 }
 export function draftDistributions(input: {
+  remainingSnapshotId?: string;
+  remainingSelection?: string | null;
   snapshotId: string;
   receiptId: string | null;
   realizedValueMinor: number;
@@ -76,6 +93,8 @@ export function draftDistributions(input: {
       review.provider.realizedValueMinor !== input.realizedValueMinor),
   );
   return {
+    remainingSnapshotId: input.remainingSnapshotId ?? input.snapshotId,
+    remainingSelection: input.remainingSelection ?? null,
     snapshotId: input.snapshotId,
     receiptId: input.receiptId,
     realizedValueMinor: input.realizedValueMinor,
@@ -93,7 +112,28 @@ export function draftDistributions(input: {
           ...(event.kind === "in_kind" && event.transfer
             ? {
                 transfer: {
-                  positionId: event.transfer.positionId,
+                  positionId: event.transfer.positionId ?? "waiting",
+                  ...(event.transfer.tracking && {
+                    tracking: {
+                      anchor: event.transfer.tracking.anchor,
+                      received: decimal(
+                        event.transfer.tracking.receivedMicros,
+                        6,
+                      ),
+                      price: decimal(
+                        event.transfer.tracking.mark?.priceMicros,
+                        6,
+                      ),
+                      date: event.transfer.tracking.mark?.date ?? "",
+                      remainingOnly:
+                        event.transfer.delivery === "received" ||
+                        (!stale &&
+                          event.transfer.tracking.remainingSnapshotId ===
+                            (input.remainingSnapshotId ?? input.snapshotId) &&
+                          event.transfer.tracking.remainingSelection ===
+                            (input.remainingSelection ?? null)),
+                    },
+                  }),
                   ticker: event.transfer.ticker,
                   basis: decimal(event.transfer.basisMinor, 2),
                   sold: event.transfer.soldMicros
@@ -153,6 +193,63 @@ export function parseDistributionDraft(
       };
     if (event.kind === "in_kind" && event.transfer) {
       const basis = scaled(event.transfer.basis, 2);
+      const tracking = event.transfer.tracking;
+      if (tracking) {
+        const received =
+          event.transfer.delivery === "received"
+            ? quantity
+            : tracking.received.trim()
+              ? scaled(tracking.received, 6)
+              : 0;
+        const price = scaled(tracking.price, 6);
+        if (!tracking.remainingOnly)
+          return {
+            success: false,
+            message:
+              "Confirm the SPV value excludes the released shares before counting them separately.",
+          };
+        if (
+          !event.security.trim() ||
+          (event.transfer.positionId !== "waiting" &&
+            event.security.trim().toUpperCase() !== event.transfer.ticker)
+        )
+          return {
+            success: false,
+            message:
+              "Enter the released ticker and check the brokerage holding.",
+          };
+        if (
+          !quantity ||
+          received == null ||
+          !Number.isSafeInteger(received) ||
+          received < 0 ||
+          received > quantity ||
+          (event.transfer.delivery === "pending" && received === quantity)
+        )
+          return {
+            success: false,
+            message:
+              "Enter shares already received. Choose Received once all shares arrive.",
+          };
+        if (
+          (tracking.price.trim() || tracking.date) &&
+          (!price || !tracking.date || tracking.date < event.receivedOn)
+        )
+          return {
+            success: false,
+            message:
+              "Enter a positive share price and its date on or after release, or leave both blank.",
+          };
+        if (
+          tracking.anchor &&
+          received - (scaled(event.transfer.sold, 6) ?? 0) >
+            tracking.anchor.quantityMicros
+        )
+          return {
+            success: false,
+            message: "Shares still held exceed the accepted brokerage balance.",
+          };
+      }
       const sold = event.transfer.sold.trim()
         ? scaled(event.transfer.sold, 6)
         : 0;
@@ -165,14 +262,14 @@ export function parseDistributionDraft(
           message: "Choose a brokerage holding with the released ticker.",
         };
       if (
-        !basis ||
+        (!tracking && (!basis || !event.amount.trim())) ||
+        (event.transfer.basis.trim() && !basis) ||
         !quantity ||
-        !event.amount.trim() ||
         sold == null ||
         sold < 0 ||
         !Number.isSafeInteger(sold) ||
         sold > quantity ||
-        (event.transfer.delivery === "pending" && sold)
+        (!tracking && event.transfer.delivery === "pending" && sold)
       )
         return {
           success: false,
@@ -220,6 +317,7 @@ export function parseDistributionDraft(
         "Enter a nonnegative carry amount with up to two decimal places, or leave it blank if unknown.",
     };
   const result = AcceptDistributionsSchema.safeParse({
+    ...(draft.replaceEstimate && { replaceEstimate: draft.replaceEstimate }),
     expectedSnapshotId: draft.snapshotId,
     expectedReceiptId: draft.receiptId,
     distributionReview: {
@@ -243,8 +341,36 @@ export function parseDistributionDraft(
               kind: "in_kind",
               ...(event.transfer && {
                 transfer: {
-                  positionId: event.transfer.positionId,
-                  ticker: event.transfer.ticker,
+                  positionId:
+                    event.transfer.positionId === "waiting"
+                      ? null
+                      : event.transfer.positionId,
+                  ticker:
+                    event.transfer.positionId === "waiting"
+                      ? event.security.trim().toUpperCase()
+                      : event.transfer.ticker,
+                  ...(event.transfer.tracking && {
+                    tracking: {
+                      policy: "stock-delivery-v1",
+                      remainingOnly: event.transfer.tracking.remainingOnly,
+                      remainingSnapshotId: draft.remainingSnapshotId,
+                      remainingSelection: draft.remainingSelection,
+                      anchor: event.transfer.tracking.anchor,
+                      receivedMicros:
+                        event.transfer.delivery === "received"
+                          ? scaled(event.quantity, 6)
+                          : (scaled(event.transfer.tracking.received, 6) ?? 0),
+                      mark: event.transfer.tracking.date
+                        ? {
+                            date: event.transfer.tracking.date,
+                            priceMicros: scaled(
+                              event.transfer.tracking.price,
+                              6,
+                            ),
+                          }
+                        : null,
+                    },
+                  }),
                   delivery: event.transfer.delivery,
                   basisMinor: scaled(event.transfer.basis, 2),
                   soldMicros: scaled(event.transfer.sold, 6) ?? 0,

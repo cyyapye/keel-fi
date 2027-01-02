@@ -1,3 +1,4 @@
+import { prove } from "../scripts/test-support/prove";
 import type { Page } from "@playwright/test";
 import {
   clearSyntheticEndpoint,
@@ -90,8 +91,20 @@ for (const [provider, origin, control] of [
     // A real sign-in prompt takes priority over mounted holdings at both widths.
     html = `${control}<input type="password"><button>Sign in</button>`;
     await page.goto(`${origin}/portfolio`);
-    await expect(requireProviderPageReady(page, provider, 100)).rejects.toThrow(
-      "provider_sign_in_required",
+    const { strict: assert } = await import("node:assert");
+    const outcome = await requireProviderPageReady(page, provider, 100).catch(
+      (error: unknown) => {
+        if (!(error instanceof Error)) throw error;
+        return error.message;
+      },
+    );
+    prove<string | void>(
+      test.info(),
+      `Visible ${provider} sign-in is mistaken for an unsupported page`,
+      "A rendered login can coexist with mounted portfolio controls",
+      outcome,
+      "page_not_supported",
+      (value) => assert.equal(value, "provider_sign_in_required"),
     );
 
     if (isMobile) {
@@ -496,6 +509,12 @@ test(
   "captures and reconciles the supported Tokenfolio page contract",
   { tag: "@desktop-only" },
   async ({ page }) => {
+    const { default: assert } = await import("node:assert/strict");
+    const equal: (a: unknown, b: unknown) => void = assert.equal;
+    const exitSection = `        <section data-exits hidden><div><div>Exit History</div><div>2</div></div>
+        <div>12.34000000000001% exited</div><div>Aug 1st, 2026</div><div>Completed</div><div>Exit Price:$11.25</div><div>Realized Gain/Loss:$300</div>
+        <div>10% exited</div><div>Aug 9th, 2026</div><div>Pending</div></section>
+`;
     let firstStatus = "Funds Received";
     await page.route("https://app.tokenfolio.co/**", async (route) => {
       await route.fulfill({
@@ -507,7 +526,16 @@ test(
             firstStatus === "Funds Received"
               ? [null, "Before split"]
               : ["After 10-for-1 split", null],
-        }),
+        })
+          .replace(
+            "<dl data-reported-quote></dl>",
+            "<dl data-reported-quote></dl>" + exitSection,
+          )
+          .replace(
+            "dialog.querySelector('[data-reported-quote]')",
+            `              dialog.querySelector('[data-exits]').hidden=!row.innerText.includes('Partially Exited');
+              dialog.querySelector('[data-reported-quote]')`,
+          ),
         contentType: "text/html",
       });
     });
@@ -552,6 +580,36 @@ test(
         parsed.rows[partialExit ? 0 : 1]!.dealMetadata?.sharePrices;
       const unknown =
         parsed.rows[partialExit ? 1 : 0]!.dealMetadata?.sharePrices;
+      if (partialExit) {
+        prove<number | undefined>(
+          test.info(),
+          "Provider exits vanish during browser capture",
+          "Only the real drawer and CSV round trip exercise evidence binding",
+          reported?.exitHistory?.exits?.[0]?.exitedPpm,
+          undefined,
+          (v) => {
+            equal(v, 123400);
+          },
+        );
+        expect(reported?.exitHistory).toEqual({
+          estimatedUnitsMicros: 100000000,
+          exits: [
+            {
+              status: "Completed",
+              date: "2026-08-01",
+              exitedPpm: 123400,
+              priceMicros: 11250000,
+            },
+            {
+              status: "Pending",
+              date: "2026-08-09",
+              exitedPpm: 100000,
+              priceMicros: null,
+            },
+          ],
+        });
+        expect(unknown?.exitHistory).toBeUndefined();
+      }
       expect(reported).toMatchObject({
         markDate: "2026-08-18",
         shareClass: "Common",
@@ -1007,7 +1065,15 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
                   )!
               : page;
           await expect(auth.getByRole("textbox")).toHaveValue("");
-          expect(mfaSubmitted).toBe(0);
+          const { strict: assert } = await import("node:assert");
+          prove<number>(
+            test.info(),
+            `${provider} recovery submits the challenge before user input`,
+            "The simulated provider counts submissions at the browser boundary",
+            mfaSubmitted,
+            1,
+            (value) => assert.equal(value, 0),
+          );
           // Only this explicit test-user action submits MFA.
           await auth.getByRole("textbox").fill("123456");
           // Sydecar's simulated MFA callback navigates the opener and closes

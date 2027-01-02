@@ -1,3 +1,4 @@
+import { prepareStockReceipt } from "./stock-receipts";
 import { z } from "zod";
 import { planDecisions } from "./plan-refresh";
 import {
@@ -156,6 +157,11 @@ export type InvestmentHistoryScope = {
 };
 type Confirmation = { container: string; key: string; observation: string };
 export type InvestmentHistoryCapture = {
+  remainingWriteBudget?: number;
+  deliveryActivity?: (Pick<
+    InvestmentTransaction,
+    "id" | "positionId" | "accountId" | "postedOn" | "type"
+  > & { fingerprint: string })[];
   confirmations?: Confirmation[];
   planActivity?: { singleFund: Set<string>; records: { accountId: string }[] };
   maintenance?: {
@@ -540,7 +546,15 @@ export class D1InvestmentHistoryRepository {
     // Close the interval between the final deadline check and D1 commit.
     // A reclaimed run cannot create the parent for the account head batch.
 
+    // Stock receipts share the admitted envelope. Never shorten transaction
+    // coverage, charge maintenance or request a second capture to settle one.
+    const delivery = await prepareStockReceipt(
+      this.db,
+      scope.householdId,
+      input,
+    );
     const cost =
+      (delivery ? 20 : 0) +
       14 +
       input.contexts.length * 6 +
       input.positions.length * 4 +
@@ -974,6 +988,7 @@ export class D1InvestmentHistoryRepository {
           .bind(json, input.id),
       );
     }
+    if (delivery) statements.push(delivery);
     await this.db.batch(statements);
   }
 

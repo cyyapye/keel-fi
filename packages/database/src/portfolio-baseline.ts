@@ -25,7 +25,10 @@ import {
   type PortfolioBaselineState,
   type PortfolioBaselineSummary,
 } from "@keel/domain";
-import type { InvestmentExposureView } from "@keel/domain/exposure-read-model";
+import {
+  transitTotal,
+  type InvestmentExposureView,
+} from "@keel/domain/exposure-read-model";
 
 import type { AcceptedCashAccountHistoryRow } from "./cash-account-identity";
 import { D1InvestmentPositionViewRepository } from "./position-read-model";
@@ -41,6 +44,8 @@ type HouseholdIdentity = {
 };
 
 type SourcePositionRow = {
+  inTransitMinor?: number;
+  incompleteDelivery?: true;
   position_id: string;
   container_id: string;
   snapshot_id: string;
@@ -247,6 +252,8 @@ async function sourceRevision(
           row.snapshot_fingerprint,
           row.provider,
           row.unrealized_value_minor ?? "unknown",
+          ...(row.inTransitMinor ? ["in-transit", row.inTransitMinor] : []),
+          ...(row.incompleteDelivery ? ["incomplete-delivery"] : []),
           row.unrealized_value_state,
           row.observed_at,
           row.ticker ?? "",
@@ -350,6 +357,8 @@ function sourcePositions(
           ? "public_market"
           : "private_paper"),
       valueMinor: row.unrealized_value_minor,
+      ...(row.incompleteDelivery ? { incompleteDelivery: true as const } : {}),
+      ...(row.inTransitMinor ? { inTransitMinor: row.inTransitMinor } : {}),
       valueState: row.unrealized_value_state,
       observedAt: row.observed_at,
       ticker: row.ticker,
@@ -639,6 +648,10 @@ function sourcePositionRows(
     ) {
       return [];
     }
+    // Keep the pending component in the nonspendable baseline row so
+    // archived net worth survives delivery without changing liquid inputs.
+    const inTransitMinor =
+      provider === "plaid_investments" ? 0 : transitTotal(position);
     return [
       {
         position_id: position.id,
@@ -652,7 +665,16 @@ function sourcePositionRows(
         legal_vehicle_name: position.legalVehicleName,
         owner_label: position.containerLabel,
         exposure_label: position.reportedExposureName,
-        unrealized_value_minor: position.valueMinor,
+        ...(inTransitMinor ? { inTransitMinor } : {}),
+        ...(position.inTransit?.some(
+          (t) => t.heldForReviewMicros || t.valueMinor === null,
+        )
+          ? { incompleteDelivery: true as const }
+          : {}),
+        unrealized_value_minor:
+          position.valueMinor === null
+            ? null
+            : addMinorUnits(position.valueMinor, inTransitMinor),
         unrealized_value_state: position.valueState,
         observed_at: position.observedAt,
         ticker: position.ticker,
@@ -694,12 +716,9 @@ function summarizePositions(
     ),
     privatePaperValueMinor: addMinorUnits(
       ...positions
-        .filter(
-          (position) =>
-            position.classification === "private_paper" &&
-            position.valueMinor !== null,
-        )
-        .map((position) => position.valueMinor ?? 0),
+        .filter((position) => position.classification === "private_paper")
+        // A missing vehicle mark does not erase a separately priced release.
+        .map((position) => position.valueMinor ?? position.inTransitMinor ?? 0),
     ),
     cashAccountCount: cashAccounts.length,
     cashAccountValueMinor: addMinorUnits(
@@ -709,7 +728,8 @@ function summarizePositions(
       (account) => account.valueState !== "reported",
     ).length,
     unknownValueCount: positions.filter(
-      (position) => position.valueState !== "reported",
+      (position) =>
+        position.valueState !== "reported" || position.incompleteDelivery,
     ).length,
     potentialDuplicateCount: positions.filter(
       (position) => position.potentialDuplicate,
@@ -1010,21 +1030,36 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
       exceptions,
       [],
     );
+    const eligiblePositions = sourcePositions(selected.rows);
+    const eligibleCash = sourceCashAccounts(selected.cashRows);
     const automaticChanges = sourceChanges(
       selected.rows,
-      sourcePositions(selected.rows),
+      eligiblePositions,
       selected.cashRows,
-      sourceCashAccounts(selected.cashRows),
+      eligibleCash,
       baselineSources.positions,
       baselineSources.cashAccounts,
     );
     const endedPositionIds = new Set(
       endedPositions.map((position) => position.positionId),
     );
+    // A priced release can change independently of a missing SPV mark,
+    // and an unpriced lot can change coverage without changing the total.
+    const eligibleSummary = exceptions.length
+      ? summarizePositions(eligiblePositions, eligibleCash)
+      : summary;
+    const deliveryChange =
+      latestBaseline &&
+      !automaticChanges.positions.length &&
+      (eligibleSummary.unknownValueCount !==
+        latestBaseline.summary.unknownValueCount ||
+        eligibleSummary.privatePaperValueMinor !==
+          latestBaseline.summary.privatePaperValueMinor);
     const automaticUpdateCount =
       latestBaseline === null
         ? 0
         : publicContext.excluded +
+          (deliveryChange && !endedPositionIds.size ? 1 : 0) +
           automaticChanges.positions.length +
           automaticChanges.cashAccounts.length +
           baselineSources.positions.filter((position) =>

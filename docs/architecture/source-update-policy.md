@@ -630,6 +630,33 @@ date when a remaining value cannot support TVPI or return. Historical events
 never add their value again to current portfolio wealth or create brokerage
 holdings or cash-account entries.
 
+### Stock awaiting delivery
+
+A reviewed net stock release can carry a dated market estimate, separately from
+the original payout, cost and gross SPV share debit. A reviewer confirms that
+the remaining investment excludes those shares. Linking a broker saves the
+accepted account, security position, snapshot and quantity. A legacy release
+keeps its old treatment until reviewed. A same-company direct manual estimate
+with no capital or distributions can move to history in the same batch when its
+selected amount and date match the pending estimate. A changed identity,
+receipt, snapshot or balance blocks that conversion.
+
+Tokenfolio exit percentages, dates, prices and estimated remaining units are
+evidence. Keep them separate from reviewed releases and broker receipts. Missing
+or unsupported details stay unknown. Provider updates never infer net shares
+from percentages, investor proceeds from gains, or delivery from a completed
+exit.
+
+During admitted brokerage history ingestion, `broker-stock-receipt-v1` may
+append one receipt for a unique pending lot. Require a fresh, exact inbound
+stock transfer, complete account coverage since review and an equal positive
+change in accepted units at the linked destination. Check current evidence,
+heads and first revision in the transaction. A partial receipt advances the
+baseline. Replays, corrections and ambiguous activity cannot confirm arrival.
+The decision reserves 20 write units inside the existing capture budget. When
+evidence or budget is insufficient, leave delivery for review. The read
+projection excludes potential overlap without writing a decision.
+
 The authenticated `POST /api/investment-positions/:positionId/distributions`
 owns this partition. It checks the expected snapshot and receipt, then appends a
 receipt preserving investment, fees, remaining shares, valuation and their

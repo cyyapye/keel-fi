@@ -396,6 +396,7 @@ async function checkStockKeyboard(page: Page) {
     ["textbox", "Security received"],
     ["textbox", "Shares received"],
     ["textbox", "Historical value · $"],
+    ["combobox", "Brokerage holding"],
     ["textbox", "Evidence"],
     ["button", "Add distribution"],
     ["combobox", "Distribution history"],
@@ -738,6 +739,130 @@ async function checkHistoryControls(page: Page) {
   await buttons.first().press("Enter");
   await expect(buttons.first()).toHaveAttribute("aria-expanded", "true");
 }
+
+test("tracks released shares at a dated price separately from SPV proceeds", async ({
+  page,
+}, info) => {
+  const prepared = await prepareCarryPosition(page.request, {
+    providerRealizedValueMinor: 0,
+    carryStatus: "after_carry",
+  });
+  await openHolding(page, prepared.positionId);
+  await fillReview(page, { input: "pointer", inclusion: "Not included" });
+  await select(page, "Brokerage holding", "In transit · destination unknown");
+  await page
+    .getByRole("textbox", { name: "Security released", exact: true })
+    .fill("DEMO");
+  await page
+    .getByRole("textbox", { name: "Current share price · $", exact: true })
+    .fill("151.25");
+  await page
+    .getByRole("button", { name: "Share price date", exact: true })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Share price date calendar" }),
+  ).toBeVisible();
+  const calendar = page.getByRole("dialog", {
+    name: "Share price date calendar",
+  });
+  await expect(calendar).toBeInViewport({ ratio: 1 });
+  const priceLabel = page.getByText("Share price date", { exact: true });
+  await expect(priceLabel).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(async () => {
+      const label = await priceLabel.boundingBox();
+      const popup = await calendar.boundingBox();
+      return (
+        !!label &&
+        !!popup &&
+        (label.y + label.height <= popup.y ||
+          popup.y + popup.height <= label.y ||
+          label.x + label.width <= popup.x ||
+          popup.x + popup.width <= label.x)
+      );
+    })
+    .toBe(true);
+  if (savingReviewImages())
+    await page.screenshot({
+      path: info.outputPath("stock-release-calendar.png"),
+      animations: "disabled",
+      scale: "css",
+    });
+  await page.keyboard.press("Escape");
+  await chooseDate(page, "Share price date", "2026-09-01", "pointer");
+  await expect(
+    page.getByRole("button", { name: "Save distributions" }),
+  ).toBeDisabled();
+  await capture(page, "stock-release-incomplete");
+  await select(page, "SPV value after release", "Excludes these shares");
+  await capture(page, "stock-release-draft");
+  await saveReview(page, prepared.positionId);
+  await page.reload();
+  await waitForView(page, ".spv-holding");
+  await expect(workspace(page)).toContainText("60 pending");
+  await capture(page, "stock-release-saved");
+  const saved = await current(page, prepared.positionId);
+  prove<number | null | undefined>(
+    info,
+    "A distribution remains a static historical amount",
+    "Browser readback must persist ownership through D1",
+    saved.inTransit?.[0]?.valueMinor,
+    900000,
+    (v) => {
+      assert.equal(v, 907500);
+    },
+  );
+  expect(
+    saved.purchaseContext?.receipt?.details.distributionReview?.events[0]
+      ?.investorValueMinor,
+  ).toBe(900000);
+  await page.getByRole("button", { name: "Edit distributions" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Current share price · $", exact: true }),
+  ).toHaveValue("151.25");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.goto("/holdings");
+  await page
+    .getByRole("searchbox", { name: "Search holdings" })
+    .fill(prepared.holding.positionName);
+  const group = page.getByRole("button", {
+    name: /Includes shares in transit/i,
+  });
+  const pending = page.getByText("DEMO in transit", { exact: true });
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+  await group.click();
+  await expect(pending).toBeHidden();
+  await expect(group).toContainText("1 estimate");
+  if (savingReviewImages()) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.screenshot({
+      path: info.outputPath("stock-release-summary.png"),
+      fullPage: true,
+      animations: "disabled",
+      scale: "css",
+    });
+  }
+  await group.click();
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+  await expect(pending).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Change SPV valuation", exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  if (savingReviewImages()) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.screenshot({
+      path: info.outputPath("stock-release-exposure.png"),
+      fullPage: true,
+      animations: "disabled",
+      scale: "css",
+    });
+  }
+});
 
 test("stock distribution recalculates carry and persists correction, other edits and removal", async ({
   page,

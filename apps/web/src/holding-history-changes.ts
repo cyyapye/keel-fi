@@ -122,7 +122,9 @@ function facts(
           result.set(key + "destination", {
             label: label + "Brokerage holding",
             value: event.transfer.ticker,
-            destination: event.transfer.positionId,
+            ...(event.transfer.positionId && {
+              destination: event.transfer.positionId,
+            }),
           });
           put(
             key + "delivery",
@@ -132,8 +134,35 @@ function facts(
           put(
             key + "cost",
             label + "Transferred basis",
-            formatMoney(event.transfer.basisMinor),
+            event.transfer.basisMinor === null
+              ? "Unknown"
+              : formatMoney(event.transfer.basisMinor),
           );
+          if (event.transfer.tracking) {
+            const t = event.transfer.tracking;
+            put(
+              key + "delivered",
+              label + "Shares delivered",
+              decimal(t.receivedMicros, 6),
+            );
+            put(
+              key + "price",
+              label + "In-transit price",
+              t.mark
+                ? "$" +
+                    decimal(t.mark.priceMicros, 6) +
+                    " on " +
+                    formatDate(t.mark.date)
+                : "Unknown",
+            );
+            put(
+              key + "broker",
+              label + "Brokerage shares at review",
+              t.anchor
+                ? decimal(t.anchor.quantityMicros, 6)
+                : "Destination pending",
+            );
+          }
           put(
             key + "sold",
             label + "Shares sold",

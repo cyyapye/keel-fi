@@ -122,6 +122,8 @@ function importedHoldingFrom(
   const amount = investmentAmount(position);
 
   return HoldingSchema.parse({
+    tokenfolioHistory: position.tokenfolioHistory,
+    inTransit: exposurePosition.inTransit,
     manualContext: position.manualContext ?? null,
     hasLinkedRecords: position.hasLinkedRecords,
     linkedReportedValue: position.linkedReportedValue ?? null,
