@@ -828,12 +828,23 @@ test("tracks released shares at a dated price separately from SPV proceeds", asy
   const group = page.getByRole("button", {
     name: /Includes shares in transit/i,
   });
-  await expect(group).toBeVisible();
-  await expect(group).toContainText("1 estimate");
+  const pending = page.getByText("DEMO in transit", { exact: true });
+  await expect(group).toHaveAttribute("aria-expanded", "true");
   await group.click();
-  await expect(
-    page.getByText("DEMO in transit", { exact: true }),
-  ).toBeVisible();
+  await expect(pending).toBeHidden();
+  await expect(group).toContainText("1 estimate");
+  if (savingReviewImages()) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.screenshot({
+      path: info.outputPath("stock-release-summary.png"),
+      fullPage: true,
+      animations: "disabled",
+      scale: "css",
+    });
+  }
+  await group.click();
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+  await expect(pending).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Change SPV valuation", exact: true }),
   ).toBeVisible();
