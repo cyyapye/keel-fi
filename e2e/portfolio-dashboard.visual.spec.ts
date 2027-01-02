@@ -618,7 +618,7 @@ test(
 test(
   "drills each portfolio chart into its corresponding Holdings detail without arrows",
   { tag: "@mobile-only" },
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     const exposureIdFor = (name: string) => {
       const exposure = holdingsView.exposureView.exposures.find(
         (item) => item.exposure.canonicalName === name,
@@ -651,7 +651,15 @@ test(
       .getByRole("link", { name: /View Orion Compute holdings detail/u });
     await expect(topExposureLink).toBeVisible();
     const topExposureTarget = await topExposureLink.boundingBox();
-    expect(topExposureTarget?.height).toBeGreaterThanOrEqual(44);
+    const { strict: assert } = await import("node:assert");
+    prove(
+      testInfo,
+      "The top holding link shrinks to a single line of text",
+      "Only the rendered mobile layout establishes the size of the tap target",
+      (topExposureTarget?.height ?? 0) >= 44,
+      false,
+      (meetsMinimum) => assert.equal(meetsMinimum, true),
+    );
     await topExposureLink.press("Enter");
     const opened = await expectExposureOpen(exposureIdFor("Orion Compute"));
     const unknownCapitalSummary = page.locator(
@@ -743,7 +751,7 @@ test(
 test("filters recorded wealth and keeps incomplete history distinct from returns", async ({
   page,
   isMobile,
-}) => {
+}, testInfo) => {
   const requests: string[] = [];
   let fail = true;
   await page.route("**/api/wealth-history?*", async (route) => {
@@ -804,7 +812,15 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
   await page.keyboard.press("Enter");
   await expect(chart).toContainText("Only one recorded value");
   await expect(total).toHaveText("$3,290,000.00");
-  await expect(readout).not.toContainText("%");
+  const { strict: assert } = await import("node:assert");
+  prove(
+    testInfo,
+    "A single recorded balance is shown as a zero percent return",
+    "The interactive range must remove the previous percentage from the visible readout",
+    await readout.innerText(),
+    "$3,290,000.00 (0.00%)",
+    (value) => assert.doesNotMatch(value, /%/u),
+  );
   await expect(chart.locator("[data-slot='chart']")).toHaveCount(0);
   for (const [range, change] of [
     ["1W", "−$50,000.00 (−1.37%)"],
