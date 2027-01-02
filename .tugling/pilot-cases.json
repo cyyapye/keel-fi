@@ -1310,6 +1310,8 @@
     "scripts/ci-artifact-budget.test.ts :: GitHub artifact storage budgets > uses one-day success diagnostics and bounded failure/cancellation evidence while preserving backups",
     "scripts/ci-owners.test.ts :: keeps live PDF imports and populated migration workers out of unrelated change scopes",
     "scripts/ci-test-sequencer.test.ts :: starts costly fixtures early without dropping, duplicating or mutating discovered specifications",
+    "scripts/cloudflare-security.test.ts :: alerts on the fourteenth UTC day before live reader expiry and clears after renewal",
+    "scripts/cloudflare-security.test.ts :: isolates the two deployment reads and refuses incomplete Preview inventory",
     "scripts/cloudflare-security.test.ts :: limits writes to a reviewed Keel rule ID and appends a missing rule without replacing the zone",
     "scripts/cloudflare-security.test.ts :: recognizes the dashboard rules and keeps Worker limits separate across environments",
     "scripts/cloudflare-security.test.ts :: rejects shared-host collisions, approval races and unverified writes",

@@ -1032,6 +1032,18 @@ Create a repository environment named `preview`, restrict its deployment branch
 to `main`, and configure these environment secrets.
 
 - Set `KEEL_PREVIEW_URL` to the HTTPS origin only, with no path.
+- For
+  [Preview verification](../../docs/deployment/cloudflare-security.md#automated-preview-verification),
+  set `KEEL_PREVIEW_ZONE_ID`, `KEEL_PREVIEW_ACCESS_APP_ID`,
+  `KEEL_PREVIEW_ACCESS_POLICY_SHA256` and `KEEL_PREVIEW_SECURITY_READ_TOKEN` in
+  this environment only. Use the privately approved pin and an expiring
+  account-owned reader. The comparison reuses the dashboard origin, audience and
+  account ID. The reader cannot list Worker domains for individually scoped
+  services. Only the isolated domain step receives the existing deployment
+  token, for two fixed GETs. Inventory stays on the disposable runner with
+  private permissions and is removed during cleanup. Never pass caller secrets
+  wholesale, use a PR checkout or log provider bodies. The daily renewal run
+  reads no deployment token. Keep the main-only branch rule in force.
 - Set `KEEL_PREVIEW_BACKUP_BUCKET` to the separate private R2 backup bucket.
 - Leave `KEEL_PREVIEW_JOBS_SERVICE_SUBJECT` and `KEEL_PREVIEW_JOBS_HOUSEHOLD_ID`
   unset unless enabling the dedicated

@@ -8,6 +8,39 @@ Access application, credential or database is a separate
 [deployment](cloudflare.md#production-configuration). There is no scheduled
 reconciliation or automatic production deployment.
 
+## Automated Preview verification
+
+[Keel Preview security](../../.github/workflows/preview-security.yml) runs on
+GitHub Actions using the protected `preview` environment on main. It compares
+live settings after each successful Preview deployment, on Monday at 16:23 UTC
+and on dispatch. It does not deploy or modify Cloudflare. A comparison failure
+after deployment needs investigation. It does not roll back either Worker.
+
+A successful `make security-apply ENV=preview` dispatches the workflow via the
+authenticated GitHub CLI. After dashboard edits, direct API changes or a
+partially successful operation, run `make preview-security-check` immediately.
+Follow the returned run to completion on the expected main SHA. If dispatch
+fails, retry only the check. Never replay a write to trigger verification.
+Out-of-band changes have no event subscription and rely on Monday's backstop.
+
+The dedicated account reader checks its live status and expiry daily at 03:37
+UTC and on direct dispatch. The daily job fails starting 14 UTC calendar days
+before expiry until renewal, including after a missed day. A missing expiry,
+invalid reader or failed comparison also fails the relevant job. Enable
+[failed workflow notifications](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-github-actions-notifications)
+for the operator who owns the schedule. Confirm delivery privately. GitHub
+schedules can be delayed or dropped. Check the last successful run after
+schedule changes or prolonged inactivity.
+
+Renew the reader in place or replace it in private storage before expiry. After
+replacement, dispatch the check and confirm both steps before retiring the old
+reader. Never grant token management to this workflow. Keep the approved policy
+fingerprint independent of the observed settings. When a policy change is
+intentional, review it privately before replacing the pin. See the
+[environment setup](../../.github/workflows/README.md#github-preview-environment)
+and
+[verification budget](../engineering/recurring-work-budgets.md#preview-security-verification).
+
 ## Preview edge controls
 
 Provision these separately before running the operator on Preview. The operator

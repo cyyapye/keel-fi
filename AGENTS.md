@@ -34,6 +34,13 @@ and credentials with the project owner. Experiments grant no deployment
 authority. Budget owner, trigger, failure limits and live verification. Preserve
 the GitHub workflow inventory check for jobs and schedules.
 
+After changing Keel Preview security settings in Cloudflare, immediately run
+`make preview-security-check` and confirm the matching GitHub Actions run passes
+on main. This includes dashboard and API edits, even partial changes. A
+successful `make security-apply ENV=preview` already dispatches this check.
+Follow the [Preview security runbook](docs/deployment/cloudflare-security.md).
+Never replace an approved Access fingerprint automatically.
+
 ## Read-path architecture
 
 - Keep user-facing read endpoints projection-only. Do not put reconciliation,

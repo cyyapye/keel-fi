@@ -22,6 +22,7 @@ const roots = [
   "scripts/replay-preview-daily-prices.ts",
   "scripts/personal-price-sync.ts",
   "scripts/preview-deployment-smoke.ts",
+  "scripts/preview-security.ts",
   "scripts/verification-clock/worker.ts",
 ];
 it("accounts for every runtime timer, network and queue call in the entrypoint graph", ({
@@ -108,6 +109,7 @@ it("accounts for every runtime timer, network and queue call in the entrypoint g
     "scripts/verification-clock/wrangler.jsonc",
     ".github/workflows/ci-review.yml",
     ".github/workflows/full-verification.yml",
+    ".github/workflows/preview-security.yml",
     ".github/workflows/security.yml",
     ".github/workflows/tugling.yml",
   ]) {
