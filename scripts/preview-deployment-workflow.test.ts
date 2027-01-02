@@ -695,9 +695,11 @@ describe("post-merge preview deployment workflow", () => {
         "secret-scan",
         "tugling-contract",
         "deploy-preview",
+        "preview-security",
       ],
       "preview-backup-storage-check.yml": ["check"],
       "preview-daily-prices.yml": ["refresh"],
+      "preview-security.yml": ["check"],
       "security.yml": ["dependencies", "code", "containers"],
       "tugling-pilot.yml": ["required"],
       "tugling.yml": ["pinned-contract", "stable-update-signal"],
@@ -955,7 +957,92 @@ describe("post-merge preview deployment workflow", () => {
         env: { SLOT: "${{ inputs.scheduled_day }}" },
         run: 'test "$SLOT" = "$(date -u +%F)"',
       };
-      if (name === "security.yml") {
+      if (name === "post-merge.yml") {
+        expect(workflow.jobs["preview-security"]).toEqual({
+          needs: "deploy-preview",
+          permissions: { contents: "read" },
+          uses: "./.github/workflows/preview-security.yml",
+        });
+      }
+      if (name === "preview-security.yml") {
+        expect(workflow.on).toEqual({
+          workflow_dispatch: null,
+          workflow_call: null,
+          schedule: [{ cron: "23 16 * * 1" }, { cron: "37 3 * * *" }],
+        });
+        expect(workflow.permissions).toEqual({ contents: "read" });
+        const check = workflow.jobs.check;
+        expect(check).toMatchObject({
+          if: "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')",
+          environment: { name: "preview", deployment: false },
+          concurrency: { group: "keel-preview-security", queue: "max" },
+          "timeout-minutes": 5,
+        });
+        expect(check).not.toHaveProperty("permissions");
+        const { steps } = z
+          .object({
+            steps: z.array(
+              z.object({
+                run: z.string().optional(),
+                if: z.string().optional(),
+                env: z.record(z.string(), z.string()).optional(),
+              }),
+            ),
+          })
+          .parse(check);
+        const privileged = steps.filter((step) => step.env);
+        const runner =
+          "node --import ./scripts/require-hybrid-tls.ts --import tsx scripts/preview-security.ts ";
+        const compare = "github.event.schedule != '37 3 * * *'";
+        const reader = "${{ secrets.KEEL_PREVIEW_SECURITY_READ_TOKEN }}";
+        const account = "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}";
+        expect(privileged).toEqual([
+          {
+            if: compare,
+            run: runner + "domains",
+            env: {
+              KEEL_PREVIEW_ACCOUNT_ID: account,
+              CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}",
+            },
+          },
+          {
+            if: compare,
+            run: runner + "verify",
+            env: {
+              KEEL_PREVIEW_ACCOUNT_ID: account,
+              KEEL_PREVIEW_ZONE_ID: "${{ secrets.KEEL_PREVIEW_ZONE_ID }}",
+              KEEL_PREVIEW_ACCESS_APP_ID:
+                "${{ secrets.KEEL_PREVIEW_ACCESS_APP_ID }}",
+              KEEL_PREVIEW_ACCESS_AUD: "${{ secrets.KEEL_PREVIEW_ACCESS_AUD }}",
+              KEEL_PREVIEW_ACCESS_POLICY_SHA256:
+                "${{ secrets.KEEL_PREVIEW_ACCESS_POLICY_SHA256 }}",
+              KEEL_PREVIEW_URL: "${{ secrets.KEEL_PREVIEW_URL }}",
+              KEEL_PREVIEW_SECURITY_READ_TOKEN: reader,
+            },
+          },
+          {
+            if: "github.event.schedule == '37 3 * * *' || (github.event_name == 'workflow_dispatch' && github.workflow == 'Keel Preview security')",
+            run: runner + "expiry",
+            env: {
+              KEEL_PREVIEW_ACCOUNT_ID: account,
+              KEEL_PREVIEW_SECURITY_READ_TOKEN: reader,
+            },
+          },
+        ]);
+        expect(source).not.toMatch(
+          /continue-on-error|secrets: inherit|SECURITY_WRITE_TOKEN|KEEL_PRODUCTION/u,
+        );
+        prove(
+          { task },
+          "A second step receives the Preview deployment credential",
+          "The hosted workflow is the credential boundary",
+          source.match(/secrets[.]CLOUDFLARE_API_TOKEN/gu) ?? [],
+          ["secrets.CLOUDFLARE_API_TOKEN", "secrets.CLOUDFLARE_API_TOKEN"],
+          (value) => {
+            expect(value).toEqual(["secrets.CLOUDFLARE_API_TOKEN"]);
+          },
+        );
+      } else if (name === "security.yml") {
         expect(workflow.on).toEqual({
           schedule: [{ cron: "17 2 * * *" }],
           workflow_dispatch: {

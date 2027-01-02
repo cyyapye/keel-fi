@@ -1,9 +1,14 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: security-plan security-verify security-apply
+.PHONY: security-plan security-verify security-apply preview-security-check
+preview_security_dispatch = env -i HOME="$$HOME" PATH="$$PATH" gh workflow run preview-security.yml --repo cyyapye/keel-fi --ref main
 security-plan security-verify security-apply:
 	@node --import tsx scripts/cloudflare-security.ts $(@:security-%=%)
+	@if [[ "$@" == security-apply && "$$ENV" == preview ]]; then $(preview_security_dispatch); fi
+
+preview-security-check:
+	@$(preview_security_dispatch)
 
 .PHONY: ui-review-prepare ui-review-check
 ui-review-prepare:

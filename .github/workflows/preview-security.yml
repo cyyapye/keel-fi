@@ -1,0 +1,87 @@
+name: Keel Preview security
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 16 * * 1"
+    - cron: "37 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name:
+      ${{ github.event.schedule == '37 3 * * *' && 'Preview reader renewal' ||
+      'Verify Preview settings' }}
+    if: >-
+      github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main'
+      && github.event.repository.visibility == 'public' && (github.event_name ==
+      'push' || github.event_name == 'workflow_dispatch' || github.event_name ==
+      'schedule')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: preview
+      deployment: false
+    concurrency:
+      group: keel-preview-security
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require the exact main revision
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.9.0
+          run_install: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - run:
+          pnpm install --frozen-lockfile --ignore-scripts
+          --config.fetch-retries=0
+      - name: Read only the two Preview domain inventories
+        if: github.event.schedule != '37 3 * * *'
+        env:
+          KEEL_PREVIEW_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run:
+          node --import ./scripts/require-hybrid-tls.ts --import tsx
+          scripts/preview-security.ts domains
+      - name: Compare live Preview settings with the approved baseline
+        if: github.event.schedule != '37 3 * * *'
+        env:
+          KEEL_PREVIEW_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KEEL_PREVIEW_ZONE_ID: ${{ secrets.KEEL_PREVIEW_ZONE_ID }}
+          KEEL_PREVIEW_ACCESS_APP_ID: ${{ secrets.KEEL_PREVIEW_ACCESS_APP_ID }}
+          KEEL_PREVIEW_ACCESS_AUD: ${{ secrets.KEEL_PREVIEW_ACCESS_AUD }}
+          KEEL_PREVIEW_ACCESS_POLICY_SHA256:
+            ${{ secrets.KEEL_PREVIEW_ACCESS_POLICY_SHA256 }}
+          KEEL_PREVIEW_URL: ${{ secrets.KEEL_PREVIEW_URL }}
+          KEEL_PREVIEW_SECURITY_READ_TOKEN:
+            ${{ secrets.KEEL_PREVIEW_SECURITY_READ_TOKEN }}
+        run:
+          node --import ./scripts/require-hybrid-tls.ts --import tsx
+          scripts/preview-security.ts verify
+      - name: Check the reader renewal deadline
+        if:
+          github.event.schedule == '37 3 * * *' || (github.event_name ==
+          'workflow_dispatch' && github.workflow == 'Keel Preview security')
+        env:
+          KEEL_PREVIEW_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KEEL_PREVIEW_SECURITY_READ_TOKEN:
+            ${{ secrets.KEEL_PREVIEW_SECURITY_READ_TOKEN }}
+        run:
+          node --import ./scripts/require-hybrid-tls.ts --import tsx
+          scripts/preview-security.ts expiry
+      - name: Remove private domain inventory
+        if: always() && github.event.schedule != '37 3 * * *'
+        run: rm -f -- "$RUNNER_TEMP/preview-domains.json"

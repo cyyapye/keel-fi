@@ -3,6 +3,7 @@ import * as ts from "./compiler";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { runSecurity } from "./cloudflare-security";
+import { comparePreview, readDomains, renewalDue } from "./preview-security";
 import {
   changes,
   configuration,
@@ -228,6 +229,7 @@ function zone(stage: "preview" | "production" = "preview") {
   };
   return {
     run,
+    send,
     approve,
     env,
     rules,
@@ -248,6 +250,136 @@ function zone(stage: "preview" | "production" = "preview") {
     state,
   };
 }
+
+it("isolates the two deployment reads and refuses incomplete Preview inventory", async ({
+  task,
+}) => {
+  const f = zone();
+  const root =
+    "https://api.cloudflare.com/client/v4/accounts/" +
+    id(1) +
+    "/workers/domains?service=";
+  const urls: string[] = [];
+  const deployment = "synthetic-domain-credential";
+  const input = await readDomains(
+    { KEEL_PREVIEW_ACCOUNT_ID: id(1), CLOUDFLARE_API_TOKEN: deployment },
+    (url, init) => {
+      urls.push(z.string().parse(url));
+      expect(init?.method).toBe("GET");
+      expect(init?.redirect).toBe("error");
+      expect(new Headers(init?.headers).get("authorization")).toBe(
+        "Bearer " + deployment,
+      );
+      return Promise.resolve(
+        Response.json({
+          success: true,
+          result: z.string().parse(url).endsWith("-web") ? f.attached : [],
+        }),
+      );
+    },
+  );
+  prove(
+    { task },
+    "The deployment credential fetches an unapproved Worker",
+    "Exercise the two fixed requests made by the privileged step",
+    urls,
+    [...urls, root + "keel-web"],
+    (value) => {
+      expect(value).toEqual([
+        root + "keel-preview-web",
+        root + "keel-preview-api",
+      ]);
+    },
+  );
+  const reads: string[] = [];
+  const reader: typeof fetch = async (url, init) => {
+    reads.push(z.string().parse(url));
+    return f.send(url, init);
+  };
+  await comparePreview(f.env, input, reader);
+  expect(reads.some((url) => url.startsWith(root))).toBe(false);
+  expect(reads.length).toBeLessThanOrEqual(9);
+  await expect(
+    comparePreview(
+      { ...f.env, CLOUDFLARE_API_TOKEN: deployment },
+      input,
+      reader,
+    ),
+  ).rejects.toThrow("inputs");
+  await expect(
+    comparePreview(f.env, { ...input, account: id(2) }, reader),
+  ).rejects.toThrow("inputs");
+  await expect(
+    comparePreview(
+      { ...f.env, KEEL_PREVIEW_ACCESS_POLICY_SHA256: id(9).repeat(2) },
+      input,
+      reader,
+    ),
+  ).rejects.toThrow("drift");
+  input.responses[0]!.result_info = { total_pages: 2 };
+  await expect(comparePreview(f.env, input, reader)).rejects.toThrow(
+    "Incomplete",
+  );
+  expect(f.writes).toEqual([]);
+});
+
+it("alerts on the fourteenth UTC day before live reader expiry and clears after renewal", async ({
+  task,
+}) => {
+  const raw = {
+    KEEL_PREVIEW_ACCOUNT_ID: id(1),
+    KEEL_PREVIEW_SECURITY_READ_TOKEN: "synthetic-preview-reader",
+  };
+  let valid = true;
+  let until: string | null = "2030-02-02T07:59:59Z";
+  let calls = 0;
+  const send: typeof fetch = (url, init) => {
+    calls++;
+    expect(url).toBe(
+      "https://api.cloudflare.com/client/v4/accounts/" +
+        id(1) +
+        "/tokens/verify",
+    );
+    expect(init?.method).toBe("GET");
+    expect(init?.redirect).toBe("error");
+    expect(new Headers(init?.headers).get("authorization")).toBe(
+      "Bearer synthetic-preview-reader",
+    );
+    return Promise.resolve(
+      Response.json({
+        success: true,
+        result: { status: valid ? "active" : "disabled", expires_on: until },
+      }),
+    );
+  };
+  const day = (value: string) =>
+    renewalDue(raw, Date.parse(value + "T03:37:00Z"), send);
+  const result = [
+    await day("2030-01-18"),
+    await day("2030-01-19"),
+    await day("2030-01-20"),
+  ];
+  until = "2031-02-02T07:59:59Z";
+  result.push(await day("2030-01-20"));
+  prove(
+    { task },
+    "A delayed daily check misses renewal or ignores the rotated reader",
+    "Use the live response format with a deterministic clock",
+    result,
+    [false, false, true, false],
+    (value) => {
+      expect(value).toEqual([false, true, true, false]);
+    },
+  );
+  valid = false;
+  await expect(day("2030-01-20")).rejects.toThrow();
+  valid = true;
+  until = null;
+  await expect(day("2030-01-20")).rejects.toThrow();
+  until = "2030-01-19T20:00:00Z";
+  await expect(day("2030-01-20")).rejects.toThrow("Expired reader");
+  expect(calls).toBe(7);
+});
 
 it("requires Preview TLS, HSTS and cookie controls without adopting the shared-host block for writes", async ({
   task,

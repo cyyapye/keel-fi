@@ -4,6 +4,7 @@ exports[`accounts for every runtime timer, network and queue call in the entrypo
 [
   ".github/workflows/ci-review.yml | deployment configuration | b356e7aa26b14034",
   ".github/workflows/full-verification.yml | deployment configuration | b05108d2c21a02db",
+  ".github/workflows/preview-security.yml | deployment configuration | cd30e97961a86a2e",
   ".github/workflows/security.yml | deployment configuration | 72404f7ba5699f58",
   ".github/workflows/tugling.yml | deployment configuration | f4210fcbb7e9ec94",
   "apps/api/src/agent-api/runway-fx.ts | fetchRunwayRates | network | fetch | 25a1d9f5319bd777",
@@ -241,6 +242,8 @@ exports[`accounts for every runtime timer, network and queue call in the entrypo
   "scripts/preview-deployment-smoke.ts | eventually | timer | delay | 065a0b59d78671ec",
   "scripts/preview-deployment-smoke.ts | request | network | fetchImplementation | 7a10cc31e3940aec",
   "scripts/preview-deployment-smoke.ts | runPreviewDeploymentSmoke | timer | setTimeout | d9f9f1df12436d2f",
+  "scripts/preview-security.ts | comparePreview | network | fetchImplementation | 1a0116ba9b0ab09d",
+  "scripts/preview-security.ts | get | network | fetchImplementation | 73b44e43b701dcba",
   "scripts/private-document-r2.ts | privateR2 | network | client.fetch | e5a7f8e3ecf8885d",
   "scripts/provider-agent-polling.ts | runProviderAgentPolling | timer | setTimeout | 057c9228e72e1282",
   "scripts/provider-agent-polling.ts | runProviderAgentPolling | timer | sleep | 3991e2481b30ec93",

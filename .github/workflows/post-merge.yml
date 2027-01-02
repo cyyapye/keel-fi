@@ -238,6 +238,12 @@ jobs:
           .tugling/checkouts/pinned/plugins/tugling/scripts/project_contract.py
           --repo . --source-root .tugling/checkouts/pinned --source-mode pinned
 
+  preview-security:
+    needs: deploy-preview
+    permissions:
+      contents: read
+    uses: ./.github/workflows/preview-security.yml
+
   deploy-preview:
     name: Deploy exact SHA to preview
     if:
