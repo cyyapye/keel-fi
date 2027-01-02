@@ -238,7 +238,7 @@ export function Cash({
   );
   return (
     <div className="runway-stack">
-      <div className="plan-inputs__fields">
+      <div className="plan-inputs__fields runway-policy">
         <Amount
           label="Minimum cash"
           value={p.reserve}
@@ -278,20 +278,20 @@ export function Cash({
             })
           }
         />
+        {p.refill && (
+          <Choice
+            label="Check reserve"
+            value={p.refill.monthEnd ? "end" : "each"}
+            items={{
+              each: "After payments and at month-end",
+              end: "Month-end only",
+            }}
+            set={(when) =>
+              change({ refill: { ...p.refill!, monthEnd: when === "end" } })
+            }
+          />
+        )}
       </div>
-      {p.refill && (
-        <Choice
-          label="Check reserve"
-          value={p.refill.monthEnd ? "end" : "each"}
-          items={{
-            each: "After payments and at month-end",
-            end: "Month-end only",
-          }}
-          set={(when) =>
-            change({ refill: { ...p.refill!, monthEnd: when === "end" } })
-          }
-        />
-      )}
       <p className="plan-inputs__copy">
         Simulated sales before diversification.{" "}
         {p.refill

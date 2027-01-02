@@ -1,6 +1,11 @@
 import { PortfolioBaselineStateSchema } from "../packages/domain/src/index";
 import assert from "node:assert/strict";
-import { expect, test, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Page,
+  type APIRequestContext,
+} from "@playwright/test";
 import { prove } from "../scripts/test-support/prove";
 import { providerHoldingsTemplateCsv } from "../packages/connectors/src/provider-holdings-template-csv";
 import { runwayDetail, runwayList } from "../packages/domain/src/runway";
@@ -21,13 +26,8 @@ async function section(page: Page, label: string) {
     )
     .toBe(true);
 }
-test("delays an exit, reconciles a missed bill and reopens the isolated scenario", async ({
-  page,
-  request,
-  baseURL,
-}, info) => {
-  const origin = new URL(baseURL!).origin;
-  const title = "Northwind Fund";
+const title = "Northwind Fund";
+async function acceptBaseline(request: APIRequestContext, origin: string) {
   const csv =
     providerHoldingsTemplateCsv("wefunder") +
     [
@@ -78,9 +78,15 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
     });
     expect(confirmation.ok(), await confirmation.text()).toBe(true);
   }
-  const live = runwayList.parse(
-    await (await request.get("/api/v1/runway")).json(),
-  );
+  return runwayList.parse(await (await request.get("/api/v1/runway")).json());
+}
+test("delays an exit, reconciles a missed bill and reopens the isolated scenario", async ({
+  page,
+  request,
+  baseURL,
+}, info) => {
+  const origin = new URL(baseURL!).origin;
+  const live = await acceptBaseline(request, origin);
   const asset = live.source.assets.find((a) => a.name === title);
   expect(asset, JSON.stringify(live.source)).toMatchObject({
     value: 500000000,
@@ -384,9 +390,12 @@ test("pins refills, annual growth and itemized payments independently of display
 }, info) => {
   const { cashAsset, planDefaults, defaultRule } =
     await import("../packages/domain/src/runway");
-  const live = runwayList.parse(
+  const initial = runwayList.parse(
     await (await request.get("/api/v1/runway")).json(),
   );
+  const live = initial.source.baseline
+    ? initial
+    : await acceptBaseline(request, new URL(baseURL!).origin);
   const cash = cashAsset("draft-cash", "Reserve", 9_400_000);
   const stock = {
     ...cashAsset("draft-stock", "Northstar", 60_000_000),
@@ -711,6 +720,17 @@ test("pins refills, annual growth and itemized payments independently of display
     "Refill only to minimum below opening price",
   );
   await choose(page, "Check reserve", "Month-end only");
+  const salePolicy = page.getByRole("combobox", { name: "Sale policy" });
+  await expect(salePolicy).toContainText("below opening price");
+  await expect
+    .poll(() =>
+      salePolicy.evaluate((field) =>
+        [field, ...field.querySelectorAll("*")].every(
+          (el) => !el.clientWidth || el.scrollWidth <= el.clientWidth + 1,
+        ),
+      ),
+    )
+    .toBe(true);
   await capture("policy");
   await input("Scenario name").fill("Cycle test");
   await button("Preview runway").click();
