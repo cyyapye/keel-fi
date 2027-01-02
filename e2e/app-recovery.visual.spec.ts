@@ -185,8 +185,17 @@ test(
     expect(failures).toEqual([]);
     await expect(reload).toBeVisible();
 
-    // A still-unavailable module leaves the recovery action usable after a click.
-    await reload.click();
+    // Wait for this navigation's own admitted request. The failed module
+    // cannot consume its response body. Only the recovered app can do so.
+    const [preload] = await Promise.all([
+      page.waitForRequest(
+        (request) =>
+          new URL(request.url()).pathname === "/api/holdings-page" &&
+          request.method() === "GET",
+      ),
+      reload.click(),
+    ]);
+    expect((await preload.response())?.status()).toBe(200);
     await expect.poll(() => moduleRequests).toBe(2);
     await expect(
       page.getByRole("heading", { name: "Keel couldn’t open" }),
