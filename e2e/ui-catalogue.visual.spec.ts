@@ -1,4 +1,3 @@
-import { strictEqual as checkName } from "node:assert";
 import { clickInView, pressVisible } from "./stateful-view";
 import { prove } from "../scripts/test-support/prove";
 import { saveReviewImage } from "./stable-capture";
@@ -3649,6 +3648,7 @@ test("keeps the default pin through a failed update and a simulated rebase", asy
   page,
 }, info) => {
   const { savingReviewImages } = await import("./stable-capture");
+  const { strictEqual } = await import("node:assert");
   async function choose(name: string, option: string) {
     await page.getByRole("combobox", { name, exact: true }).click();
     await page.getByRole("option", { name: new RegExp("^" + option) }).click();
@@ -3739,9 +3739,7 @@ test("keeps the default pin through a failed update and a simulated rebase", asy
     "The user-facing walkthrough must reopen the selected version",
     await name.inputValue(),
     "Revised growth",
-    (text) => {
-      checkName(text, "Steady growth");
-    },
+    (text) => strictEqual(text, "Steady growth"),
   );
   await button("Duplicate").click();
   await expect(name).toHaveValue("Steady growth copy");
