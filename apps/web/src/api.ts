@@ -235,6 +235,7 @@ import {
 import { StalePortfolioBaselineError } from "./portfolio-baseline-refresh";
 import {
   takeAlphaPreload,
+  holdingsReadHeaders,
   takeHoldingsPagePreload,
   takeLegalEntitiesPreload,
 } from "./initial-data";
@@ -294,7 +295,7 @@ export async function loadHoldingsPage(
     preloaded ??
     (await requestKeel("/api/holdings-page", {
       credentials: "same-origin",
-      headers: { Accept: "application/json" },
+      headers: holdingsReadHeaders(),
       signal: signal ?? null,
     }));
   if (!response.ok) {

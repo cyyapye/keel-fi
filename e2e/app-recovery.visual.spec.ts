@@ -77,7 +77,8 @@ test("opens preloaded holdings as soon as the delayed app is available", async (
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("request", (request) => {
     const url = new URL(request.url());
-    if (url.pathname === "/api/holdings-page") reads.push(request.method());
+    if (url.pathname.startsWith("/api/") && request.method() === "GET")
+      reads.push(url.pathname);
   });
 
   // Hold the module until the shell is visible. Freeze timers so a deferred
@@ -118,14 +119,27 @@ test("opens preloaded holdings as soon as the delayed app is available", async (
   expect(await response.finished()).toBeNull();
   expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(path);
   expect(moduleRequests).toBe(1);
+  const resume = () =>
+    page.evaluate(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  await page.clock.runFor(1_200);
+  await resume();
+  await page.clock.runFor(1_000);
   prove(
     test.info(),
-    "The delayed application discards a completed preload and reads twice",
-    "Count the browser requests spanning the blocked module and its release",
+    "Opening or briefly refocusing Holdings repeats a collection or auxiliary read",
+    "Count every API read spanning the blocked module, its release and a fresh tab return",
     reads,
-    ["GET", "GET"],
-    (methods) => assert.deepEqual(methods, ["GET"]),
+    ["/api/holdings-page", "/api/portfolio-baseline"],
+    (paths) => assert.deepEqual(paths, ["/api/holdings-page"]),
   );
+  await page.clock.runFor(60_000);
+  const refreshed = waitForCompletedRead(page, "/api/holdings-page");
+  await resume();
+  await refreshed;
+  await page.clock.runFor(1_000);
+  expect(reads).toEqual(["/api/holdings-page", "/api/holdings-page"]);
   expect(errors).toEqual([]);
 });
 

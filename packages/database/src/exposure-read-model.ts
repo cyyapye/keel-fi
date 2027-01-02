@@ -12,7 +12,8 @@ import {
   type PositionExposureMapping,
 } from "@keel/domain";
 import {
-  createInvestmentExposureView,
+  prepareInvestmentExposures,
+  projectInvestmentExposures,
   InvestmentExposureViewSchema,
   type InvestmentExposureView,
 } from "@keel/domain/exposure-read-model";
@@ -369,7 +370,7 @@ export class D1InvestmentExposureViewRepository implements InvestmentExposureVie
   ): Promise<InvestmentExposureView> {
     const positionViewInput = await suppliedPositionView;
     const sourceState = publicSourceStateFor(positionViewInput);
-    const positionIds = JSON.stringify([
+    const positionIds = [
       ...new Set([
         ...positionViewInput.connections.flatMap((connection) =>
           connection.containers.flatMap((container) =>
@@ -380,37 +381,14 @@ export class D1InvestmentExposureViewRepository implements InvestmentExposureVie
         ),
         ...(sourceState?.positions.map((position) => position.id) ?? []),
       ]),
-    ]);
-    const [exposureRows, mappingRows, acceptedValuationRows] =
-      await Promise.all([
-        all<CanonicalExposureRow>(
-          this.db
-            .prepare(
-              `WITH current_exposures AS (
-               SELECT DISTINCT head.exposure_id FROM json_each(?) selected
-               CROSS JOIN holding_position_exposure_heads head INDEXED BY sqlite_autoindex_holding_position_exposure_heads_1 ON head.position_id=selected.value AND head.household_id=? AND head.status='active'
-             ) SELECT
-               canonical_exposures.id, canonical_exposures.household_id,
-               exposure_kind, canonical_name,
-               protected_identity_key, canonical_exposures.company_id,
-               resolution_method, evidence_sha256, created_at,
-               COALESCE(redirect.company_id, link.company_id)
-                 AS linked_company_id
-             FROM current_exposures current CROSS JOIN canonical_exposures ON canonical_exposures.id=current.exposure_id
-             LEFT JOIN public_exposure_company_links link
-               ON link.public_exposure_id = canonical_exposures.id
-             LEFT JOIN company_redirects redirect
-               ON redirect.source_company_id = link.company_id
-              AND redirect.household_id = link.household_id
-             WHERE canonical_exposures.household_id = ?
-             ORDER BY lower(canonical_name), canonical_exposures.id`,
-            )
-            .bind(positionIds, householdId, householdId),
-        ),
-        all<PositionExposureMappingRow>(
-          this.db
-            .prepare(
-              `SELECT
+    ];
+    const mappingRows =
+      positionIds.length === 0
+        ? []
+        : await all<PositionExposureMappingRow>(
+            this.db
+              .prepare(
+                `SELECT
                mapping.id, mapping.household_id, mapping.position_id,
                mapping.exposure_id, mapping.relationship_kind,
                mapping.allocation_ppm, mapping.status,
@@ -428,32 +406,71 @@ export class D1InvestmentExposureViewRepository implements InvestmentExposureVie
                  WHERE continuity.predecessor_position_id = mapping.position_id
                )
              ORDER BY mapping.position_id, mapping.exposure_id`,
-            )
-            .bind(positionIds, householdId),
+              )
+              .bind(JSON.stringify(positionIds), householdId),
+          );
+    // Resolve each current exposure once. Withdrawn mappings still participate
+    // in source precedence but never select company facts.
+    const exposureIds = [
+      ...new Set(
+        mappingRows.flatMap((row) =>
+          row.status === "active" ? [row.exposure_id] : [],
         ),
-        all<AcceptedFinancingValuationRow>(
-          this.db
-            .prepare(
-              `SELECT
+      ),
+    ];
+    const exposureRows =
+      exposureIds.length === 0
+        ? []
+        : await all<CanonicalExposureRow>(
+            this.db
+              .prepare(
+                `SELECT e.id, e.household_id, e.exposure_kind, e.canonical_name,
+               e.protected_identity_key, e.company_id, e.resolution_method, e.evidence_sha256, e.created_at,
+               COALESCE(redirect.company_id, link.company_id) AS linked_company_id
+             FROM json_each(?) selected CROSS JOIN canonical_exposures e ON e.id=selected.value
+             LEFT JOIN public_exposure_company_links link ON link.public_exposure_id=e.id
+             LEFT JOIN company_redirects redirect ON redirect.source_company_id=link.company_id AND redirect.household_id=link.household_id
+             WHERE e.household_id=?
+             ORDER BY lower(e.canonical_name), e.id`,
+              )
+              .bind(JSON.stringify(exposureIds), householdId),
+          );
+    const projection = prepareInvestmentExposures(
+      positionViewInput,
+      exposureRows.map(canonicalExposureFrom),
+      sourceMappings(mappingRows, sourceState),
+    );
+    // A round can only affect an unmarked position with a marked peer.
+    const missing = new Set<string>();
+    const anchors = new Set<string>();
+    for (const candidate of projection.candidates) {
+      if (candidate.currentValueMinor !== null)
+        anchors.add(candidate.companyId);
+      if (
+        candidate.estimateEligible &&
+        (privatePositionId === undefined ||
+          candidate.positionId === privatePositionId)
+      )
+        missing.add(candidate.companyId);
+    }
+    const companyIds = [...missing].filter((company) => anchors.has(company));
+    const acceptedValuationRows =
+      companyIds.length === 0
+        ? []
+        : await all<AcceptedFinancingValuationRow>(
+            this.db
+              .prepare(
+                `SELECT
                observation.company_id,
                event.id AS evidence_event_id,
                event.effective_date,
                observation.source_title,
                observation.source_url,
                claim.claim_value_json
-             FROM ${
-               privatePositionId === undefined
-                 ? "public_source_observations observation"
-                 : `(SELECT DISTINCT exposure.company_id
-                  FROM holding_position_exposure_heads head
-                  CROSS JOIN canonical_exposures exposure ON exposure.id=head.exposure_id
-                    AND exposure.household_id=head.household_id AND exposure.exposure_kind='private_company'
-                  WHERE head.position_id=? AND head.household_id=? AND head.status='active'
-                ) selected
-                CROSS JOIN public_source_observations observation INDEXED BY public_source_observations_company_idx
-                  ON observation.company_id=selected.company_id`
-             }
-             JOIN evidence_events event
+             FROM json_each(?) selected
+             CROSS JOIN public_source_observations observation INDEXED BY public_source_observations_company_idx
+               ON observation.company_id=selected.value
+             CROSS JOIN evidence_events event
                ON event.id = observation.evidence_event_id
               AND event.household_id = observation.household_id
              JOIN evidence_claims claim
@@ -464,20 +481,11 @@ export class D1InvestmentExposureViewRepository implements InvestmentExposureVie
                AND event.status = 'accepted'
              ORDER BY observation.company_id, event.effective_date,
                       event.id`,
-            )
-            .bind(
-              ...(privatePositionId === undefined
-                ? []
-                : [privatePositionId, householdId]),
-              householdId,
-            ),
-        ),
-      ]);
-    const positionView = InvestmentPositionViewSchema.parse(positionViewInput);
-    const canonicalView = createInvestmentExposureView(
-      positionView,
-      exposureRows.map(canonicalExposureFrom),
-      sourceMappings(mappingRows, publicSourceStateFor(positionViewInput)),
+              )
+              .bind(JSON.stringify(companyIds), householdId),
+          );
+    const canonicalView = projectInvestmentExposures(
+      projection,
       unambiguousAcceptedValuations(acceptedValuationRows),
     );
     const activeExposureIds = new Set(

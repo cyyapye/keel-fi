@@ -8,6 +8,7 @@ import type { InvestmentExposureView } from "@keel/domain/exposure-read-model";
 import {
   HoldingsPageSchema,
   type HoldingsPage,
+  type HoldingsReadMode,
 } from "@keel/domain/holdings-page";
 import type {
   InvestmentAuthorizationStatus,
@@ -18,6 +19,10 @@ import type {
   InvestmentPositionView,
 } from "@keel/domain/position-read-model";
 
+import { D1PortfolioBaselineRepository } from "./portfolio-baseline";
+import { D1InvestmentConnectionsRepository } from "./investment-connections";
+import { listMarketReviews } from "./market-close";
+import { latestPersonalDailyCloses } from "./personal-daily-closes";
 import { D1CashAccountsRepository } from "./cash-accounts";
 import { D1InvestmentExposureViewRepository } from "./exposure-read-model";
 import { D1HoldingImportRepository } from "./holding-imports";
@@ -53,6 +58,7 @@ export interface HoldingsPageRepository {
   getPage(
     accessSubject: string,
     authorizationStatus: InvestmentAuthorizationStatus,
+    mode?: HoldingsReadMode,
   ): Promise<HoldingsPage>;
 }
 
@@ -275,7 +281,7 @@ export class D1HoldingsPageRepository implements HoldingsPageRepository {
       identity.household_id,
       asOf,
       false,
-      "withPrior",
+      "current",
       positionId,
     );
     const exposures = await this.exposures.listForHousehold(
@@ -294,32 +300,83 @@ export class D1HoldingsPageRepository implements HoldingsPageRepository {
   public async getPage(
     accessSubject: string,
     authorizationStatus: InvestmentAuthorizationStatus,
+    mode?: HoldingsReadMode,
   ): Promise<HoldingsPage> {
     const identity = await this.findIdentity(accessSubject);
     const asOf = new Date().toISOString();
+    const householdId = identity.household_id;
+    // Previous portfolio values belong to the dashboard. The holdings
+    // browser needs only current heads, even when reading a saved position.
     const positionViewRequest = this.positions.listForHousehold(
-      identity.household_id,
+      householdId,
       asOf,
+      false,
+      mode ? "current" : "withPrior",
     );
     const exposureViewRequest = this.exposures.listForHousehold(
       identity.household_id,
       asOf,
       positionViewRequest,
     );
+    const balances = this.cashAccounts.acceptedBalances(householdId);
+    const overview =
+      mode === "overview"
+        ? Promise.all([
+            new D1PortfolioBaselineRepository(this.db)
+              .forHousehold(
+                householdId,
+                exposureViewRequest,
+                balances.then((value) => value.sources),
+              )
+              .catch(() => null),
+            exposureViewRequest
+              .then(async (view) => {
+                if (!view.exposures.length)
+                  return { reviews: [], observations: [] };
+                const [reviews, observations] = await Promise.all([
+                  listMarketReviews(this.db, accessSubject),
+                  latestPersonalDailyCloses(this.db, accessSubject),
+                ]);
+                return { reviews, observations };
+              })
+              .catch(() => null),
+            positionViewRequest
+              .then((view) =>
+                authorizationStatus === "configuration_required" ||
+                !view.connections.some(
+                  (connection) =>
+                    connection.adapterType === "plaid-investments" &&
+                    connection.lifecycleState === "active",
+                )
+                  ? false
+                  : new D1InvestmentConnectionsRepository(this.db).hasDueSync(
+                      householdId,
+                      Date.parse(asOf),
+                    ),
+              )
+              .catch(() => null),
+          ]).then(([baseline, market, brokerageCheckDue]) => ({
+            baseline,
+            market,
+            brokerageCheckDue,
+          }))
+        : undefined;
     const [
       positionView,
       exposureView,
       legacyHoldings,
       acceptedCashAccounts,
       pendingImports,
+      overviewData,
     ] = await Promise.all([
       positionViewRequest,
       exposureViewRequest,
       this.listLegacyHoldings(identity.household_id),
-      this.cashAccounts.listAcceptedAccountsForHousehold(identity.household_id),
+      balances.then((value) => value.accounts),
       this.holdingImports.listPendingHoldingImportsForHousehold(
         identity.household_id,
       ),
+      overview,
     ]);
     const investmentHoldings: InvestmentHoldingsView = {
       version: 1,
@@ -345,6 +402,7 @@ export class D1HoldingsPageRepository implements HoldingsPageRepository {
       investmentHoldings,
       acceptedCashAccounts,
       pendingImports,
+      ...(overviewData ? { overview: overviewData } : {}),
     });
   }
 

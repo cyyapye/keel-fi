@@ -11,6 +11,7 @@ import {
   followedCloseReviewPath,
   holdingPositionPath,
 } from "./holding-position-route";
+import type { HoldingsPage } from "@keel/domain/holdings-page";
 import type { ExposureDrilldown } from "./PortfolioSnapshot";
 import { MarketReviewLink } from "./MarketCloseReview";
 import type { useMarketReviews } from "./use-market-reviews";
@@ -1020,9 +1021,20 @@ function companyStatusLabel(status: PrivateExposureCompany["status"]): string {
   }[status];
 }
 
+type ExposureDraft = {
+  positionId: string;
+  snapshotId: string;
+  mode: "existing" | "new";
+  companyId: string;
+  legalName: string;
+  websiteHost: string;
+};
+
 function PrivateExposureAssignmentForm({
   busy,
   companies,
+  draft,
+  onDraftChange,
   error,
   onCancel,
   onSubmit,
@@ -1030,19 +1042,17 @@ function PrivateExposureAssignmentForm({
 }: {
   busy: boolean;
   companies: readonly PrivateExposureCompany[];
+  draft: ExposureDraft;
+  onDraftChange: (draft: ExposureDraft) => void;
   error: string | null;
   onCancel: () => void;
   onSubmit: (input: PrivateExposureResolutionInput) => void;
   position: PrivateExposureReviewPosition;
 }) {
-  const [mode, setMode] = useState<"existing" | "new">(
-    companies.length > 0 ? "existing" : "new",
-  );
-  const [companyId, setCompanyId] = useState("");
-  const [legalName, setLegalName] = useState(
-    position.reportedExposureName ?? "",
-  );
-  const [websiteHost, setWebsiteHost] = useState("");
+  const { mode, legalName, websiteHost } = draft;
+  const companyId = companies.some((company) => company.id === draft.companyId)
+    ? draft.companyId
+    : "";
   const companyOptions = companies.map((company) => ({
     label: `${company.legalName} · ${
       company.websiteHost ?? companyStatusLabel(company.status)
@@ -1099,7 +1109,7 @@ function PrivateExposureAssignmentForm({
               checked={mode === "existing"}
               disabled={busy}
               name={"company-mode-" + position.positionId}
-              onChange={() => setMode("existing")}
+              onChange={() => onDraftChange({ ...draft, mode: "existing" })}
               type="radio"
             />
             Choose a reviewed company
@@ -1114,7 +1124,7 @@ function PrivateExposureAssignmentForm({
               placeholder="Select a company"
               disabled={busy}
               items={companyOptions}
-              onChange={setCompanyId}
+              onChange={(companyId) => onDraftChange({ ...draft, companyId })}
               value={companyId}
             />
           </label>
@@ -1124,7 +1134,7 @@ function PrivateExposureAssignmentForm({
             checked={mode === "new"}
             disabled={busy}
             name={"company-mode-" + position.positionId}
-            onChange={() => setMode("new")}
+            onChange={() => onDraftChange({ ...draft, mode: "new" })}
             type="radio"
           />
           Create a reviewed company
@@ -1136,7 +1146,9 @@ function PrivateExposureAssignmentForm({
               <Input
                 disabled={busy}
                 maxLength={1_000}
-                onChange={(event) => setLegalName(event.target.value)}
+                onChange={(event) =>
+                  onDraftChange({ ...draft, legalName: event.target.value })
+                }
                 required
                 value={legalName}
               />
@@ -1147,7 +1159,9 @@ function PrivateExposureAssignmentForm({
                 autoCapitalize="none"
                 disabled={busy}
                 maxLength={253}
-                onChange={(event) => setWebsiteHost(event.target.value)}
+                onChange={(event) =>
+                  onDraftChange({ ...draft, websiteHost: event.target.value })
+                }
                 placeholder="company.example"
                 spellCheck={false}
                 value={websiteHost}
@@ -1264,6 +1278,10 @@ export function ExposureView({
   visibleExposureCount: number;
   visiblePositionCounts: ReadonlyMap<string, number>;
 }) {
+  // The company list can be replaced while a user is editing. Preserve
+  // input across that gap, never across a different accepted snapshot.
+  const [draft, setDraft] = useState<ExposureDraft | null>(null);
+  if (draft && exposureReviewPositionId !== draft.positionId) setDraft(null);
   const observationsByExposure = new Map(
     market.observations.map((row) => [row.exposureId, row]),
   );
@@ -1327,12 +1345,30 @@ export function ExposureView({
   const reviewPositionById = new Map(
     exposureReviewState?.positions.map((p) => [p.positionId, p]) ?? [],
   );
-  const canonicalUnallocated = data.exposureView.positions.filter(
+  // The badge needs only current mapping membership. Company choices,
+  // evidence and the exact-batch revision belong to the resolution tab.
+  const resolved = new Set(
+    data.exposureView.exposures.flatMap(({ exposure }) =>
+      exposure.exposureKind === "unresolved" ? [] : [exposure.id],
+    ),
+  );
+  const needsCompany = (p: InvestmentExposurePosition) =>
+    (p.positionKind === "spv_interest" ||
+      (p.positionKind === "direct" && p.adapterType === "angellist-import")) &&
+    !p.mappedExposureIds.some((id) => resolved.has(id));
+  const needsResolution = data.exposureView.positions.filter(
     (p) =>
       !isCashPosition(p) &&
-      (p.valueMinor === null || reviewPositionById.has(p.id)) &&
+      (p.valueMinor === null ||
+        (exposureReviewState
+          ? reviewPositionById.has(p.id)
+          : needsCompany(p))) &&
       (searchMatches === null || searchMatches.positionIds.has(p.id)),
   );
+  // Missing-value positions stay usable even if the company list fails.
+  const canonicalUnallocated = exposureReviewState
+    ? needsResolution
+    : needsResolution.filter((position) => position.valueMinor === null);
   const holdingById = useMemo(
     () => new Map(holdings.map((h) => [h.id, h])),
     [holdings],
@@ -1467,7 +1503,7 @@ export function ExposureView({
           : "No matching exposures"
       }
     >
-      {canonicalUnallocated.length > 0
+      {needsResolution.length > 0
         ? "See positions awaiting allocation or company assignment in Needs resolution."
         : searchMatches === null
           ? "Connect an investment institution or import a holding update."
@@ -1478,29 +1514,30 @@ export function ExposureView({
     canonicalUnallocated.length > 0 ? (
       <div className="exposure-groups unallocated-positions">
         {searchMatches === null &&
-          (exposureReviewState?.exactBatch.positionCount ?? 0) > 0 && (
+          exposureReviewState &&
+          exposureReviewState.exactBatch.positionCount > 0 && (
             <div className="private-exposure-exact-batch">
               <div>
                 <p className="eyebrow">Exact company matches</p>
                 <h4>
-                  {exposureReviewState!.exactBatch.positionCount} exact{" "}
-                  {exposureReviewState!.exactBatch.positionCount === 1
+                  {exposureReviewState.exactBatch.positionCount} exact{" "}
+                  {exposureReviewState.exactBatch.positionCount === 1
                     ? "match is"
                     : "matches are"}{" "}
                   ready
                 </h4>
                 <p>
                   Assign these positions to{" "}
-                  {exposureReviewState!.exactBatch.companyCount}{" "}
-                  {exposureReviewState!.exactBatch.companyCount === 1
+                  {exposureReviewState.exactBatch.companyCount}{" "}
+                  {exposureReviewState.exactBatch.companyCount === 1
                     ? "company"
                     : "companies"}
                   . Legal positions and values stay unchanged.
                 </p>
-                {exposureReviewState!.exactBatch.excludedPositionCount > 0 && (
+                {exposureReviewState.exactBatch.excludedPositionCount > 0 && (
                   <p>
-                    {exposureReviewState!.exactBatch.excludedPositionCount}{" "}
-                    {exposureReviewState!.exactBatch.excludedPositionCount === 1
+                    {exposureReviewState.exactBatch.excludedPositionCount}{" "}
+                    {exposureReviewState.exactBatch.excludedPositionCount === 1
                       ? "other position needs"
                       : "other positions need"}{" "}
                     individual review.
@@ -1525,13 +1562,16 @@ export function ExposureView({
               >
                 {exposureReviewBatchBusy
                   ? "Assigning…"
-                  : `Assign ${exposureReviewState!.exactBatch.positionCount} exact ${exposureReviewState!.exactBatch.positionCount === 1 ? "match" : "matches"}`}
+                  : `Assign ${exposureReviewState.exactBatch.positionCount} exact ${exposureReviewState.exactBatch.positionCount === 1 ? "match" : "matches"}`}
               </Button>
             </div>
           )}
         {canonicalUnallocated.slice(0, unallocatedLimit).map((position) => {
           const reviewPosition = reviewPositionById.get(position.id) ?? null;
-          const reviewOpen = exposureReviewPositionId === position.id;
+          const reviewOpen =
+            exposureReviewPositionId === position.id &&
+            draft?.positionId === position.id &&
+            draft.snapshotId === reviewPosition?.snapshotId;
           const positionName = position.ticker ?? position.legalVehicleName;
           const legalNameTooltip =
             positionName === position.legalVehicleName
@@ -1619,7 +1659,19 @@ export function ExposureView({
                     }
                     className="private-exposure-review__open"
                     disabled={exposureReviewBatchBusy}
-                    onClick={() => onBeginExposureReview(position.id)}
+                    onClick={() => {
+                      setDraft({
+                        positionId: position.id,
+                        snapshotId: reviewPosition.snapshotId,
+                        mode: exposureReviewState?.companies.length
+                          ? "existing"
+                          : "new",
+                        companyId: "",
+                        legalName: reviewPosition.reportedExposureName ?? "",
+                        websiteHost: "",
+                      });
+                      onBeginExposureReview(position.id);
+                    }}
                     tone="secondary"
                   >
                     Choose company
@@ -1633,10 +1685,12 @@ export function ExposureView({
                     legalNameTooltip,
                   )}
               </article>
-              {reviewPosition !== null && reviewOpen && (
+              {exposureReviewState && reviewPosition !== null && reviewOpen && (
                 <PrivateExposureAssignmentForm
                   busy={exposureReviewBusyPositionId === position.id}
-                  companies={exposureReviewState?.companies ?? []}
+                  companies={exposureReviewState.companies}
+                  draft={draft}
+                  onDraftChange={setDraft}
                   error={exposureReviewError}
                   key={position.id}
                   onCancel={onCancelExposureReview}
@@ -2127,9 +2181,7 @@ export function ExposureView({
     <ExposureTabs
       value={activeTab}
       onChange={onTabChange}
-      resolutionCount={
-        exposureReviewState === null ? 0 : canonicalUnallocated.length
-      }
+      resolutionCount={needsResolution.length}
       keepResolutionMounted={exposureReviewPositionId !== null}
       resolution={
         <>
@@ -2144,7 +2196,15 @@ export function ExposureView({
   );
 }
 
+// A position can be opened while a brokerage update is in flight. Share the
+// result so returning to the same snapshot finishes readback without a replay.
+const overviewSync = new WeakMap<
+  NonNullable<HoldingsPage["overview"]>,
+  Promise<InvestmentConnectionsState>
+>();
+
 export function InvestmentHoldings({
+  overview,
   market,
   activeExposureTab,
   acceptedCashAccounts,
@@ -2168,6 +2228,7 @@ export function InvestmentHoldings({
   visiblePositionCounts,
 }: {
   activeExposureTab: ExposureTab;
+  overview?: HoldingsPage["overview"];
   market: HoldingsMarket;
   acceptedCashAccounts: readonly AcceptedCashAccount[];
   onAddHolding?: () => void;
@@ -2194,6 +2255,9 @@ export function InvestmentHoldings({
   visibleExposureCount: number;
   visiblePositionCounts: ReadonlyMap<string, number>;
 }) {
+  // Sync is a mount-time action. Its own readback and switching tabs must
+  // never schedule another check, even when the provider remains overdue.
+  const [initialOverview] = useState(overview);
   const [connectionState, setConnectionState] =
     useState<InvestmentConnectionsState | null>(null);
   const [busy, setBusy] = useState<BusyAction | null>(null);
@@ -2210,8 +2274,19 @@ export function InvestmentHoldings({
   const [error, setError] = useState<string | null>(initialInvestmentError);
   const [viewError, setViewError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [exposureReviewState, setExposureReviewState] =
-    useState<PrivateExposureReviewState | null>(null);
+  // An exact-batch revision and its company choices belong to one response.
+  // Never display a previous revision while a newer collection is loading.
+  const [reviewResult, setReviewResult] = useState<{
+    collection: InvestmentHoldingsView;
+    state: PrivateExposureReviewState | null;
+    error: string | null;
+  } | null>(null);
+  const currentReview = reviewResult?.collection === data ? reviewResult : null;
+  const exposureReviewState = currentReview?.state ?? null;
+  const exposureReviewLoadError = currentReview?.error ?? null;
+  const reviewRequest = useRef<Promise<PrivateExposureReviewState> | null>(
+    null,
+  );
   const [exposureReviewPositionId, setExposureReviewPositionId] = useState<
     string | null
   >(null);
@@ -2224,9 +2299,6 @@ export function InvestmentHoldings({
   const [exposureReviewError, setExposureReviewError] = useState<string | null>(
     null,
   );
-  const [exposureReviewLoadError, setExposureReviewLoadError] = useState<
-    string | null
-  >(null);
   const [exposureReviewNotice, setExposureReviewNotice] = useState<
     string | null
   >(null);
@@ -2256,6 +2328,8 @@ export function InvestmentHoldings({
       await onExposureResolved();
       setViewError(null);
     } catch {
+      reviewRequest.current = null;
+      setReviewResult(null);
       setViewError("Keel could not load the reviewed position view.");
     }
   }, [onExposureResolved]);
@@ -2266,39 +2340,56 @@ export function InvestmentHoldings({
   }, [reloadHoldings]);
 
   const reloadExposureReviews = useCallback(async () => {
+    const request = loadPrivateExposureReviews();
+    reviewRequest.current = request;
     try {
-      setExposureReviewState(await loadPrivateExposureReviews());
-      setExposureReviewLoadError(null);
+      const state = await request;
+      if (reviewRequest.current === request)
+        setReviewResult({ collection: data, state, error: null });
     } catch {
-      setExposureReviewState(null);
-      setExposureReviewLoadError(
-        "Keel could not load company choices for unresolved exposures.",
-      );
+      if (reviewRequest.current === request)
+        setReviewResult({
+          collection: data,
+          state: null,
+          error:
+            "Keel could not load company choices for unresolved exposures.",
+        });
     }
-  }, []);
+  }, [data]);
 
   const reload = useCallback(
     () =>
       mode === "sources"
         ? Promise.all([reloadConnections(), reloadHoldings()])
-        : Promise.all([reloadHoldings(), reloadExposureReviews()]),
-    [mode, reloadConnections, reloadExposureReviews, reloadHoldings],
+        : reloadHoldings(),
+    [mode, reloadConnections, reloadHoldings],
   );
 
   useEffect(() => {
     let cancelled = false;
     const initial = window.setTimeout(() => {
-      void reloadConnections().then(async (initialConnections) => {
-        if (
-          cancelled ||
-          initialConnections === null ||
-          !initialConnections.configured ||
-          !hasDueInvestmentConnection(initialConnections)
-        ) {
-          return;
+      void (async () => {
+        if (!initialOverview) {
+          const initialConnections = await reloadConnections();
+          if (
+            cancelled ||
+            !initialConnections?.configured ||
+            !hasDueInvestmentConnection(initialConnections)
+          )
+            return;
+        } else {
+          if (initialOverview.brokerageCheckDue === null) {
+            setError("Keel could not check investment institutions right now.");
+            return;
+          }
+          if (!initialOverview.brokerageCheckDue) return;
         }
         try {
-          const next = await syncDueInvestmentHoldings();
+          const request =
+            (initialOverview && overviewSync.get(initialOverview)) ??
+            syncDueInvestmentHoldings();
+          if (initialOverview) overviewSync.set(initialOverview, request);
+          const next = await request;
           if (cancelled) {
             return;
           }
@@ -2309,26 +2400,40 @@ export function InvestmentHoldings({
             setError("Keel could not run the due brokerage check.");
           }
         }
-      });
+      })();
     }, 0);
     return () => {
       cancelled = true;
       window.clearTimeout(initial);
     };
-  }, [reloadConnections]);
+  }, [initialOverview, reloadConnections]);
 
   useEffect(() => {
-    if (mode !== "exposures") {
+    if (!initialOverview || mode !== "sources" || connectionState) return;
+    const timer = window.setTimeout(() => void reloadConnections(), 0);
+    return () => window.clearTimeout(timer);
+  }, [mode, initialOverview, connectionState, reloadConnections]);
+
+  useEffect(() => {
+    if (
+      mode !== "exposures" ||
+      (overview && activeExposureTab !== "resolution") ||
+      viewError ||
+      exposureReviewState ||
+      exposureReviewLoadError
+    )
       return;
-    }
-    const load = () => void reloadExposureReviews();
-    if ("requestIdleCallback" in window) {
-      const idle = window.requestIdleCallback(load, { timeout: 1_000 });
-      return () => window.cancelIdleCallback(idle);
-    }
-    const timer = globalThis.setTimeout(load, 50);
-    return () => globalThis.clearTimeout(timer);
-  }, [mode, reloadExposureReviews]);
+    const timer = window.setTimeout(() => void reloadExposureReviews(), 0);
+    return () => window.clearTimeout(timer);
+  }, [
+    mode,
+    overview,
+    activeExposureTab,
+    viewError,
+    exposureReviewState,
+    exposureReviewLoadError,
+    reloadExposureReviews,
+  ]);
 
   useBoundedPolling({
     active:
@@ -2625,15 +2730,7 @@ export function InvestmentHoldings({
           result.companyName +
           ". The legal position is unchanged.",
       );
-      const refreshes = await Promise.allSettled([
-        reloadHoldings(),
-        reloadExposureReviews(),
-      ]);
-      if (refreshes.some((refresh) => refresh.status === "rejected")) {
-        setExposureReviewLoadError(
-          "The company assignment was saved, but the latest view could not be loaded.",
-        );
-      }
+      await reloadHoldings();
     } catch (reviewError) {
       setExposureReviewError(
         reviewError instanceof Error
@@ -2674,15 +2771,7 @@ export function InvestmentHoldings({
             : ""
         }`,
       );
-      const refreshes = await Promise.allSettled([
-        reloadHoldings(),
-        reloadExposureReviews(),
-      ]);
-      if (refreshes.some((refresh) => refresh.status === "rejected")) {
-        setExposureReviewLoadError(
-          "The exact company assignments were saved, but the latest view could not be loaded.",
-        );
-      }
+      await reloadHoldings();
     } catch (batchError) {
       setExposureReviewBatchError(
         batchError instanceof Error
@@ -3134,6 +3223,7 @@ export function InvestmentHoldings({
                 </FormMessage>
               )}
               {exposureReviewState === null &&
+                viewError === null &&
                 exposureReviewLoadError === null && (
                   <p role="status">Loading positions needing resolution…</p>
                 )}
