@@ -55,20 +55,20 @@ PDF_REVIEWED = DOCUMENTS | DEADLINES | set(OWNERS["pdfIndependent"])
 # used by migrationSourceDigest. Unlisted helpers and unit files stay pinned.
 UPGRADE_INDEPENDENT = (API | set(OWNERS["upgradeIndependent"]) |
                        {p for p in PDF_REVIEWED if not p.startswith("scripts/test-support/")})
-UPGRADE_PARTITION = "8061dcf951d596d488c19ea9cf75e1e7457c6760d4a561b47d9b64623a4da631"
-PDF_PARTITION = "fb5b77bbbc15fd8ca8460ae4eb83adce7cd4d95a6c83ef22f87b34d8d995da73"
+UPGRADE_PARTITION = "f142f959b15123e55ecf823cb13e5d98bb717e035944ee6938db66a1c302ab97"
+PDF_PARTITION = "bbc4cd439a4907763904f85b5920e35a3b2228f92707884462564e3ca5e5ecbc"
 FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]},
              ["e2e/" + name + ".spec.ts" for name in feature["specs"]]) for feature in OWNERS["features"]]
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
-APP_PARTITION = "516ddf2a1eaf920a5205376e148f6eae85c24a6fa4b7f9bc17fc8f0fe5adfcd5"
-SERVER_PARTITION = "eaf362785c99f2ec8d11f0ed8da77112843cd6bb7cc98d07270670773bc24a64"
-MOCK_PARTITION = "1d79b4750cf463a46ee619e0c8e222cdcb87e651dc30b1cc83c7b68d880650fd"
+APP_PARTITION = "b5eb87e0e6bf473b68c4a36f91ac37464d3b9b0929b380a804dd2ac5ffaf22ff"
+SERVER_PARTITION = "8caa901af9a38ebb41b6f3a527832089c777b0d41544d08a455a77167c727c08"
+MOCK_PARTITION = "8847bc7fcffcdd8884a19f1016620babedb6e8ea8ef7297ccba8ea4367a69330"
 FEATURE_PARTITIONS = [
-    "dac27a4fa1c5a1efb022d03d224a7c95909fbfc77281320f0d9f7732a6bd7f44",
-    "31af66705f7d82b831eb2f1316fe5b97e24295c9ae842c65cb3a67053dd27648",
-    "c4663331099c5a01710e0b3a921022ccc107e1c32b6655fed9b67f9289a2c56e",
-    "660a5242f6bd1781d8d0726f561f3b7001bb85f4b5ac925e44a3fe18d0026653",
+    "1f51010423405406839767f545a7cfba6769e4657f217b386665b57e8274b4a0",
+    "7887186ca11fe6622121d854427f5c329aff516138a26eb12506e20790b0389e",
+    "fdc713c760aa0a85785324dcbe1796146df2269e714ab4ed512e41f6006b74d1",
+    "cb4ec602f5be8c972151b5ad45f0acd7e0f16d84a0bd8d7f0d2d48eabbb50896",
 ]
 # The old five-base walk could use ten push requests, one audit listing
 # and two exact audit attempts per base. Spend that same worst-case budget
@@ -108,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "edb704f9f1646a3b55b8938712fb5bdd38d3b7bfc7c1ae76044f738741879097"
+PARTITION = "0c0fca2dc724986b808350c2986306d10acc1863bd90db80b95cbac76d7daf11"
 
 
 def require(condition, reason):
@@ -123,8 +123,8 @@ def digest(data):
 # Reviewed together from a clean CLI replay. A full gate always rebuilds the
 # reference and must confirm this pair while its inputs match. A scoped path
 # can use it only with unchanged inputs and a verified full main ancestor.
-SEED_INPUT = "d5119c8381dcaa6a53077781d93207d8e47e6bacc6684a824455ce1ec1ede618"
-SEED_DATABASE = "f3f25c2960dcd1a2875a2b98999eada840ddf1f9afc8146f43e7e982475592b0"
+SEED_INPUT = "72dab2573cbd55d1701851532e2fb7c5c2a33c719dbdb2569d2e70da924ac39f"
+SEED_DATABASE = "76607bedcd2d8cc24b1ea1aa8ff5029589e409b5273f94ef6513009a2051ca50"
 
 
 def seed_reference():
@@ -188,7 +188,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "a5de0174192cae6c3e3be05e75d6d74cb796ebcb9f02b875c7c74c661eb5df1e"
+CATALOGUE_PARTITION = "770f97afd54b29c5ba3d4209cc6cbe89a1366b0f3fe9dfe959f2ddfeddbbb934"
 
 
 def catalogue_partition(revision):
