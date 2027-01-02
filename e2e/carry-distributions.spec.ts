@@ -396,6 +396,7 @@ async function checkStockKeyboard(page: Page) {
     ["textbox", "Security received"],
     ["textbox", "Shares received"],
     ["textbox", "Historical value · $"],
+    ["combobox", "Brokerage holding"],
     ["textbox", "Evidence"],
     ["button", "Add distribution"],
     ["combobox", "Distribution history"],
