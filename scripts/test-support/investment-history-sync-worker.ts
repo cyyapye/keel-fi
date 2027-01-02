@@ -123,6 +123,7 @@ export default {
           "capacity",
           "backfill",
           "netbenefits",
+          "reviewed-basis",
           "plan-start",
           "plan-price",
           "plan-same",
@@ -211,7 +212,11 @@ export default {
     }
     const auto = mode.startsWith("plan-");
     const year = new Date().getUTCFullYear() - 1;
-    const plan = auto || mode === "netbenefits" || mode === "supersede-plan";
+    const plan =
+      auto ||
+      mode === "reviewed-basis" ||
+      mode === "netbenefits" ||
+      mode === "supersede-plan";
     if (plan) {
       currentHoldings.holdings = [...currentHoldings.holdings];
       currentHoldings.holdings[1] = { ...holdings.holdings[1]!, tax_lots: [] };
@@ -553,7 +558,10 @@ export default {
         .map((n) => n.toString(16).padStart(2, "0"))
         .join("");
       objects.set(
-        brokerageCsvKey(messageId, source.kind === "netbenefits_csv"),
+        brokerageCsvKey(
+          messageId,
+          source.kind === "netbenefits_csv" || source.kind === "reviewed_basis",
+        ),
         content,
       );
       return maintainBrokerageHistory(preview, {
@@ -733,6 +741,30 @@ export default {
         .bind(parent)
         .first<{ positionId: string; snapshotId: string }>();
       const selector = { kind: "lots_csv", ...missing };
+      if (mode === "reviewed-basis" && missing) {
+        const decision = {
+          decision: "accept_investment_basis",
+          ticker: "SYN1",
+          quantityMicros: 10000000,
+          sourceLabel: "Synthetic statement",
+          amountMinor: 6850,
+          asOf: "2024-03-05",
+        };
+        const submit = (quantityMicros: number) =>
+          csv(
+            { ...selector, kind: "reviewed_basis" },
+            JSON.stringify({ ...decision, quantityMicros }),
+          );
+        const rejected = await submit(1).then(
+          () => false,
+          () => true,
+        );
+        return Response.json({
+          rejected,
+          applied: await submit(decision.quantityMicros),
+          positionId: missing.positionId,
+        });
+      }
       if (plan) {
         if (!missing) throw new Error("Missing test plan position.");
         const statement = {

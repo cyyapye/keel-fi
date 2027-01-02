@@ -36,14 +36,20 @@ currency since purchase. They exclude cash balances, closed positions and
 holdings missing the required inputs. Neither is annualized or measures lifetime
 account performance.
 
-- **Private TVPI:** current private remaining value plus returned cash, divided
+- **Private TVPI:** current private remaining value plus distributions, divided
   by paid-in cash for the same holdings. Use the after-carry valuation when
   available. A holding without a mark can contribute its invested amount as an
   estimated remaining value. Use reported funded capital when reviewed paid-in
   cash is missing. Keep the estimate label and coverage visible. Put at-cost
   counts, estimated paid-in cash and unknown carry counts in Performance basis.
-- **Private DPI:** returned cash divided by paid-in cash. It does not require a
-  current valuation, so its eligible cohort may differ from TVPI's.
+- **Private DPI** divides distributions, including stock at its release value,
+  by paid-in cash. It needs no valuation. When coverage differs, Performance
+  basis also shows DPI restricted to the holdings in TVPI.
+
+Open a coverage count to check included holdings, exclusions, sources and
+follow-up actions. Check possible duplicates across accounts before making a
+source decision. Matching ticker, instrument, shares and cost are a reason to
+compare records. Both stay included until the owner resolves them.
 
 Show current-holdings scope and eligible/total holding counts without opening a
 disclosure. An absent denominator produces an unavailable result, never 0% or
@@ -70,16 +76,27 @@ The canonical `calculatePositionPerformance` supplies public results and the
 strict return's basis and refund treatment. Private net invested capital is
 after upfront deductions and received refunds. A refund already reducing net
 invested is removed from distributions when its inclusion was recorded. Public
-positions use supported provider cost basis. Strict return requires a supported
-capital basis. Unreconciled refunds prevent both private multiples.
+positions prefer provider basis, then verified statement or reconciled activity,
+complete dated broker lots and reviewed investment evidence. Strict return
+requires supported capital. Unreconciled refunds prevent both private multiples.
 
-TVPI and DPI prefer reviewed **cash paid**, including separately paid fees. TVPI
+An investor can link a stock distribution to a brokerage holding and record
+original cost, delivery and sales. Pending releases remain separate. Confirmed
+transfers reduce the vehicle's outstanding capital by the original allocated
+cost. Match the ticker, destination, reporting date and remaining units before
+assigning the unsold cost. Withhold ambiguous public returns for review. When
+both positions qualify for a portfolio return, count the original funding once
+and replace the corresponding historical stock value with the market value of
+the shares still held. Private multiples retain the release at historical value.
+These estimates do not establish tax lots.
+
+TVPI and DPI prefer reviewed **cash paid**, including separately paid fees. Both
 can use a positive reported funded amount as estimated paid-in cash when
-reviewed cash is missing. A reviewed zero takes precedence. DPI requires
-reviewed cash. Received refunds count as returned cash here, while paid in is
-unchanged. Add a received refund only when its recorded distribution treatment
-is excluded; never double-count an included refund. Unknown refund inclusion
-prevents both multiples. A commitment is not evidence of paid-in cash.
+reviewed cash is missing. A reviewed zero takes precedence. Received refunds
+count as returned cash here, while paid in is unchanged. Add a received refund
+only when its recorded distribution treatment is excluded; never double-count an
+included refund. Unknown refund inclusion prevents both multiples. A commitment
+is not evidence of paid-in cash.
 
 Use a current, matching carry treatment whenever available. A reported
 after-carry value is used directly. A before-carry value uses the existing carry

@@ -32,6 +32,20 @@ export const DistributionReviewSchema = z
               ...distributionEvent,
               securityLabel: z.string().trim().min(1).max(500).nullable(),
               quantityMicros: money.max(1_000_000_000_000).nullable(),
+              // A reviewed release links one net share lot to an existing brokerage holding.
+              // Historical proceeds and transferred investment cost are independent.
+              transfer: z
+                .strictObject({
+                  positionId: z.string().trim().min(1).max(200),
+                  ticker: z
+                    .string()
+                    .trim()
+                    .regex(/^[A-Z0-9.-]{1,32}$/u),
+                  basisMinor: money.positive(),
+                  delivery: z.enum(["received", "pending"]),
+                  soldMicros: money.max(1_000_000_000_000),
+                })
+                .optional(),
               // Gross units released by the SPV may exceed the net units delivered.
               spvDebit: z
                 .object({
@@ -75,6 +89,20 @@ export const DistributionReviewSchema = z
     )
       issue("Each distribution needs a unique identifier.", ["events"]);
     for (const event of review.events) {
+      if (
+        event.kind === "in_kind" &&
+        event.transfer &&
+        (!event.quantityMicros ||
+          event.investorValueMinor === null ||
+          (event.spvDebit &&
+            event.transfer.ticker !== event.spvDebit.ticker.toUpperCase()) ||
+          event.transfer.soldMicros > event.quantityMicros ||
+          (event.transfer.delivery === "pending" && event.transfer.soldMicros))
+      )
+        issue(
+          "Link a valued stock release with a positive share count. Sold shares must come from a received lot.",
+          ["events"],
+        );
       if (
         event.kind === "in_kind" &&
         event.spvDebit &&

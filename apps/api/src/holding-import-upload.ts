@@ -1,3 +1,7 @@
+import {
+  SetupCaptureSchema,
+  type SetupEvidence,
+} from "@keel/domain/automatic-investment-review";
 const MAX_ANGELLIST_CSV_BYTES = 1_048_576;
 export const MAX_ANGELLIST_MULTIPART_BYTES =
   MAX_ANGELLIST_CSV_BYTES + 64 * 1024;
@@ -77,7 +81,11 @@ async function boundedMultipartRequest(request: Request): Promise<Request> {
   return new Request(request, { body });
 }
 
-export async function readAngelListCsvUpload(request: Request): Promise<{
+export async function readAngelListCsvUpload(
+  request: Request,
+  agent = false,
+): Promise<{
+  setupCosts?: SetupEvidence[];
   bytes: Uint8Array;
   effectiveDate: string;
   retrievedAt: string;
@@ -115,6 +123,25 @@ export async function readAngelListCsvUpload(request: Request): Promise<{
     );
   }
 
+  let setupCosts: SetupEvidence[] | undefined;
+  if (agent && formData.has("setupCosts")) {
+    const items = formData.getAll("setupCosts");
+    try {
+      if (
+        items.length !== 1 ||
+        typeof items[0] !== "string" ||
+        items[0].length > 4096
+      )
+        throw Error();
+      setupCosts = SetupCaptureSchema.parse(JSON.parse(items[0]));
+    } catch {
+      throw new HoldingImportUploadError(
+        "invalid_request",
+        "Invalid setup cost evidence.",
+      );
+    }
+    formData.delete("setupCosts");
+  }
   const entries = [...formData.entries()];
   const entry = entries[0];
   if (
@@ -157,6 +184,7 @@ export async function readAngelListCsvUpload(request: Request): Promise<{
   return {
     bytes: new Uint8Array(await file.arrayBuffer()),
     effectiveDate: angelListExportDate(file.name, retrievedAt),
+    ...(setupCosts?.length ? { setupCosts } : {}),
     retrievedAt,
   };
 }

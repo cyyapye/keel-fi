@@ -32,6 +32,11 @@ import {
 import { LegalNameDocumentReferenceSchema } from "@keel/domain/provider-legal-documents";
 import { z } from "zod";
 import {
+  NetBenefitsSummary,
+  NetBenefitsRefresh,
+  InvestmentTaxLotsPageSchema,
+} from "@keel/domain/investment-history";
+import {
   publicSourceState,
   bindPublicSourceState,
 } from "./public-source-state";
@@ -67,6 +72,9 @@ type InvestmentContainerRow = {
 };
 
 type InvestmentPositionRow = {
+  basis_history: string | null;
+  basis_capture: string | null;
+  basis_date: string | null;
   manual_context_json: string | null;
   latest_gp_json?: string | null;
   market_quote_json?: string | null;
@@ -168,6 +176,93 @@ const IncomingDocumentsSchema = z
   .array(LegalNameDocumentReferenceSchema)
   .max(6);
 
+const basisHistory = InvestmentTaxLotsPageSchema.shape.coverage.extend({
+  lotsCapture: z.string().optional(),
+  lotsAsOf: z.string().optional(),
+  reviewedBasis: z
+    .object({
+      decision: z.literal("accept_investment_basis"),
+      ticker: z.string(),
+      asOf: z.iso.date(),
+      quantityMicros: z.int().positive(),
+      amountMinor: z.int().positive(),
+      evidenceId: z.string().min(1),
+    })
+    .optional(),
+  estimate: z
+    .object({
+      summary: NetBenefitsSummary,
+      refresh: NetBenefitsRefresh.optional(),
+    })
+    .optional(),
+});
+
+function currentBasis(
+  row: InvestmentPositionRow,
+): InvestmentPositionRecord["basisEvidence"] {
+  if (
+    !row.basis_history ||
+    !row.basis_capture ||
+    !row.basis_date ||
+    !row.quantity_micros ||
+    row.currency !== "USD"
+  )
+    return;
+  const history = basisHistory.parse(JSON.parse(row.basis_history));
+  const scope = {
+    snapshotId: row.snapshot_id,
+    quantityMicros: row.quantity_micros,
+  };
+  const { summary, refresh } = history.estimate ?? {};
+  if (
+    summary &&
+    summary.ticker === row.ticker &&
+    (!refresh || !history.estimateStatus)
+  ) {
+    const selected =
+      refresh && !refresh.matchesStatementSnapshot ? refresh : summary;
+    if (selected.quantityMicros === row.quantity_micros)
+      return {
+        ...scope,
+        source: selected === summary ? "statement" : "activity",
+        amountMinor: selected.costBasisMinor,
+        evidenceId: selected.evidenceId,
+        asOf: selected.asOf,
+      };
+  }
+  // The undated, zero-dollar transfer placeholder some brokers send is
+  // neither a purchase nor evidence that the transferred shares cost zero.
+  if (
+    history.status === "complete" &&
+    history.allDatesKnown &&
+    history.allBasisKnown &&
+    history.knownBasisMinor &&
+    history.reportedQuantityMicros === row.quantity_micros &&
+    history.coveredQuantityMicros === row.quantity_micros
+  )
+    return {
+      ...scope,
+      source: "lots",
+      amountMinor: history.knownBasisMinor,
+      evidenceId: history.lotsCapture ?? row.basis_capture,
+      asOf: (history.lotsAsOf ?? row.basis_date).slice(0, 10),
+    };
+  const reviewed = history.reviewedBasis;
+  if (
+    reviewed &&
+    reviewed.ticker === row.ticker &&
+    reviewed.quantityMicros === row.quantity_micros
+  )
+    return {
+      ...scope,
+      source: "review",
+      amountMinor: reviewed.amountMinor,
+      evidenceId: reviewed.evidenceId,
+      asOf: reviewed.asOf,
+    };
+  return undefined;
+}
+
 function positionFromRow(
   row: InvestmentPositionRow,
   asOf: string,
@@ -244,6 +339,7 @@ function positionFromRow(
           observedAt: row.retrieved_at,
         });
   return {
+    basisEvidence: currentBasis(row),
     manualContext:
       row.manual_context_json == null
         ? null
@@ -660,6 +756,9 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
              ownership.version AS ownership_version,
              ownership.association_basis,
              snapshot.id AS snapshot_id,
+             basis.capture_id AS basis_capture,
+             basis_capture.provider_updated_at AS basis_date,
+             json_remove(basis.lot_coverage_json, '$.estimate.lots', '$.plan') AS basis_history,
              snapshot.snapshot_fingerprint,
              snapshot.observed_at AS snapshot_observed_at,
              snapshot.provider_status,
@@ -814,6 +913,10 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
            LEFT JOIN holding_position_snapshots prior_snapshot
              ON prior_snapshot.id = prior_application.snapshot_id`
            }
+           LEFT JOIN investment_history_account_heads basis_head ON basis_head.container_id=ownership.container_id AND position.provider='plaid_investments'
+           LEFT JOIN investment_history_positions basis ON basis.capture_id=basis_head.capture_id AND basis.position_id=position.id
+             AND basis.container_id=ownership.container_id AND basis.snapshot_id=snapshot.id
+           LEFT JOIN investment_history_captures basis_capture ON basis_capture.id=basis.capture_id AND basis_capture.household_id=position.household_id
            CROSS JOIN holding_import_rows accepted_row
              ON accepted_row.id = application.import_row_id
            LEFT JOIN holding_import_row_provider_investments provider_identity ON provider_identity.import_row_id = accepted_row.id
@@ -934,19 +1037,23 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
           );
       }
     }
-    return bindPublicSourceState(
-      groupRows(
-        connectionRows,
-        containerRows,
-        sourceState
-          ? positionRows.filter(
-              (row) => !sourceState.hiddenIds.has(row.position_id),
-            )
-          : positionRows,
-        asOf,
-      ),
-      sourceState,
+    const view = groupRows(
+      connectionRows,
+      containerRows,
+      sourceState
+        ? positionRows.filter(
+            (row) => !sourceState.hiddenIds.has(row.position_id),
+          )
+        : positionRows,
+      asOf,
     );
+    if (sourceState)
+      for (const connection of view.connections)
+        for (const account of connection.containers)
+          for (const record of account.positions)
+            if (sourceState.byId.get(record.id)?.review_decision === "separate")
+              record.separateSource = true;
+    return bindPublicSourceState(view, sourceState);
   }
 
   public async findIdentity(accessSubject: string): Promise<HouseholdIdentity> {

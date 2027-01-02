@@ -7,6 +7,7 @@ import {
 import { loadCompanyIdentityChoices, identityChoice } from "./company-identity";
 import {
   AUTOMATIC_INVESTMENT_BATCH_SIZE,
+  type SetupEvidence,
   AutomaticInvestmentReviewSchema,
   INVESTMENT_REVIEW_POLICY,
   automaticCompanyChoice,
@@ -57,6 +58,8 @@ type Row = {
   opened_on: string | null;
   application_id: string;
   import_id: string;
+  source_row_number: number;
+  invested_on: string | null;
   snapshot_id: string;
   allocation_minor: number;
   invested_minor: number;
@@ -145,7 +148,7 @@ export function automaticReviewJsonBatches(
 
 // A bounded write-side projection. These queries never run on a GET path.
 const positionsSql = `SELECT p.id, p.provider, p.position_kind, p.legal_vehicle_name, r.legal_vehicle_name imported_legal_vehicle_name, p.owner_label, p.currency, p.opened_on,
-  a.id application_id, r.import_id, r.exposure_label, s.id snapshot_id, s.allocation_minor, s.invested_minor, s.provider_status, s.observed_at,
+  a.id application_id, r.import_id, r.source_row_number, r.invested_on, r.exposure_label, s.id snapshot_id, s.allocation_minor, s.invested_minor, s.provider_status, s.observed_at,
   provider_identity.provider_investment_id, observation.id observation_id,
   CASE WHEN length(CAST(observation.evidence_json AS BLOB)) <= 131072 THEN observation.evidence_json ELSE NULL END evidence_json,
   CASE WHEN length(CAST(observation.evidence_json AS BLOB)) > 131072 THEN 1 ELSE 0 END evidence_oversized,
@@ -213,12 +216,22 @@ export class D1AutomaticInvestmentReviewRepository implements AutomaticInvestmen
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  public async resolveImport(subject: string, importId: string): Promise<void> {
+  public async resolveImport(
+    subject: string,
+    importId: string,
+    setupCosts: readonly SetupEvidence[] = [],
+  ): Promise<void> {
     let cursor: string | null = null;
     // Provider imports admit at most 500 rows. Five batches also leave room
     // for the keyset lookahead without any recurring discovery loop.
     for (let batch = 0; batch < 5; batch++) {
-      const result = await this.resolve(subject, cursor, importId);
+      const result = await this.resolve(
+        subject,
+        cursor,
+        importId,
+        0,
+        setupCosts,
+      );
       if (result.nextPositionId === null) return;
       cursor = result.nextPositionId;
     }
@@ -230,6 +243,7 @@ export class D1AutomaticInvestmentReviewRepository implements AutomaticInvestmen
     afterPositionId: string | null = null,
     importId: string | null = null,
     attempt = 0,
+    setupCosts: readonly SetupEvidence[] = [],
   ): Promise<ResolveInvestmentReviewsResult> {
     const identity = await this.db
       .prepare(
@@ -488,7 +502,26 @@ export class D1AutomaticInvestmentReviewRepository implements AutomaticInvestmen
         supportedDocuments,
         resolvedName,
       );
+      // The accepted CSV row owns identity. Older reviews may retain setup
+      // evidence only while the verified funding and date still agree.
+      const previous = row.auto_summary_json
+        ? AutomaticInvestmentReviewSchema.parse(
+            JSON.parse(row.auto_summary_json),
+          ).setupCost
+        : undefined;
+      const captured =
+        row.provider === "angellist" && row.import_id === importId
+          ? setupCosts.find((c) => c.rowNumber === row.source_row_number)
+          : undefined;
+      const candidate = captured ?? previous;
+      const setupCost =
+        row.provider === "angellist" &&
+        candidate?.investDate === row.invested_on &&
+        candidate.investedMinor === row.invested_minor
+          ? candidate
+          : undefined;
       const guard = {
+        setupCost,
         // Re-evaluate document exceptions using recorded agreement assignments.
         evaluationVersion: 8,
         reportedCompanyIds: (
@@ -717,6 +750,7 @@ export class D1AutomaticInvestmentReviewRepository implements AutomaticInvestmen
         const summary = AutomaticInvestmentReviewSchema.parse({
           id: policyId,
           policyVersion: INVESTMENT_REVIEW_POLICY,
+          setupCost,
           snapshotId: row.snapshot_id,
           evaluatedAt: recordedAt,
           resolved,
@@ -1201,7 +1235,13 @@ export class D1AutomaticInvestmentReviewRepository implements AutomaticInvestmen
         error instanceof Error &&
         /stale|UNIQUE|supersession/u.test(error.message)
       )
-        return this.resolve(subject, afterPositionId, importId, attempt + 1);
+        return this.resolve(
+          subject,
+          afterPositionId,
+          importId,
+          attempt + 1,
+          setupCosts,
+        );
       throw error;
     }
     return result;

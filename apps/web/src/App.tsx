@@ -19,6 +19,7 @@ import { useMarketReviews } from "./use-market-reviews";
 import type { MarketReview } from "@keel/domain/market-close";
 import { MarketCloseReview } from "./MarketCloseReview";
 import { AppAccess } from "./AppAccess";
+import { BrokerageDestinations } from "./holding-services";
 import { SpvHoldingDetail } from "./SpvHoldingDetail";
 import { InvestmentHistory } from "./InvestmentHistory";
 import {
@@ -2905,6 +2906,12 @@ function BrokerageSummary({
   action: ReactNode;
   alternative?: { label: string; value: string; helper: string } | undefined;
 }) {
+  const evidence = holding.basisEvidence;
+  const basis = holding.costBasisMinor ?? evidence?.amountMinor ?? null;
+  const estimatedBasis =
+    holding.costBasisMinor === null &&
+    !!evidence &&
+    !["statement", "lots"].includes(evidence.source);
   const value = positionPerformanceValuation(holding);
   const reviewed = holding.positionValueContext?.acceptedAdjustment;
   const estimate =
@@ -2929,6 +2936,7 @@ function BrokerageSummary({
     currentValueReported: value !== null,
     realizedValueMinor: 0,
     providerCostBasisMinor: holding.costBasisMinor,
+    investmentBasisMinor: evidence?.amountMinor,
     fundedMinor: null,
     economicsContext: null,
     allowFundedAmountEstimate: false,
@@ -2952,7 +2960,7 @@ function BrokerageSummary({
               percent={formatSignedProbability(reportedReturn)}
               accessiblePercent={`Unrealized return ${formatSignedProbability(reportedReturn)}`}
               performance={performance}
-              estimated={Boolean(estimate)}
+              estimated={Boolean(estimate) || estimatedBasis}
               date={date}
               formatAmount={money}
             />
@@ -2964,23 +2972,43 @@ function BrokerageSummary({
           )}
         </div>
         <div className="holding-value-metric">
-          <p>Cost basis</p>
+          <p>{estimatedBasis ? "Estimated cost basis" : "Cost basis"}</p>
           <strong className="holding-value-amount">
-            {holding.costBasisMinor === null
-              ? "Not in broker feed"
-              : money(holding.costBasisMinor)}
+            {basis === null ? "Not in broker feed" : money(basis)}
           </strong>
+          {evidence && (
+            <p className="holding-metadata">
+              {
+                {
+                  activity: "Reconciled plan activity",
+                  statement: "Plan statement",
+                  lots: "Reported lots",
+                  review: "Reviewed cost",
+                  transfer: "Transferred SPV cost",
+                }[evidence.source]
+              }{" "}
+              · {formatDate(evidence.asOf)}
+              {holding.costBasisMinor !== null &&
+                holding.costBasisMinor !== evidence.amountMinor && (
+                  <>
+                    {" "}
+                    · {money(evidence.amountMinor)} differs from broker basis
+                  </>
+                )}
+            </p>
+          )}
           <p className="holding-metadata">
             {holding.quantityMicros === null
               ? "Shares not reported"
-              : formatQuantityMicros(holding.quantityMicros) + " shares"}
+              : formatQuantityMicros(holding.quantityMicros) +
+                (holding.quantityMicros === 1_000_000 ? " share" : " shares")}
           </p>
         </div>
       </section>
       {(alternative ||
         (reportedReturn !== null &&
           performance.totalGainMinor !== null &&
-          holding.costBasisMinor !== null)) && (
+          basis !== null)) && (
         <Collapsible className="holding-calculation">
           <CollapsibleTrigger layout="inline">
             Calculation <DisclosureIndicator />
@@ -2988,7 +3016,7 @@ function BrokerageSummary({
           <CollapsibleContent>
             {reportedReturn !== null &&
               performance.totalGainMinor !== null &&
-              holding.costBasisMinor !== null && (
+              basis !== null && (
                 <DataList layout="rows">
                   <DataItem
                     label="Unrealized return"
@@ -2997,7 +3025,7 @@ function BrokerageSummary({
                       (performance.totalGainMinor < 0
                         ? " loss ÷ "
                         : " gain ÷ ") +
-                      money(holding.costBasisMinor) +
+                      money(basis) +
                       " cost basis = " +
                       formatSignedProbability(reportedReturn)
                     }
@@ -7493,34 +7521,53 @@ function Holdings({
           <TextLink onClick={closeHoldingDetail}>Back to holdings</TextLink>
         </Notice>
       ) : selectedHolding !== null ? (
-        <HoldingDetailWorkspace
-          key={selectedHolding.id}
-          holding={selectedHolding}
-          brokerage={
-            isPlaidInvestmentsHolding(selectedHolding) ||
-            data.investmentHoldings.exposureView.positions.some(
-              (position) =>
-                position.id === selectedHolding.id &&
-                position.adapterType === "plaid-investments",
-            )
-          }
-          editingValuation={requestedPosition?.editValuation ?? false}
-          onValuationRouteClose={() => {
-            const route = parseHoldingPosition(
-              new URLSearchParams(window.location.search),
-            );
-            if (route?.id === selectedHolding.id && route.editValuation)
-              onPositionRouteChange(selectedHolding.id);
-          }}
-          marketReview={market.reviews?.find((review) =>
-            review.positions.some((p) => p.id === selectedHolding.id),
+        <BrokerageDestinations.Provider
+          value={data.investmentHoldings.exposureView.positions.flatMap((p) =>
+            p.adapterType === "plaid-investments" &&
+            p.positionKind === "direct" &&
+            p.ticker &&
+            p.currency === "USD" &&
+            p.instrumentType.toLowerCase() !== "cash" &&
+            p.containerKind !== "unresolved"
+              ? [
+                  {
+                    id: p.id,
+                    ticker: p.ticker,
+                    label: p.ticker + " · " + p.containerLabel,
+                  },
+                ]
+              : [],
           )}
-          onManualNavigationLockChange={onManualNavigationLockChange}
-          companyGroupingAction={companyGroupingAction}
-          related={relatedPositions}
-          onValueAccepted={onExposureResolved}
-          onPositionSaved={() => onPositionSaved(selectedHolding.id)}
-        />
+        >
+          <HoldingDetailWorkspace
+            key={selectedHolding.id}
+            holding={selectedHolding}
+            brokerage={
+              isPlaidInvestmentsHolding(selectedHolding) ||
+              data.investmentHoldings.exposureView.positions.some(
+                (position) =>
+                  position.id === selectedHolding.id &&
+                  position.adapterType === "plaid-investments",
+              )
+            }
+            editingValuation={requestedPosition?.editValuation ?? false}
+            onValuationRouteClose={() => {
+              const route = parseHoldingPosition(
+                new URLSearchParams(window.location.search),
+              );
+              if (route?.id === selectedHolding.id && route.editValuation)
+                onPositionRouteChange(selectedHolding.id);
+            }}
+            marketReview={market.reviews?.find((review) =>
+              review.positions.some((p) => p.id === selectedHolding.id),
+            )}
+            onManualNavigationLockChange={onManualNavigationLockChange}
+            companyGroupingAction={companyGroupingAction}
+            related={relatedPositions}
+            onValueAccepted={onExposureResolved}
+            onPositionSaved={() => onPositionSaved(selectedHolding.id)}
+          />
+        </BrokerageDestinations.Provider>
       ) : importerVisible ? (
         requestedImportId !== null &&
         activeRoutedPreview === null &&

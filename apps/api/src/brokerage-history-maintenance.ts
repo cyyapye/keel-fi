@@ -5,6 +5,7 @@ import {
   parseBrokerageActivity,
   parseBrokerageLots,
   parseNetBenefits,
+  parseReviewedBasis,
   PlaidInvestmentsHoldingsResponseSchema,
   PlaidInvestmentTransactionsResponseSchema,
   plaidInvestmentSecurityIdentity,
@@ -393,7 +394,7 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
     if (!account) throw new Error("Unknown CSV account.");
     const path = brokerageCsvKey(
       job.messageId,
-      source.kind === "netbenefits_csv",
+      source.kind === "netbenefits_csv" || source.kind === "reviewed_basis",
     );
     const bytes = await verified(env, path, source.sha256);
     input.evidence.unshift({
@@ -405,7 +406,7 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
       parent,
       appliedAt: at,
     });
-    if (source.kind === "lots_csv" || source.kind === "netbenefits_csv") {
+    if (source.kind !== "activity_csv") {
       const pos = await env.DB.prepare(
         `SELECT x.position_id id,x.snapshot_id snapshotId,x.container_id containerId,s.quantity_micros quantityMicros,o.protected_position_key key, s.ticker, s.cost_basis_minor basis, p.currency, COALESCE(json_extract(x.lot_coverage_json,'$.estimate.summary.asOf'),
     json_extract(original.lot_coverage_json,'$.estimate.summary.asOf')) previousEstimate,
@@ -446,6 +447,19 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
           accountKind: key.nullable(),
         })
         .parse(pos);
+      const reviewed =
+        source.kind === "reviewed_basis" ? parseReviewedBasis(bytes) : null;
+      if (
+        reviewed &&
+        (currency !== "USD" ||
+          ticker !== reviewed.ticker ||
+          basis !== null ||
+          previousEstimate !== null ||
+          priorStatement !== null ||
+          reviewed.asOf > row.updated.slice(0, 10) ||
+          reviewed.quantityMicros !== position.quantityMicros)
+      )
+        throw new Error("Conflicting reviewed basis.");
       const estimate =
         source.kind === "netbenefits_csv"
           ? parseNetBenefits(bytes, id, at)
@@ -463,17 +477,19 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
           estimate.summary.quantityMicros !== position.quantityMicros)
       )
         throw new Error("Conflicting plan evidence.");
-      const lots = estimate
-        ? []
-        : parseBrokerageLots(bytes).map((lot, i) => ({
-            ...lot,
-            id: id + ":" + position.id + ":" + i,
-            evidenceId: id,
-            positionId: position.id,
-            accountId: source.accountId,
-          }));
+      const lots =
+        estimate || reviewed
+          ? []
+          : parseBrokerageLots(bytes).map((lot, i) => ({
+              ...lot,
+              id: id + ":" + position.id + ":" + i,
+              evidenceId: id,
+              positionId: position.id,
+              accountId: source.accountId,
+            }));
       if (
         !estimate &&
+        !reviewed &&
         lots.reduce((sum, l) => sum + BigInt(l.quantityMicros!), 0n) !==
           BigInt(position.quantityMicros)
       )
@@ -486,8 +502,12 @@ export async function maintainBrokerageHistory(env: Env, raw: unknown) {
       input.positions.push({
         ...position,
         lots,
-        lotsAvailable: !estimate,
-        ...(estimate ? { estimate } : { retainedReportAt: at }),
+        lotsAvailable: !estimate && !reviewed,
+        ...(reviewed
+          ? { reviewedBasis: { ...reviewed, evidenceId: id } }
+          : estimate
+            ? { estimate }
+            : { retainedReportAt: at }),
       });
     } else {
       const { entries, robinhood } = parseBrokerageActivity(bytes);

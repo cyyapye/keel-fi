@@ -511,7 +511,7 @@ test(
 test("Journeys compares portfolio returns and inspects net worth without live reads", async ({
   page,
   isMobile,
-}) => {
+}, testInfo) => {
   await page.goto("/ui/#journeys");
   await page.getByRole("searchbox", { name: "Search journeys" }).fill("TVPI");
   await page.getByRole("link", { name: "Review performance" }).click();
@@ -520,13 +520,23 @@ test("Journeys compares portfolio returns and inspects net worth without live re
   await expect(snapshot).toContainText("+44.0%");
   await expect(snapshot).toContainText("Estimated · 3 of 3");
   await expect(snapshot).toContainText("1.50×");
-  await expect(snapshot).toContainText("0.10×");
+  const { strict: assert } = await import("node:assert");
+  prove(
+    testInfo,
+    "The walkthrough keeps the old paid-in denominator",
+    "The synthetic journey must use both private holdings when computing DPI",
+    await snapshot.innerText(),
+    "0.10×",
+    (s) => assert.match(s, /0\.08×/u),
+  );
   await snapshot
     .getByRole("button", { name: "Performance basis" })
     .press("Enter");
   await expect(snapshot).toContainText("+49.6% · 2 of 3 holdings");
   await expect(snapshot).toContainText("1 at cost for missing valuations");
-  await expect(snapshot).toContainText("DPI requires reviewed paid-in cash");
+  await expect(snapshot).toContainText(
+    "TVPI and DPI both use reported funding",
+  );
 
   await page
     .getByRole("navigation", { name: "Journey steps" })

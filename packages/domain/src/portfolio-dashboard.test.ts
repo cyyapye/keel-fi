@@ -1,3 +1,4 @@
+import { prove } from "../../../scripts/test-support/prove";
 import type { PortfolioBaselineState } from "./index";
 import { describe, expect, it } from "vitest";
 import {
@@ -432,6 +433,242 @@ function performanceFixture() {
 }
 
 describe("current-holdings portfolio performance", () => {
+  it("deducts an exact setup charge only on a matching unreviewed investment", ({
+    task,
+  }) => {
+    const { view } = performanceFixture();
+    const p = view.exposureView.positions.find((r) => r.id === "beta")!;
+    view.exposureView.positions = [p];
+    p.adapterType = "angellist-import";
+    p.investedMinor = 12000;
+    p.committedMinor = 12000;
+    const record = view.positionView.connections
+      .flatMap((c) => c.containers.flatMap((a) => a.positions))
+      .find((r) => r.id === p.id)!;
+    const automatic = (record.automaticReview = {
+      id: "3767aa43-b32a-43ae-80b7-57e3ff160c26",
+      snapshotId: p.snapshotId,
+      evaluatedAt: asOf,
+      policyVersion: "investment-review-auto-v1",
+      resolved: [],
+      issues: [],
+      setupCost: {
+        rowNumber: 3,
+        investDate: "2025-01-01",
+        naturalKeySha256: fingerprint("d"),
+        investedMinor: 12000,
+        setupMinor: 325,
+      },
+    });
+    const basis = () => calculatePortfolioPerformance(view, "USD").costBasis;
+    expect(basis().basisMinor).toBe(9000);
+    delete p.reviewedInvestment;
+    prove(
+      { task },
+      "Funding passes through without the exact setup charge",
+      "The snapshot must reflect the recorded cents once without overriding reviewed net capital",
+      basis().basisMinor,
+      12000,
+      (n) => {
+        expect(n).toBe(11675);
+      },
+    );
+    expect(basis().estimatedCount).toBe(1);
+    automatic.snapshotId = "previous";
+    expect(basis().eligibleCount).toBe(0);
+    automatic.snapshotId = p.snapshotId;
+    p.investedMinor = 13000;
+    expect(basis().eligibleCount).toBe(0);
+  });
+  it("uses only a current reconstruction and keeps conflicting broker evidence and duplicate accounts visible", ({
+    task,
+  }) => {
+    const { view } = performanceFixture();
+    const p = view.exposureView.positions.find((row) => row.id === "alpha")!;
+    view.exposureView.positions = [p];
+    p.basisEvidence = {
+      source: "activity",
+      amountMinor: 8_000,
+      snapshotId: p.snapshotId,
+      quantityMicros: p.quantityMicros!,
+      asOf: "2026-08-22",
+      evidenceId: "synthetic-activity",
+    };
+    let r = calculatePortfolioPerformance(view, "USD");
+    expect(r.coverage[0]).toMatchObject({ basis: "broker", conflict: true });
+    expect(r.costBasis.basisMinor).toBe(10_000);
+    view.exposureView.positions.push({
+      ...p,
+      id: "copy",
+      connectionId: "other",
+    });
+    r = calculatePortfolioPerformance(view, "USD");
+    expect(r.coverage.map((c) => c.duplicate)).toEqual([true, true]);
+    expect(r.costBasis.basisMinor).toBe(20_000);
+    view.exposureView.positions = [p];
+    p.providerCostBasisMinor = null;
+    r = calculatePortfolioPerformance(view, "USD");
+    prove(
+      { task },
+      "A reconciled estimate is dropped from open return",
+      "Portfolio totals must use the activity amount without changing the broker value",
+      r.holdingReturn.basisMinor,
+      0,
+      (n) => {
+        expect(n).toBe(8_000);
+      },
+    );
+    expect(r.costBasis.estimatedCount).toBe(1);
+    p.quantityMicros!++;
+    expect(
+      calculatePortfolioPerformance(view, "USD").costBasis.eligibleCount,
+    ).toBe(0);
+    p.quantityMicros!--;
+    p.snapshotId = "replacement";
+    expect(
+      calculatePortfolioPerformance(view, "USD").costBasis.eligibleCount,
+    ).toBe(0);
+  });
+  it("counts a linked release once while keeping the pending leg and private multiples separate", async ({
+    task,
+  }) => {
+    const { projectTransfers } = await import("./investment-transfers");
+    const { view } = performanceFixture();
+    const target = view.exposureView.positions.find(
+      (row) => row.id === "alpha",
+    )!;
+    const source = view.exposureView.positions.find(
+      (row) => row.id === "beta",
+    )!;
+    view.exposureView.positions = [source, target];
+    target.providerCostBasisMinor = null;
+    target.realizedValueMinor = 0;
+    target.quantityMicros = 2_000_000;
+    const evidence = {
+      sourceLabel: "Synthetic release",
+      sourceUrl: null,
+      note: "",
+    };
+    source.reviewedInvestment!.distributionReview =
+      DistributionReviewSchema.parse({
+        ...evidence,
+        method: "capital_return_first_v1",
+        coverage: { status: "complete", throughDate: "2026-08-23" },
+        priorCarry: { status: "known", amountMinor: 0 },
+        provider: {
+          inclusion: "all",
+          sourceSnapshotId: source.snapshotId,
+          realizedValueMinor: 3000,
+        },
+        events: ["received", "pending"].map((delivery, i) => ({
+          ...evidence,
+          kind: "in_kind",
+          id: delivery,
+          receivedOn: "2026-08-01",
+          investorValueMinor: 1000,
+          securityLabel: "Synthetic share",
+          quantityMicros: i ? 3_000_000 : 2_000_000,
+          transfer: {
+            positionId: "alpha",
+            ticker: "ALPHA",
+            basisMinor: 500,
+            soldMicros: 0,
+            delivery,
+          },
+        })),
+      });
+    projectTransfers(view.exposureView.positions);
+    const r = calculatePortfolioPerformance(view, "USD");
+    prove(
+      { task },
+      "An internal delivery creates a second contribution",
+      "The combined portfolio must count only the private check",
+      r.holdingReturn.basisMinor,
+      12_500,
+      (n) => {
+        expect(n).toBe(12_000);
+      },
+    );
+    expect(r.holdingReturn).toMatchObject({
+      valueMinor: 38_000,
+      distributionsMinor: 2_000,
+      gainMinor: 28_000,
+    });
+    expect(r.costBasis).toMatchObject({ basisMinor: 9_000, eligibleCount: 2 });
+    expect(source.pendingReleaseMinor).toBe(1000);
+    expect(r.privateDpi.multiplePpm).toBe(250_000);
+    expect(r.privateTvpi.multiplePpm).toBe(1_750_000);
+    const sale = source.reviewedInvestment!.distributionReview.events[0]!;
+    if (sale.kind !== "in_kind") throw Error("Expected stock");
+    sale.transfer!.soldMicros = 1_000_000;
+    const next = {
+      ...target,
+      quantityMicros: 1_000_000,
+      basisEvidence: undefined,
+      transfer: undefined,
+    };
+    projectTransfers([source, next]);
+    expect(
+      calculatePortfolioPerformance(
+        {
+          ...view,
+          exposureView: { ...view.exposureView, positions: [source, next] },
+        },
+        "USD",
+      ).costBasis.basisMinor,
+    ).toBe(8_750);
+    const mismatch = {
+      ...target,
+      quantityMicros: 3_000_000,
+      basisEvidence: undefined,
+      transfer: undefined,
+    };
+    mismatch.providerCostBasisMinor = 750;
+    projectTransfers([source, mismatch]);
+    expect(mismatch).toMatchObject({
+      transferNeedsReview: true,
+      basisEvidence: undefined,
+    });
+    const incomplete = calculatePortfolioPerformance(
+      {
+        ...view,
+        exposureView: { ...view.exposureView, positions: [source, mismatch] },
+      },
+      "USD",
+    );
+    expect(incomplete.holdingReturn.eligibleCount).toBe(1);
+    expect(incomplete.costBasis.basisMinor).toBe(9250);
+    sale.transfer!.soldMicros = 2_000_000;
+    projectTransfers([source, mismatch]);
+    expect(mismatch.transferNeedsReview).toBe(true);
+    projectTransfers([source]);
+    expect(source.transferNeedsReview).toBeUndefined();
+    expect(
+      calculatePortfolioPerformance(
+        {
+          ...view,
+          exposureView: { ...view.exposureView, positions: [source] },
+        },
+        "USD",
+      ).costBasis.basisMinor,
+    ).toBe(8500);
+    expect(
+      DistributionReviewSchema.safeParse({
+        ...source.reviewedInvestment!.distributionReview,
+        events: [
+          {
+            ...sale,
+            securityLabel: "OTHER",
+            spvDebit: {
+              ticker: "OTHER",
+              quantityMicros: 2_000_000,
+              shareBasis: { key: "current", unitsPerOriginal: 1 },
+            },
+          },
+        ],
+      }).success,
+    ).toBe(false);
+  });
   it.each(["all", "none"] as const)(
     "uses the canonical distribution-aware carry sheet with provider treatment %s",
     (inclusion) => {
@@ -839,7 +1076,9 @@ describe("current-holdings portfolio performance", () => {
     expect(empty.privateDpi.multiplePpm).toBeNull();
   });
 
-  it("shares TVPI estimates with the headline, preserves losses and withholds an unsupported strict return", () => {
+  it("shares TVPI estimates with the headline, preserves losses and withholds an unsupported strict return", ({
+    task,
+  }) => {
     const { view } = performanceFixture();
     const position = view.exposureView.positions.find((p) => p.id === "beta")!;
     position.valueSource = "invested_amount";
@@ -883,7 +1122,18 @@ describe("current-holdings portfolio performance", () => {
       paidInMinor: 15_000,
       multiplePpm: 800_000,
     });
-    expect(funded.privateDpi.multiplePpm).toBeNull();
+    prove(
+      { task },
+      "DPI drops a positive funded amount used by TVPI",
+      "The shared portfolio calculation owns both paid-in denominators",
+      funded.privateDpi.multiplePpm,
+      null,
+      (v) => {
+        expect(v).toBe(200_000);
+      },
+    );
+    expect(funded.privateDpi).toEqual(funded.comparableDpi);
+    expect(funded.privateDpi.estimatedCount).toBe(1);
     position.reviewedInvestment!.cashPaidMinor = 0;
     const zeroPaid = calculatePortfolioPerformance(view, "USD");
     expect(zeroPaid.holdingReturn.returnPpm).toBeNull();

@@ -15,7 +15,15 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { MAX_ANGELLIST_CSV_BYTES } from "../packages/connectors/src/index";
+import {
+  SetupEvidenceSchema,
+  type SetupEvidence,
+} from "../packages/domain/src/automatic-investment-review";
+import {
+  MAX_ANGELLIST_CSV_BYTES,
+  parseAngelListInvestmentsCsv,
+  type AngelListInvestmentCsvRow,
+} from "../packages/connectors/src/index";
 import {
   AngelListMacAgentLeaseSchema,
   AngelListMacAgentOverviewSchema,
@@ -735,13 +743,144 @@ async function readCapturedDownload(
   });
 }
 
+function setupEvidence(
+  row: Pick<
+    AngelListInvestmentCsvRow,
+    | "rowNumber"
+    | "investDate"
+    | "naturalKeySha256"
+    | "investedMinor"
+    | "fundName"
+  >,
+  detail: string,
+  cost: string,
+): SetupEvidence | undefined {
+  const { rowNumber, investDate, naturalKeySha256, investedMinor } = row;
+  const date = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(investDate + "T00:00:00Z"));
+  const money = (text: string) => {
+    const match =
+      /^\$((?:0|[1-9]\d{0,2}(?:,\d{3})*|[1-9]\d*))(?:\.(\d\d))?$/u.exec(
+        text.trim(),
+      );
+    if (!match) return null;
+    return Number(
+      BigInt(match[1]!.replaceAll(",", "")) * 100n + BigInt(match[2] ?? "00"),
+    );
+  };
+  const amounts = [
+    ...detail.matchAll(/(\$[\d.,]+)\s+invested via\s+([^\n]+)/giu),
+  ];
+  const funded = amounts[0];
+  if (
+    !detail.includes(date) ||
+    amounts.length !== 1 ||
+    !funded ||
+    funded[2]!.trim().toLowerCase() !== row.fundName.trim().toLowerCase() ||
+    money(funded[1]!) !== investedMinor
+  )
+    return;
+  return SetupEvidenceSchema.safeParse({
+    rowNumber,
+    investDate,
+    naturalKeySha256,
+    investedMinor,
+    setupMinor: money(cost),
+  }).data;
+}
+
+// Sample a rotating slice inside the existing export lease. A changed page,
+// ambiguous deal or slow popup leaves the CSV usable, without inventing a fee.
+async function collectSetupCosts(target: Page, bytes: Uint8Array) {
+  const { rows } = await parseAngelListInvestmentsCsv(bytes);
+  const keys = new Map<string, number>();
+  for (const row of rows)
+    keys.set(row.naturalKeySha256, (keys.get(row.naturalKeySha256) ?? 0) + 1);
+  const eligible = rows.filter(
+    (r) =>
+      r.status === "Live" &&
+      keys.get(r.naturalKeySha256) === 1 &&
+      rows.filter(
+        (s) =>
+          s.companyOrFund === r.companyOrFund &&
+          s.investDate === r.investDate &&
+          s.investedMinor === r.investedMinor,
+      ).length === 1,
+  );
+  const found: SetupEvidence[] = [];
+  const deadline = Date.now() + 24_000;
+  const start = Math.floor(Date.now() / 86_400_000) * 8;
+  const timeout = () => Math.max(1, Math.min(3000, deadline - Date.now()));
+  // Let the dashboard load more rows when it renders the portfolio in pages.
+  for (let page = 0; page < 6 && Date.now() < deadline; page++) {
+    const headers = target.getByRole("rowheader");
+    const count = await headers.count();
+    if (!count || count >= rows.length) break;
+    await headers.last().scrollIntoViewIfNeeded({ timeout: timeout() });
+    const appeared = await headers
+      .nth(count)
+      .waitFor({ state: "attached", timeout: Math.min(750, timeout()) })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (!appeared) break;
+  }
+  for (
+    let i = 0;
+    i < Math.min(eligible.length, 8) && Date.now() < deadline;
+    i++
+  ) {
+    const row = eligible[(start + i) % eligible.length]!;
+    const label = row.companyOrFund + " " + row.companyOrFund;
+    let popup: Page | undefined;
+    try {
+      const header = target
+        .getByRole("row", { name: label, exact: true })
+        .getByRole("rowheader");
+      if ((await header.count()) !== 1) continue;
+      const opened = target
+        .waitForEvent("popup", { timeout: timeout() })
+        .catch(() => undefined);
+      await header.click({ timeout: timeout() }).catch(() => undefined);
+      popup = await opened;
+      if (!popup) break;
+      const grid = popup.getByRole("grid", {
+        name: "Investment details",
+        exact: true,
+      });
+      const cell = grid
+        .getByRole("row", { name: "Setup cost", exact: true })
+        .getByRole("gridcell");
+      const fee = await cell.innerText({ timeout: timeout() });
+      const detail = await popup
+        .locator("body")
+        .innerText({ timeout: timeout() });
+      if (new URL(popup.url()).origin !== ANGELLIST_ORIGIN) continue;
+      const evidence = setupEvidence(row, detail, fee);
+      if (evidence) found.push(evidence);
+    } catch {
+      if (Date.now() >= deadline) break;
+    } finally {
+      await popup?.close().catch(() => undefined);
+    }
+  }
+  return found;
+}
+
 async function uploadCompletion(
   authorization: MacAgentAuthorization,
   run: NonNullable<AngelListMacAgentLease["run"]>,
   filename: string,
   bytes: Uint8Array,
+  setupCosts: SetupEvidence[],
 ): Promise<void> {
   const body = new FormData();
+  if (setupCosts.length) body.append("setupCosts", JSON.stringify(setupCosts));
   body.append(
     "file",
     new Blob([Uint8Array.from(bytes)], { type: "text/csv" }),
@@ -829,7 +968,8 @@ async function executeRun(
     }
     const filename = validateFilename(download.suggestedFilename);
     const bytes = await readCapturedDownload(downloadDirectory, download.guid);
-    await uploadCompletion(authorization, run, filename, bytes);
+    const setupCosts = await collectSetupCosts(target, bytes).catch(() => []);
+    await uploadCompletion(authorization, run, filename, bytes, setupCosts);
   } catch (error) {
     if (error instanceof MacAgentAccessError) {
       throw error;
@@ -1238,6 +1378,7 @@ export const __angellistMacAgentTest = {
   queuedUpdatePollIntervalMs: POLL_INTERVAL_MS,
   lease,
   agentPaths,
+  setupEvidence,
   angelListPage,
   buildLaunchAgentPlist,
   captureNextDownload,

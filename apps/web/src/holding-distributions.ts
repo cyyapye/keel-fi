@@ -13,6 +13,15 @@ export type DistributionEventDraft = {
   amount: string;
   security: string;
   quantity: string;
+  transfer?:
+    | {
+        positionId: string;
+        ticker: string;
+        basis: string;
+        sold: string;
+        delivery: "pending" | "received";
+      }
+    | undefined;
   debit?: { quote: Pick<MarketQuote, "ticker" | "shareBasis">; shares: string };
   evidence: string;
   sourceUrl: string | null;
@@ -81,6 +90,19 @@ export function draftDistributions(input: {
           security: event.kind === "in_kind" ? (event.securityLabel ?? "") : "",
           quantity:
             event.kind === "in_kind" ? decimal(event.quantityMicros, 6) : "",
+          ...(event.kind === "in_kind" && event.transfer
+            ? {
+                transfer: {
+                  positionId: event.transfer.positionId,
+                  ticker: event.transfer.ticker,
+                  basis: decimal(event.transfer.basisMinor, 2),
+                  sold: event.transfer.soldMicros
+                    ? decimal(event.transfer.soldMicros, 6)
+                    : "",
+                  delivery: event.transfer.delivery,
+                },
+              }
+            : {}),
           ...(event.kind === "in_kind" && event.spvDebit
             ? {
                 debit: {
@@ -129,6 +151,35 @@ export function parseDistributionDraft(
         message:
           "Enter a positive share quantity, or leave it blank if unknown.",
       };
+    if (event.kind === "in_kind" && event.transfer) {
+      const basis = scaled(event.transfer.basis, 2);
+      const sold = event.transfer.sold.trim()
+        ? scaled(event.transfer.sold, 6)
+        : 0;
+      if (
+        event.debit?.shares.trim() &&
+        event.transfer.ticker !== event.debit.quote.ticker.toUpperCase()
+      )
+        return {
+          success: false,
+          message: "Choose a brokerage holding with the released ticker.",
+        };
+      if (
+        !basis ||
+        !quantity ||
+        !event.amount.trim() ||
+        sold == null ||
+        sold < 0 ||
+        !Number.isSafeInteger(sold) ||
+        sold > quantity ||
+        (event.transfer.delivery === "pending" && sold)
+      )
+        return {
+          success: false,
+          message:
+            "Enter the released shares, historical value and original investment cost. Sold shares cannot exceed shares received.",
+        };
+    }
     const debit = event.debit;
     if (
       event.kind === "in_kind" &&
@@ -190,6 +241,15 @@ export function parseDistributionDraft(
           : {
               ...common,
               kind: "in_kind",
+              ...(event.transfer && {
+                transfer: {
+                  positionId: event.transfer.positionId,
+                  ticker: event.transfer.ticker,
+                  delivery: event.transfer.delivery,
+                  basisMinor: scaled(event.transfer.basis, 2),
+                  soldMicros: scaled(event.transfer.sold, 6) ?? 0,
+                },
+              }),
               ...(event.debit?.shares.trim() && {
                 spvDebit: {
                   ...event.debit.quote,

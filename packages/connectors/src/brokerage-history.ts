@@ -27,7 +27,7 @@ export const BrokerageHistoryJob = z.strictObject({
       sha256: digest,
     }),
     z.strictObject({
-      kind: z.enum(["lots_csv", "netbenefits_csv"]),
+      kind: z.enum(["lots_csv", "netbenefits_csv", "reviewed_basis"]),
       accountId: key,
       positionId: key,
       snapshotId: key,
@@ -36,6 +36,20 @@ export const BrokerageHistoryJob = z.strictObject({
   ]),
 });
 export type BrokerageHistoryJob = z.infer<typeof BrokerageHistoryJob>;
+// Operator-confirmed aggregate only. Never publish these as broker lots.
+export function parseReviewedBasis(bytes: Uint8Array | ArrayBuffer) {
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  return z
+    .strictObject({
+      decision: z.literal("accept_investment_basis"),
+      ticker: z.string().regex(/^[A-Z0-9.-]{1,32}$/u),
+      asOf: z.iso.date(),
+      quantityMicros: z.int().positive(),
+      amountMinor: z.int().positive(),
+      sourceLabel: z.string().trim().min(3).max(200),
+    })
+    .parse(JSON.parse(text));
+}
 export function brokerageCsvKey(messageId: string, netBenefits = false) {
   return (
     "brokerage-csv/" +
