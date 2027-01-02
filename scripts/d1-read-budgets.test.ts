@@ -67,7 +67,9 @@ async function readWithin<T>(
 }
 
 describe("real D1 reads at collection scale", () => {
-  it("bounds the maximum 20 pending cash and debt proposals with 120 rows and 100 historical proposals without per-proposal requests", async () => {
+  it("bounds the maximum 20 pending cash and debt proposals with 120 rows and 100 historical proposals without per-proposal requests", async ({
+    task,
+  }) => {
     const cash = await readWithin(
       "cash proposals",
       () =>
@@ -78,7 +80,16 @@ describe("real D1 reads at collection scale", () => {
       8,
       5_000,
     );
-    expect(cash.pendingProposals).toHaveLength(20);
+    prove(
+      { task },
+      "Historical proposals displace an actionable cash proposal",
+      "Only the real pending page exercises the proposal limit after history grows",
+      cash.pendingProposals.length,
+      19,
+      (count) => {
+        expect(count).toBe(20);
+      },
+    );
     expect(
       cash.pendingProposals.flatMap((proposal) => proposal.rows),
     ).toHaveLength(120);
@@ -108,7 +119,9 @@ describe("real D1 reads at collection scale", () => {
     );
   });
 
-  it("loads the maximum 50 brokerage statuses in three requests", async () => {
+  it("loads the maximum 50 brokerage statuses in three requests", async ({
+    task,
+  }) => {
     const state = await readWithin(
       "investment status",
       () =>
@@ -119,10 +132,21 @@ describe("real D1 reads at collection scale", () => {
       3,
       5_000,
     );
-    expect(state.connections).toHaveLength(50);
+    prove(
+      { task },
+      "The brokerage status query loses the last allowed connection",
+      "Use the complete D1 result at maximum supported provider capacity",
+      state.connections.length,
+      49,
+      (count) => {
+        expect(count).toBe(50);
+      },
+    );
   });
 
-  it("keeps accepted position and import reads within independent budgets", async () => {
+  it("keeps accepted position and import reads within independent budgets", async ({
+    task,
+  }) => {
     const positions = await readWithin(
       "positions",
       () =>
@@ -158,7 +182,16 @@ describe("real D1 reads at collection scale", () => {
       5,
       12_000,
     );
-    expect(preview.rows).toHaveLength(120);
+    prove(
+      { task },
+      "An import preview silently stops at the first hundred rows",
+      "Read the staged rows through the actual import projection at collection scale",
+      preview.rows.length,
+      100,
+      (count) => {
+        expect(count).toBe(120);
+      },
+    );
     await readWithin(
       "pending imports",
       () =>
@@ -236,11 +269,22 @@ describe("real D1 reads at collection scale", () => {
     }
   }, 60000);
 
-  it("selects at most 30 jobs from 120 watch targets without bootstrap writes", async () => {
+  it("selects at most 30 jobs from 120 watch targets without bootstrap writes", async ({
+    task,
+  }) => {
     const watch = new D1PortfolioWatchRepository(measured.database);
     measured.reset();
     const first = await watch.prepareScan("hh_demo");
-    expect(first.jobs).toHaveLength(30);
+    prove(
+      { task },
+      "A discovery scan exceeds its job cap",
+      "The D1 selection must apply its limit across all eligible targets",
+      first.jobs.length,
+      31,
+      (count) => {
+        expect(count).toBe(30);
+      },
+    );
     expect(measured.cost.roundTrips).toBe(1);
     expect(measured.cost.rowsRead).toBeLessThanOrEqual(8_000);
     expect(measured.cost.rowsWritten).toBe(0);
@@ -252,7 +296,9 @@ describe("real D1 reads at collection scale", () => {
     );
   });
 
-  it("keeps the 50-source limit when two discovery batches race after reading the same capacity", async () => {
+  it("keeps the 50-source limit when two discovery batches race after reading the same capacity", async ({
+    task,
+  }) => {
     const parent = await fixture.database
       .prepare(
         "SELECT id FROM portfolio_watch_sources WHERE company_id = 'cost-company-1' LIMIT 1",
@@ -301,7 +347,16 @@ describe("real D1 reads at collection scale", () => {
       )
       .bind(source.watchTargetId)
       .first<{ count: number }>();
-    expect(total?.count).toBe(50);
+    prove(
+      { task },
+      "Competing discovery batches both consume the remaining slot",
+      "The persisted source count reveals a race that individual responses can hide",
+      total?.count,
+      51,
+      (count) => {
+        expect(count).toBe(50);
+      },
+    );
   });
 
   it("bounds forty source discoveries and observations and makes replay read-only", async ({
@@ -405,7 +460,9 @@ describe("real D1 reads at collection scale", () => {
     ).toMatchObject({ results: [] });
   });
 
-  it("excludes prior months from recurring cash usage counts", async () => {
+  it("excludes prior months from recurring cash usage counts", async ({
+    task,
+  }) => {
     const cash = new D1CashAccountsRepository(measured.database);
     await fixture.database
       .prepare(
@@ -429,13 +486,22 @@ describe("real D1 reads at collection scale", () => {
       .run();
     measured.reset();
     expect(await cash.getState(COST_SUBJECT, true)).toEqual(before);
-    expect(measured.cost.rowsRead - beforeCost.rowsRead).toBeLessThanOrEqual(
-      10,
+    prove(
+      { task },
+      "Current cash usage scans all prior months",
+      "Compare actual D1 work before and after inserting 120 old syncs",
+      measured.cost.rowsRead - beforeCost.rowsRead,
+      120,
+      (growth) => {
+        expect(growth).toBeLessThanOrEqual(10);
+      },
     );
     expect(measured.cost.rowsWritten).toBe(0);
   });
 
-  it("keeps history and unrelated households out of the dashboard and continuity read cost", async () => {
+  it("keeps history and unrelated households out of the dashboard and continuity read cost", async ({
+    task,
+  }) => {
     const alpha = new D1AlphaRepository(measured.database);
     await readWithin(
       "alpha before history",
@@ -512,8 +578,15 @@ describe("real D1 reads at collection scale", () => {
     });
     measured.reset();
     await exposures.reconcileRetainedPositionContinuity(COST_SUBJECT);
-    expect(measured.cost.rowsRead).toBeLessThanOrEqual(
-      continuityBefore.rowsRead + 10,
+    prove(
+      { task },
+      "Continuity reconciliation scans another household's positions",
+      "The same subject must stay within its D1 budget after unrelated positions are imported",
+      measured.cost.rowsRead - continuityBefore.rowsRead,
+      120,
+      (growth) => {
+        expect(growth).toBeLessThanOrEqual(10);
+      },
     );
     expect(measured.cost.rowsWritten).toBe(0);
     await readWithin(
@@ -525,7 +598,9 @@ describe("real D1 reads at collection scale", () => {
     expect(measured.cost.rowsRead - before.rowsRead).toBeLessThanOrEqual(1_000);
   }, 60_000);
 
-  it("reads accepted legal names for 120 SPVs independently of decision history and other households", async () => {
+  it("reads accepted legal names for 120 SPVs independently of decision history and other households", async ({
+    task,
+  }) => {
     const reader = new D1InvestmentPositionViewRepository(measured.database);
     const read = async (household = "hh_demo") =>
       (await reader.listForHousehold(household)).connections.flatMap(
@@ -615,7 +690,16 @@ describe("real D1 reads at collection scale", () => {
       3,
       linkedRows + 10,
     );
-    expect(grown).toEqual(linked);
+    prove(
+      { task },
+      "A prior legal decision duplicates a reviewed position",
+      "Compare the complete projection after nine decisions per investment and unrelated household growth",
+      grown,
+      [...linked, linked[0]!],
+      (rows) => {
+        expect(rows).toEqual(linked);
+      },
+    );
     await fixture.database
       .prepare(
         `

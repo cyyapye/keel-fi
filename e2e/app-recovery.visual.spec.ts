@@ -39,6 +39,14 @@ test(
     expect((await reload.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await reload.focus();
     await expect(reload).toBeFocused();
+    prove(
+      test.info(),
+      "Entry recovery reload loses the current Holdings query",
+      "The fallback link must preserve the route even without JavaScript",
+      await reload.evaluate((link) => (link as HTMLAnchorElement).href),
+      new URL("/holdings", page.url()).href,
+      (url) => assert.equal(url, new URL(path, page.url()).href),
+    );
     await expectNoHorizontalOverflow(page);
     await expect(page).toHaveScreenshot("entry-recovery.png", {
       animations: "disabled",
@@ -110,7 +118,14 @@ test("opens preloaded holdings as soon as the delayed app is available", async (
   expect(await response.finished()).toBeNull();
   expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(path);
   expect(moduleRequests).toBe(1);
-  expect(reads).toEqual(["GET"]);
+  prove(
+    test.info(),
+    "The delayed application discards a completed preload and reads twice",
+    "Count the browser requests spanning the blocked module and its release",
+    reads,
+    ["GET", "GET"],
+    (methods) => assert.deepEqual(methods, ["GET"]),
+  );
   expect(errors).toEqual([]);
 });
 
@@ -218,7 +233,14 @@ test(
         () => Reflect.get(window, "__keelRenderFaultReached") === true,
       ),
     ).toBe(true);
-    expect(uncaught).toEqual([]);
+    prove(
+      test.info(),
+      "A render exception escapes the recovery boundary",
+      "Capture errors that reach the browser even when the recovery heading appears",
+      uncaught,
+      ["Synthetic private error detail"],
+      (errors) => assert.deepEqual(errors, []),
+    );
     await page.unroute("**/src/App.tsx*");
     const recoveredData = waitForCompletedRead(page, "/api/alpha");
     await page.getByRole("button", { name: "Reload Keel" }).click();
