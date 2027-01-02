@@ -62,13 +62,13 @@ FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]}
 # The hash pins every unreviewed importer and the code which defines these scopes.
 # New graph edges require review. See the dependency audit in the workflow tests.
 APP_PARTITION = "18d3da7964bf1b2bbc0a4814fd604dc5432ec82a9dfabc8827be155a4c5b702b"
-SERVER_PARTITION = "f475db3095254acabe2dc1b4b6c40d93b855555816ba7dd1ee8ec463f1bbad10"
-MOCK_PARTITION = "a681ec52406b306610ad51349965ce7ee905aa3b7e25b0fee24971c6c4d9b365"
+SERVER_PARTITION = "09e6f5134140b6118d927ed4c062c589c716606893c8b77bdac3abe001fec782"
+MOCK_PARTITION = "31b79d77898ee411b682a27a0469331f1cc2d503ed8ff402d15df7a72b51c56a"
 FEATURE_PARTITIONS = [
-    "171e1e3129706b56f952b8df7d4d1a78814b0001a6ba5799516294acef2884ae",
-    "a5b75f4d4d3f5d125f17a177139b617703c33eba3534da49da7ca24fed38a165",
-    "6dabe9c4667717d3382a6126874a3094d24bd42edb3e6998477c4f19ddf94349",
-    "a06d58754a7def3969bdcb1a369a6e8e26dcefa7c8c68e001287384e483999f0",
+    "91bdd415cfe506dbc177788d3e2f885f88ad0603b5c9306f4282bb844e48ce29",
+    "abc53a852b8ebb08a0d2bd36f978cc77c739498c30ceff420ccf518d9dd9145d",
+    "042a93da531c5e6ecfa82122e98cacf1382e79b59d9bb0c9326b1d8a32509c81",
+    "e90f71e4419a99b25c112cf4c97b0a980c15b3a51c63e2c0935d0fab21b3c4eb",
 ]
 # The old five-base walk could use ten push requests, one audit listing
 # and two exact audit attempts per base. Spend that same worst-case budget
@@ -108,7 +108,7 @@ WEB_CONSUMERS = {
         "shared-ui-usage", "test-layering", "ui-guide")),
 }
 WEB_ROOTS = ("apps/web/src/", "packages/ui/src/")
-PARTITION = "045f91db771e1ed989f2d661288782e9687320e007a74f5684320226c03ebe9f"
+PARTITION = "f96023363ade685eca01027af0dc3dd7b5d8c116104a6ef1663bdee7bd79328b"
 
 
 def require(condition, reason):
@@ -188,7 +188,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "8a8e36d933f0e7d2c65e7324fb8d258af0b468c79a6866fff69ade8b83b5e53d"
+CATALOGUE_PARTITION = "ec30ce7e69304050e8f49736d73b8906037dd4f6a95a31110b0d9b66b4154b35"
 
 
 def catalogue_partition(revision):

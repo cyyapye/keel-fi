@@ -91,8 +91,20 @@ for (const [provider, origin, control] of [
     // A real sign-in prompt takes priority over mounted holdings at both widths.
     html = `${control}<input type="password"><button>Sign in</button>`;
     await page.goto(`${origin}/portfolio`);
-    await expect(requireProviderPageReady(page, provider, 100)).rejects.toThrow(
-      "provider_sign_in_required",
+    const { strict: assert } = await import("node:assert");
+    const outcome = await requireProviderPageReady(page, provider, 100).catch(
+      (error: unknown) => {
+        if (!(error instanceof Error)) throw error;
+        return error.message;
+      },
+    );
+    prove<string | void>(
+      test.info(),
+      `Visible ${provider} sign-in is mistaken for an unsupported page`,
+      "A rendered login can coexist with mounted portfolio controls",
+      outcome,
+      "page_not_supported",
+      (value) => assert.equal(value, "provider_sign_in_required"),
     );
 
     if (isMobile) {
@@ -1053,7 +1065,15 @@ for (const provider of ["tokenfolio", "sydecar"] as const) {
                   )!
               : page;
           await expect(auth.getByRole("textbox")).toHaveValue("");
-          expect(mfaSubmitted).toBe(0);
+          const { strict: assert } = await import("node:assert");
+          prove<number>(
+            test.info(),
+            `${provider} recovery submits the challenge before user input`,
+            "The simulated provider counts submissions at the browser boundary",
+            mfaSubmitted,
+            1,
+            (value) => assert.equal(value, 0),
+          );
           // Only this explicit test-user action submits MFA.
           await auth.getByRole("textbox").fill("123456");
           // Sydecar's simulated MFA callback navigates the opener and closes

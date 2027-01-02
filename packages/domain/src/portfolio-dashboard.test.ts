@@ -2,7 +2,6 @@ import { prove } from "../../../scripts/test-support/prove";
 import type { PortfolioBaselineState } from "./index";
 import { describe, expect, it } from "vitest";
 import {
-  holdingsExposureGroups,
   createInvestmentExposureView,
   type InvestmentExposureView,
 } from "./exposure-read-model";
@@ -534,6 +533,7 @@ describe("current-holdings portfolio performance", () => {
     task,
   }) => {
     const { projectTransfers } = await import("./investment-transfers");
+    const { holdingsExposureGroups } = await import("./exposure-read-model");
     const { view } = performanceFixture();
     const positions = view.exposureView.positions;
     const source = positions.find((p) => p.id === "beta")!,
