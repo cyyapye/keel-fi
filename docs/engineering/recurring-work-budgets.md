@@ -168,28 +168,31 @@ unverified revision or keep retrying a failed release.
 
 [GitHub Actions](../../.github/workflows/preview-security.yml) owns the
 [Preview check](../deployment/cloudflare-security.md#automated-preview-verification).
-A Mac cannot run after unattended releases or guarantee a weekly check. Use one
-public Ubuntu runner at a time, queue at most 100 pending checks, allow five
-minutes per job, one checkout and frozen install with no package fetch retries.
-Use no uploaded artifact or cache. Each Cloudflare GET has a 15-second timeout
-without retries. The only temporary file holds the two domain envelopes and is
-removed even on failure.
+A Mac cannot run after unattended releases or guarantee a weekly check. For
+schedules and dispatches use one public Ubuntu runner at a time, queue at most
+100 pending checks, allow five minutes per job, one checkout and frozen install
+with no package fetch retries. Use no uploaded artifact or cache. Each
+Cloudflare GET has a 15-second timeout without retries. The only temporary file
+holds the two domain envelopes and is removed even on failure.
 
 - Idle day at 03:37 UTC, one token verification GET with 14 days of warning.
 - Monday at 16:23 UTC, add one comparison. Two domain GETs, four Worker settings
   and subdomain GETs, one route list, two Access reads and two ruleset reads
   total eleven. A missing firewall entrypoint adds at most one inventory GET. No
   pagination loops. Reject incomplete evidence.
-- Per successful Preview deployment add one comparison. Per configuration change
-  dispatch one comparison plus one token check. Each manual invocation has the
-  same bound. Include all authorized reruns in those totals.
+- Per successful Preview deployment add one comparison inside its existing
+  protected job after recording release evidence. Two one-minute steps use that
+  job’s checkout, frozen dependencies, serialization and deadline. Per
+  configuration change dispatch one comparison plus one token check. Each manual
+  invocation has the same bound. Include all authorized reruns in those totals.
 
 A Monday costs at most 13 reads and ten runner minutes including failures. With
 D deliveries and M dispatches the daily ceiling is 13 + 12D + 13M GETs and 5 ×
-(2 + D + M) runner minutes. One of each adds 25 reads, for at most 38 in a day.
-Keep headroom for other account activity. Stop on throttling, capacity failure
-or missing evidence. Never auto-retry. This adds zero Worker invocations, D1
-rows, R2 operations, browser sessions or provider work. Use the existing
+(2 + M) + 2D runner minutes. Deployment checks share the existing release time
+limit. One of each adds 25 reads, for at most 38 in a day. Keep headroom for
+other account activity. Stop on throttling, capacity failure or missing
+evidence. Never auto-retry. This adds zero Worker invocations, D1 rows, R2
+operations, browser sessions or provider work. Use the existing
 [Actions spending limits](github-storage-budget.md).
 
 ## HTTP rate limits
