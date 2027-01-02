@@ -818,7 +818,7 @@ export function SpvHoldingDetail({
           {readbackPending === "investment"
             ? "Investment was saved."
             : "Distributions were saved."}{" "}
-          Updated values and returns will appear after reload.
+          Reload to see the latest available figures.
         </p>
       ) : (
         <>

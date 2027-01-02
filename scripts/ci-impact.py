@@ -63,12 +63,12 @@ FEATURES = [({"apps/web/src/" + item + ".tsx" for item in feature["components"]}
 # New graph edges require review. See the dependency audit in the workflow tests.
 APP_PARTITION = "fb192f374566a144fdedc1ceb328abc6f3e3e656a7093408cfb996b7be8e4c50"
 SERVER_PARTITION = "68090de20999412a4a5c08410a2b17ad79b555e2a38171793d76d312a28db6fa"
-MOCK_PARTITION = "8c435b37b7daf18916103b18cc438440e0372eb88946dde25a3adec9f19aa012"
+MOCK_PARTITION = "cf7e130a2a4a590250a2c4004c49931a9066fde1b42755b7466a6bd25d0d72e9"
 FEATURE_PARTITIONS = [
-    "6f1e42088ef65b19ce64da60d6d2d7e7cbaf3e912831e0d09e8d204e0b029fc0",
-    "15a2827d22584a38f7a5a4530a467bfee6e179243d51d1dd0d3fc7c4ff29dbfb",
-    "2f73a31e5ead8483bdf59ca8cfccd9f1828c371041fcda41495ba3ef7f2a6238",
-    "f85dfe96ea6d53ecfb3b8ab4bf001181e2cbf94fc6f5007f745444c049d25fde",
+    "c60ba6adb8a665b6f46ff6a2016fc93041cf779497a1bbc14232fb52b8fd1725",
+    "d8643dde91cb69cebea71fcd7c61be1806c40c4d390d2749944cab70c66b49b0",
+    "707ebfcb96e8dd976a460a5baac388eb70cf3ea6899a10a5b7b2d915b878bca5",
+    "7bc71b579875923b45d9ecedd6ec700df6edb1cfd887b8b5cc01ccc18e28d6af",
 ]
 # The old five-base walk could use ten push requests, one audit listing
 # and two exact audit attempts per base. Spend that same worst-case budget
@@ -188,7 +188,7 @@ def partition(revision, owners=frozenset()):
 # The separate /ui/ asset is built by ui-catalogue-plugin.ts. Pin all
 # potential runtime importers and browser consumers outside those views.
 # Shared TS fixture data (cash, watch and burn) are deliberately not views.
-CATALOGUE_PARTITION = "b1fef517346f12acabc801c62cf291521aebe33b7be3cb0eb807be4e257e5393"
+CATALOGUE_PARTITION = "f9a72f0fdf24ab25afb49c173e79824eb9b92ebb8382820f1650e06830a88cfc"
 
 
 def catalogue_partition(revision):

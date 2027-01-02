@@ -1,3 +1,4 @@
+import { holdingReadbackMessage } from "./holdings-budget";
 import { useHoldingServices } from "./holding-services";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { Holding } from "@keel/domain";
@@ -21,6 +22,7 @@ import {
   DataItem,
   DataList,
   DisclosureIndicator,
+  FormMessage,
   Notice,
   SectionHeader,
   Spinner,
@@ -419,11 +421,7 @@ export function HoldingInvestment({
       onReadbackPendingChange(null);
       close();
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "The saved investment could not be refreshed.",
-      );
+      setError(holdingReadbackMessage(e));
     } finally {
       setBusy(false);
     }
@@ -469,16 +467,16 @@ export function HoldingInvestment({
     return null;
   if (savedPending)
     return (
-      <Notice>
-        {busy ? (
-          "Refreshing investment…"
-        ) : (
-          <Button tone="quiet" onClick={() => void refreshSaved()}>
-            Reload saved investment
-          </Button>
-        )}
-        {error && <p>{error}</p>}
-      </Notice>
+      <>
+        {error && <FormMessage tone="error">{error}</FormMessage>}
+        <Button
+          tone="primary"
+          disabled={busy}
+          onClick={() => void refreshSaved()}
+        >
+          {busy && <Spinner />}Reload saved investment
+        </Button>
+      </>
     );
   const investment = (
     <section className="holding-investment" aria-label="Investment">

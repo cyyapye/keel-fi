@@ -916,7 +916,15 @@ test("stock distribution recalculates carry and persists correction, other edits
     exact: true,
   });
   await expect(retry).toBeVisible();
-  await expect(workspace(page)).toContainText("Investment was saved.");
+  await expect(workspace(page)).toContainText(
+    "Investment was saved. Reload to see the latest available figures.",
+  );
+  await expect(workspace(page)).toContainText(
+    "The updated holding couldn’t be loaded.",
+  );
+  await expect(workspace(page)).not.toContainText(
+    "Synthetic investment readback failure",
+  );
   await expect(
     workspace(page).getByRole("button", { name: "Save", exact: true }),
   ).toHaveCount(0);
@@ -1318,7 +1326,7 @@ test("an accepted write retries only readback when the holding refresh fails", a
     workspace(page).getByRole("button", { name: "Calculation", exact: true }),
   ).toBeHidden();
   await expect(workspace(page)).toContainText(
-    "Updated values and returns will appear after reload.",
+    "Reload to see the latest available figures.",
   );
   expect(
     (await current(page, prepared.positionId)).purchaseContext!.receipt,
