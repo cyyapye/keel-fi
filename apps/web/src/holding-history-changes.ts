@@ -7,7 +7,7 @@ import {
   formatSharePrice,
 } from "./format";
 
-type Fact = { label: string; value: string };
+type Fact = { label: string; value: string; destination?: string };
 const words = (value: string) =>
   ({
     gross_cash: "Cash paid",
@@ -118,6 +118,28 @@ function facts(
       );
       if (event.kind === "in_kind") {
         put(key + "security", label + "Security received", event.securityLabel);
+        if (event.transfer) {
+          result.set(key + "destination", {
+            label: label + "Brokerage holding",
+            value: event.transfer.ticker,
+            destination: event.transfer.positionId,
+          });
+          put(
+            key + "delivery",
+            label + "Delivery",
+            event.transfer.delivery === "pending" ? "In transit" : "Received",
+          );
+          put(
+            key + "cost",
+            label + "Transferred basis",
+            formatMoney(event.transfer.basisMinor),
+          );
+          put(
+            key + "sold",
+            label + "Shares sold",
+            decimal(event.transfer.soldMicros, 6),
+          );
+        }
         put(
           key + "quantity",
           label + "Shares received",
@@ -473,6 +495,20 @@ export function holdingHistoryChanges(
   return [...new Set([...after.keys(), ...before.keys()])].flatMap((key) => {
     const old = before.get(key),
       current = after.get(key);
+    if (
+      old?.destination &&
+      current?.destination &&
+      old.destination !== current.destination &&
+      old.value === current.value
+    )
+      return [
+        {
+          key,
+          label: current.label,
+          before: old.value,
+          after: current.value + " · Receiving account changed",
+        },
+      ];
     if (old?.value === current?.value) return [];
     if (!previous && ["Unknown", "No"].includes(current?.value ?? ""))
       return [];

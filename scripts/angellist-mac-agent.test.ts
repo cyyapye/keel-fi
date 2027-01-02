@@ -1,9 +1,42 @@
+import { prove } from "./test-support/prove";
 import { describe, expect, it, vi } from "vitest";
 
 import { MAX_ANGELLIST_CSV_BYTES } from "../packages/connectors/src/index";
 import { __angellistMacAgentTest } from "./angellist-mac-agent";
 
 describe("AngelList Mac agent boundaries", () => {
+  it("keeps investor setup charges separate from funding and skips mismatched evidence", ({
+    task,
+  }) => {
+    const row = {
+      rowNumber: 3,
+      fundName: "Synthetic Fund",
+      investDate: "2025-05-20",
+      investedMinor: 125000,
+      naturalKeySha256: "a".repeat(64),
+    };
+    const extract = __angellistMacAgentTest.setupEvidence;
+    const body = "$1,250 invested via Synthetic Fund\nMay 20, 2025";
+    const actual = extract(row, body, "$12.34");
+    prove(
+      { task },
+      "The details grid is read as a percentage",
+      "The capture parser binds exact cents to the export amount and date",
+      actual?.setupMinor,
+      12,
+      (n) => {
+        expect(n).toBe(1234);
+      },
+    );
+    expect(extract(row, body + "\n" + body, "$10")).toBeUndefined();
+    expect(
+      extract(row, body.replace("Synthetic", "Another"), "$10"),
+    ).toBeUndefined();
+    expect(extract(row, body, "2%")).toBeUndefined();
+    expect(extract(row, body, "$1,300")).toBeUndefined();
+    expect(extract(row, body.replace("2025", "2023"), "$10")).toBeUndefined();
+    expect(extract(row, body.replace("250", "200"), "$10")).toBeUndefined();
+  });
   it("opens Linux sign-in in normal Chrome before automation", () => {
     const keelOrigin = new URL("https://keel-preview.example.com");
     const arguments_ =

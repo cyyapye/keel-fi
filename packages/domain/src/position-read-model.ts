@@ -158,7 +158,20 @@ export const MappedCompanySchema = z
   })
   .strict();
 
+// Investment performance evidence never changes the broker snapshot or tax lots.
+export const BasisEvidenceSchema = z.strictObject({
+  source: z.enum(["statement", "activity", "lots", "transfer", "review"]),
+  amountMinor: NonNegativeIntegerSchema,
+  asOf: IsoDateSchema,
+  evidenceId: z.string().min(1).max(512),
+  quantityMicros: z.int().positive(),
+  snapshotId: z.string().min(1),
+});
+export type BasisEvidence = z.infer<typeof BasisEvidenceSchema>;
+
 export const InvestmentPositionRecordSchema = z.object({
+  basisEvidence: BasisEvidenceSchema.optional(),
+  separateSource: z.boolean().optional(),
   manualContext: ManualHoldingContextSchema.nullable().optional(),
   id: z.string().min(1),
   legalVehicleName: z.string().trim().min(1).max(1_000),

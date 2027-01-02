@@ -245,6 +245,7 @@ export type PositionPerformance = {
   costBasisMinor: number | null;
   costBasisSource:
     | "provider"
+    | "investment_evidence"
     | "reviewed_spv_terms"
     | "reviewed_spv_estimate"
     | "funded_amount_estimate"
@@ -281,6 +282,8 @@ export function positionContributionBasis(input: {
 }
 
 export function calculatePositionPerformance(input: {
+  investmentBasisMinor?: number | undefined;
+  setupEstimate?: number | undefined;
   distributionScope?: DistributionScope | undefined;
   currentValueMinor: number | null;
   currentValueReported: boolean;
@@ -318,11 +321,14 @@ export function calculatePositionPerformance(input: {
         : null;
   const privatePosition =
     input.economicsContext !== null ||
-    (input.allowFundedAmountEstimate && input.providerCostBasisMinor === null);
+    (input.allowFundedAmountEstimate &&
+      input.providerCostBasisMinor === null &&
+      input.investmentBasisMinor === undefined);
   // Preserve the existing direct-investment estimate when no SPV economics
   // context exists. An SPV with unknown deductions cannot use that fallback.
   const privateBasis =
     netCapital ??
+    input.setupEstimate ??
     (input.economicsContext === null && input.allowFundedAmountEstimate
       ? funded
       : null);
@@ -330,18 +336,21 @@ export function calculatePositionPerformance(input: {
     ? privateBasis !== null && privateBasis > 0
       ? privateBasis
       : null
-    : input.providerCostBasisMinor;
+    : (input.providerCostBasisMinor ?? input.investmentBasisMinor ?? null);
   const costBasisSource =
     costBasisMinor === null
       ? null
       : privatePosition
         ? input.economicsContext === null
           ? ("funded_amount_estimate" as const)
-          : currentReview?.netCapitalMinor == null &&
-              currentReview?.estimatedNetCapitalMinor != null
+          : (currentReview?.netCapitalMinor == null &&
+                currentReview?.estimatedNetCapitalMinor != null) ||
+              (netCapital === null && input.setupEstimate !== undefined)
             ? ("reviewed_spv_estimate" as const)
             : ("reviewed_spv_terms" as const)
-        : ("provider" as const);
+        : input.providerCostBasisMinor !== null
+          ? ("provider" as const)
+          : ("investment_evidence" as const);
   if (
     needsRemainingValue(input.distributionScope) ||
     !input.currentValueReported ||

@@ -464,6 +464,12 @@ export function HoldingInvestment({
           )
         }
       />
+      {holding.setupCostMinor != null && (
+        <p className="holding-metadata">
+          AngelList setup cost · {formatMoney(holding.setupCostMinor)}. Check it
+          against the fees below before making changes.
+        </p>
+      )}
       {staleInvestment && (
         <p>
           Source updated. Review Investment to use these inputs in calculations.

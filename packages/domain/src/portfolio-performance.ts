@@ -32,7 +32,37 @@ export type PortfolioMultiple = {
   multiplePpm: number | null;
 };
 
+export type CoverageItem = {
+  id: string;
+  name: string;
+  private: boolean;
+  basis:
+    | "broker"
+    | "statement"
+    | "activity"
+    | "lots"
+    | "transfer"
+    | "review"
+    | "private"
+    | "estimate"
+    | null;
+  basisMinor: number | null;
+  asOf?: string | undefined;
+  conflict: boolean;
+  duplicate: boolean;
+  holdingReturn: boolean;
+  tvpi: boolean;
+  dpi: boolean;
+  reason: string | null;
+  account: string;
+  transferredOutMinor: number;
+  pendingMinor: number;
+  transferNeedsReview: boolean;
+};
+
 export type PortfolioPerformance = {
+  coverage: CoverageItem[];
+  comparableDpi: PortfolioMultiple;
   costBasis: {
     eligibleCount: number;
     estimatedCount: number;
@@ -142,6 +172,13 @@ export function calculatePortfolioPerformance<
     unknownCarryCount: 0,
   };
   const privateDpi = emptyMultiple();
+  const coverage: CoverageItem[] = [];
+  const duplicates = new Map<
+    string,
+    { connection: string; item: CoverageItem }
+  >();
+  const transfers: InvestmentExposurePosition[] = [];
+  const strictIds = new Set<string>();
 
   for (const position of holdings.exposureView.positions) {
     if (
@@ -156,6 +193,61 @@ export function calculatePortfolioPerformance<
       privateDpi.totalCount += 1;
     }
     const record = records.get(position.id);
+    const evidence =
+      !privatePosition &&
+      position.basisEvidence?.snapshotId === position.snapshotId &&
+      position.basisEvidence.quantityMicros === position.quantityMicros
+        ? position.basisEvidence
+        : undefined;
+    const setup =
+      record?.automaticReview?.snapshotId === position.snapshotId
+        ? record.automaticReview.setupCost
+        : undefined;
+    const item: CoverageItem = {
+      id: position.id,
+      name:
+        position.ticker ??
+        record?.mappedCompany?.companyName ??
+        position.reportedExposureName ??
+        position.legalVehicleName,
+      private: privatePosition,
+      basis: null,
+      basisMinor: null,
+      asOf: evidence?.asOf,
+      conflict:
+        !!evidence &&
+        position.providerCostBasisMinor != null &&
+        evidence.amountMinor !== position.providerCostBasisMinor,
+      duplicate: false,
+      holdingReturn: false,
+      tvpi: false,
+      dpi: false,
+      reason: null,
+      account: position.containerLabel,
+      transferredOutMinor: position.transferredOutMinor ?? 0,
+      pendingMinor: position.pendingReleaseMinor ?? 0,
+      transferNeedsReview: !!position.transferNeedsReview,
+    };
+    coverage.push(item);
+    if (
+      !privatePosition &&
+      !record?.separateSource &&
+      position.ticker &&
+      position.quantityMicros &&
+      position.providerCostBasisMinor != null
+    ) {
+      const key = JSON.stringify([
+        position.instrumentType.toLowerCase(),
+        position.ticker,
+        position.quantityMicros,
+        position.providerCostBasisMinor,
+      ]);
+      const match = duplicates.get(key);
+      if (match && match.connection !== position.connectionId)
+        item.duplicate = match.item.duplicate = true;
+      else duplicates.set(key, { connection: position.connectionId, item });
+    }
+    if (!privatePosition && position.transfer) transfers.push(position);
     const investment = position.reviewedInvestment;
     const reviewed =
       investment &&
@@ -234,19 +326,6 @@ export function calculatePortfolioPerformance<
         asOfDate: cost !== null ? cost.date : valuationDate,
       });
       const reviewedPaid = reviewed?.cashPaidMinor;
-      if (
-        historical.status === "available" &&
-        reviewedPaid != null &&
-        reviewedPaid > 0
-      ) {
-        privateDpi.eligibleCount += 1;
-        privateDpi.paidInMinor = add(privateDpi.paidInMinor, reviewedPaid);
-        privateDpi.distributionsMinor = add(
-          privateDpi.distributionsMinor,
-          historical.paidInDistributionsMinor,
-        );
-      }
-
       const paidIn = reviewedPaid ?? position.investedMinor;
       const atCost =
         cost !== null ||
@@ -275,15 +354,37 @@ export function calculatePortfolioPerformance<
           investment.returnedCapitalMinor ||
           investment.includedReturnedCapitalMinor ||
           investment.additionalReturnedCapitalMinor);
+      // Both multiples share a single paid-in decision. Only TVPI needs a
+      // current remaining mark and history covering that mark.
       if (
-        !needsRemainingValue(position.distributionScope) &&
         !staleProceeds &&
         historical.status === "available" &&
-        valueHistorical.status === "available" &&
-        remaining !== null &&
         paidIn != null &&
         paidIn > 0
       ) {
+        item.dpi = true;
+        privateDpi.eligibleCount++;
+        if (reviewedPaid == null) privateDpi.estimatedCount++;
+        privateDpi.paidInMinor = add(privateDpi.paidInMinor, paidIn);
+        privateDpi.distributionsMinor = add(
+          privateDpi.distributionsMinor,
+          historical.paidInDistributionsMinor,
+        );
+      } else
+        item.reason = staleProceeds
+          ? "stale_review"
+          : historical.status === "unavailable"
+            ? historical.reason
+            : "paid_in";
+      if (
+        item.dpi &&
+        !needsRemainingValue(position.distributionScope) &&
+        valueHistorical.status === "available" &&
+        remaining !== null &&
+        paidIn != null
+      ) {
+        item.tvpi = true;
+        item.holdingReturn = true;
         privateTvpi.eligibleCount += 1;
         privateTvpi.estimatedCount +=
           estimated || atCost || unknownCarry || reviewedPaid == null ? 1 : 0;
@@ -296,15 +397,37 @@ export function calculatePortfolioPerformance<
           privateTvpi.distributionsMinor,
           valueHistorical.paidInDistributionsMinor,
         );
-      }
+      } else
+        item.reason ??= needsRemainingValue(position.distributionScope)
+          ? "remaining"
+          : valueHistorical.status === "unavailable"
+            ? valueHistorical.reason
+            : "valuation";
     }
 
+    const setupEstimate =
+      privatePosition &&
+      setup &&
+      position.adapterType === "angellist-import" &&
+      !investment &&
+      !record?.purchaseReceipt &&
+      !position.acceptedEconomicsTerms &&
+      position.reportedEconomicsTerms?.netInvestedMinor == null &&
+      position.reportedEconomicsTerms?.setupFeePpm == null &&
+      position.reportedEconomicsTerms?.managementFeePpm == null &&
+      !record?.investmentReview?.amountCorrection &&
+      position.investedMinor === setup.investedMinor &&
+      setup.setupMinor < setup.investedMinor
+        ? integer(BigInt(setup.investedMinor) - BigInt(setup.setupMinor))
+        : undefined;
     const performance = calculatePositionPerformance({
+      setupEstimate,
       distributionScope: position.distributionScope,
       currentValueMinor: valueMinor,
       currentValueReported: valueMinor !== null,
       realizedValueMinor: position.realizedValueMinor,
       providerCostBasisMinor: position.providerCostBasisMinor,
+      investmentBasisMinor: evidence?.amountMinor,
       fundedMinor: position.investedMinor,
       economicsContext:
         privatePosition &&
@@ -325,22 +448,37 @@ export function calculatePortfolioPerformance<
     });
     // A missing mark or unsupported proceeds can prevent a return even
     // when the position has a reliable capital basis.
+    const estimatedBasis =
+      performance.costBasisSource === "reviewed_spv_estimate" ||
+      (performance.costBasisSource === "investment_evidence" &&
+        evidence?.source !== "statement" &&
+        evidence?.source !== "lots");
     if (performance.costBasisMinor !== null) {
-      costBasis.eligibleCount++;
-      costBasis.estimatedCount +=
-        performance.costBasisSource === "reviewed_spv_estimate" ? 1 : 0;
-      costBasis.basisMinor = add(
-        costBasis.basisMinor,
+      item.basisMinor = add(
         performance.costBasisMinor,
+        -item.transferredOutMinor,
       );
+      item.basis = privatePosition
+        ? estimatedBasis
+          ? "estimate"
+          : "private"
+        : position.providerCostBasisMinor !== null
+          ? "broker"
+          : (evidence?.source ?? null);
+      costBasis.eligibleCount++;
+      costBasis.estimatedCount += estimatedBasis ? 1 : 0;
+      costBasis.basisMinor = add(costBasis.basisMinor, item.basisMinor);
     }
     if (
+      (privatePosition || !position.transferNeedsReview) &&
       performance.totalReturnPpm !== null &&
       performance.costBasisMinor !== null &&
       performance.totalValueMinor !== null &&
       performance.totalGainMinor !== null &&
       valueMinor !== null
     ) {
+      strictIds.add(position.id);
+      if (!privatePosition) item.holdingReturn = true;
       const received = integer(
         BigInt(performance.totalValueMinor) - BigInt(valueMinor),
       );
@@ -348,15 +486,18 @@ export function calculatePortfolioPerformance<
         ? [strict, afterCarryTotals]
         : [strict, combined]) {
         totals.eligibleCount++;
-        totals.estimatedCount +=
-          estimated || performance.costBasisSource === "reviewed_spv_estimate"
-            ? 1
-            : 0;
+        totals.estimatedCount += estimated || estimatedBasis ? 1 : 0;
         totals.basisMinor = add(totals.basisMinor, performance.costBasisMinor);
         totals.valueMinor = add(totals.valueMinor, valueMinor);
         totals.distributionsMinor = add(totals.distributionsMinor, received);
       }
-    }
+    } else if (!privatePosition)
+      item.reason =
+        performance.costBasisMinor === null
+          ? "basis"
+          : valueMinor === null
+            ? "valuation"
+            : "unknown_provider_distributions";
   }
 
   // Add the exact TVPI cohort once. Use its unrounded amounts, including
@@ -369,6 +510,29 @@ export function calculatePortfolioPerformance<
     combined.distributionsMinor,
     privateTvpi.distributionsMinor,
   );
+  // When both legs qualify the original check already covers the stock.
+  // Replace the overlapping release with current market value once. The
+  // private multiples still measure the vehicle at its historical release.
+  const byId = new Map(coverage.map((item) => [item.id, item]));
+  for (const p of transfers) {
+    const transfer = p.transfer!;
+    const source = byId.get(transfer.sourceId),
+      target = byId.get(p.id)!;
+    if (!source || source.basisMinor === null || target.basisMinor === null)
+      continue;
+    for (const totals of [strict, combined]) {
+      const both =
+        totals === strict
+          ? strictIds.has(p.id) && strictIds.has(source.id)
+          : source.holdingReturn && target.holdingReturn;
+      if (!both) continue;
+      totals.basisMinor = add(totals.basisMinor, -target.basisMinor);
+      totals.distributionsMinor = add(
+        totals.distributionsMinor,
+        -transfer.releasedMinor,
+      );
+    }
+  }
   privateTvpi.multiplePpm = ratio(
     add(privateTvpi.valueMinor, privateTvpi.distributionsMinor),
     privateTvpi.paidInMinor,
@@ -377,7 +541,18 @@ export function calculatePortfolioPerformance<
     privateDpi.distributionsMinor,
     privateDpi.paidInMinor,
   );
+  const comparableDpi: PortfolioMultiple = {
+    ...emptyMultiple(),
+    totalCount: privateTvpi.totalCount,
+    eligibleCount: privateTvpi.eligibleCount,
+    estimatedCount: privateTvpi.fundedAmountCount,
+    paidInMinor: privateTvpi.paidInMinor,
+    distributionsMinor: privateTvpi.distributionsMinor,
+    multiplePpm: ratio(privateTvpi.distributionsMinor, privateTvpi.paidInMinor),
+  };
   return {
+    coverage,
+    comparableDpi,
     costBasis,
     holdingReturn: investmentReturn(combined, totalCount),
     strictReturn: investmentReturn(strict, totalCount),

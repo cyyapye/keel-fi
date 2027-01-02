@@ -177,6 +177,11 @@ function importedHoldingFrom(
     ticker: position.snapshot.ticker,
     quantityMicros: position.snapshot.quantityMicros,
     costBasisMinor: position.snapshot.costBasisMinor,
+    basisEvidence: exposurePosition.basisEvidence,
+    setupCostMinor:
+      position.automaticReview?.snapshotId === position.snapshot.id
+        ? position.automaticReview.setupCost?.setupMinor
+        : undefined,
     investedMinor: position.snapshot.investedMinor,
     committedMinor:
       position.manualContext != null

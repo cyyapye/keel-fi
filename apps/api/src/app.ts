@@ -704,6 +704,25 @@ async function stageAngelListUpload(
     );
   }
 
+  if (
+    upload.setupCosts?.some((cost) => {
+      const matching = parsed.rows.filter(
+        (row) => row.naturalKeySha256 === cost.naturalKeySha256,
+      );
+      const row = matching[0];
+      return (
+        matching.length !== 1 ||
+        !row ||
+        row.rowNumber !== cost.rowNumber ||
+        row.investDate !== cost.investDate ||
+        row.investedMinor !== cost.investedMinor
+      );
+    })
+  )
+    throw new AngelListImportRequestError(
+      400,
+      "Setup evidence does not match the export.",
+    );
   const objectKey = `holding-imports/${crypto.randomUUID()}.csv`;
   try {
     await env.DOCUMENTS.put(objectKey, upload.bytes, {
@@ -748,6 +767,7 @@ async function stageAngelListUpload(
     preview: await repository.reconcileHoldingImport(
       accessSubject,
       staged.preview.id,
+      ...(upload.setupCosts ? ([upload.setupCosts] as const) : []),
     ),
   };
 }
@@ -4754,7 +4774,7 @@ fetch(location.pathname, { method: "POST", credentials: "same-origin", redirect:
 
       let upload: Awaited<ReturnType<typeof readAngelListCsvUpload>>;
       try {
-        upload = await readAngelListCsvUpload(context.req.raw);
+        upload = await readAngelListCsvUpload(context.req.raw, true);
       } catch (error) {
         if (error instanceof HoldingImportUploadError) {
           return context.json(

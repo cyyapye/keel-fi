@@ -1,3 +1,4 @@
+import type { SetupEvidence } from "@keel/domain/automatic-investment-review";
 import { OUTLOOK_GOAL_SOURCE } from "@keel/domain";
 import { PurchaseFeeSchema } from "@keel/domain/position-economics";
 import {
@@ -461,6 +462,7 @@ export interface AlphaRepository {
   reconcileHoldingImport(
     accessSubject: string,
     importId: string,
+    setupCosts?: readonly SetupEvidence[],
   ): Promise<HoldingImportPreview>;
   listPendingHoldingImports(
     accessSubject: string,
@@ -1449,6 +1451,7 @@ export class D1AlphaRepository implements AlphaRepository {
   public async reconcileHoldingImport(
     accessSubject: string,
     importId: string,
+    setupCosts?: readonly SetupEvidence[],
   ): Promise<HoldingImportPreview> {
     const preview = await new D1HoldingImportRepository(
       this.db,
@@ -1456,6 +1459,7 @@ export class D1AlphaRepository implements AlphaRepository {
     await new D1AutomaticInvestmentReviewRepository(this.db).resolveImport(
       accessSubject,
       importId,
+      setupCosts,
     );
     await refreshAcceptedPortfolioBaseline(
       new D1PortfolioBaselineRepository(this.db),

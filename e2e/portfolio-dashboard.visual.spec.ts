@@ -1,3 +1,4 @@
+import { prove } from "../scripts/test-support/prove";
 import { waitForView } from "./stateful-view";
 import {
   wealthRange,
@@ -341,7 +342,7 @@ test.beforeEach(async ({ page }) => {
 test(
   "shows a two-color portfolio snapshot on Overview",
   { tag: "@desktop-only" },
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     await page.route("**/api/investment-holdings", async (route) => {
       holdingsRequestCount += 1;
       await route.fulfill({ json: performanceHoldingsView() });
@@ -372,7 +373,15 @@ test(
     await expect(snapshot).toContainText("$3.6M");
     await expect(snapshot).toContainText("$3.0M");
     await expect(snapshot).toContainText("61.8%");
-    await expect(snapshot).toContainText("1 value is unavailable and excluded");
+    const { strict: assert } = await import("node:assert");
+    prove(
+      testInfo,
+      "An unpriced holding adds a separate exclusion notice to Overview",
+      "Only the rendered snapshot shows whether the notice appears alongside metric coverage",
+      await snapshot.innerText(),
+      "2 values are unavailable and excluded.",
+      (text) => assert.doesNotMatch(text, /unavailable and excluded/u),
+    );
     await expect(snapshot).not.toContainText("Reviewed values as of");
     await expect(
       snapshot.getByRole("heading", { name: "Top 10 holdings" }),
@@ -458,7 +467,7 @@ test(
 test(
   "keeps empty performance unavailable and recovers from a snapshot failure",
   { tag: "@mobile-only" },
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     const recovered = performanceHoldingsView(unchangedHoldingsView);
     for (const position of recovered.exposureView.positions) {
       const review = position.reviewedInvestment?.terms.reportedValueReview;
@@ -523,7 +532,29 @@ test(
     await expect(snapshot).toContainText("1 at cost");
     await expect(snapshot).toContainText("Carry unknown for 5");
     await expect(snapshot).toContainText("Cost basis covers 11 of 12 holdings");
-    await expect(snapshot).toContainText("DPI requires reviewed paid-in cash");
+    await expect(snapshot).toContainText(
+      "TVPI and DPI both use reported funding",
+    );
+    await snapshot
+      .getByRole("button", { name: /Private DPI coverage/u })
+      .click();
+    const detail = snapshot.getByRole("region", {
+      name: "Private DPI holdings",
+    });
+    await expect(detail).toBeVisible();
+    const { strict: assert } = await import("node:assert");
+    prove(
+      testInfo,
+      "A private coverage count opens the wrong group",
+      "The rendered count must disclose only eligible and excluded private rows",
+      await detail.getByRole("listitem").count(),
+      12,
+      (n) => assert.equal(n, 7),
+    );
+    await expect(detail).toContainText("Excluded");
+    await snapshot
+      .getByRole("button", { name: /Private DPI coverage/u })
+      .click();
     await expect(snapshot).toContainText("Missing inputs limit coverage.");
     await expect(snapshot).toContainText(
       "reported funded amount for 1 holding",
@@ -587,7 +618,7 @@ test(
 test(
   "drills each portfolio chart into its corresponding Holdings detail without arrows",
   { tag: "@mobile-only" },
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     const exposureIdFor = (name: string) => {
       const exposure = holdingsView.exposureView.exposures.find(
         (item) => item.exposure.canonicalName === name,
@@ -620,7 +651,15 @@ test(
       .getByRole("link", { name: /View Orion Compute holdings detail/u });
     await expect(topExposureLink).toBeVisible();
     const topExposureTarget = await topExposureLink.boundingBox();
-    expect(topExposureTarget?.height).toBeGreaterThanOrEqual(44);
+    const { strict: assert } = await import("node:assert");
+    prove(
+      testInfo,
+      "The top holding link shrinks to a single line of text",
+      "Only the rendered mobile layout establishes the size of the tap target",
+      (topExposureTarget?.height ?? 0) >= 44,
+      false,
+      (meetsMinimum) => assert.equal(meetsMinimum, true),
+    );
     await topExposureLink.press("Enter");
     const opened = await expectExposureOpen(exposureIdFor("Orion Compute"));
     const unknownCapitalSummary = page.locator(
@@ -712,7 +751,7 @@ test(
 test("filters recorded wealth and keeps incomplete history distinct from returns", async ({
   page,
   isMobile,
-}) => {
+}, testInfo) => {
   const requests: string[] = [];
   let fail = true;
   await page.route("**/api/wealth-history?*", async (route) => {
@@ -773,7 +812,15 @@ test("filters recorded wealth and keeps incomplete history distinct from returns
   await page.keyboard.press("Enter");
   await expect(chart).toContainText("Only one recorded value");
   await expect(total).toHaveText("$3,290,000.00");
-  await expect(readout).not.toContainText("%");
+  const { strict: assert } = await import("node:assert");
+  prove(
+    testInfo,
+    "A single recorded balance is shown as a zero percent return",
+    "The interactive range must remove the previous percentage from the visible readout",
+    await readout.innerText(),
+    "$3,290,000.00 (0.00%)",
+    (value) => assert.doesNotMatch(value, /%/u),
+  );
   await expect(chart.locator("[data-slot='chart']")).toHaveCount(0);
   for (const [range, change] of [
     ["1W", "−$50,000.00 (−1.37%)"],

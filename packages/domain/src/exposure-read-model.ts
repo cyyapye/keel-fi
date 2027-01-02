@@ -1,3 +1,4 @@
+import { projectTransfers } from "./investment-transfers";
 import { DistributionScopeSchema } from "./valuation-record";
 import { ReviewedInvestmentSchema } from "./investment-details";
 import {
@@ -140,6 +141,18 @@ export const InvestmentExposurePositionSchema = z
       InvestmentPositionRecordSchema.shape.snapshot.shape.allocationMinor,
     realizedValueMinor:
       InvestmentPositionRecordSchema.shape.snapshot.shape.realizedValueMinor,
+    basisEvidence: InvestmentPositionRecordSchema.shape.basisEvidence,
+    transfer: z
+      .strictObject({
+        sourceId: z.string().min(1),
+        basisMinor: z.int().nonnegative(),
+        originalMinor: z.int().positive(),
+        releasedMinor: z.int().nonnegative(),
+      })
+      .optional(),
+    transferredOutMinor: z.int().nonnegative().optional(),
+    pendingReleaseMinor: z.int().nonnegative().optional(),
+    transferNeedsReview: z.boolean().optional(),
     providerCostBasisMinor:
       InvestmentPositionRecordSchema.shape.snapshot.shape.costBasisMinor,
     distributionScope: DistributionScopeSchema.optional(),
@@ -814,6 +827,7 @@ export function createInvestmentExposureView(
               ? position.snapshot.allocationMinor
               : investmentAmount(position),
           realizedValueMinor: position.snapshot.realizedValueMinor,
+          basisEvidence: position.basisEvidence,
           providerCostBasisMinor: position.snapshot.costBasisMinor,
           reviewedInvestment,
           ...(distributionScope && { distributionScope }),
@@ -895,7 +909,7 @@ export function createInvestmentExposureView(
     ),
   );
 
-  return InvestmentExposureViewSchema.parse({
+  const result = InvestmentExposureViewSchema.parse({
     asOf: positionView.asOf,
     positions,
     exposures: exposures
@@ -938,4 +952,6 @@ export function createInvestmentExposureView(
         };
       }),
   });
+  projectTransfers(result.positions);
+  return result;
 }

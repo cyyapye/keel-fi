@@ -39,10 +39,28 @@ export const AutomaticReviewIssueSchema = z
   })
   .strict();
 export type AutomaticReviewIssue = z.infer<typeof AutomaticReviewIssueSchema>;
+export const SetupEvidenceSchema = z
+  .strictObject({
+    rowNumber: z.int().min(3),
+    naturalKeySha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    investedMinor: z.int().positive(),
+    setupMinor: z.int().nonnegative(),
+    investDate: z.iso.date(),
+  })
+  .refine(
+    (e) => e.setupMinor < e.investedMinor,
+    "Setup cost exceeds funded capital.",
+  );
+export type SetupEvidence = z.infer<typeof SetupEvidenceSchema>;
+export const SetupCaptureSchema = z
+  .array(SetupEvidenceSchema)
+  .max(8)
+  .refine((rows) => new Set(rows.map((r) => r.rowNumber)).size === rows.length);
 export const AutomaticInvestmentReviewSchema = z
   .object({
     id: z.string().uuid(),
     policyVersion: z.literal(INVESTMENT_REVIEW_POLICY),
+    setupCost: SetupEvidenceSchema.optional(),
     snapshotId: z.string().min(1),
     evaluatedAt: z.iso.datetime({ offset: true }),
     resolved: z.array(AutomaticReviewSectionSchema).max(5),

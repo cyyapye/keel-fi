@@ -10,6 +10,7 @@ import {
   parseBrokerageActivity,
   parseBrokerageLots,
   parseNetBenefits,
+  parseReviewedBasis,
 } from "../packages/connectors/src/brokerage-history";
 
 // Check the deployed Preview bindings before sending any private data.
@@ -119,7 +120,10 @@ async function main() {
     } finally {
       await file.close();
     }
-    if (netBenefits) {
+    if (request.source.kind === "reviewed_basis") {
+      parseReviewedBasis(csv);
+      count = 1;
+    } else if (netBenefits) {
       csv = Buffer.from(
         JSON.stringify({
           statement: request.statement,
@@ -191,7 +195,12 @@ async function main() {
       "/r2/buckets/" +
         bucket +
         "/objects/" +
-        encodeURIComponent(brokerageCsvKey(job.messageId, netBenefits)),
+        encodeURIComponent(
+          brokerageCsvKey(
+            job.messageId,
+            netBenefits || request.source.kind === "reviewed_basis",
+          ),
+        ),
       {
         method: "PUT",
         headers: {

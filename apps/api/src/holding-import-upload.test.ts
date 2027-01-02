@@ -1,3 +1,4 @@
+import { prove } from "../../../scripts/test-support/prove";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,6 +17,44 @@ function uploadRequest(file: File): Request {
 }
 
 describe("AngelList holding import uploads", () => {
+  it("accepts a bounded setup attachment only from the leased capture path", async ({
+    task,
+  }) => {
+    const evidence = {
+      rowNumber: 4,
+      investedMinor: 8000,
+      setupMinor: 120,
+      naturalKeySha256: "a".repeat(64),
+      investDate: "2024-01-23",
+    };
+    const request = (records: unknown[]) => {
+      const data = new FormData();
+      data.set(
+        "file",
+        new File(["synthetic"], "demo.csv", { type: "text/csv" }),
+      );
+      data.set("setupCosts", JSON.stringify(records));
+      return new Request("https://example.invalid/import", {
+        method: "POST",
+        body: data,
+      });
+    };
+    const upload = await readAngelListCsvUpload(request([evidence]), true);
+    prove(
+      { task },
+      "Agent multipart evidence silently disappears",
+      "Only the request boundary can distinguish manual uploads from agent captures",
+      upload.setupCosts,
+      undefined,
+      (rows) => {
+        expect(rows).toEqual([evidence]);
+      },
+    );
+    await expect(readAngelListCsvUpload(request([evidence]))).rejects.toThrow();
+    await expect(
+      readAngelListCsvUpload(request([evidence, evidence]), true),
+    ).rejects.toThrow();
+  });
   it("derives an export date only from a valid dated CSV name", () => {
     expect(
       angelListExportDate(
