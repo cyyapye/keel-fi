@@ -1450,7 +1450,12 @@ it("atomically replaces a same-company manual estimate with a reviewed pending d
         ],
       },
     });
-    const purchases = new D1PositionPurchaseRepository(db);
+    const { D1InvestmentReviewRepository } =
+      await import("../packages/database/src/investment-review");
+    const purchases = new D1PositionPurchaseRepository(
+      db,
+      new D1InvestmentReviewRepository(db),
+    );
     const save = () => purchases.acceptDistributions(subject, source.id, draft);
     const event = draft.distributionReview.events[0]!;
     if (event.kind !== "in_kind") throw Error("Expected a stock distribution");
@@ -1464,6 +1469,24 @@ it("atomically replaces a same-company manual estimate with a reviewed pending d
     event.transfer!.tracking!.mark!.priceMicros /= 2;
     const baseline = new D1PortfolioBaselineRepository(db);
     const before = await baseline.getState(subject);
+    const incomplete = structuredClone(draft);
+    delete incomplete.replaceEstimate;
+    const unpriced = incomplete.distributionReview.events[0]!;
+    if (unpriced.kind !== "in_kind") throw Error("Expected release");
+    unpriced.transfer!.positionId = null;
+    unpriced.transfer!.tracking!.anchor = null;
+    unpriced.transfer!.tracking!.mark = null;
+    unpriced.transfer!.ticker = "UNLISTED";
+    unpriced.securityLabel = "UNLISTED";
+    const waiting = await purchases.acceptDistributions(
+      subject,
+      source.id,
+      incomplete,
+    );
+    expect((await baseline.getState(subject)).summary!.unknownValueCount).toBe(
+      before.summary!.unknownValueCount + 1,
+    );
+    draft.expectedReceiptId = waiting.id;
     const accepted = await save();
     const after = await baseline.getState(subject);
     expect(after.summary?.privatePaperValueMinor).toEqual(

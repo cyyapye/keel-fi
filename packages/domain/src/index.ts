@@ -1754,6 +1754,7 @@ const Sha256Schema = z
 
 export const PortfolioBaselinePositionSchema = z.object({
   inTransitMinor: NonNegativeMoneyMinorSchema.optional(),
+  incompleteDelivery: z.literal(true).optional(),
   id: z.string().min(1),
   positionName: z.string().min(1),
   ownerLabel: z.string().min(1),

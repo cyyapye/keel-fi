@@ -45,6 +45,7 @@ type HouseholdIdentity = {
 
 type SourcePositionRow = {
   inTransitMinor?: number;
+  incompleteDelivery?: true;
   position_id: string;
   container_id: string;
   snapshot_id: string;
@@ -252,6 +253,7 @@ async function sourceRevision(
           row.provider,
           row.unrealized_value_minor ?? "unknown",
           ...(row.inTransitMinor ? ["in-transit", row.inTransitMinor] : []),
+          ...(row.incompleteDelivery ? ["incomplete-delivery"] : []),
           row.unrealized_value_state,
           row.observed_at,
           row.ticker ?? "",
@@ -355,6 +357,7 @@ function sourcePositions(
           ? "public_market"
           : "private_paper"),
       valueMinor: row.unrealized_value_minor,
+      ...(row.incompleteDelivery ? { incompleteDelivery: true as const } : {}),
       ...(row.inTransitMinor ? { inTransitMinor: row.inTransitMinor } : {}),
       valueState: row.unrealized_value_state,
       observedAt: row.observed_at,
@@ -662,8 +665,11 @@ function sourcePositionRows(
         legal_vehicle_name: position.legalVehicleName,
         owner_label: position.containerLabel,
         exposure_label: position.reportedExposureName,
-        ...(inTransitMinor && position.valueMinor !== null
-          ? { inTransitMinor }
+        ...(inTransitMinor ? { inTransitMinor } : {}),
+        ...(position.inTransit?.some(
+          (t) => t.heldForReviewMicros || t.valueMinor === null,
+        )
+          ? { incompleteDelivery: true as const }
           : {}),
         unrealized_value_minor:
           position.valueMinor === null
@@ -710,12 +716,9 @@ function summarizePositions(
     ),
     privatePaperValueMinor: addMinorUnits(
       ...positions
-        .filter(
-          (position) =>
-            position.classification === "private_paper" &&
-            position.valueMinor !== null,
-        )
-        .map((position) => position.valueMinor ?? 0),
+        .filter((position) => position.classification === "private_paper")
+        // A missing vehicle mark does not erase a separately priced release.
+        .map((position) => position.valueMinor ?? position.inTransitMinor ?? 0),
     ),
     cashAccountCount: cashAccounts.length,
     cashAccountValueMinor: addMinorUnits(
@@ -725,7 +728,8 @@ function summarizePositions(
       (account) => account.valueState !== "reported",
     ).length,
     unknownValueCount: positions.filter(
-      (position) => position.valueState !== "reported",
+      (position) =>
+        position.valueState !== "reported" || position.incompleteDelivery,
     ).length,
     potentialDuplicateCount: positions.filter(
       (position) => position.potentialDuplicate,
@@ -1037,10 +1041,20 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
     const endedPositionIds = new Set(
       endedPositions.map((position) => position.positionId),
     );
+    // A priced release can change independently of a missing SPV mark,
+    // and an unpriced lot can change coverage without changing the total.
+    const deliveryChange =
+      latestBaseline &&
+      !automaticChanges.positions.length &&
+      !exceptions.length &&
+      (summary.unknownValueCount !== latestBaseline.summary.unknownValueCount ||
+        summary.privatePaperValueMinor !==
+          latestBaseline.summary.privatePaperValueMinor);
     const automaticUpdateCount =
       latestBaseline === null
         ? 0
         : publicContext.excluded +
+          (deliveryChange && !endedPositionIds.size ? 1 : 0) +
           automaticChanges.positions.length +
           automaticChanges.cashAccounts.length +
           baselineSources.positions.filter((position) =>

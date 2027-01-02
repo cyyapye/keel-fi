@@ -23,7 +23,7 @@ import {
   ValuationRecordSchema,
   type AcceptValuation,
 } from "@keel/domain/valuation-record";
-import { D1InvestmentReviewRepository } from "./investment-review";
+import type { D1InvestmentReviewRepository } from "./investment-review";
 import { D1PriceProxyRepository } from "./price-proxies";
 import { unknownInvestmentTerms } from "@keel/domain/investment-details";
 
@@ -49,7 +49,13 @@ export interface PositionPurchaseRepository {
   ): Promise<PurchaseReceipt>;
 }
 export class D1PositionPurchaseRepository implements PositionPurchaseRepository {
-  constructor(private readonly db: D1Database) {}
+  constructor(
+    private readonly db: D1Database,
+    private readonly review?: Pick<
+      D1InvestmentReviewRepository,
+      "retireTransitEstimate"
+    >,
+  ) {}
   private async current(subject: string, positionId: string) {
     const row = await this.db
       .prepare(
@@ -340,11 +346,14 @@ export class D1PositionPurchaseRepository implements PositionPurchaseRepository 
           )
           .bind(positionId, positionId, pending[0]!.positionId),
       );
+      if (!this.review)
+        throw new PositionPurchaseError(
+          "unsupported",
+          "Manual replacement requires the investment review service.",
+        );
       try {
         extra.push(
-          ...(await new D1InvestmentReviewRepository(
-            this.db,
-          ).retireTransitEstimate(
+          ...(await this.review.retireTransitEstimate(
             subject,
             positionId,
             input.replaceEstimate,

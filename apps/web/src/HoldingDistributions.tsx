@@ -47,6 +47,20 @@ type Editor = {
   conflict: boolean;
 };
 const ErrorSchema = z.object({ error: z.string() });
+function replacementTarget(draft: DistributionDraft) {
+  const pending = draft.events.filter(
+    (e) =>
+      e.kind === "in_kind" &&
+      e.transfer?.tracking &&
+      e.transfer.delivery === "pending",
+  );
+  const event = pending[0];
+  return pending.length === 1 &&
+    event &&
+    event.transfer!.positionId !== "waiting"
+    ? event.id
+    : null;
+}
 export function HoldingDistributions({
   holding,
   disabled,
@@ -114,7 +128,12 @@ export function HoldingDistributions({
       old
         ? {
             ...old,
-            draft,
+            draft:
+              draft.replaceEstimate &&
+              (!replacementTarget(draft) ||
+                replacementTarget(old.draft) !== replacementTarget(draft))
+                ? { ...draft, replaceEstimate: undefined }
+                : draft,
             phase: "editing",
             error: old.conflict ? old.error : null,
           }
@@ -124,12 +143,6 @@ export function HoldingDistributions({
     if (editor)
       update({
         ...editor.draft,
-        replaceEstimate:
-          event.transfer?.tracking &&
-          event.transfer.positionId !== "waiting" &&
-          event.transfer.delivery === "pending"
-            ? editor.draft.replaceEstimate
-            : undefined,
         events: editor.draft.events.map((item) =>
           item.id === id ? event : item,
         ),
@@ -269,6 +282,10 @@ export function HoldingDistributions({
                   : "Received distributions"}{" "}
                 <DisclosureIndicator />
               </CollapsibleTrigger>
+            ) : editor?.draft.events.some(
+                (e) => e.transfer?.delivery === "pending",
+              ) ? (
+              "Stock distributions and receipts"
             ) : (
               "Received distributions"
             )}
@@ -737,42 +754,34 @@ export function HoldingDistributions({
               </Button>
             </ActionGroup>
             <div className="holding-fields distribution-coverage-fields">
-              {estimates.length > 0 &&
-                editor.draft.events.some(
-                  (e) =>
-                    e.transfer?.tracking &&
-                    e.transfer.positionId !== "waiting" &&
-                    e.transfer.delivery === "pending",
-                ) && (
-                  <HoldingSelect
-                    label="Replace manual estimate"
-                    value={editor.draft.replaceEstimate?.positionId ?? "none"}
-                    options={[
-                      { value: "none", label: "Keep all manual holdings" },
-                      ...estimates.map((e) => ({
-                        value: e.positionId,
-                        label: e.label,
-                      })),
-                    ]}
-                    description="Choose the same shares with a matching date and value. Saving moves the estimate to history and counts the release once."
-                    onChange={(id) => {
-                      const e = estimates.find(
-                        (item) => item.positionId === id,
-                      );
-                      update({
-                        ...editor.draft,
-                        replaceEstimate: e
-                          ? {
-                              positionId: e.positionId,
-                              snapshotId: e.snapshotId,
-                              receiptId: e.receiptId,
-                              identityVersion: e.identityVersion,
-                            }
-                          : undefined,
-                      });
-                    }}
-                  />
-                )}
+              {estimates.length > 0 && replacementTarget(editor.draft) && (
+                <HoldingSelect
+                  label="Replace manual estimate"
+                  value={editor.draft.replaceEstimate?.positionId ?? "none"}
+                  options={[
+                    { value: "none", label: "Keep all manual holdings" },
+                    ...estimates.map((e) => ({
+                      value: e.positionId,
+                      label: e.label,
+                    })),
+                  ]}
+                  description="Choose the same shares with a matching date and value. Saving moves the estimate to history and counts the release once."
+                  onChange={(id) => {
+                    const e = estimates.find((item) => item.positionId === id);
+                    update({
+                      ...editor.draft,
+                      replaceEstimate: e
+                        ? {
+                            positionId: e.positionId,
+                            snapshotId: e.snapshotId,
+                            receiptId: e.receiptId,
+                            identityVersion: e.identityVersion,
+                          }
+                        : undefined,
+                    });
+                  }}
+                />
+              )}
               <HoldingSelect
                 label="Distribution history"
                 value={editor.draft.coverage}

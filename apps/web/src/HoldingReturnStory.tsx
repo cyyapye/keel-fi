@@ -57,6 +57,9 @@ export function HoldingReturnStory({
   basisLabel: string;
   afterCarry: boolean;
 }) {
+  const pending = review?.events.some(
+    (e) => e.kind === "in_kind" && e.transfer?.delivery === "pending",
+  );
   const total = performance?.totalValueMinor;
   const gain = performance?.totalGainMinor;
   const rate = performance?.totalReturnPpm;
@@ -69,10 +72,14 @@ export function HoldingReturnStory({
         {capital}
         <Stat
           variant="financial"
-          label="Received"
+          label={pending ? "Distributed" : "Received"}
           value={formatMoney(paidOut)}
           detail={
-            paidOut || review?.events.length ? receiptLabel(review) : undefined
+            pending
+              ? "Includes stock at release value"
+              : paidOut || review?.events.length
+                ? receiptLabel(review)
+                : undefined
           }
         />
         {total != null && (
@@ -84,7 +91,9 @@ export function HoldingReturnStory({
                 : "Total value before carry"
             }
             value={formatMoney(total)}
-            detail="Remaining + received"
+            detail={
+              pending ? "Remaining + distributed" : "Remaining + received"
+            }
           />
         )}
       </StatGroup>
