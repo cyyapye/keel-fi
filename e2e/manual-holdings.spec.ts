@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { prove } from "../scripts/test-support/prove";
 import { waitForView } from "./stateful-view";
 import {
   expect,
@@ -120,9 +122,10 @@ async function save(page: Page) {
   expect(positionId).not.toBeNull();
   return positionId!;
 }
+const collectionUrl = (url: URL) =>
+  url.pathname === "/api/holdings-page" && !url.searchParams.has("position");
 const holdingsRequest = (request: Request) =>
-  new URL(request.url()).pathname === "/api/holdings-page" &&
-  request.method() === "GET";
+  request.method() === "GET" && collectionUrl(new URL(request.url()));
 
 async function readResponse(response: Response | null, positionId: string) {
   expect(response).not.toBeNull();
@@ -218,7 +221,14 @@ test(
     await expect(
       page.getByLabel("Owner or account name", { exact: true }),
     ).toHaveValue("Synthetic manual owner");
-    expect(submissions).toBe(1);
+    prove<number>(
+      testInfo,
+      "Quota recovery repeats an uncertain holding submission",
+      "Count browser submissions across both clock advances",
+      submissions,
+      2,
+      (count) => assert.equal(count, 1),
+    );
     await expect(page).toHaveURL(/\/holdings\/new$/u);
     if (captureDesignReview) {
       await testInfo.attach("database-quota-retained-draft", {
@@ -257,7 +267,14 @@ test(
     expect(holding.positionKind).toBe("direct");
     expect(holding.manualContext?.classification).toBe("private_paper");
     expect(holding.sourceLabel).toBe("Entered by you");
-    expect(holding.sourceStatus).toBe("manual");
+    prove<string>(
+      testInfo,
+      "Reload gives a manually entered direct holding a provider status",
+      "Inspect the persisted holding returned after browser navigation",
+      holding.sourceStatus,
+      "verified",
+      (status) => assert.equal(status, "manual"),
+    );
     expect(holding.investedMinor).toBeNull();
     expect(holding.committedMinor).toBeNull();
     expect(holding.realizedValueMinor).toBeNull();
@@ -521,7 +538,14 @@ test(
       positionId,
     );
     expect(revised.positionName).toBe(`${name} Revised`);
-    expect(revised.manualContext?.version).toBe(2);
+    prove<number | undefined>(
+      testInfo,
+      "A renamed SPV still shows its first manual identity revision",
+      "The fresh page response must include the saved identity change",
+      revised.manualContext?.version,
+      1,
+      (version) => assert.equal(version, 2),
+    );
     expect(revised.investedMinor).toBe(0);
     expect(revised.purchaseContext?.receipt?.details.valuation).toEqual(
       second.purchaseContext?.receipt?.details.valuation,
@@ -819,6 +843,11 @@ test(
       .locator(".holding-investment")
       .getByRole("button", { name: "Save", exact: true })
       .click();
+    // The summary is also hidden temporarily during the saved-position GET.
+    // Wait for the editor to unlock before verifying the persisted page.
+    await expect(
+      detail.getByRole("button", { name: "Edit holding details", exact: true }),
+    ).toBeEnabled();
     await expect(
       detail.getByRole("group", { name: "Cash paid", exact: true }),
     ).toHaveCount(0);
@@ -826,6 +855,17 @@ test(
       page.waitForRequest(holdingsRequest),
       page.reload(),
     ]);
+    const reloaded = new URL(clearedRequest.url());
+    const single = new URL(reloaded);
+    single.searchParams.set("position", positionId);
+    prove<boolean>(
+      testInfo,
+      "An unfinished position readback is mistaken for a page reload",
+      "Check the collection predicate against both browser request shapes",
+      collectionUrl(reloaded),
+      collectionUrl(single),
+      (isPage) => assert.equal(isPage, true),
+    );
     const cleared = await readResponse(
       await clearedRequest.response(),
       positionId,

@@ -13,6 +13,8 @@
     "e2e/app-access.spec.ts :: mobile-chromium :: recovers a failed access list without loading unrelated portfolio data",
     "e2e/app-access.spec.ts :: mobile-chromium :: returns from the last access page while preserving the key draft",
     "e2e/app-access.spec.ts :: mobile-chromium :: shows consent only for a real app request and disconnects its OAuth grant",
+    "e2e/app-recovery.visual.spec.ts :: chromium :: shares the last daily Holdings read across tabs and resumes at UTC midnight",
+    "e2e/app-recovery.visual.spec.ts :: mobile-chromium :: shares the last daily Holdings read across tabs and resumes at UTC midnight",
     "e2e/carry-distributions.spec.ts :: chromium :: an accepted write retries only readback when the holding refresh fails",
     "e2e/carry-distributions.spec.ts :: chromium :: an explicitly undated provider review stays undated in detail and collection",
     "e2e/carry-distributions.spec.ts :: chromium :: cash receipts preserve unknown amounts and keep mixed-inclusion returns unavailable",

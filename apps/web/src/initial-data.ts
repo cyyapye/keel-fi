@@ -16,7 +16,10 @@ export function startInitialDataPreload(): void {
     return;
   }
   if (isHoldingsPath(window.location.pathname)) {
-    holdingsPagePreload = preload("/api/holdings-page");
+    holdingsPagePreload = import("./holdings-budget")
+      .then(({ reserveHoldingsRead }) => reserveHoldingsRead("page"))
+      .then(() => preload("/api/holdings-page"))
+      .catch(() => null);
     return;
   }
   alphaPreload = preload("/api/alpha");

@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { savingReviewImages } from "./stable-capture";
+import { prove } from "../scripts/test-support/prove";
 import { expect, test, type Page, type Response } from "@playwright/test";
 
 async function waitForCompletedRead(page: Page, pathname: string) {
@@ -36,6 +39,14 @@ test(
     expect((await reload.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await reload.focus();
     await expect(reload).toBeFocused();
+    prove(
+      test.info(),
+      "Entry recovery reload loses the current Holdings query",
+      "The fallback link must preserve the route even without JavaScript",
+      await reload.evaluate((link) => (link as HTMLAnchorElement).href),
+      new URL("/holdings", page.url()).href,
+      (url) => assert.equal(url, new URL(path, page.url()).href),
+    );
     await expectNoHorizontalOverflow(page);
     await expect(page).toHaveScreenshot("entry-recovery.png", {
       animations: "disabled",
@@ -107,7 +118,14 @@ test("opens preloaded holdings as soon as the delayed app is available", async (
   expect(await response.finished()).toBeNull();
   expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(path);
   expect(moduleRequests).toBe(1);
-  expect(reads).toEqual(["GET"]);
+  prove(
+    test.info(),
+    "The delayed application discards a completed preload and reads twice",
+    "Count the browser requests spanning the blocked module and its release",
+    reads,
+    ["GET", "GET"],
+    (methods) => assert.deepEqual(methods, ["GET"]),
+  );
   expect(errors).toEqual([]);
 });
 
@@ -142,9 +160,11 @@ test(
       animations: "disabled",
     });
 
-    expect(apiRequests).toEqual([
-      new URL("/api/holdings-page", page.url()).href,
-    ]);
+    // Admission takes the cross-tab lock asynchronously. The recovery
+    // screen can render before the single initial request is dispatched.
+    await expect
+      .poll(() => [...apiRequests])
+      .toEqual([new URL("/api/holdings-page", page.url()).href]);
     for (let hour = 0; hour < 24; hour += 1) {
       await page.evaluate(() => {
         document.dispatchEvent(new Event("visibilitychange"));
@@ -154,12 +174,28 @@ test(
       await page.clock.runFor(60 * 60_000);
     }
     expect(moduleRequests).toBe(1);
-    expect(apiRequests).toHaveLength(1);
+    prove(
+      test.info(),
+      "A failed application retries Holdings on tab resume",
+      "The browser counts network attempts through a full day of focus and visibility changes",
+      apiRequests.length,
+      2,
+      (requests) => assert.equal(requests, 1),
+    );
     expect(failures).toEqual([]);
     await expect(reload).toBeVisible();
 
-    // A still-unavailable module leaves the recovery action usable after a click.
-    await reload.click();
+    // Wait for this navigation's own admitted request. The failed module
+    // cannot consume its response body. Only the recovered app can do so.
+    const [preload] = await Promise.all([
+      page.waitForRequest(
+        (request) =>
+          new URL(request.url()).pathname === "/api/holdings-page" &&
+          request.method() === "GET",
+      ),
+      reload.click(),
+    ]);
+    expect((await preload.response())?.status()).toBe(200);
     await expect.poll(() => moduleRequests).toBe(2);
     await expect(
       page.getByRole("heading", { name: "Keel couldn’t open" }),
@@ -206,7 +242,14 @@ test(
         () => Reflect.get(window, "__keelRenderFaultReached") === true,
       ),
     ).toBe(true);
-    expect(uncaught).toEqual([]);
+    prove(
+      test.info(),
+      "A render exception escapes the recovery boundary",
+      "Capture errors that reach the browser even when the recovery heading appears",
+      uncaught,
+      ["Synthetic private error detail"],
+      (errors) => assert.deepEqual(errors, []),
+    );
     await page.unroute("**/src/App.tsx*");
     const recoveredData = waitForCompletedRead(page, "/api/alpha");
     await page.getByRole("button", { name: "Reload Keel" }).click();
@@ -216,3 +259,61 @@ test(
     ).toBeVisible();
   },
 );
+
+test("shares the last daily Holdings read across tabs and resumes at UTC midnight", async ({
+  page,
+  context,
+}) => {
+  const second = await context.newPage();
+  const today = new Date("2026-11-01T23:59:00Z");
+  await page.clock.setFixedTime(today);
+  await page.goto("/holdings");
+  const search = { name: "Search holdings", exact: true };
+  await expect(page.getByRole("searchbox", search)).toBeVisible();
+  // Start one request below the independent browser budget. Both pages must
+  // use the real admission boundary before their speculative first read.
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "keel.holdings.reads.v1",
+      JSON.stringify({
+        day: Math.floor(Date.now() / 86400000),
+        page: 59,
+        position: 0,
+        visibility: 12,
+      }),
+    );
+  });
+  let calls = 0;
+  context.on("request", (req) => {
+    if (new URL(req.url()).pathname === "/api/holdings-page") calls++;
+  });
+  await Promise.all([page.reload(), second.goto("/holdings")]);
+  const message =
+    "This browser reached its daily Holdings refresh limit. Try again after midnight UTC.";
+  for (const tab of [page, second]) {
+    await expect(
+      tab.getByRole("searchbox", search).or(tab.getByText(message)),
+    ).toBeVisible();
+  }
+  prove(
+    test.info(),
+    "Two tabs overspend the last daily read",
+    "Real preload requests race across independent documents in one browser",
+    calls,
+    2,
+    (value) => assert.equal(value, 1),
+  );
+  const paused = (await page.getByText(message).isVisible()) ? page : second;
+  await expect(paused.getByText(message)).toBeVisible();
+  await expectNoHorizontalOverflow(paused);
+  if (savingReviewImages())
+    await paused.screenshot({
+      path: test.info().outputPath("holdings-limit.png"),
+      animations: "disabled",
+      scale: "css",
+    });
+  await page.clock.setFixedTime(new Date("2026-11-02T00:00:01Z"));
+  await paused.getByRole("button", { name: "Try again" }).click();
+  await expect(paused.getByRole("searchbox", search)).toBeVisible();
+  expect(calls).toBe(2);
+});

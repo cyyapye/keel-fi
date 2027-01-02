@@ -1,3 +1,4 @@
+import { reserveHoldingsRead } from "./holdings-budget";
 import { wealthHistory, type WealthRange } from "@keel/domain/wealth-history";
 import { requestKeel } from "./api-request";
 import {
@@ -89,6 +90,7 @@ import {
   GoalDraftInputSchema,
   HoldingImportApplyInputSchema,
   HoldingImportApplyResultSchema,
+  HoldingSchema,
   HoldingImportPreviewSchema,
   PublicHoldingReviewInputSchema,
   PublicHoldingReviewEffectsSchema,
@@ -260,12 +262,32 @@ export async function loadAlphaData(signal?: AbortSignal): Promise<AlphaData> {
   return AlphaDataSchema.parse(await response.json());
 }
 
+export async function loadPrivateHolding(positionId: string) {
+  await reserveHoldingsRead("position");
+  const response = await requestKeel(
+    `/api/holdings-page?${new URLSearchParams({ position: positionId })}`,
+    {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    },
+  );
+  if (!response.ok)
+    throw await responseError(response, "Keel could not reload the holding.");
+  const holding = HoldingSchema.parse(await response.json());
+  if (holding.id !== positionId)
+    throw new Error("The saved holding could not be confirmed.");
+  return holding;
+}
+
 export async function loadHoldingsPage(
   signal?: AbortSignal,
+  visibility = false,
 ): Promise<HoldingsPage> {
-  const preloaded = takeHoldingsPagePreload();
+  const preloaded = await takeHoldingsPagePreload();
+  if (preloaded === null)
+    await reserveHoldingsRead(visibility ? "visibility" : "page");
   const response =
-    (preloaded === null ? null : await preloaded) ??
+    preloaded ??
     (await requestKeel("/api/holdings-page", {
       credentials: "same-origin",
       headers: { Accept: "application/json" },

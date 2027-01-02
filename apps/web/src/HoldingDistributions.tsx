@@ -1,3 +1,4 @@
+import { holdingReadbackMessage } from "./holdings-budget";
 import { BrokerageDestinations, useHoldingServices } from "./holding-services";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import type { Holding } from "@keel/domain";
@@ -168,12 +169,12 @@ export function HoldingDistributions({
       onReadbackPendingChange(true);
       await onAccepted();
       close();
-    } catch {
+    } catch (error) {
       setEditor({
         ...pending,
         phase: accepted ? "refresh_failed" : "failed",
         error: accepted
-          ? "Distributions were saved, but the updated holding could not be loaded."
+          ? holdingReadbackMessage(error)
           : "Distributions could not be saved. Try again.",
       });
     } finally {
@@ -188,8 +189,12 @@ export function HoldingDistributions({
     try {
       await onAccepted();
       close();
-    } catch {
-      setEditor({ ...pending, phase: "refresh_failed" });
+    } catch (error) {
+      setEditor({
+        ...pending,
+        phase: "refresh_failed",
+        error: holdingReadbackMessage(error),
+      });
     } finally {
       inFlight.current = false;
     }

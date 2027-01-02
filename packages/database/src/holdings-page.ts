@@ -265,6 +265,32 @@ export class D1HoldingsPageRepository implements HoldingsPageRepository {
     this.holdingImports = new D1HoldingImportRepository(db);
   }
 
+  public async getPrivateHolding(
+    accessSubject: string,
+    positionId: string,
+  ): Promise<Holding | null> {
+    const identity = await this.positions.findIdentity(accessSubject);
+    const asOf = new Date().toISOString();
+    const positions = await this.positions.listForHousehold(
+      identity.household_id,
+      asOf,
+      false,
+      "withPrior",
+      positionId,
+    );
+    const exposures = await this.exposures.listForHousehold(
+      identity.household_id,
+      asOf,
+      positions,
+      positionId,
+    );
+    return (
+      importedHoldings(positions, exposures).find(
+        (item) => item.id === positionId,
+      ) ?? null
+    );
+  }
+
   public async getPage(
     accessSubject: string,
     authorizationStatus: InvestmentAuthorizationStatus,

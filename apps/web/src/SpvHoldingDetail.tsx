@@ -79,6 +79,7 @@ export function SpvHoldingDetail({
   onManualNavigationLockChange,
   companyGroupingAction,
   onAccepted,
+  onPositionSaved = onAccepted,
   related = [],
 }: {
   holding: Holding;
@@ -88,6 +89,7 @@ export function SpvHoldingDetail({
   onManualNavigationLockChange?: ((locked: boolean) => void) | undefined;
   companyGroupingAction?: ReactNode;
   onAccepted: () => Promise<void>;
+  onPositionSaved?: () => Promise<void>;
   related?: RelatedPosition[];
 }) {
   const { request, positionHref } = useHoldingServices();
@@ -102,11 +104,16 @@ export function SpvHoldingDetail({
   const [payment, setPayment] = useState<string | null>(null);
   const [identityEditing, setIdentityEditing] = useState(false);
   const [investmentEditing, setInvestmentEditing] = useState(false);
-  const [distributionReadbackPending, setDistributionReadbackPending] =
-    useState(false);
+  const [readbackPending, setReadbackPending] = useState<
+    "investment" | "distributions" | null
+  >(null);
   const [historyRevision, setHistoryRevision] = useState(0);
   const acceptedChange = async () => {
     await onAccepted();
+    setHistoryRevision((n) => n + 1);
+  };
+  const acceptedEdit = async () => {
+    await onPositionSaved();
     setHistoryRevision((n) => n + 1);
   };
   const heading = useRef<HTMLHeadingElement>(null);
@@ -420,7 +427,7 @@ export function SpvHoldingDetail({
       fetch={request}
       key={holding.id}
       holding={holding}
-      onAccepted={acceptedChange}
+      onAccepted={acceptedEdit}
       onSaved={() => {
         if (valuationRequested) {
           // Keep the refresh/retry notice mounted. Reloads should now open the saved position.
@@ -806,10 +813,12 @@ export function SpvHoldingDetail({
       }
     >
       {companyGroupingAction}
-      {distributionReadbackPending ? (
+      {readbackPending ? (
         <p role="status" className="distribution-result-limit">
-          Distributions were saved. Updated values and returns will appear after
-          reload.
+          {readbackPending === "investment"
+            ? "Investment was saved."
+            : "Distributions were saved."}{" "}
+          Reload to see the latest available figures.
         </p>
       ) : (
         <>
@@ -929,33 +938,38 @@ export function SpvHoldingDetail({
           ) : null}
         </>
       )}
-      {unpaid.map((f) => (
-        <div
-          className="holding-section-heading holding-payment-summary"
-          key={f.id}
-        >
-          <div>
-            <h3>
-              {f.label}
-              {f.amount !== null ? ` · ${formatMoney(f.amount)}` : ""}
-            </h3>
-            <p className="holding-metadata">
-              {f.dueDate ? `Due ${formatDate(f.dueDate)} · ` : ""}Unpaid
-            </p>
+      {!readbackPending &&
+        unpaid.map((f) => (
+          <div
+            className="holding-section-heading holding-payment-summary"
+            key={f.id}
+          >
+            <div>
+              <h3>
+                {f.label}
+                {f.amount !== null ? ` · ${formatMoney(f.amount)}` : ""}
+              </h3>
+              <p className="holding-metadata">
+                {f.dueDate ? `Due ${formatDate(f.dueDate)} · ` : ""}Unpaid
+              </p>
+            </div>
+            <Button
+              tone="quiet"
+              disabled={editing || investmentEditing}
+              onClick={() => setPayment(f.id)}
+            >
+              Review payment
+            </Button>
           </div>
-          <Button tone="quiet" onClick={() => setPayment(f.id)}>
-            Review payment
-          </Button>
-        </div>
-      ))}
+        ))}
       <HoldingInvestment
         key={holding.id}
         holding={holding}
         editorRef={investmentEditor}
         omitCashPaid={omitCashPaid}
         disabled={editing}
-        onAccepted={acceptedChange}
-        onReadbackPendingChange={setDistributionReadbackPending}
+        onAccepted={acceptedEdit}
+        onReadbackPendingChange={setReadbackPending}
         onEditingChange={(open) => {
           setInvestmentEditing(open);
           if (!open && holding.manualContext)
