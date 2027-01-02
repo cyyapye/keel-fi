@@ -2,6 +2,7 @@ import { prove } from "../../../scripts/test-support/prove";
 import type { PortfolioBaselineState } from "./index";
 import { describe, expect, it } from "vitest";
 import {
+  holdingsExposureGroups,
   createInvestmentExposureView,
   type InvestmentExposureView,
 } from "./exposure-read-model";
@@ -605,6 +606,41 @@ describe("current-holdings portfolio performance", () => {
       label: "In transit",
       valueMinor: 21088,
     });
+    const account = view.positionView.connections[0]!.containers[0]!;
+    const unpriced = position({
+      id: source.id,
+      name: "Synthetic unpriced vehicle",
+      currentMinor: null,
+      priorMinor: null,
+      valueState: "locked",
+    });
+    unpriced.kind = "spv_interest";
+    unpriced.snapshot.realizedValueMinor = 3000;
+    unpriced.purchaseReceipt = {
+      id: "reviewed_delivery",
+      positionId: source.id,
+      snapshotId: source.snapshotId,
+      currency: "USD",
+      acceptedAt: asOf,
+      details: { coversPosition: false, lots: [], distributionReview: review },
+    };
+    const broker = account.positions.find((p) => p.id === target.id)!;
+    broker.snapshot.quantityMicros = target.quantityMicros;
+    account.positions = [unpriced, broker];
+    const mapped = createInvestmentExposureView(
+      view.positionView,
+      [exposure("issuer", "Synthetic issuer", "private_company")],
+      [mapping(1, source.id, "issuer")],
+    );
+    for (const groups of [mapped.exposures, holdingsExposureGroups(mapped)]) {
+      expect(
+        groups.find((g) => g.exposure.id === "issuer")?.totals[0],
+      ).toMatchObject({
+        allocatedValueMinor: 21088,
+        knownValuePositionCount: 1,
+        unknownValuePositionCount: 1,
+      });
+    }
     target.quantityMicros = 5_000_000;
     projectTransfers(positions);
     expect(source.inTransit?.[0]).toMatchObject({

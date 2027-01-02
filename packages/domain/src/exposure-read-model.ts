@@ -309,9 +309,14 @@ export function companyExposureGroups(
         known: new Set<string>(),
         unknown: new Set<string>(),
       };
-      if (contribution.allocatedValueMinor === null) {
+      // A priced delivery can contribute even if its SPV mark is missing.
+      if (
+        contribution.allocatedValueMinor === null ||
+        contribution.positionValueMinor === null
+      ) {
         total.unknown.add(contribution.positionId);
-      } else {
+      }
+      if (contribution.allocatedValueMinor !== null) {
         total.values += BigInt(contribution.allocatedValueMinor);
         total.known.add(contribution.positionId);
       }
@@ -1016,9 +1021,13 @@ export function projectInvestmentExposures(
             knownValuePositionCount: 0,
             unknownValuePositionCount: 0,
           };
-          if (contribution.allocatedValueMinor === null) {
+          if (
+            contribution.allocatedValueMinor === null ||
+            contribution.positionValueMinor === null
+          ) {
             total.unknownValuePositionCount += 1;
-          } else {
+          }
+          if (contribution.allocatedValueMinor !== null) {
             total.allocatedValues.push(contribution.allocatedValueMinor);
             total.knownValuePositionCount += 1;
           }
