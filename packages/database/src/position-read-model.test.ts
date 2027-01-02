@@ -734,7 +734,10 @@ describe("canonical investment position view", () => {
     }
   });
 
-  it("uses indexed current and prior application lookups for 120 positions", async () => {
+  it("uses indexed current and prior application lookups for 120 positions", async ({
+    task,
+  }) => {
+    const { prove } = await import("../../../scripts/test-support/prove");
     const documentD1 = new LegalDocumentTestD1(sqlite).asD1();
     const now = new Date("2026-08-16T12:00:00.000Z");
     const agent = new D1ProviderPortfolioAgentRepository(documentD1, () => now);
@@ -940,12 +943,19 @@ describe("canonical investment position view", () => {
       page.holdings.find((holding) => holding.id === "position_scale_001")
         ?.acceptedLegalName,
     ).toBeUndefined();
-    expect(pageSql).toHaveLength(12);
+    prove(
+      { task },
+      "An unmapped portfolio reloads company and valuation data",
+      "Count SQL on the full page with 120 unrelated positions",
+      pageSql.length,
+      12,
+      (value) => {
+        expect(value).toBeLessThanOrEqual(10);
+      },
+    );
     expect(
-      pageSql.filter((sql) =>
-        sql.includes("FROM public_source_observations observation"),
-      ),
-    ).toHaveLength(1);
+      pageSql.some((sql) => sql.includes("public_source_observations")),
+    ).toBe(false);
     expect(
       pageSql.some((sql) => /\b(?:INSERT|UPDATE|DELETE)\b/iu.test(sql)),
     ).toBe(false);

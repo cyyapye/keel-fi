@@ -555,21 +555,33 @@ The Holdings browser reserves attempts under one exclusive Web Lock per origin
 before network dispatch. Its local storage record contains the UTC day and three
 counters only. Reserve 60 page loads (including preloads, retries and returns
 from detail), 12 visibility refreshes and 400 private position readbacks per
-browser profile per UTC day. Visibility shares in-flight reads. An exhausted
-allowance or unavailable storage stops that request. Failed and cancelled
-attempts stay charged. No periodic timer, automatic save replay, provider call,
-D1 write or remote reservation is added. With no activity this costs zero.
-Failure and recovery share the same ceilings as successful reads.
+browser profile per UTC day. Visibility shares in-flight reads and skips
+successful overview responses younger than one minute. The overview includes the
+planning projection, closing prices and the due-check flag. Opening a position
+and returning without changes reuses that response. A save still requires a
+fresh readback. Failed preloads surface the error for an explicit retry. An
+exhausted allowance or unavailable storage stops that request. Failed and
+cancelled attempts stay charged. No periodic timer, automatic save replay,
+provider call, D1 write or remote reservation is added. With no activity this
+costs zero. Failure and recovery share the same ceilings as successful reads.
 
-For one browser this allows at most 472 Holdings GETs, up to 944 Worker
-invocations through the two-hop web proxy. At the collection fixture ceiling of
-35,000 reads and 150 reads per isolated investment readback this models
-2,580,000 reads. The combined recurring envelope above reserves another
-1,430,000 reads, leaving 990,000 for other operations in that scenario.
-Same-company groups, history and deployment sizes can increase per-call cost.
-The guard limits attempts. It has no account usage feed, and other profiles,
-cleared site data, API callers, other routes, jobs and releases are outside it.
-The
+The 120-position private fixture with four imports, no mappings and no cash
+allows 10 statements and 2,300 D1 reads per overview. At 72 daily overviews plus
+400 readbacks of at most 150 rows each, that workload costs at most 225,600
+reads and zero writes. Company resolution, institution details, due sync and
+baseline changes remain separate actions. A release with the older client or API
+can still make separate requests for the overview sections.
+
+The separate collection fixture with accepted cash allows 16 statements and
+5,000 reads per overview. For one browser the 472 guarded Holdings GETs can
+trigger up to 944 Worker invocations through the two-hop web proxy. For 72
+overviews at this ceiling and 400 isolated readbacks at 150 rows each, the
+modeled cost is 420,000 reads. The combined recurring envelope above reserves
+another 1,430,000 reads, leaving 3,150,000 for other operations in that
+scenario. Same-company groups, history and deployment sizes can increase
+per-call cost. The guard limits attempts. It has no account usage feed, and
+other profiles, cleared site data, API callers, other routes, jobs and releases
+are outside it. The
 [shared capacity prerequisites](../deployment/d1-safety.md#deferred-quota-activation)
 still apply before enabling account-wide enforcement.
 
@@ -578,13 +590,13 @@ still apply before enabling account-wide enforcement.
 The shared browser `requestKeel` helper owns one fetch for the existing Holdings
 and legal-entity reads, initial preloads, and legal-entity creation. This moves
 call sites in the runtime inventory; it adds no request, timer, polling, sign-in
-probe or automatic authentication refresh. A rejected preload retains the
-existing one-read fallback (at most two attempts per initial page load). A save
-still submits once per explicit action and never automatically replays an
-uncertain write. Recovery uses the existing retry or a user-initiated page
-reload, which runs the ordinary initial-load budget. Idle and unattended failure
-days add zero requests, proxy invocations, D1 reads/writes or storage
-operations.
+probe or automatic authentication refresh. Alpha and legal-entity preloads
+retain a one-read fallback after rejection (at most two attempts per initial
+page load). Holdings requires an explicit retry after rejection. A save still
+submits once per explicit action and never automatically replays an uncertain
+write. Recovery uses the existing retry or a user-initiated page reload, which
+runs the ordinary initial-load budget. Idle and unattended failure days add zero
+requests, proxy invocations, D1 reads/writes or storage operations.
 
 Manual Wefunder imports reuse the existing bounded template upload and
 `private-holdings-auto-v1` ingestion/review path. They add one upload per

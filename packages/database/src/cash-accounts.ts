@@ -631,10 +631,27 @@ export class D1CashAccountsRepository implements CashAccountsRepository {
     );
   }
 
-  public async listAcceptedAccountsForHousehold(
-    householdId: string,
-  ): Promise<AcceptedCashAccount[]> {
-    return (await this.acceptedIdentityState(householdId)).acceptedAccounts;
+  public async acceptedBalances(householdId: string) {
+    const rows = await this.acceptedAccountRows(householdId);
+    if (!rows.length) return { accounts: [], sources: [] };
+    const decisions = await this.effectiveIdentityDecisions(householdId);
+    const { acceptedRows } = projectCashAccountIdentities(
+      rows,
+      [],
+      sameAccountLinks(decisions),
+    );
+    // Planning binds the actual decision and proposal row. Display groups
+    // by the canonical account key, which can differ after a reviewed link.
+    return {
+      accounts: acceptedRows.map(({ row, canonicalNaturalKeySha256 }) =>
+        acceptedFromCanonicalRow(row, canonicalNaturalKeySha256),
+      ),
+      sources: acceptedRows
+        .map(({ row }) => row)
+        .sort((a, b) =>
+          a.natural_key_sha256.localeCompare(b.natural_key_sha256),
+        ),
+    };
   }
 
   public async getState(
@@ -1940,12 +1957,14 @@ export class D1CashAccountsRepository implements CashAccountsRepository {
   private async acceptedAccountRows(
     householdId: string,
     connectionId?: string,
-  ): Promise<readonly AcceptedCashAccountHistoryRow[]> {
-    const rows = await all<AcceptedCashAccountHistoryRow>(
+  ) {
+    const rows = await all<
+      AcceptedCashAccountHistoryRow & { proposal_row_id: string }
+    >(
       this.db
         .prepare(
           `SELECT decision.id AS decision_id, proposal.id AS proposal_id,
-                  row.natural_key_sha256,
+                  row.id AS proposal_row_id, row.natural_key_sha256,
                   row.item_account_key_sha256,
                   proposal.connector_account_id, row.institution_label,
                   row.account_label, row.subtype, row.value_minor,

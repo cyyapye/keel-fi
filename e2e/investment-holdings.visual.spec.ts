@@ -1100,6 +1100,101 @@ test("operates multiple institutions from one exposure-first holdings view", asy
   await expect(privateEstimateDetailAction).toBeFocused();
 });
 
+test("refreshes company choices without replaying a brokerage sync after a detail visit", async ({
+  page,
+}) => {
+  let automaticRequestCount = 0;
+  let pageReads = 0;
+  const { prove } = await import("../scripts/test-support/prove");
+  const { default: assert } = await import("node:assert/strict");
+  const { holdingsPageFixture } = await import("./holdings-page-fixtures");
+  const original = holdingsPageFixture({
+    householdName: alphaFixture.dashboard.householdName,
+    holdings: alphaFixture.holdings,
+    investmentHoldings: holdingsView,
+    acceptedCashAccounts,
+    pendingImports: [],
+  });
+  await page.route("**/api/holdings-page", async (route) => {
+    pageReads++;
+    await route.fulfill({
+      json: {
+        ...original,
+        overview: {
+          baseline: null,
+          market: { reviews: [], observations: [] },
+          brokerageCheckDue: pageReads === 1,
+        },
+      },
+    });
+  });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reviewReads = 0;
+  await page.route("**/api/private-exposure-reviews", async (route) => {
+    if (++reviewReads === 1)
+      return route.fulfill({
+        status: 503,
+        json: { error: "Company review unavailable." },
+      });
+    await route.fallback();
+  });
+  await page.route("**/api/investment-connections/auto-sync", async (route) => {
+    automaticRequestCount++;
+    await held;
+    await route.fallback();
+  });
+  await openLoadedHoldings(page);
+  await expect(page.locator(".exposure-group")).toHaveCount(4);
+  await expect.poll(() => automaticRequestCount).toBe(1);
+  const done = page.waitForResponse("**/api/investment-connections/auto-sync");
+  try {
+    await page.getByRole("button", { name: /^Beacon Robotics/u }).click();
+    await page
+      .getByRole("link", {
+        name: "View Synthetic Beacon SPV holding details",
+      })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Back to holdings" }),
+    ).toBeVisible();
+  } finally {
+    release();
+  }
+  await (await done).finished();
+  await page.getByRole("button", { name: "Back to holdings" }).click();
+  await expect.poll(() => pageReads).toBe(2);
+  prove(
+    test.info(),
+    "Navigating during a due sync loses readback or replays the POST",
+    "Exercise browser unmount and return around a delayed brokerage response",
+    [automaticRequestCount, pageReads, reviewReads],
+    [1, 1, 0],
+    (value) => assert.deepEqual(value, [1, 2, 0]),
+  );
+  await page.getByRole("tab", { name: /^Needs resolution/u }).click();
+  await expect(page.getByText(/could not load company choices/u)).toBeVisible();
+  await expect(
+    page.getByRole("link", {
+      name: "View Synthetic Horizon SPV holding details",
+    }),
+  ).toBeVisible();
+  const freshReview = page.waitForResponse("**/api/private-exposure-reviews");
+  await page.clock.setFixedTime(new Date("2026-08-19T12:02:00.000Z"));
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  expect((await freshReview).status()).toBe(200);
+  await expect(page.getByText(/could not load company choices/u)).toHaveCount(
+    0,
+  );
+  expect(pageReads).toBe(3);
+  expect(automaticRequestCount).toBe(1);
+  expect(reviewReads).toBe(2);
+});
+
 test(
   "runs one due brokerage check after Holdings renders",
   { tag: "@desktop-only" },

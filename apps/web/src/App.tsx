@@ -6427,11 +6427,20 @@ function PortfolioAccessDetail({
   );
 }
 
+// A detail route temporarily unmounts the overview. Reuse any subsequent
+// confirmed/automatic baseline only for that same in-memory response.
+const refreshedBaselines = new WeakMap<
+  NonNullable<HoldingsPage["overview"]>,
+  PortfolioBaselineState | null
+>();
+
 function PortfolioBaselineSection({
+  overview,
   onConfirmed,
   refreshKey,
   selectedAccessKey,
 }: {
+  overview: HoldingsPage["overview"];
   onConfirmed: () => Promise<void>;
   refreshKey: string;
   selectedAccessKey: PortfolioAccessKey | null;
@@ -6452,12 +6461,32 @@ function PortfolioBaselineSection({
   }, [onConfirmed]);
 
   const reload = useCallback(
-    (signal?: AbortSignal) =>
+    (signal?: AbortSignal, initial = false) =>
       readPlanningBaseline(
         {
-          load: loadPortfolioBaseline,
-          refresh: refreshPortfolioBaseline,
+          load:
+            initial && overview
+              ? () => {
+                  const cached = refreshedBaselines.get(overview);
+                  // After confirmation the previous proposal is stale until
+                  // readback succeeds, including on a later detail return.
+                  if (cached === null) return loadPortfolioBaseline(signal);
+                  const baseline = cached ?? overview.baseline;
+                  if (!baseline)
+                    throw new Error(
+                      "Keel could not prepare the planning baseline.",
+                    );
+                  return Promise.resolve(baseline);
+                }
+              : loadPortfolioBaseline,
+          refresh: (refreshSignal) => {
+            if (overview) refreshedBaselines.set(overview, null);
+            return refreshPortfolioBaseline(refreshSignal);
+          },
           display: (next) => {
+            if (signal?.aborted) return;
+            if (overview && next !== overview.baseline)
+              refreshedBaselines.set(overview, next);
             setState(next);
             setError(null);
           },
@@ -6465,14 +6494,19 @@ function PortfolioBaselineSection({
         },
         signal,
       ),
-    [],
+    [overview],
   );
 
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void reload(controller.signal).catch((loadError: unknown) => {
+      void reload(controller.signal, true).catch((loadError: unknown) => {
         if (!controller.signal.aborted) {
+          if (
+            overview &&
+            (!overview.baseline || refreshedBaselines.get(overview) === null)
+          )
+            setState(null);
           setError(
             loadError instanceof Error
               ? loadError.message
@@ -6485,7 +6519,7 @@ function PortfolioBaselineSection({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [refreshKey, reload]);
+  }, [overview, refreshKey, reload]);
 
   useEffect(() => {
     if (reviewing) {
@@ -6571,6 +6605,7 @@ function PortfolioBaselineSection({
     setError(null);
     try {
       await confirmPortfolioBaseline(input);
+      if (overview) refreshedBaselines.set(overview, null);
       setReviewing(false);
       try {
         await Promise.all([onConfirmed(), reload()]);
@@ -6598,7 +6633,14 @@ function PortfolioBaselineSection({
           <h2>Planning baseline unavailable</h2>
           <p>{error}</p>
         </div>
-        <Button onClick={() => void reload()} tone="quiet">
+        <Button
+          onClick={() =>
+            void reload().catch(() =>
+              setError("Keel could not prepare the planning baseline."),
+            )
+          }
+          tone="quiet"
+        >
           Try again
         </Button>
       </section>
@@ -6650,6 +6692,7 @@ function PortfolioBaselineSection({
         state={state}
         onConfirm={confirmPortfolioBaseline}
         onUpdated={async () => {
+          if (overview) refreshedBaselines.set(overview, null);
           await reload();
           await onConfirmed();
         }}
@@ -7184,8 +7227,9 @@ function Holdings({
   const importerVisible = showImporter || requestedImportId !== null;
   const sourcesVisible =
     selectedHolding === null && !importerVisible && requestedView === "sources";
-  const market = useMarketReviews(
-    !importerVisible &&
+  const separateMarket = useMarketReviews(
+    !data.overview &&
+      !importerVisible &&
       !sourcesVisible &&
       (!selectedHoldingId || selectedHolding?.purchaseContext)
       ? undefined
@@ -7193,6 +7237,15 @@ function Holdings({
     undefined,
     !selectedHoldingId,
   );
+  const market = data.overview
+    ? {
+        reviews: data.overview.market?.reviews ?? null,
+        observations: data.overview.market?.observations ?? [],
+        error: data.overview.market
+          ? ""
+          : "Closing-price reviews are unavailable.",
+      }
+    : separateMarket;
   const activeRoutedPreview =
     routedPreview?.id === requestedImportId ? routedPreview : null;
   const activeRoutedError =
@@ -7208,13 +7261,15 @@ function Holdings({
       ),
     [data.pendingImports, reviewedImportIds],
   );
-  const baselineRefreshKey = `${data.holdings
-    .map(
-      (holding) =>
-        `${holding.id}:${holding.effectiveDate}:${holding.administratorNavMinor ?? "unknown"}`,
-    )
-    .sort((left, right) => left.localeCompare(right))
-    .join("|")}:cash:${cashRefreshVersion}`;
+  const baselineRefreshKey = data.overview
+    ? ""
+    : `${data.holdings
+        .map(
+          (holding) =>
+            `${holding.id}:${holding.effectiveDate}:${holding.administratorNavMinor ?? "unknown"}`,
+        )
+        .sort((left, right) => left.localeCompare(right))
+        .join("|")}:cash:${cashRefreshVersion}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -7675,6 +7730,7 @@ function Holdings({
                 </section>
               )}
               <PortfolioBaselineSection
+                overview={data.overview}
                 onConfirmed={onBaselineConfirmed}
                 refreshKey={baselineRefreshKey}
                 selectedAccessKey={
@@ -7707,6 +7763,7 @@ function Holdings({
             </Button>
           )}
           <InvestmentHoldings
+            overview={data.overview}
             market={market}
             acceptedCashAccounts={data.acceptedCashAccounts}
             activeExposureTab={activeExposureTab}
@@ -8629,6 +8686,7 @@ export function App() {
   const [scenarioContext, setScenarioContext] =
     useState<EvidenceInboxItem | null>(null);
   const alphaRequestRef = useRef<Promise<AlphaData> | null>(null);
+  const lastHoldingsRead = useRef<number | null>(null);
   const holdingsRequestRef = useRef<Promise<HoldingsPage> | null>(null);
   // Keep the open editor mounted during readback. The cached aggregate
   // views must not be displayed again until they have been refreshed.
@@ -8690,6 +8748,7 @@ export function App() {
         if (holdingsRequestRef.current === request) {
           detailRequestRef.current = null;
           setDirtyPosition(null);
+          lastHoldingsRead.current = next.overview ? Date.now() : null;
           setHoldingsPageData(next);
           setHoldingsLoadError(null);
         }
@@ -8869,8 +8928,9 @@ export function App() {
       );
   }, []);
 
+  const marketId = new URLSearchParams(window.location.search).get("valuation");
   const needsHoldingsData =
-    activeScreen === "holdings" && holdingsView !== "entities";
+    activeScreen === "holdings" && holdingsView !== "entities" && !marketId;
   useEffect(() => {
     if (needsHoldingsData) {
       void refreshHoldingsPage().catch(() => undefined);
@@ -8908,7 +8968,8 @@ export function App() {
 
   useEffect(() => {
     if (
-      activeScreen !== "holdings" ||
+      !needsHoldingsData ||
+      holdingImportId ||
       holdingPositionId ||
       holdingManualEntry ||
       holdingsView !== "overview" ||
@@ -8917,13 +8978,19 @@ export function App() {
     )
       return;
     const refresh = () => {
-      if (document.visibilityState === "visible")
-        void refreshHoldingsPage(false, true).catch(() => undefined);
+      if (document.visibilityState !== "visible") return;
+      const age =
+        lastHoldingsRead.current === null
+          ? null
+          : Date.now() - lastHoldingsRead.current;
+      if (age !== null && age >= 0 && age < 60_000) return;
+      void refreshHoldingsPage(false, true).catch(() => undefined);
     };
     document.addEventListener("visibilitychange", refresh);
     return () => document.removeEventListener("visibilitychange", refresh);
   }, [
-    activeScreen,
+    needsHoldingsData,
+    holdingImportId,
     holdingPositionId,
     holdingManualEntry,
     holdingsView,
@@ -8933,9 +9000,6 @@ export function App() {
   ]);
 
   const content = useMemo(() => {
-    const marketId = new URLSearchParams(window.location.search).get(
-      "valuation",
-    );
     if (marketId && (activeScreen === "holdings" || activeScreen === "watch"))
       return <MarketCloseReview id={marketId} from={activeScreen} />;
     if (inRunway) return <Runway />;
@@ -8971,7 +9035,8 @@ export function App() {
           collectionStatus={needsCollection ? collectionStatus : null}
           navigationVersion={holdingsNavigationVersion}
           onBaselineConfirmed={async () => {
-            // Never reuse a forecast from before the accepted decision.
+            // Verify the plan after an accepted decision, even if its
+            // independent baseline readback already succeeded.
             setData(null);
             await refreshAlphaData(true);
           }}
@@ -9184,6 +9249,7 @@ export function App() {
     }
   }, [
     activeScreen,
+    marketId,
     inRunway,
     busyEvent,
     data,

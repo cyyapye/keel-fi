@@ -162,16 +162,47 @@ describe("real D1 reads at collection scale", () => {
         .flatMap((connection) => connection.containers)
         .flatMap((container) => container.positions),
     ).toHaveLength(120);
-    await readWithin(
-      "holdings page",
+    await fixture.database
+      .prepare(
+        `INSERT INTO cash_balance_review_decisions
+      (id, household_id, proposal_id, proposal_row_id, reviewer_user_id, decision, change_note, decided_at, immutable)
+      VALUES ('accepted-cash-example','hh_demo','cost-cash-proposal-0','cost-cash-row-0','usr_demo','accepted','Synthetic review',?,1)`,
+      )
+      .bind(COST_TIME)
+      .run();
+    const overview = await readWithin(
+      "holdings overview with accepted positions and cash",
       () =>
         new D1HoldingsPageRepository(measured.database).getPage(
           COST_SUBJECT,
           "available",
+          "overview",
         ),
-      20,
-      35_000,
+      16,
+      5_000,
     );
+    const { D1PortfolioBaselineRepository } =
+      await import("../packages/database/src/portfolio-baseline");
+    expect(overview.overview?.baseline).toEqual(
+      await new D1PortfolioBaselineRepository(measured.database).getState(
+        COST_SUBJECT,
+      ),
+    );
+    const expectedCash = [
+      {
+        id: "accepted-cash-example",
+        valueMinor: 100_000,
+        accountLabel: "Synthetic account 0",
+      },
+    ];
+    expect(overview.acceptedCashAccounts).toMatchObject(expectedCash);
+    expect(overview.overview?.baseline?.cashAccounts).toMatchObject(
+      expectedCash,
+    );
+    expect(overview.overview?.baseline?.summary?.cashAccountValueMinor).toBe(
+      100_000,
+    );
+    expect(overview.overview?.brokerageCheckDue).toBeTypeOf("boolean");
     const preview = await readWithin(
       "import preview",
       () =>
@@ -218,12 +249,37 @@ describe("real D1 reads at collection scale", () => {
         expect(meter.cost.rowsWritten).toBe(0);
         return result.map((entry) => entry.id);
       };
+      const { D1PortfolioBaselineRepository } =
+        await import("../packages/database/src/portfolio-baseline");
+      const baseline = new D1PortfolioBaselineRepository(meter.database);
+      const readOverview = async () => {
+        meter.reset();
+        const result = await pages.getPage(
+          COST_SUBJECT,
+          "available",
+          "overview",
+        );
+        const cost = { ...meter.cost };
+        console.info({ holdingsOverview: cost });
+        expect(cost.rowsWritten).toBe(0);
+        expect(cost.roundTrips).toBeLessThanOrEqual(10);
+        expect(cost.statements).toBeLessThanOrEqual(10);
+        expect(cost.rowsRead).toBeLessThanOrEqual(2300);
+        expect(result.overview).toEqual({
+          baseline: await baseline.getState(COST_SUBJECT),
+          market: { reviews: [], observations: [] },
+          brokerageCheckDue: false,
+        });
+        return { result, cost };
+      };
+      let firstOverview = 0;
       let initial = 0;
       for (let revision = 1; revision <= 4; revision++) {
         await local.setup({ operation: "holdings", revision });
         if (revision === 1) {
           expect(await readPending()).toEqual([]);
           initial = meter.cost.rowsRead;
+          firstOverview = (await readOverview()).cost.rowsRead;
         }
       }
       expect(await readPending()).toEqual([]);
@@ -242,8 +298,46 @@ describe("real D1 reads at collection scale", () => {
         INSERT INTO households VALUES ('scope-home','scope-owner','Synthetic household','USD','${COST_TIME}');
       `);
       await local.setup({ operation: "holdings", subject: "scope-subject" });
+      // Keep each version on the same account so only the ownership
+      // history grows. Use distinct synthetic source keys for corrections.
+      for (let version = 1; version <= 3; version++) {
+        const applied = await local.database
+          .prepare(
+            `
+            INSERT INTO holding_position_ownerships
+              (id,household_id,container_id,position_id,protected_position_key,
+               association_basis,evidence_sha256,version,supersedes_ownership_id,accepted_by_user_id,accepted_at,immutable)
+             SELECT 'ownership-'|| (version+1) ||'-'|| position_id,household_id,container_id,position_id,
+                    printf('aaaa%060x',rowid),'reviewed_import',evidence_sha256,version+1,id,accepted_by_user_id,accepted_at,1
+             FROM holding_position_ownerships
+             WHERE household_id='hh_demo' AND version=?`,
+          )
+          .bind(version)
+          .run();
+        expect(applied.meta.changes).toBe(120);
+      }
       const page = await pages.getPage(COST_SUBJECT, "available");
       expect(page.holdings).toHaveLength(120);
+      const { result, cost } = await readOverview();
+      const positions = result.investmentHoldings.positionView.connections
+        .flatMap((connection) => connection.containers)
+        .flatMap((container) => container.positions);
+      expect(positions).toHaveLength(120);
+      expect(
+        positions.every((position) => position.ownershipVersion === 4),
+      ).toBe(true);
+      expect(result.holdings).toEqual(page.holdings);
+      expect(result.acceptedCashAccounts).toEqual(page.acceptedCashAccounts);
+      prove(
+        { task },
+        "A second planning projection rereads positions or scans their import history",
+        "Measure the overview after 360 snapshots, 360 ownership corrections and another household",
+        cost.rowsRead,
+        9808,
+        (value) => {
+          expect(value).toBeLessThanOrEqual(firstOverview + 12);
+        },
+      );
       const expected = page.holdings[0]!;
       for (const subject of [COST_SUBJECT, "scope-subject"]) {
         meter.reset();

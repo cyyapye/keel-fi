@@ -1,5 +1,10 @@
 import { baselinePlan } from "./fi-target";
-import { publicSourceState, publicSourceStateFor } from "./public-source-state";
+import { D1CashAccountsRepository } from "./cash-accounts";
+import {
+  publicSourceState,
+  publicSourceStateFor,
+  type PublicSourceState,
+} from "./public-source-state";
 import { isPlaidInvestmentsFiPlanningSecurityType } from "@keel/connectors";
 import {
   addMinorUnits,
@@ -22,10 +27,8 @@ import {
 } from "@keel/domain";
 import type { InvestmentExposureView } from "@keel/domain/exposure-read-model";
 
-import {
-  projectCashAccountIdentities,
-  type AcceptedCashAccountHistoryRow,
-} from "./cash-account-identity";
+import type { AcceptedCashAccountHistoryRow } from "./cash-account-identity";
+import { D1InvestmentPositionViewRepository } from "./position-read-model";
 import {
   D1InvestmentExposureViewRepository,
   type InvestmentExposureViewRepository,
@@ -99,12 +102,6 @@ type BaselineSourceItemRow = {
   value_minor: number | null;
   value_state: "reported" | "locked" | "not_reported";
   observed_at: string;
-};
-
-type CashAccountIdentityDecisionRow = {
-  connector_account_id: string;
-  natural_key_low_sha256: string;
-  natural_key_high_sha256: string;
 };
 
 type PlanningRow = {
@@ -805,10 +802,21 @@ export async function refreshAcceptedPortfolioBaseline(
 export class D1PortfolioBaselineRepository implements PortfolioBaselineRepository {
   public constructor(
     private readonly db: D1Database,
-    private readonly exposures: InvestmentExposureViewRepository = new D1InvestmentExposureViewRepository(
-      db,
-    ),
+    private readonly exposures?: InvestmentExposureViewRepository,
   ) {}
+
+  private currentExposures(subject: string, householdId: string) {
+    if (this.exposures) return this.exposures.list(subject);
+    const asOf = new Date().toISOString();
+    const positions = new D1InvestmentPositionViewRepository(
+      this.db,
+    ).listForHousehold(householdId, asOf, false, "current");
+    return new D1InvestmentExposureViewRepository(this.db).listForHousehold(
+      householdId,
+      asOf,
+      positions,
+    );
+  }
 
   private async publicSources(
     householdId: string,
@@ -818,6 +826,7 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
       positions: readonly BaselinePositionItemRow[];
       cashAccounts: readonly BaselineCashItemRow[];
     },
+    shared?: PublicSourceState | null,
   ) {
     if (
       !rows.some((row) => row.provider === "plaid_investments") &&
@@ -826,8 +835,20 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
       )
     )
       return { sources: prior, version: null as number | null, excluded: 0 };
-    const state = await publicSourceState(this.db, householdId);
-    if (expectedVersion !== null && state.version !== expectedVersion)
+    const state = shared ?? (await publicSourceState(this.db, householdId));
+    // Keep the stale-read fence without traversing the entire brokerage
+    // graph again. Write paths still load an independent graph.
+    const version = shared
+      ? ((
+          await this.db
+            .prepare(
+              "SELECT version FROM public_holding_source_versions WHERE household_id = ?",
+            )
+            .bind(householdId)
+            .first<{ version: number }>()
+        )?.version ?? 0)
+      : state.version;
+    if (expectedVersion !== null && version !== expectedVersion)
       throw new Error("Portfolio baseline proposal is stale.");
     const included = new Set<string>();
     let excluded = 0;
@@ -865,12 +886,26 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
     accessSubject: string,
   ): Promise<PortfolioBaselineState> {
     const identity = await this.findIdentity(accessSubject);
+    return this.forHousehold(
+      identity.household_id,
+      this.currentExposures(accessSubject, identity.household_id),
+      this.getSourceCashRows(identity.household_id),
+    );
+  }
+
+  // Only request-local, server-owned inputs. Confirmation still re-reads
+  // current state independently and checks the submitted revision.
+  public async forHousehold(
+    householdId: string,
+    exposures: Promise<InvestmentExposureView>,
+    balances: Promise<SourceCashAccountRow[]>,
+  ): Promise<PortfolioBaselineState> {
     const [exposureView, cashRows, planning, latestBaseline] =
       await Promise.all([
-        this.exposures.list(accessSubject),
-        this.getSourceCashRows(identity.household_id),
-        this.getPlanningRow(identity.household_id),
-        this.getLatestBaseline(identity.household_id),
+        exposures,
+        balances,
+        this.getPlanningRow(householdId),
+        this.getLatestBaseline(householdId),
       ]);
     const cashAccounts = sourceCashAccounts(cashRows);
     const planningContext = {
@@ -893,20 +928,18 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
     const originalBaselineSources =
       latestBaseline === null
         ? { positions: [], cashAccounts: [] }
-        : await this.getBaselineSourceItems(
-            identity.household_id,
-            latestBaseline.id,
-          );
+        : await this.getBaselineSourceItems(householdId, latestBaseline.id);
     const rows = sourcePositionRows(
       exposureView,
       originalBaselineSources.positions,
     );
     const positions = sourcePositions(rows);
     const publicContext = await this.publicSources(
-      identity.household_id,
+      householdId,
       rows,
       publicSourceStateFor(exposureView)?.version ?? null,
       originalBaselineSources,
+      publicSourceStateFor(exposureView),
     );
     const baselineSources = publicContext.sources;
     const changes = sourceChanges(
@@ -1107,7 +1140,7 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
       outputs,
       goal,
     ] = await Promise.all([
-      this.exposures.list(accessSubject),
+      this.currentExposures(accessSubject, identity.household_id),
       this.getSourceCashRows(identity.household_id),
       this.getPlanningRow(identity.household_id),
       all<CompanyForecastRow>(
@@ -1615,59 +1648,9 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
   }
 
   private async getSourceCashRows(householdId: string) {
-    const [rows, identityDecisions] = await Promise.all([
-      all<SourceCashAccountRow>(
-        this.db
-          .prepare(
-            `SELECT decision.id AS decision_id, proposal.id AS proposal_id,
-                  row.id AS proposal_row_id,
-                  row.natural_key_sha256, row.item_account_key_sha256,
-                  proposal.connector_account_id, row.institution_label,
-                  row.account_label, row.subtype, row.value_minor,
-                  row.value_state, row.balance_source, proposal.refresh_kind,
-                  row.observed_at, decision.decided_at
-           FROM cash_balance_review_decisions decision
-           JOIN cash_balance_proposal_rows row
-             ON row.id = decision.proposal_row_id
-           JOIN cash_balance_proposals proposal
-             ON proposal.id = decision.proposal_id
-           WHERE decision.household_id = ?
-             AND decision.decision = 'accepted'
-           ORDER BY decision.decided_at, decision.id`,
-          )
-          .bind(householdId),
-      ),
-      all<CashAccountIdentityDecisionRow>(
-        this.db
-          .prepare(
-            `SELECT decision.connector_account_id,
-                    decision.natural_key_low_sha256,
-                    decision.natural_key_high_sha256
-             FROM cash_account_identity_decisions decision
-             WHERE decision.household_id = ?
-               AND decision.decision = 'same_account'
-               AND NOT EXISTS (
-                 SELECT 1 FROM cash_account_identity_decisions later
-                 WHERE later.supersedes_decision_id = decision.id
-               )
-             ORDER BY decision.decided_at, decision.id`,
-          )
-          .bind(householdId),
-      ),
-    ]);
-    return projectCashAccountIdentities(
-      rows,
-      [],
-      identityDecisions.map((decision) => ({
-        connectorAccountId: decision.connector_account_id,
-        naturalKeyLowSha256: decision.natural_key_low_sha256,
-        naturalKeyHighSha256: decision.natural_key_high_sha256,
-      })),
-    )
-      .acceptedRows.map(({ row }) => row)
-      .sort((left, right) =>
-        left.natural_key_sha256.localeCompare(right.natural_key_sha256),
-      );
+    return (
+      await new D1CashAccountsRepository(this.db).acceptedBalances(householdId)
+    ).sources;
   }
 
   private async getPlanningRow(householdId: string): Promise<PlanningRow> {
@@ -1748,12 +1731,7 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
            FROM portfolio_baseline_items item
            JOIN holding_positions position ON position.id = item.position_id
            JOIN holding_position_snapshots snapshot ON snapshot.id = item.snapshot_id
-           JOIN holding_import_applications application ON application.id = (
-             SELECT candidate.id FROM holding_import_applications candidate
-             JOIN holding_position_snapshots candidate_snapshot ON candidate_snapshot.id = candidate.snapshot_id
-             WHERE candidate.position_id = item.position_id
-             ORDER BY candidate.applied_at DESC, candidate_snapshot.observed_at DESC, candidate.id DESC LIMIT 1
-           )
+           JOIN holding_import_application_heads application ON application.position_id = item.position_id
            JOIN holding_position_snapshots accepted_snapshot ON accepted_snapshot.id = application.snapshot_id
            LEFT JOIN holding_position_link_heads link ON link.source_position_id=item.position_id AND link.household_id=item.household_id
            LEFT JOIN holding_investment_reviews review ON review.id = (

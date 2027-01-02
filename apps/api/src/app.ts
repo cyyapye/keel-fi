@@ -184,7 +184,10 @@ import {
 } from "@keel/domain";
 import { DuplicateDecisionSchema } from "@keel/domain/position-read-model";
 import { InvestmentHoldingsViewSchema } from "@keel/domain/investment-holdings-view";
-import { HoldingsPageSchema } from "@keel/domain/holdings-page";
+import {
+  HoldingsPageSchema,
+  HoldingsReadModeSchema,
+} from "@keel/domain/holdings-page";
 import {
   CreateLegalEntityInputSchema,
   LegalEntityExactBatchInputSchema,
@@ -2522,6 +2525,13 @@ export function createApp(options: AppOptions = {}) {
           );
         return context.json(HoldingSchema.parse(holding), 200, headers);
       }
+      const mode = HoldingsReadModeSchema.optional().safeParse(
+        context.req.header("X-Keel-Holdings-View"),
+      );
+      if (!mode.success)
+        return context.json({ error: "Choose a valid Holdings view." }, 400, {
+          "Cache-Control": "private, no-store",
+        });
       const page = await holdingsPageRepositoryFor(context.env).getPage(
         context.get("identity").subject,
         !investmentsConfiguredFor(context.env)
@@ -2529,6 +2539,7 @@ export function createApp(options: AppOptions = {}) {
           : newInvestmentConnectionsAvailableFor(context.env)
             ? "available"
             : "provider_approval_required",
+        ...(mode.data ? ([mode.data] as const) : []),
       );
       return context.json(HoldingsPageSchema.parse(page), 200, {
         "Cache-Control": "private, no-store",

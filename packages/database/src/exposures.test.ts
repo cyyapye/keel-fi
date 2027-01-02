@@ -871,7 +871,9 @@ describe("canonical exposure resolution and aggregation", () => {
     ).toThrow(/asset lot retirements are immutable/u);
   });
 
-  it("projects a tranche-aware private estimate from accepted Portfolio Watch facts", async () => {
+  it("projects a tranche-aware private estimate from accepted Portfolio Watch facts", async ({
+    task,
+  }) => {
     seedAcceptedPosition(sqlite, {
       id: "position_private_reference",
       label: "Synthetic GP-marked position",
@@ -1011,6 +1013,30 @@ describe("canonical exposure resolution and aggregation", () => {
       "2026-08-21T12:00:00.000Z",
     );
     expect(database.roundTripCount).toBeLessThanOrEqual(8);
+    const financing = database.preparedSql.find(
+      (sql) =>
+        sql.includes("company_event.financing_terms") &&
+        sql.includes("public_source_observations observation"),
+    );
+    expect(financing).toBeDefined();
+    const lookups = sqlite
+      .prepare(`EXPLAIN QUERY PLAN ${financing!}`)
+      .all('["co_northstar"]', "hh_demo") as { detail: string }[];
+    const details = lookups.map((row) => row.detail).join("\n");
+    prove(
+      { task },
+      "Unrelated company history is scanned for a private valuation",
+      "The query plan exposes work hidden by a correct estimate",
+      details,
+      "SCAN observation",
+      (value) => {
+        expect(value).toMatch(
+          /SEARCH observation USING INDEX public_source_observations_company_idx.*company_id=\?/u,
+        );
+      },
+    );
+    expect(details).toContain("sqlite_autoindex_evidence_claims_2");
+    expect(details).not.toMatch(/SCAN (event|claim|observation)\b/u);
     expect(
       projection.positions.find(
         (position) => position.id === "position_private_target",
@@ -2959,7 +2985,9 @@ describe("canonical exposure resolution and aggregation", () => {
     ).rejects.toThrow("Structured asset exposure evidence changed.");
   });
 
-  it("reconciles and projects 120 public positions within indexed D1 budgets", async () => {
+  it("reconciles and projects 120 public positions within indexed D1 budgets", async ({
+    task,
+  }) => {
     for (let index = 0; index < 120; index += 1) {
       const id = `position_scale_${index.toString().padStart(3, "0")}`;
       const marked = index % 2 === 0;
@@ -3021,43 +3049,39 @@ describe("canonical exposure resolution and aggregation", () => {
     ).toHaveLength(60);
     const exposureSql = database.preparedSql.find(
       (sql) =>
-        sql.includes("FROM current_exposures current") &&
-        sql.includes("head.exposure_id"),
+        sql.includes("mapping.accepted_at") &&
+        sql.includes(
+          "json_each(?) selected CROSS JOIN holding_position_exposure_heads",
+        ),
     );
     expect(exposureSql).toBeDefined();
     const plan = sqlite
-      .prepare(`EXPLAIN QUERY PLAN ${exposureSql ?? "SELECT 1"}`)
+      .prepare(`EXPLAIN QUERY PLAN ${exposureSql!}`)
       .all(
         JSON.stringify(
-          Array.from({ length: 120 }, (_, index) => `position_scale_${index}`),
+          Array.from(
+            { length: 120 },
+            (_, index) => `position_scale_${index.toString().padStart(3, "0")}`,
+          ),
         ),
         "hh_demo",
-        "hh_demo",
-      ) as Array<{ detail: string }>;
+      ) as { detail: string }[];
     expect(plan.map((row) => row.detail).join("\n")).toMatch(
       /SEARCH head USING INDEX.*position_id=\?/u,
     );
     expect(plan.map((row) => row.detail)).not.toContain("SCAN head");
-    const acceptedValuationSql = database.preparedSql.find((sql) =>
-      sql.includes("FROM public_source_observations observation"),
+    prove(
+      { task },
+      "Public-only positions fetch private financing history",
+      "Actual prepared reads reveal unnecessary evidence work even on an empty match",
+      database.preparedSql.some((sql) =>
+        sql.includes("company_event.financing_terms"),
+      ),
+      true,
+      (value) => {
+        expect(value).toBe(false);
+      },
     );
-    expect(acceptedValuationSql).toBeDefined();
-    const acceptedValuationPlan = sqlite
-      .prepare(`EXPLAIN QUERY PLAN ${acceptedValuationSql ?? "SELECT 1"}`)
-      .all("hh_demo") as Array<{ detail: string }>;
-    const acceptedValuationPlanDetails = acceptedValuationPlan
-      .map((row) => row.detail)
-      .join("\n");
-    expect(acceptedValuationPlanDetails).toContain(
-      "evidence_events_household_status_idx",
-    );
-    expect(acceptedValuationPlanDetails).toContain(
-      "sqlite_autoindex_public_source_observations_2",
-    );
-    expect(acceptedValuationPlanDetails).toContain(
-      "sqlite_autoindex_evidence_claims_2",
-    );
-    expect(acceptedValuationPlanDetails).not.toContain("SCAN");
 
     database.resetRoundTripCount();
     const alphaSqlStart = database.preparedSql.length;

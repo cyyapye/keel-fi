@@ -27,7 +27,9 @@ import {
   publicClosingValuation,
 } from "@keel/domain/position-purchases";
 
-it("one household decision follows both positions through the next official close and keeps the original GP evidence", async () => {
+it("one household decision follows both positions through the next official close and keeps the original GP evidence", async ({
+  task,
+}) => {
   const store = legalDocumentTestDatabase();
   try {
     const db = store.asD1(),
@@ -151,6 +153,21 @@ it("one household decision follows both positions through the next official clos
     expect(restored.publicClose).toBeUndefined();
     expect(restored.latestGpPrice).toBeUndefined();
     const [market] = await listMarketReviews(db, subject);
+    const snapshot = await new D1HoldingsPageRepository(db).getPage(
+      subject,
+      "available",
+      "overview",
+    );
+    prove(
+      { task },
+      "Bundled prices disappear when a current position has a market decision",
+      "Compare the projection against the independent household price review",
+      snapshot.overview?.market?.reviews,
+      [],
+      (value) => {
+        expect(value).toEqual([market]);
+      },
+    );
     expect(
       market?.positions.find((p) => p.id === groveId)?.latestGpPrice
         ?.priceMicros,
