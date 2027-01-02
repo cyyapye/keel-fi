@@ -145,9 +145,11 @@ test(
       animations: "disabled",
     });
 
-    expect(apiRequests).toEqual([
-      new URL("/api/holdings-page", page.url()).href,
-    ]);
+    // Admission takes the cross-tab lock asynchronously. The recovery
+    // screen can render before the single initial request is dispatched.
+    await expect
+      .poll(() => [...apiRequests])
+      .toEqual([new URL("/api/holdings-page", page.url()).href]);
     for (let hour = 0; hour < 24; hour += 1) {
       await page.evaluate(() => {
         document.dispatchEvent(new Event("visibilitychange"));
@@ -157,7 +159,14 @@ test(
       await page.clock.runFor(60 * 60_000);
     }
     expect(moduleRequests).toBe(1);
-    expect(apiRequests).toHaveLength(1);
+    prove(
+      test.info(),
+      "A failed application retries Holdings on tab resume",
+      "The browser counts network attempts through a full day of focus and visibility changes",
+      apiRequests.length,
+      2,
+      (requests) => assert.equal(requests, 1),
+    );
     expect(failures).toEqual([]);
     await expect(reload).toBeVisible();
 
