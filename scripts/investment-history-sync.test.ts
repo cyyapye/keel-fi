@@ -1293,3 +1293,489 @@ it("replays a verified retirement statement on price changes and withholds ambig
     }
   }
 }, 45000);
+
+it("atomically replaces a same-company manual estimate with a reviewed pending distribution", async ({
+  task,
+}) => {
+  const fixture = await createCostDatabase();
+  const db = fixture.database,
+    subject = COST_SUBJECT;
+  try {
+    const { seedPositionLinks, LINK_DEMO_CASES } =
+      await import("./seed-position-links");
+    const { D1ManualHoldingRepository } =
+      await import("../packages/database/src/manual-holdings");
+    const { D1HoldingsPageRepository } =
+      await import("../packages/database/src/holdings-page");
+    const { D1PortfolioBaselineRepository } =
+      await import("../packages/database/src/portfolio-baseline");
+    const { D1PositionPurchaseRepository } =
+      await import("../packages/database/src/position-purchases");
+    const repository = new D1ManualHoldingRepository(db, {
+      put: () => Promise.resolve(null),
+    });
+    async function holding(id: string) {
+      const page = await new D1HoldingsPageRepository(db).getPage(
+        subject,
+        "configuration_required",
+      );
+      return { page, holding: page.holdings.find((h) => h.id === id)! };
+    }
+    type InvestmentHistoryCapture = Parameters<
+      InstanceType<typeof D1InvestmentHistoryRepository>["record"]
+    >[1];
+    const { prepareStockReceipt } =
+      await import("../packages/database/src/stock-receipts");
+    const { publicInventoryCostInput } =
+      await import("./test-support/public-inventory-cost-worker");
+    const { D1HoldingImportRepository } =
+      await import("../packages/database/src/holding-imports");
+    const { AcceptDistributionsSchema } =
+      await import("../packages/domain/src/position-purchases");
+    await seedPositionLinks(
+      db,
+      1,
+      false,
+      LINK_DEMO_CASES.filter((c) => c.name === "Demo Atlas AI source"),
+    );
+    const company = (await repository.options(subject)).companies.find(
+      (c) => c.name === "Demo Atlas AI",
+    )!;
+    const manual = await repository.create(subject, {
+      submissionId: crypto.randomUUID(),
+      classification: "private_paper",
+      name: "Synthetic pending shares",
+      owner: { mode: "new", label: "Synthetic owner" },
+      cashPaidMinor: null,
+      investmentDate: null,
+      kind: "direct",
+      company: {
+        mode: "existing",
+        companyId: company.id,
+        revision: company.revision,
+      },
+      valuation: {
+        state: "estimated",
+        amountMinor: 40000,
+        effectiveDate: "2026-09-01",
+        carryStatus: "unknown",
+      },
+    });
+    const connection = "synthetic_public_migration_hh_demo";
+    await db
+      .prepare(
+        "INSERT INTO investment_connections(id,household_id,adapter_type,protected_source_key,created_by_user_id,created_at,immutable) VALUES (?,'hh_demo','plaid-investments',?,'usr_demo','2026-08-01T12:00:00.000Z',1)",
+      )
+      .bind(connection, "a".repeat(64))
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO investment_connection_versions(id,household_id,connection_id,version,institution_key,institution_label,lifecycle_state,credential_reference,supersedes_version_id,recorded_by_user_id,recorded_at,immutable) VALUES (?,'hh_demo',?,1,'synthetic_public','Synthetic Brokerage','active','synthetic-secret-reference',NULL,'usr_demo','2026-08-01T12:00:00.000Z',1)",
+      )
+      .bind(connection + "_v1", connection)
+      .run();
+    const imports = new D1HoldingImportRepository(db);
+    const report = await imports.stagePlaidInvestmentsHoldingImport(
+      subject,
+      publicInventoryCostInput(1, false),
+    );
+    await imports.autoAdjudicatePlaidInvestmentsHoldingImport(
+      subject,
+      report.preview.id,
+    );
+    const { page } = await holding(manual.positionId);
+    const source = page.holdings.find(
+      (h) => h.positionName === "Demo Atlas AI source",
+    )!;
+    const p = page.investmentHoldings.exposureView.positions.find(
+      (p) => p.ticker === "S0",
+    )!;
+    const evidence = {
+      sourceLabel: "Synthetic stock notice",
+      sourceUrl: null,
+      note: "",
+    };
+    const tracking = {
+      policy: "stock-delivery-v1",
+      remainingOnly: true,
+      remainingSnapshotId:
+        source.linkedReportedValue?.snapshotId ??
+        source.purchaseContext!.snapshotId,
+      remainingSelection: null,
+      receivedMicros: 0,
+      anchor: {
+        containerId: p.containerId,
+        snapshotId: p.snapshotId,
+        quantityMicros: p.quantityMicros,
+      },
+      mark: { priceMicros: 100000000, date: "2026-09-01" },
+    };
+    const draft = AcceptDistributionsSchema.parse({
+      expectedSnapshotId: source.purchaseContext!.snapshotId,
+      expectedReceiptId: source.purchaseContext!.receipt?.id ?? null,
+      replaceEstimate: {
+        positionId: manual.positionId,
+        snapshotId: manual.snapshotId,
+        receiptId: manual.purchaseReceiptId,
+        identityVersion: manual.identityVersion,
+      },
+      distributionReview: {
+        ...evidence,
+        method: "capital_return_first_v1",
+        coverage: { status: "incomplete", throughDate: "2026-09-01" },
+        priorCarry: { status: "unknown" },
+        provider: {
+          inclusion: "unknown",
+          sourceSnapshotId: source.purchaseContext!.snapshotId,
+          realizedValueMinor: 0,
+        },
+        events: [
+          {
+            ...evidence,
+            id: "release",
+            kind: "in_kind",
+            securityLabel: "S0",
+            quantityMicros: 4000000,
+            investorValueMinor: null,
+            receivedOn: "2026-08-30",
+            transfer: {
+              delivery: "pending",
+              basisMinor: null,
+              soldMicros: 0,
+              ticker: "S0",
+              positionId: p.id,
+              tracking,
+            },
+          },
+        ],
+      },
+    });
+    const purchases = new D1PositionPurchaseRepository(db);
+    const save = () => purchases.acceptDistributions(subject, source.id, draft);
+    const event = draft.distributionReview.events[0]!;
+    if (event.kind !== "in_kind") throw Error("Expected a stock distribution");
+    const anchor = event.transfer!.tracking!.anchor!;
+    anchor.quantityMicros++;
+    await expect(save()).rejects.toMatchObject({ code: "stale" });
+    expect((await holding(manual.positionId)).holding).toBeTruthy();
+    anchor.quantityMicros--;
+    event.transfer!.tracking!.mark!.priceMicros *= 2;
+    await expect(save()).rejects.toMatchObject({ code: "stale" });
+    event.transfer!.tracking!.mark!.priceMicros /= 2;
+    const baseline = new D1PortfolioBaselineRepository(db);
+    const before = await baseline.getState(subject);
+    const accepted = await save();
+    const after = await baseline.getState(subject);
+    expect(after.summary?.privatePaperValueMinor).toEqual(
+      before.summary?.privatePaperValueMinor,
+    );
+    expect(after.summary?.publicMarketValueMinor).toEqual(
+      before.summary?.publicMarketValueMinor,
+    );
+    expect(
+      after.positions.find((p) => p.id === source.id)?.inTransitMinor,
+    ).toBe(40000);
+    const read = await holding(source.id);
+    prove<number | undefined | null>(
+      { task },
+      "Retiring the estimate loses the distribution",
+      "An accepted D1 review must replace the exact value without basis",
+      read.holding.inTransit?.[0]?.valueMinor,
+      undefined,
+      (v) => {
+        expect(v).toBe(40000);
+      },
+    );
+    expect(read.page.holdings.some((h) => h.id === manual.positionId)).toBe(
+      false,
+    );
+    expect(
+      read.page.investmentHoldings.exposureView.exposures
+        .flatMap((g) => g.contributions)
+        .find((c) => c.positionId === source.id)?.allocatedValueMinor,
+    ).toBe(4240000);
+    await expect(save()).rejects.toMatchObject({ code: "stale" });
+
+    const increased = publicInventoryCostInput(2, false);
+    const first = increased.rows[0]!;
+    first.quantityMicros = 3_000_000;
+    first.marketValueMinor = 36000;
+    const update = await imports.stagePlaidInvestmentsHoldingImport(
+      subject,
+      increased,
+    );
+    await imports.autoAdjudicatePlaidInvestmentsHoldingImport(
+      subject,
+      update.preview.id,
+    );
+    const history = new D1InvestmentHistoryRepository(db);
+    const scope = await history.scope(
+      subject,
+      connection,
+      update.preview.id,
+      increased.canonicalScope.rows.map((r) => ({
+        accountKey: r.protectedAccountKey,
+        positionKey: r.protectedPositionKey,
+      })),
+      increased.canonicalScope.containers.map((c) => c.protectedAccountKey),
+    );
+    const changed = scope.positions.find((v) => v.id === p.id)!;
+    expect(changed.quantityMicros).toBe(3000000);
+    expect((await holding(source.id)).holding.inTransit?.[0]).toMatchObject({
+      confirmedMicros: 0,
+      quantityMicros: 2000000,
+      heldForReviewMicros: 2000000,
+    });
+    const capturedAt = new Date(
+      Date.parse(accepted.acceptedAt) + 86400000,
+    ).toISOString();
+    const postedOn = capturedAt.slice(0, 10);
+    const accountId = "container:" + changed.containerId;
+    const id = "b".repeat(64);
+    const capture: InvestmentHistoryCapture = {
+      id,
+      connectionId: connection,
+      importId: update.preview.id,
+      capturedAt,
+      providerUpdatedAt: capturedAt,
+      evidence: [],
+      contexts: [
+        {
+          readContextId: id,
+          accountId,
+          positionId: null,
+          capturedAt,
+          providerUpdatedAt: capturedAt,
+          quantityEffectiveOn: null,
+          priceAsOf: null,
+          holdingsSnapshotId: null,
+          coverage: {
+            status: "complete",
+            requestedFrom: "2026-08-01",
+            requestedThrough: postedOn,
+            lastSuccessfulSyncAt: capturedAt,
+            missingPeriods: [],
+            scope: "provider_reported_window",
+          },
+          lastAttemptStatus: "succeeded",
+        },
+      ],
+      positions: [
+        {
+          id: changed.id,
+          containerId: changed.containerId,
+          snapshotId: changed.snapshotId,
+          quantityMicros: changed.quantityMicros,
+          lots: [],
+          lotsAvailable: false,
+        },
+      ],
+      transactions: [
+        {
+          id: "c".repeat(64),
+          providerTransactionId: "synthetic-delivery",
+          accountId,
+          positionId: p.id,
+          securityId: changed.key,
+          securityName: "Synthetic public security",
+          ticker: "S0",
+          type: "transfer",
+          subtype: "transfer in",
+          postedOn,
+          initiatedAt: null,
+          initiationPrecision: "provider_supplied_unknown",
+          quantityPrecision: "exact_millionths",
+          quantityMicros: 2000000,
+          unitPriceMicros: null,
+          feesMinor: 0,
+          cashDeltaMinor: 0,
+          currency: "USD",
+          evidenceId: id,
+          receivedAt: capturedAt,
+          fingerprint: "d".repeat(64),
+        },
+      ],
+    };
+    await db.batch([
+      db
+        .prepare(
+          "INSERT INTO connector_accounts(id,household_id,connector_type,display_label,secret_reference,status,last_synced_at,provider_account_key,created_at) VALUES('delivery-account','hh_demo','plaid-investments','Synthetic account','synthetic-ref','active',NULL,?,?)",
+        )
+        .bind("f".repeat(64), capturedAt),
+      db
+        .prepare(
+          "INSERT INTO connector_investment_connection_versions VALUES('delivery-account-link','hh_demo','delivery-account',?,1,NULL,?,1)",
+        )
+        .bind(connection, capturedAt),
+    ]);
+    const admit = async (run: string, at: string) => {
+      await db.batch([
+        db
+          .prepare(
+            "INSERT INTO connector_sync_runs (id,household_id,connector_account_id,status,started_at,finished_at,cursor,discovered_count,proposed_count,error_code) VALUES (?,'hh_demo','delivery-account','running',?,NULL,NULL,0,0,NULL)",
+          )
+          .bind(run, at),
+        db
+          .prepare(
+            "INSERT INTO connector_sync_investment_connections VALUES(?,'hh_demo',?,?,?,1)",
+          )
+          .bind("link-" + run, run, connection, at),
+      ]);
+      expect(await history.admit(subject, connection, run, at)).not.toBeNull();
+    };
+    await admit("synthetic-admission", capturedAt);
+    const admitted = {
+      ...capture,
+      admissionRunId: "synthetic-admission",
+      remainingWriteBudget: 20,
+    };
+    const tx = capture.transactions[0]!;
+    expect(
+      await prepareStockReceipt(db, scope.householdId, {
+        ...admitted,
+        deliveryActivity: [tx, { ...tx, id: "other", type: "buy" }],
+      }),
+    ).toBeUndefined();
+    expect(
+      await prepareStockReceipt(db, scope.householdId, {
+        ...admitted,
+        remainingWriteBudget: 19,
+      }),
+    ).toBeUndefined();
+    const receipt = await prepareStockReceipt(db, scope.householdId, admitted);
+    expect(receipt).toBeDefined();
+    const meter = measureD1(db);
+    const measured = new D1InvestmentHistoryRepository(meter.database);
+    const missing = await prepareStockReceipt(
+      meter.database,
+      scope.householdId,
+      {
+        ...admitted,
+        positions: [{ ...admitted.positions[0]!, id: "empty" }],
+        transactions: [{ ...tx, positionId: "empty" }],
+      },
+    );
+    expect(missing).toBeUndefined();
+    expect(meter.cost.rowsWritten).toBe(0);
+    expect(meter.cost.rowsRead).toBeLessThan(120);
+    const [candidate] = meter.queries;
+    const plan = await db
+      .prepare("EXPLAIN QUERY PLAN " + candidate)
+      .bind(scope.householdId, p.id)
+      .all<{ detail: string }>();
+    expect(plan.results.some((row) => /^SCAN (h|r)\b/u.test(row.detail))).toBe(
+      false,
+    );
+    meter.reset();
+    await measured.record(scope, admitted);
+    expect(meter.cost.roundTrips).toBeLessThanOrEqual(4);
+    expect(meter.cost.rowsRead).toBeLessThan(600);
+    expect(meter.cost.rowsWritten).toBeLessThanOrEqual(64);
+    const delivery = [...meter.byQuery].find(([sql]) =>
+      sql.includes("INSERT INTO holding_purchase_reviews"),
+    );
+    expect(delivery?.[1].rowsWritten).toBeGreaterThan(0);
+    expect(delivery?.[1].rowsWritten).toBeLessThanOrEqual(20);
+    await db.batch([receipt!]);
+    const settled = (await holding(source.id)).holding;
+    expect(settled.purchaseContext?.receipt?.deliveryDecision).toMatchObject({
+      transactionId: tx.id,
+      eventId: event.id,
+      quantityMicros: 2000000,
+    });
+    expect(settled.inTransit?.[0]).toMatchObject({
+      confirmedMicros: 2000000,
+      quantityMicros: 2000000,
+      heldForReviewMicros: 0,
+      valueMinor: 20000,
+    });
+    // A second full activity window includes the already accepted transfer.
+    // Advancing the inventory confirms only the second installment.
+    const complete = publicInventoryCostInput(3, false);
+    complete.rows[0]!.quantityMicros = 5_000_000;
+    complete.rows[0]!.marketValueMinor = 60000;
+    const last = await imports.stagePlaidInvestmentsHoldingImport(
+      subject,
+      complete,
+    );
+    await imports.autoAdjudicatePlaidInvestmentsHoldingImport(
+      subject,
+      last.preview.id,
+    );
+    const finalScope = await history.scope(
+      subject,
+      connection,
+      last.preview.id,
+      [
+        {
+          accountKey: complete.canonicalScope.rows[0]!.protectedAccountKey,
+          positionKey: changed.key,
+        },
+      ],
+      complete.canonicalScope.containers.map((c) => c.protectedAccountKey),
+    );
+    const finalAt = new Date(Date.parse(capturedAt) + 86400000).toISOString();
+    const day = finalAt.slice(0, 10),
+      captureId = "e".repeat(64);
+    await db
+      .prepare(
+        "UPDATE connector_sync_runs SET status='succeeded',finished_at=? WHERE id=?",
+      )
+      .bind(capturedAt, admitted.admissionRunId)
+      .run();
+    await admit("second-admission", finalAt);
+    const lastTx = {
+      ...tx,
+      id: "7".repeat(64),
+      fingerprint: "8".repeat(64),
+      providerTransactionId: "second-transfer",
+      postedOn: day,
+      receivedAt: finalAt,
+      evidenceId: captureId,
+    };
+    const priorContext = admitted.contexts[0]!;
+    const finalCapture = {
+      ...admitted,
+      admissionRunId: "second-admission",
+      importId: last.preview.id,
+      id: captureId,
+      capturedAt: finalAt,
+      providerUpdatedAt: finalAt,
+      positions: [
+        {
+          ...admitted.positions[0]!,
+          quantityMicros: 5000000,
+          snapshotId: finalScope.positions[0]!.snapshotId,
+        },
+      ],
+      contexts: [
+        {
+          ...priorContext,
+          readContextId: captureId,
+          capturedAt: finalAt,
+          providerUpdatedAt: finalAt,
+          coverage: {
+            ...priorContext.coverage,
+            requestedThrough: day,
+            lastSuccessfulSyncAt: finalAt,
+          },
+        },
+      ],
+      transactions: [
+        { ...tx, evidenceId: captureId, receivedAt: finalAt },
+        lastTx,
+      ],
+    };
+    meter.reset();
+    await measured.record(finalScope, finalCapture);
+    const delivered = (await holding(source.id)).holding;
+    expect(delivered.inTransit).toBeUndefined();
+    expect(
+      delivered.purchaseContext?.receipt?.deliveryDecision?.transactionId,
+    ).toBe(lastTx.id);
+    expect(meter.cost.rowsWritten).toBeLessThanOrEqual(84);
+    expect(meter.cost.rowsRead).toBeLessThan(600);
+  } finally {
+    await fixture.close();
+  }
+});

@@ -1,8 +1,15 @@
 import { holdingReadbackMessage } from "./holdings-budget";
-import { BrokerageDestinations, useHoldingServices } from "./holding-services";
+import {
+  ManualEstimates,
+  BrokerageDestinations,
+  useHoldingServices,
+} from "./holding-services";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import type { Holding } from "@keel/domain";
-import { PurchaseReceiptSchema } from "@keel/domain/position-purchases";
+import {
+  deliverySelection,
+  PurchaseReceiptSchema,
+} from "@keel/domain/position-purchases";
 import { z } from "zod";
 import {
   ActionGroup,
@@ -55,6 +62,8 @@ export function HoldingDistributions({
 }) {
   const { request: fetch } = useHoldingServices();
   const destinations = useContext(BrokerageDestinations);
+  const estimates = useContext(ManualEstimates);
+  const history = holding.tokenfolioHistory;
   const context = holding.purchaseContext!;
   const review = context.receipt?.details.distributionReview;
   const closeQuote = context.receipt?.publicClose;
@@ -84,6 +93,9 @@ export function HoldingDistributions({
       conflict: false,
       draft: draftDistributions({
         snapshotId: context.snapshotId,
+        remainingSnapshotId:
+          holding.linkedReportedValue?.snapshotId ?? context.snapshotId,
+        remainingSelection: deliverySelection(context.receipt),
         receiptId: context.receipt?.id ?? null,
         realizedValueMinor: holding.realizedValueMinor,
         review,
@@ -112,18 +124,56 @@ export function HoldingDistributions({
     if (editor)
       update({
         ...editor.draft,
+        replaceEstimate:
+          event.transfer?.tracking &&
+          event.transfer.positionId !== "waiting" &&
+          event.transfer.delivery === "pending"
+            ? editor.draft.replaceEstimate
+            : undefined,
         events: editor.draft.events.map((item) =>
           item.id === id ? event : item,
         ),
       });
   };
+  function updateTracking(
+    event: DistributionEventDraft,
+    values: Partial<
+      NonNullable<NonNullable<DistributionEventDraft["transfer"]>["tracking"]>
+    >,
+  ) {
+    const t = event.transfer!;
+    const anchor =
+      destinations.find((p) => p.id === t.positionId)?.anchor ?? null;
+    updateEvent(event.id, {
+      ...event,
+      transfer: {
+        ...t,
+        tracking: {
+          ...(t.tracking ?? {
+            remainingOnly: false,
+            received: "",
+            price: "",
+            date: "",
+            anchor,
+          }),
+          ...values,
+          ...("received" in values ||
+          anchor?.quantityMicros === t.tracking?.anchor?.quantityMicros
+            ? { anchor }
+            : {}),
+        },
+      },
+    });
+  }
   const parsed = editor ? parseDistributionDraft(editor.draft) : null;
   const preview = parsed?.success
     ? holdingValueSummary(holding, parsed.data.distributionReview)
     : null;
   const changed =
     parsed?.success &&
-    JSON.stringify(parsed.data.distributionReview) !== JSON.stringify(review);
+    (parsed.data.replaceEstimate != null ||
+      JSON.stringify(parsed.data.distributionReview) !==
+        JSON.stringify(review));
   const busy = editor?.phase === "saving" || editor?.phase === "refreshing";
   const save = async () => {
     if (
@@ -214,7 +264,10 @@ export function HoldingDistributions({
           <h3>
             {!editor && review?.events.length ? (
               <CollapsibleTrigger layout="inline">
-                Received distributions <DisclosureIndicator />
+                {holding.inTransit?.length
+                  ? "Stock distributions and receipts"
+                  : "Received distributions"}{" "}
+                <DisclosureIndicator />
               </CollapsibleTrigger>
             ) : (
               "Received distributions"
@@ -246,6 +299,28 @@ export function HoldingDistributions({
           </Button>
         )}
       </div>
+      {history && (
+        <div className="holding-metadata">
+          <p>
+            Tokenfolio
+            {history.estimatedUnitsMicros !== null
+              ? " · " +
+                decimal(history.estimatedUnitsMicros, 6) +
+                " estimated units remaining"
+              : ""}
+            . A completed exit does not confirm brokerage delivery.
+          </p>
+          {history.exits?.map((item, i) => (
+            <p key={i}>
+              {formatDate(item.date)} · {decimal(item.exitedPpm, 4)}% exited ·{" "}
+              {item.status}
+              {item.priceMicros !== null
+                ? " · $" + decimal(item.priceMicros, 6) + " per share"
+                : ""}
+            </p>
+          )) ?? <p>Exit details unavailable</p>}
+        </div>
+      )}
       {!editor && holding.realizedValueMinor == null && (
         <p className="holding-metadata">
           Recording distributions requires a known provider-reported
@@ -408,7 +483,9 @@ export function HoldingDistributions({
                     }
                   />
                   {event.kind === "in_kind" &&
-                    (destinations.length > 0 || event.transfer) && (
+                    (destinations.length > 0 ||
+                      event.transfer ||
+                      holding.positionKind === "spv_interest") && (
                       <>
                         <HoldingSelect
                           label="Brokerage holding"
@@ -416,11 +493,16 @@ export function HoldingDistributions({
                           value={event.transfer?.positionId ?? "unlinked"}
                           options={[
                             { value: "unlinked", label: "Not linked" },
+                            {
+                              value: "waiting",
+                              label: "In transit · destination unknown",
+                            },
                             ...destinations.map((p) => ({
                               value: p.id,
                               label: p.label,
                             })),
                             ...(event.transfer &&
+                            event.transfer.positionId !== "waiting" &&
                             !destinations.some(
                               (p) => p.id === event.transfer?.positionId,
                             )
@@ -439,15 +521,29 @@ export function HoldingDistributions({
                             );
                             updateEvent(event.id, {
                               ...event,
-                              transfer: destination
-                                ? {
-                                    positionId: id,
-                                    ticker: destination.ticker,
-                                    delivery: "pending",
-                                    basis: "",
-                                    sold: "",
-                                  }
-                                : undefined,
+                              security: destination?.ticker ?? event.security,
+                              transfer:
+                                destination || id === "waiting"
+                                  ? {
+                                      positionId: id,
+                                      ticker:
+                                        destination?.ticker ?? event.security,
+                                      tracking: {
+                                        remainingOnly:
+                                          event.transfer?.tracking
+                                            ?.remainingOnly ?? false,
+                                        anchor: destination?.anchor ?? null,
+                                        received: "",
+                                        price:
+                                          event.transfer?.tracking?.price ?? "",
+                                        date:
+                                          event.transfer?.tracking?.date ?? "",
+                                      },
+                                      delivery: "pending",
+                                      basis: event.transfer?.basis ?? "",
+                                      sold: "",
+                                    }
+                                  : undefined,
                             });
                           }}
                         />
@@ -465,6 +561,18 @@ export function HoldingDistributions({
                                   ...event,
                                   transfer: {
                                     ...event.transfer!,
+                                    ...(event.transfer!.tracking && {
+                                      tracking: {
+                                        ...event.transfer!.tracking,
+                                        anchor:
+                                          destinations.find(
+                                            (p) =>
+                                              p.id ===
+                                              event.transfer!.positionId,
+                                          )?.anchor ?? null,
+                                        received: "",
+                                      },
+                                    }),
                                     delivery:
                                       delivery === "received"
                                         ? "received"
@@ -473,11 +581,92 @@ export function HoldingDistributions({
                                 })
                               }
                             />
+                            {event.transfer.tracking &&
+                              event.transfer.delivery === "pending" &&
+                              event.transfer.tracking.anchor &&
+                              destinations.some(
+                                (p) =>
+                                  p.id === event.transfer?.positionId &&
+                                  p.anchor?.quantityMicros !==
+                                    event.transfer.tracking?.anchor
+                                      ?.quantityMicros,
+                              ) && (
+                                <Button
+                                  type="button"
+                                  onClick={() =>
+                                    updateTracking(event, {
+                                      received:
+                                        event.transfer!.tracking!.received,
+                                    })
+                                  }
+                                >
+                                  Confirm received shares against latest balance
+                                </Button>
+                              )}
+                            {event.transfer.tracking &&
+                              event.transfer.delivery === "pending" && (
+                                <>
+                                  {event.transfer.positionId !== "waiting" && (
+                                    <HoldingInput
+                                      label="Shares already received"
+                                      numeric
+                                      value={event.transfer.tracking.received}
+                                      description="From this release only. Leave blank if none have arrived."
+                                      onChange={(received) =>
+                                        updateTracking(event, { received })
+                                      }
+                                    />
+                                  )}
+                                  <HoldingInput
+                                    label="Current share price · $"
+                                    numeric
+                                    value={event.transfer.tracking.price}
+                                    description="Optional dated estimate for shares in transit. A newer supported market price replaces it."
+                                    onChange={(price) =>
+                                      updateTracking(event, { price })
+                                    }
+                                  />
+                                  <HoldingDate
+                                    label="Share price date"
+                                    value={event.transfer.tracking.date}
+                                    onChange={(date) =>
+                                      updateTracking(event, { date })
+                                    }
+                                  />
+                                </>
+                              )}
+                            {(event.transfer.tracking ||
+                              event.transfer.delivery === "pending") && (
+                              <HoldingSelect
+                                label="SPV value after release"
+                                value={
+                                  event.transfer.tracking?.remainingOnly
+                                    ? "yes"
+                                    : "unknown"
+                                }
+                                options={[
+                                  {
+                                    value: "unknown",
+                                    label: "Check remaining value",
+                                  },
+                                  {
+                                    value: "yes",
+                                    label: "Excludes these shares",
+                                  },
+                                ]}
+                                description="Confirm the remaining investment excludes this release to track its current value separately."
+                                onChange={(v) =>
+                                  updateTracking(event, {
+                                    remainingOnly: v === "yes",
+                                  })
+                                }
+                              />
+                            )}
                             <HoldingInput
                               label="Transferred cost basis · $"
                               numeric
                               value={event.transfer.basis}
-                              description="Original cost of the released shares. Keel treats this as an investment estimate."
+                              description="Original investment cost. Leave blank if unknown."
                               onChange={(basis) =>
                                 updateEvent(event.id, {
                                   ...event,
@@ -548,6 +737,42 @@ export function HoldingDistributions({
               </Button>
             </ActionGroup>
             <div className="holding-fields distribution-coverage-fields">
+              {estimates.length > 0 &&
+                editor.draft.events.some(
+                  (e) =>
+                    e.transfer?.tracking &&
+                    e.transfer.positionId !== "waiting" &&
+                    e.transfer.delivery === "pending",
+                ) && (
+                  <HoldingSelect
+                    label="Replace manual estimate"
+                    value={editor.draft.replaceEstimate?.positionId ?? "none"}
+                    options={[
+                      { value: "none", label: "Keep all manual holdings" },
+                      ...estimates.map((e) => ({
+                        value: e.positionId,
+                        label: e.label,
+                      })),
+                    ]}
+                    description="Choose the same shares with a matching date and value. Saving moves the estimate to history and counts the release once."
+                    onChange={(id) => {
+                      const e = estimates.find(
+                        (item) => item.positionId === id,
+                      );
+                      update({
+                        ...editor.draft,
+                        replaceEstimate: e
+                          ? {
+                              positionId: e.positionId,
+                              snapshotId: e.snapshotId,
+                              receiptId: e.receiptId,
+                              identityVersion: e.identityVersion,
+                            }
+                          : undefined,
+                      });
+                    }}
+                  />
+                )}
               <HoldingSelect
                 label="Distribution history"
                 value={editor.draft.coverage}
@@ -711,8 +936,38 @@ export function HoldingDistributions({
                               {event.transfer.delivery === "received"
                                 ? "Received"
                                 : "In transit"}{" "}
-                              · {formatMoney(event.transfer.basisMinor)}{" "}
-                              estimated cost
+                              {event.transfer.basisMinor === null
+                                ? " · Cost unknown"
+                                : " · " +
+                                  formatMoney(event.transfer.basisMinor) +
+                                  " estimated cost"}
+                              {holding.inTransit
+                                ?.filter((t) => t.eventId === event.id)
+                                .map((t) => (
+                                  <span key={t.eventId}>
+                                    {" "}
+                                    {t.confirmedMicros > 0 &&
+                                      " · " +
+                                        decimal(t.confirmedMicros, 6) +
+                                        " received"}
+                                    · {decimal(t.quantityMicros, 6)} pending
+                                    {t.valueMinor === null
+                                      ? " · Price unknown"
+                                      : " · " +
+                                        formatMoney(t.valueMinor) +
+                                        " estimated" +
+                                        (t.priceDate
+                                          ? " as of " + formatDate(t.priceDate)
+                                          : "")}
+                                    {t.reviewRemaining
+                                      ? " · Confirm the remaining SPV value. Shares excluded pending review."
+                                      : t.heldForReviewMicros
+                                        ? " · Confirm delivery of " +
+                                          decimal(t.heldForReviewMicros, 6) +
+                                          " shares. Possible overlap excluded."
+                                        : ""}
+                                  </span>
+                                ))}
                               {event.transfer.soldMicros > 0 && (
                                 <>
                                   {" "}

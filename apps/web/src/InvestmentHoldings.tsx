@@ -1,3 +1,4 @@
+import { decimal } from "./decimal-input";
 import {
   HoldingsExposureSection,
   ExposureTabs,
@@ -35,6 +36,7 @@ import {
 import { calculatePositionPerformance } from "@keel/domain/position-economics";
 import {
   holdingsExposureGroups,
+  transitTotal,
   type HoldingExposureGroup,
   type InvestmentExposurePosition,
 } from "@keel/domain/exposure-read-model";
@@ -655,16 +657,21 @@ function exposureGrandTotal(data: InvestmentHoldingsView) {
   );
   const reportedByCurrency = new Map<string, number>();
   for (const position of positions) {
-    if (position.valueMinor === null) continue;
+    if (position.valueMinor === null && !transitTotal(position)) continue;
     reportedByCurrency.set(
       position.currency,
       addMinorUnits(
         reportedByCurrency.get(position.currency) ?? 0,
-        position.valueMinor,
+        position.valueMinor ?? 0,
+        transitTotal(position),
       ),
     );
   }
-  const hasIncompleteCoverage = positions.some((p) => p.valueMinor === null);
+  const hasIncompleteCoverage = positions.some(
+    (p) =>
+      p.valueMinor === null ||
+      p.inTransit?.some((t) => t.heldForReviewMicros || t.valueMinor === null),
+  );
   const value =
     [...reportedByCurrency]
       .sort(([a], [b]) => a.localeCompare(b))
@@ -1834,7 +1841,24 @@ export function ExposureView({
               : heldAtVehicle && onlyPosition?.ticker
                 ? positionLegalName(onlyPosition)
                 : null;
-          const performanceLabel = exposurePerformanceLabel(group, positions);
+          const showsDelivery = (p: InvestmentExposurePosition) =>
+            !!p.inTransit?.length &&
+            (heldAtVehicle ||
+              contributionsByPosition
+                .get(p.id)
+                ?.some((c) => c.allocationPpm === PARTS_PER_MILLION));
+          const deliveries = positions.flatMap((p) =>
+            showsDelivery(p) ? (p.inTransit ?? []) : [],
+          );
+          const performanceLabel = deliveries.length
+            ? deliveries.some((t) => t.heldForReviewMicros)
+              ? deliveries.some((t) => t.reviewRemaining)
+                ? "Check remaining SPV value · shares excluded"
+                : "Check delivery · possible overlap excluded"
+              : deliveries.some((t) => t.valueMinor === null)
+                ? "In transit · price unknown"
+                : "Includes shares in transit"
+            : exposurePerformanceLabel(group, positions);
           const singleMatch =
             matchingPositions.length === 1 ? matchingPositions[0] : undefined;
           const changeValuation =
@@ -1853,8 +1877,9 @@ export function ExposureView({
             estimateCount > 0
               ? `${estimateCount} ${estimateCount === 1 ? "estimate" : "estimates"}`
               : null,
-            onlyPosition?.valueSource === "invested_amount" ||
-            singleSource === "GP mark"
+            !deliveries.length &&
+            (onlyPosition?.valueSource === "invested_amount" ||
+              singleSource === "GP mark")
               ? (singleSource ?? null)
               : performanceLabel,
           ]
@@ -2042,8 +2067,11 @@ export function ExposureView({
                         const slices = contributionsByPosition.get(
                           position.id,
                         )!;
-                        const attributed =
-                          rowValues.get(position.id)?.valueMinor ?? null;
+                        const attributed = showsDelivery(position)
+                          ? heldAtVehicle
+                            ? position.unallocatedValueMinor
+                            : position.valueMinor
+                          : (rowValues.get(position.id)?.valueMinor ?? null);
                         const allShares = slices.reduce(
                           (n, c) => n + (c.allocationPpm ?? 0),
                           0,
@@ -2068,53 +2096,96 @@ export function ExposureView({
                               ? `${valueSourceLabel} · Mark date unknown`
                               : `${valueSourceLabel} as of ${formatDate(position.valueEffectiveDate ?? position.observedAt)}`;
                         return (
-                          <RecordRow
-                            key={position.id}
-                            className={
-                              addValuation
-                                ? "position-row--valuation"
-                                : "position-row--detail"
-                            }
-                            title={
-                              <SearchHighlight query={searchQuery}>
-                                {rowTitle}
-                              </SearchHighlight>
-                            }
-                            detail={
-                              rowDetail && (
-                                <SearchHighlight query={searchQuery}>
-                                  {rowDetail}
-                                </SearchHighlight>
-                              )
-                            }
-                            value={
-                              addValuation ? (
+                          <Fragment key={position.id}>
+                            <RecordRow
+                              key={position.id}
+                              className={
                                 addValuation
-                              ) : (
-                                <span
-                                  className={
-                                    attributed === null
-                                      ? "position-row__value position-row__value--awaiting"
-                                      : "position-row__value"
+                                  ? "position-row--valuation"
+                                  : "position-row--detail"
+                              }
+                              title={
+                                <SearchHighlight query={searchQuery}>
+                                  {rowTitle}
+                                </SearchHighlight>
+                              }
+                              detail={
+                                rowDetail && (
+                                  <SearchHighlight query={searchQuery}>
+                                    {rowDetail}
+                                  </SearchHighlight>
+                                )
+                              }
+                              value={
+                                addValuation ? (
+                                  addValuation
+                                ) : (
+                                  <span
+                                    className={
+                                      attributed === null
+                                        ? "position-row__value position-row__value--awaiting"
+                                        : "position-row__value"
+                                    }
+                                    title={valuationTooltip}
+                                  >
+                                    {attributed === null
+                                      ? "Awaiting valuation"
+                                      : formatHoldingsAmount(
+                                          attributed,
+                                          position.currency,
+                                        )}
+                                    {caption !== null && (
+                                      <small>{caption}</small>
+                                    )}
+                                  </span>
+                                )
+                              }
+                              action={holdingDetailAction(
+                                position.id,
+                                `View ${positionName} holding details${accountTitle ? ` in ${rowTitle}` : ""}`,
+                                valuationTooltip,
+                              )}
+                            />
+                            {showsDelivery(position) &&
+                              position.inTransit?.map((t) => (
+                                <RecordRow
+                                  key={t.eventId}
+                                  title={t.ticker + " in transit"}
+                                  detail={
+                                    decimal(t.quantityMicros, 6) +
+                                    " shares" +
+                                    (t.heldForReviewMicros
+                                      ? " · " +
+                                        decimal(t.heldForReviewMicros, 6) +
+                                        " excluded pending review"
+                                      : "")
                                   }
-                                  title={valuationTooltip}
-                                >
-                                  {attributed === null
-                                    ? "Awaiting valuation"
-                                    : formatHoldingsAmount(
-                                        attributed,
-                                        position.currency,
-                                      )}
-                                  {caption !== null && <small>{caption}</small>}
-                                </span>
-                              )
-                            }
-                            action={holdingDetailAction(
-                              position.id,
-                              `View ${positionName} holding details${accountTitle ? ` in ${rowTitle}` : ""}`,
-                              valuationTooltip,
-                            )}
-                          />
+                                  value={
+                                    t.valueMinor === null ? (
+                                      "Price unknown"
+                                    ) : (
+                                      <span className="position-row__value">
+                                        {formatHoldingsAmount(
+                                          t.valueMinor,
+                                          position.currency,
+                                        )}
+                                        <small>
+                                          {t.priceDate
+                                            ? "Estimate · " +
+                                              formatDate(t.priceDate)
+                                            : "Estimate"}
+                                        </small>
+                                      </span>
+                                    )
+                                  }
+                                  action={holdingDetailAction(
+                                    position.id,
+                                    "Review " + t.ticker + " delivery",
+                                    undefined,
+                                  )}
+                                />
+                              ))}
+                          </Fragment>
                         );
                       })}
                   </RecordGroup>

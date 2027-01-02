@@ -1,3 +1,4 @@
+import { TokenfolioHistorySchema } from "./investment-details";
 import {
   PriceProxyStatusSchema,
   PurchaseReceiptSchema,
@@ -172,6 +173,7 @@ export type BasisEvidence = z.infer<typeof BasisEvidenceSchema>;
 export const InvestmentPositionRecordSchema = z.object({
   basisEvidence: BasisEvidenceSchema.optional(),
   separateSource: z.boolean().optional(),
+  tokenfolioHistory: TokenfolioHistorySchema.optional(),
   manualContext: ManualHoldingContextSchema.nullable().optional(),
   id: z.string().min(1),
   legalVehicleName: z.string().trim().min(1).max(1_000),

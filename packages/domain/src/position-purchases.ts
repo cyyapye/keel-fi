@@ -238,7 +238,30 @@ export const PurchaseDetailsSchema = z
       }
     }
   });
+// Stock delivery is independent of original capital. A new selected total
+// needs fresh confirmation even when it reuses the same record identifier.
+export function deliverySelection(receipt: PurchaseReceipt | null | undefined) {
+  const state = receipt?.details.valuation;
+  const selected = state?.selected;
+  if (!state || selected?.method !== "total") return null;
+  const record = state.records.find((r) => r.id === selected.recordId);
+  return record
+    ? JSON.stringify([record.id, record.effectiveDate, record.totalMinor])
+    : null;
+}
+
 export const PurchaseReceiptSchema = z.object({
+  deliveryDecision: z
+    .strictObject({
+      policy: z.literal("broker-stock-receipt-v1"),
+      captureId: z.string().min(1),
+      transactionId: z.string().min(1),
+      fingerprint: z.string().min(1),
+      eventId: z.string().min(1),
+      postedOn: z.iso.date(),
+      quantityMicros: z.int().positive(),
+    })
+    .optional(),
   publicClose: MarketQuoteSchema.extend({
     proxyBasis: CloseProxyBasisSchema.optional(),
     exposureId: z.string().min(1),
@@ -304,8 +327,15 @@ export const AcceptPurchasesSchema = z
     details: PurchaseDetailsSchema,
   })
   .strict();
+export const ReplacedEstimateSchema = z.strictObject({
+  positionId: z.string().min(1).max(200),
+  snapshotId: z.string().min(1).max(200),
+  receiptId: z.string().min(1).max(200),
+  identityVersion: z.int().positive(),
+});
 export const AcceptDistributionsSchema = z
   .object({
+    replaceEstimate: ReplacedEstimateSchema.optional(),
     expectedSnapshotId: z.string().min(1),
     expectedReceiptId: z.string().min(1).nullable(),
     distributionReview: DistributionReviewSchema,

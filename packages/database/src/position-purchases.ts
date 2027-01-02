@@ -10,6 +10,7 @@ import {
   type AcceptPurchases,
   type PurchaseReceipt,
   distributionHistoryChanged,
+  deliverySelection,
   reviewedInvestmentFromReceipt,
   calculateValuationFromShares,
   assessValuationFromShares,
@@ -22,6 +23,7 @@ import {
   ValuationRecordSchema,
   type AcceptValuation,
 } from "@keel/domain/valuation-record";
+import { D1InvestmentReviewRepository } from "./investment-review";
 import { D1PriceProxyRepository } from "./price-proxies";
 import { unknownInvestmentTerms } from "@keel/domain/investment-details";
 
@@ -246,21 +248,133 @@ export class D1PositionPurchaseRepository implements PositionPurchaseRepository 
         previous.quantityMicros === e.quantityMicros &&
         previous.receivedOn === e.receivedOn
       )
-        return [{ ...e.transfer, closed: true }];
-      return [{ ...e.transfer, closed: false }];
+        return [{ ...e.transfer, closed: true, unchanged: true }];
+      return [
+        {
+          ...e.transfer,
+          closed: false,
+          unchanged:
+            previous?.kind === "in_kind" &&
+            previous.quantityMicros === e.quantityMicros &&
+            JSON.stringify(previous.transfer) === JSON.stringify(e.transfer),
+        },
+      ];
     });
+    const extra: D1PreparedStatement[] = [];
+    const pending = transfers.filter(
+      (t) => t.tracking && t.delivery === "pending",
+    );
+    if (pending.length) {
+      if (
+        pending.some(
+          (t) => t.tracking!.remainingSelection !== deliverySelection(prior),
+        ) ||
+        details.valuation?.distributionScope?.treatment ===
+          "includes_distributions"
+      )
+        throw new PositionPurchaseError(
+          "unsupported",
+          "Review the remaining investment value before counting shares separately.",
+        );
+      extra.push(
+        this.db
+          .prepare(
+            `SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM holding_positions src
+        CROSS JOIN holding_import_application_heads h ON h.position_id=src.id
+        LEFT JOIN holding_position_link_heads link ON link.target_position_id=src.id AND link.state='linked' AND link.use_source_value=1 AND link.household_id=src.household_id
+        LEFT JOIN holding_import_application_heads other ON other.position_id=link.source_position_id
+        WHERE src.id=? AND src.position_kind='spv_interest' AND src.currency='USD' AND h.snapshot_id=?
+        AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE value<>COALESCE(other.snapshot_id,h.snapshot_id))
+      ) THEN json('stale remaining value') ELSE 1 END`,
+          )
+          .bind(
+            positionId,
+            input.expectedSnapshotId,
+            JSON.stringify(pending.map((t) => t.tracking!.remainingSnapshotId)),
+          ),
+      );
+    }
+    if (input.replaceEstimate) {
+      const priced = input.distributionReview.events.flatMap((event) => {
+        if (
+          event.kind !== "in_kind" ||
+          !event.quantityMicros ||
+          !event.transfer?.positionId ||
+          event.transfer.delivery !== "pending" ||
+          !event.transfer.tracking?.mark
+        )
+          return [];
+        const { mark, receivedMicros } = event.transfer.tracking;
+        return [
+          {
+            date: mark.date,
+            value:
+              (BigInt(event.quantityMicros - receivedMicros) *
+                BigInt(mark.priceMicros) +
+                5_000_000_000n) /
+              10_000_000_000n,
+          },
+        ];
+      });
+      if (
+        priced.length !== 1 ||
+        pending.length !== 1 ||
+        pending[0]!.unchanged ||
+        !pending[0]!.positionId
+      )
+        throw new PositionPurchaseError(
+          "unsupported",
+          "A replacement needs a priced pending release to a verified destination.",
+        );
+      extra.push(
+        this.db
+          .prepare(
+            `SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM holding_purchase_heads h INDEXED BY holding_purchase_heads_household
+        CROSS JOIN holding_purchase_reviews r ON r.id=h.review_id
+        CROSS JOIN json_each(r.receipt_json,'$.details.distributionReview.events') e
+        WHERE h.household_id=(SELECT household_id FROM holding_positions WHERE id=?) AND h.position_id<>?
+        AND json_extract(e.value,'$.transfer.positionId')=? AND json_extract(e.value,'$.transfer.delivery')='pending'
+      ) THEN json('competing receipt') ELSE 1 END`,
+          )
+          .bind(positionId, positionId, pending[0]!.positionId),
+      );
+      try {
+        extra.push(
+          ...(await new D1InvestmentReviewRepository(
+            this.db,
+          ).retireTransitEstimate(
+            subject,
+            positionId,
+            input.replaceEstimate,
+            priced[0]!,
+          )),
+        );
+      } catch {
+        throw new PositionPurchaseError(
+          "stale",
+          "Check that the pending value and price date match the original manual estimate, then reload if it changed.",
+        );
+      }
+    }
     if (transfers.length) {
       const capital = reviewedInvestmentFromReceipt(prior);
       const net = capital?.netCapitalMinor ?? capital?.estimatedNetCapitalMinor;
       if (
-        !net ||
-        transfers.reduce((sum, t) => sum + BigInt(t.basisMinor), 0n) >
-          BigInt(net)
+        transfers.some(
+          (t) =>
+            t.tracking?.mark &&
+            t.tracking.mark.date > new Date().toISOString().slice(0, 10),
+        ) ||
+        transfers.reduce((sum, t) => sum + BigInt(t.basisMinor ?? 0), 0n) >
+          BigInt(net ?? 0)
       )
         throw new PositionPurchaseError(
           "unsupported",
           "Transferred cost cannot exceed the reviewed net investment.",
         );
+      const linked = transfers.filter((t) => !t.closed && t.positionId);
       const valid = await this.db
         .prepare(
           `SELECT COUNT(*) matches FROM json_each(?) t
@@ -271,13 +385,33 @@ export class D1PositionPurchaseRepository implements PositionPurchaseRepository 
         WHERE s.currency='USD' AND s.ticker=json_extract(t.value,'$.ticker') AND lower(trim(s.instrument_type))<>'cash'
         AND NOT EXISTS (SELECT 1 FROM public_holding_source_heads r WHERE r.position_id=a.position_id AND r.decision='ignore')`,
         )
-        .bind(JSON.stringify(transfers.filter((t) => !t.closed)), positionId)
+        .bind(JSON.stringify(linked), positionId)
         .first<number>("matches");
-      if (valid !== transfers.filter((t) => !t.closed).length)
+      if (valid !== linked.length)
         throw new PositionPurchaseError(
           "unsupported",
           "Choose a current brokerage holding for each release.",
         );
+      const guarded = linked.filter((t) => t.tracking?.anchor && !t.unchanged);
+      if (guarded.length) {
+        // Reject stale ownership and quantities inside the source decision batch.
+        extra.unshift(
+          this.db
+            .prepare(
+              `SELECT CASE WHEN COUNT(*)<>? THEN json('stale inventory') ELSE 1 END
+        FROM json_each(?) t CROSS JOIN holding_positions src ON src.id=? AND src.position_kind='spv_interest'
+        CROSS JOIN public_holding_active_positions a ON a.position_id=json_extract(t.value,'$.positionId') AND a.household_id=src.household_id
+        CROSS JOIN public_holding_security_heads k ON k.position_id=a.position_id AND k.household_id=src.household_id
+        CROSS JOIN holding_import_application_heads h ON h.position_id=a.position_id
+        CROSS JOIN holding_position_snapshots s ON s.id=h.snapshot_id AND s.position_id=a.position_id
+        WHERE s.id=json_extract(t.value,'$.tracking.anchor.snapshotId') AND s.quantity_micros=json_extract(t.value,'$.tracking.anchor.quantityMicros')
+        AND k.container_id=json_extract(t.value,'$.tracking.anchor.containerId')
+        AND s.ticker=json_extract(t.value,'$.ticker') AND s.currency='USD'
+        AND NOT EXISTS (SELECT 1 FROM public_holding_source_heads r WHERE r.position_id=a.position_id AND r.decision='ignore')`,
+            )
+            .bind(guarded.length, JSON.stringify(guarded), positionId),
+        );
+      }
     }
     // Expire only the dependent answer. The previous append-only receipt
     // retains both the original valuation and the payouts it was reviewed with.
@@ -308,6 +442,8 @@ export class D1PositionPurchaseRepository implements PositionPurchaseRepository 
         },
       },
       prior,
+      false,
+      extra,
     );
   }
 
@@ -729,6 +865,7 @@ export class D1PositionPurchaseRepository implements PositionPurchaseRepository 
     raw: AcceptPurchases,
     prior: PurchaseReceipt | null,
     ownsQuantity = false,
+    extra: D1PreparedStatement[] = [],
   ): Promise<PurchaseReceipt> {
     const input = AcceptPurchasesSchema.parse(raw);
     const position = await this.db
@@ -813,7 +950,7 @@ export class D1PositionPurchaseRepository implements PositionPurchaseRepository 
       receipt.details.valuation.calculation.quantityReceiptId = receipt.id;
     }
     try {
-      await this.db
+      const decision = this.db
         .prepare(
           `INSERT INTO holding_purchase_reviews(id,household_id,position_id,snapshot_id,prior_id,receipt_json,reviewer_user_id,accepted_at) VALUES(?,?,?,?,?,?,?,?)`,
         )
@@ -826,12 +963,13 @@ export class D1PositionPurchaseRepository implements PositionPurchaseRepository 
           JSON.stringify(receipt),
           position.user_id,
           receipt.acceptedAt,
-        )
-        .run();
+        );
+      if (extra.length) await this.db.batch([...extra, decision]);
+      else await decision.run();
     } catch (error) {
       if (
         error instanceof Error &&
-        /purchase (?:review stale|snapshot stale|provenance mismatch|price evidence stale|value evidence stale|unified terms downgrade|economics review stale|capital does not reconcile|capital refund invalid|distribution invalid)/u.test(
+        /malformed JSON|investment review stale|purchase (?:review stale|snapshot stale|provenance mismatch|price evidence stale|value evidence stale|unified terms downgrade|economics review stale|capital does not reconcile|capital refund invalid|distribution invalid)/u.test(
           error.message,
         )
       )

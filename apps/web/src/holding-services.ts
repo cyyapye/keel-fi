@@ -1,3 +1,4 @@
+import type { BrokerAnchor } from "./holding-distributions";
 import { createContext, useContext } from "react";
 import {
   acceptPositionLink,
@@ -6,8 +7,22 @@ import {
   downloadLegalEntityDocument,
 } from "./api";
 
+export const ManualEstimates = createContext<
+  readonly {
+    label: string;
+    positionId: string;
+    snapshotId: string;
+    identityVersion: number;
+    receiptId: string;
+  }[]
+>([]);
 export const BrokerageDestinations = createContext<
-  readonly { id: string; ticker: string; label: string }[]
+  readonly {
+    id: string;
+    ticker: string;
+    label: string;
+    anchor: BrokerAnchor | null;
+  }[]
 >([]);
 
 type HoldingServices = {

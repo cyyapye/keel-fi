@@ -19,7 +19,7 @@ import { useMarketReviews } from "./use-market-reviews";
 import type { MarketReview } from "@keel/domain/market-close";
 import { MarketCloseReview } from "./MarketCloseReview";
 import { AppAccess } from "./AppAccess";
-import { BrokerageDestinations } from "./holding-services";
+import { ManualEstimates, BrokerageDestinations } from "./holding-services";
 import { SpvHoldingDetail } from "./SpvHoldingDetail";
 import { InvestmentHistory } from "./InvestmentHistory";
 import {
@@ -275,6 +275,7 @@ const portfolioAccessKeys: ReadonlySet<string> = new Set([
   "public_market",
   "private_paper",
   "other_liquid",
+  "in_transit",
 ] as const);
 
 function holdingsDrilldownFromLocation(): PortfolioSnapshotDrilldown | null {
@@ -6228,6 +6229,11 @@ const portfolioAccessDetailCopy: Record<
     title: "Private paper",
     description: "Reviewed private positions behind this segment.",
   },
+  in_transit: {
+    title: "In transit",
+    description:
+      "Released stock awaiting brokerage delivery. Excluded from available funds.",
+  },
   other_liquid: {
     title: "Other liquid",
     description:
@@ -6304,7 +6310,10 @@ function portfolioAccessRows(
       id: position.id,
       name: position.positionName,
       observedAt: position.observedAt,
-      valueMinor: position.valueMinor,
+      valueMinor:
+        position.valueMinor === null
+          ? null
+          : addMinorUnits(position.valueMinor, -(position.inTransitMinor ?? 0)),
       valueState: position.valueState,
     }))
     .sort(comparePortfolioAccessRows);
@@ -6321,10 +6330,12 @@ function portfolioAccessRowValue(row: PortfolioAccessDetailRow): string {
 }
 
 function PortfolioAccessDetail({
+  transit,
   accessKey,
   state,
 }: {
   accessKey: PortfolioAccessKey;
+  transit: PortfolioAccessDetailRow[];
   state: PortfolioBaselineState;
 }) {
   const [visibleRowCount, setVisibleRowCount] = useState(
@@ -6332,7 +6343,10 @@ function PortfolioAccessDetail({
   );
   const headingRef = useRef<HTMLHeadingElement>(null);
   const copy = portfolioAccessDetailCopy[accessKey];
-  const rows = portfolioAccessRows(state, accessKey);
+  const rows =
+    accessKey === "in_transit"
+      ? transit
+      : portfolioAccessRows(state, accessKey);
   const knownTotalMinor = rows.reduce(
     (total, row) =>
       row.valueState === "reported" && row.valueMinor !== null
@@ -6435,6 +6449,7 @@ const refreshedBaselines = new WeakMap<
 >();
 
 function PortfolioBaselineSection({
+  transit,
   overview,
   onConfirmed,
   refreshKey,
@@ -6444,6 +6459,7 @@ function PortfolioBaselineSection({
   onConfirmed: () => Promise<void>;
   refreshKey: string;
   selectedAccessKey: PortfolioAccessKey | null;
+  transit: PortfolioAccessDetailRow[];
 }) {
   const [state, setState] = useState<PortfolioBaselineState | null>(null);
   const [reviewing, setReviewing] = useState(false);
@@ -6652,6 +6668,7 @@ function PortfolioBaselineSection({
   ) {
     return (
       <PortfolioAccessDetail
+        transit={transit}
         accessKey={selectedAccessKey}
         key={selectedAccessKey}
         state={state}
@@ -7591,58 +7608,91 @@ function Holdings({
           <TextLink onClick={closeHoldingDetail}>Back to holdings</TextLink>
         </Notice>
       ) : selectedHolding !== null ? (
-        <BrokerageDestinations.Provider
-          value={data.investmentHoldings.exposureView.positions.flatMap((p) =>
-            p.adapterType === "plaid-investments" &&
-            p.positionKind === "direct" &&
-            p.ticker &&
-            p.currency === "USD" &&
-            p.instrumentType.toLowerCase() !== "cash" &&
-            p.containerKind !== "unresolved"
+        <ManualEstimates.Provider
+          value={data.holdings.flatMap((h) =>
+            h.manualContext &&
+            h.positionKind === "direct" &&
+            h.companyId &&
+            h.companyId === selectedHolding.companyId &&
+            h.purchaseContext?.receipt &&
+            h.id !== selectedHolding.id &&
+            !h.purchaseContext.receipt.details.lots.some(
+              (l) => l.grossCashMinor != null || l.netCapitalMinor != null,
+            )
               ? [
                   {
-                    id: p.id,
-                    ticker: p.ticker,
-                    label: p.ticker + " · " + p.containerLabel,
+                    label: h.positionName,
+                    positionId: h.id,
+                    snapshotId: h.purchaseContext.snapshotId,
+                    identityVersion: h.manualContext.version,
+                    receiptId: h.purchaseContext.receipt.id,
                   },
                 ]
               : [],
           )}
         >
-          <HoldingDetailWorkspace
-            key={selectedHolding.id}
-            holding={selectedHolding}
-            brokerage={
-              isPlaidInvestmentsHolding(selectedHolding) ||
-              data.investmentHoldings.exposureView.positions.some(
-                (position) =>
-                  position.id === selectedHolding.id &&
-                  position.adapterType === "plaid-investments",
-              )
-            }
-            editingValuation={requestedPosition?.editValuation ?? false}
-            onValuationRouteClose={() => {
-              const route = parseHoldingPosition(
-                new URLSearchParams(window.location.search),
-              );
-              if (route?.id === selectedHolding.id && route.editValuation)
-                onPositionRouteChange(selectedHolding.id);
-            }}
-            marketReview={market.reviews?.find((review) =>
-              review.positions.some((p) => p.id === selectedHolding.id),
+          <BrokerageDestinations.Provider
+            value={data.investmentHoldings.exposureView.positions.flatMap(
+              (p) =>
+                p.adapterType === "plaid-investments" &&
+                p.positionKind === "direct" &&
+                p.ticker &&
+                p.currency === "USD" &&
+                p.instrumentType.toLowerCase() !== "cash" &&
+                p.containerKind !== "unresolved"
+                  ? [
+                      {
+                        id: p.id,
+                        ticker: p.ticker,
+                        label: p.ticker + " · " + p.containerLabel,
+                        anchor:
+                          p.quantityMicros === null
+                            ? null
+                            : {
+                                snapshotId: p.snapshotId,
+                                containerId: p.containerId,
+                                quantityMicros: p.quantityMicros,
+                              },
+                      },
+                    ]
+                  : [],
             )}
-            onManualNavigationLockChange={onManualNavigationLockChange}
-            companyGroupingAction={
-              <>
-                {companyGroupingAction}
-                {duplicateReview}
-              </>
-            }
-            related={relatedPositions}
-            onValueAccepted={onExposureResolved}
-            onPositionSaved={() => onPositionSaved(selectedHolding.id)}
-          />
-        </BrokerageDestinations.Provider>
+          >
+            <HoldingDetailWorkspace
+              key={selectedHolding.id}
+              holding={selectedHolding}
+              brokerage={
+                isPlaidInvestmentsHolding(selectedHolding) ||
+                data.investmentHoldings.exposureView.positions.some(
+                  (position) =>
+                    position.id === selectedHolding.id &&
+                    position.adapterType === "plaid-investments",
+                )
+              }
+              editingValuation={requestedPosition?.editValuation ?? false}
+              onValuationRouteClose={() => {
+                const route = parseHoldingPosition(
+                  new URLSearchParams(window.location.search),
+                );
+                if (route?.id === selectedHolding.id && route.editValuation)
+                  onPositionRouteChange(selectedHolding.id);
+              }}
+              marketReview={market.reviews?.find((review) =>
+                review.positions.some((p) => p.id === selectedHolding.id),
+              )}
+              onManualNavigationLockChange={onManualNavigationLockChange}
+              companyGroupingAction={
+                <>
+                  {companyGroupingAction}
+                  {duplicateReview}
+                </>
+              }
+              related={relatedPositions}
+              onValueAccepted={onExposureResolved}
+              onPositionSaved={() => onPositionSaved(selectedHolding.id)}
+            />
+          </BrokerageDestinations.Provider>
+        </ManualEstimates.Provider>
       ) : importerVisible ? (
         requestedImportId !== null &&
         activeRoutedPreview === null &&
@@ -7730,6 +7780,22 @@ function Holdings({
                 </section>
               )}
               <PortfolioBaselineSection
+                transit={data.investmentHoldings.exposureView.positions.flatMap(
+                  (p) =>
+                    p.inTransit?.map((t) => ({
+                      id: p.id + ":" + t.eventId,
+                      name: t.ticker,
+                      context:
+                        p.legalVehicleName +
+                        (t.heldForReviewMicros ? " · Check delivery" : ""),
+                      observedAt: t.priceDate,
+                      valueMinor: t.valueMinor,
+                      valueState:
+                        t.valueMinor === null
+                          ? ("not_reported" as const)
+                          : ("reported" as const),
+                    })) ?? [],
+                )}
                 overview={data.overview}
                 onConfirmed={onBaselineConfirmed}
                 refreshKey={baselineRefreshKey}

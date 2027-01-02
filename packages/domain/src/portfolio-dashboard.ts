@@ -3,7 +3,7 @@ import type {
   InvestmentExposureGroup,
   InvestmentExposurePosition,
 } from "./exposure-read-model";
-import { companyExposureGroups } from "./exposure-read-model";
+import { companyExposureGroups, transitTotal } from "./exposure-read-model";
 import type { InvestmentHoldingsView } from "./investment-holdings-view";
 import {
   calculatePortfolioPerformance,
@@ -20,7 +20,8 @@ export type PortfolioDashboardExposure = {
 };
 
 export type PortfolioDashboardLiquiditySegment = {
-  key: "cash" | "public_market" | "private_paper" | "other_liquid";
+  key:
+    "cash" | "public_market" | "private_paper" | "other_liquid" | "in_transit";
   label: string;
   valueMinor: number;
 };
@@ -195,7 +196,12 @@ function liquiditySegments(
           position.valueState === "reported" &&
           position.valueMinor !== null,
       )
-      .map((position) => position.valueMinor ?? 0),
+      .map((position) =>
+        sumMinor(
+          [position.valueMinor ?? 0, -(position.inTransitMinor ?? 0)],
+          "Remaining private paper",
+        ),
+      ),
     "Private-paper total",
   );
   const otherLiquidMinor =
@@ -257,6 +263,9 @@ function exposureMovers(
         const position = positionById.get(contribution.positionId);
         if (
           position === undefined ||
+          position.inTransit?.length ||
+          position.transfer ||
+          position.transferNeedsReview ||
           position.valueSource === "invested_amount" ||
           contribution.valueState !== "reported" ||
           contribution.allocatedValueMinor === null ||
@@ -319,16 +328,32 @@ export function createPortfolioDashboardSnapshot(
     "Top-five exposure total",
   );
   const liquidity = liquiditySegments(baseline);
+  const inTransit = sumMinor(
+    holdings.exposureView.positions
+      .filter((p) => p.currency === currency)
+      .map(transitTotal),
+    "Stock in transit",
+  );
+  if (inTransit)
+    liquidity.push({
+      key: "in_transit",
+      label: "In transit",
+      valueMinor: inTransit,
+    });
   const movers = exposureMovers(holdings, currency);
   const cashPositionIds = new Set(
     holdings.exposureView.positions
       .filter(isCashPosition)
       .map((position) => position.id),
   );
-  const unknownInvestmentCount = holdings.exposureView.positions.filter(
-    (position) =>
-      !cashPositionIds.has(position.id) && position.valueState !== "reported",
-  ).length;
+  const unknownInvestmentCount =
+    holdings.exposureView.positions.filter((p) =>
+      p.inTransit?.some((v) => v.heldForReviewMicros || v.valueMinor === null),
+    ).length +
+    holdings.exposureView.positions.filter(
+      (position) =>
+        !cashPositionIds.has(position.id) && position.valueState !== "reported",
+    ).length;
   const unknownCashCount = baseline.positions.filter(
     (position) => position.isCashPosition && position.valueState !== "reported",
   ).length;

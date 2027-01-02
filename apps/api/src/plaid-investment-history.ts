@@ -382,6 +382,12 @@ export async function capturePlaidInvestmentHistory(input: {
     contexts,
     positions,
     ...(planAccounts.size ? { planActivity: { singleFund, records } } : {}),
+    deliveryActivity: records,
+    remainingWriteBudget:
+      budget -
+      plan.baseWriteCost -
+      fitted.changes.length * 20 -
+      fitted.confirmations.length * 4,
     confirmations: fitted.confirmations,
     transactions: fitted.changes.map((t) => ({
       ...t,

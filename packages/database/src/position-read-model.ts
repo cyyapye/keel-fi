@@ -77,6 +77,7 @@ type InvestmentPositionRow = {
   basis_date: string | null;
   manual_context_json: string | null;
   latest_gp_json?: string | null;
+  tokenfolio_history?: string | null;
   market_quote_json?: string | null;
   purchase_receipt_json?: string | null;
   price_proxy_status_json?: string | null;
@@ -339,6 +340,14 @@ function positionFromRow(
           observedAt: row.retrieved_at,
         });
   return {
+    ...(row.tokenfolio_history
+      ? {
+          tokenfolioHistory:
+            InvestmentPositionRecordSchema.shape.tokenfolioHistory.parse(
+              JSON.parse(row.tokenfolio_history),
+            ),
+        }
+      : {}),
     basisEvidence: currentBasis(row),
     manualContext:
       row.manual_context_json == null
@@ -697,6 +706,16 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
                JOIN exposure_market_candidates candidate ON candidate.position_id=member.position_id AND candidate.mapping_id=member.mapping_id AND candidate.exposure_id=member.exposure_id
                JOIN exposure_market_prices price ON price.exposure_id=member.exposure_id
                WHERE member.position_id=position.id) AS market_quote_json,
+             CASE WHEN position.provider='tokenfolio' THEN
+               (SELECT json_extract(q.evidence_json,'$.exitHistory') FROM holding_import_share_prices q WHERE q.import_row_id=application.import_row_id AND q.household_id=position.household_id)
+             WHEN position.position_kind='spv_interest' THEN
+               (SELECT json_extract(q.evidence_json,'$.exitHistory') FROM holding_position_link_heads link
+                CROSS JOIN holding_positions target ON target.id=link.source_position_id AND target.provider='tokenfolio'
+                CROSS JOIN holding_import_application_heads head ON head.position_id=target.id
+                CROSS JOIN holding_import_applications app ON app.id=head.application_id
+                CROSS JOIN holding_import_share_prices q ON q.import_row_id=app.import_row_id AND q.household_id=position.household_id
+                WHERE link.household_id=position.household_id AND link.target_position_id=position.id AND link.state='linked' AND link.use_source_value=1)
+             END AS tokenfolio_history,
              purchase_review.receipt_json AS purchase_receipt_json,
              CASE WHEN proxy_link.position_id IS NOT NULL THEN json_object(
                'lastObservationAt',proxy_observation.observed_at,

@@ -1,8 +1,10 @@
+import { TransitValueSchema } from "./investment-details";
 import { projectTransfers } from "./investment-transfers";
 import { DistributionScopeSchema } from "./valuation-record";
 import { ReviewedInvestmentSchema } from "./investment-details";
 import {
   currentDistributionScope,
+  deliverySelection,
   hasDistributions,
   netInvestmentDate,
   reviewedInvestmentFromReceipt,
@@ -151,6 +153,9 @@ export const InvestmentExposurePositionSchema = z
       })
       .optional(),
     transferredOutMinor: z.int().nonnegative().optional(),
+    inTransit: z.array(TransitValueSchema).optional(),
+    remainingSnapshotId: z.string().optional(),
+    remainingSelection: z.string().nullable().optional(),
     pendingReleaseMinor: z.int().nonnegative().optional(),
     transferNeedsReview: z.boolean().optional(),
     providerCostBasisMinor:
@@ -223,6 +228,10 @@ export const InvestmentExposureGroupSchema = z.object({
     }),
   ),
 });
+
+export function transitTotal(position: InvestmentExposurePosition) {
+  return safeMinorSum(position.inTransit?.map((v) => v.valueMinor ?? 0) ?? []);
+}
 
 export const InvestmentExposureViewSchema = z.object({
   asOf: IsoTimestampSchema,
@@ -359,9 +368,21 @@ export function holdingsExposureGroups(
       ),
     })),
   }).filter((group) => group.contributions.length > 0);
+  const assigned = new Set(
+    groups.flatMap((g) =>
+      g.contributions
+        .filter((c) => c.allocationPpm === PARTS_PER_MILLION)
+        .map((c) => c.positionId),
+    ),
+  );
   for (const p of positions) {
     const remainderPpm = PARTS_PER_MILLION - p.knownAllocationPpm;
-    if (remainderPpm === 0) continue;
+    const showsDelivery = !!p.inTransit?.length && !assigned.has(p.id);
+    if (remainderPpm === 0 && !showsDelivery) continue;
+    const remainderValue =
+      showsDelivery && transitTotal(p) > 0
+        ? safeMinorSum([p.unallocatedValueMinor ?? 0, transitTotal(p)])
+        : p.unallocatedValueMinor;
     groups.push({
       exposure: {
         id: `position:${p.id}`,
@@ -374,14 +395,14 @@ export function holdingsExposureGroups(
           relationshipKind: "direct",
           currency: p.currency,
           allocationPpm: remainderPpm,
-          allocatedValueMinor: p.unallocatedValueMinor,
+          allocatedValueMinor: remainderValue,
         },
       ],
       totals: [
         {
           currency: p.currency,
-          allocatedValueMinor: p.unallocatedValueMinor ?? 0,
-          knownValuePositionCount: p.valueMinor === null ? 0 : 1,
+          allocatedValueMinor: remainderValue ?? 0,
+          knownValuePositionCount: remainderValue === null ? 0 : 1,
           unknownValuePositionCount: p.valueMinor === null ? 1 : 0,
         },
       ],
@@ -680,9 +701,17 @@ export function projectInvestmentExposures(
     string,
     InvestmentExposureContribution[]
   >();
+  const closes = new Map<
+    string,
+    NonNullable<
+      NonNullable<InvestmentPositionRecord["purchaseReceipt"]>["publicClose"]
+    >
+  >();
   const positions = positionView.connections.flatMap((connection) =>
     connection.containers.flatMap((container) =>
       container.positions.filter(includesCurrentInvestment).map((position) => {
+        if (position.purchaseReceipt?.publicClose)
+          closes.set(position.id, position.purchaseReceipt.publicClose);
         const positionMappings = mappingsByPosition.get(position.id) ?? [];
         const knownAllocationPpm = positionMappings.reduce(
           (sum, mapping) => sum + (mapping.allocationPpm ?? 0),
@@ -865,6 +894,13 @@ export function projectInvestmentExposures(
           providerCostBasisMinor: position.snapshot.costBasisMinor,
           reviewedInvestment,
           ...(distributionScope && { distributionScope }),
+          ...(receipt?.details.distributionReview?.events.some(
+            (e) => e.kind === "in_kind" && e.transfer?.tracking,
+          ) && {
+            remainingSnapshotId:
+              position.linkedReportedValue?.snapshotId ?? position.snapshot.id,
+            remainingSelection: deliverySelection(receipt),
+          }),
           acceptedEconomicsTerms: position.acceptedEconomicsTerms ?? null,
           reportedEconomicsTerms: position.reportedEconomicsTerms ?? null,
           valueSource: selected
@@ -943,9 +979,25 @@ export function projectInvestmentExposures(
     ),
   );
 
+  const projected = InvestmentExposurePositionSchema.array().parse(positions);
+  projectTransfers(projected, closes);
+  const byMapping = new Map(projected.map((p) => [p.id, p]));
+  for (const group of contributionsByExposure.values()) {
+    for (const c of group) {
+      const p = byMapping.get(c.positionId)!;
+      if (!p.inTransit?.length || c.allocationPpm !== PARTS_PER_MILLION)
+        continue;
+      const extra = transitTotal(p);
+      if (extra > 0)
+        c.allocatedValueMinor = safeMinorSum([
+          c.allocatedValueMinor ?? 0,
+          extra,
+        ]);
+    }
+  }
   const result = InvestmentExposureViewSchema.parse({
     asOf: positionView.asOf,
-    positions,
+    positions: projected,
     exposures: exposures
       .filter((exposure) => contributionsByExposure.has(exposure.id))
       .map((exposure) => {
@@ -986,6 +1038,5 @@ export function projectInvestmentExposures(
         };
       }),
   });
-  projectTransfers(result.positions);
   return result;
 }

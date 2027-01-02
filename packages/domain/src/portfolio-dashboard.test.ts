@@ -529,6 +529,111 @@ describe("current-holdings portfolio performance", () => {
       calculatePortfolioPerformance(view, "USD").costBasis.eligibleCount,
     ).toBe(0);
   });
+  it("prices an outstanding release once and holds possible broker overlap for review", async ({
+    task,
+  }) => {
+    const { projectTransfers } = await import("./investment-transfers");
+    const { view } = performanceFixture();
+    const positions = view.exposureView.positions;
+    const source = positions.find((p) => p.id === "beta")!,
+      target = positions.find((p) => p.id === "alpha")!;
+    target.quantityMicros = 2_000_000;
+    const evidence = {
+      sourceLabel: "Synthetic release",
+      sourceUrl: null,
+      note: "",
+    };
+    const review = DistributionReviewSchema.parse({
+      ...evidence,
+      method: "capital_return_first_v1",
+      coverage: { status: "incomplete", throughDate: "2026-08-23" },
+      priorCarry: { status: "unknown" },
+      provider: {
+        inclusion: "unknown",
+        sourceSnapshotId: source.snapshotId,
+        realizedValueMinor: 3000,
+      },
+      events: [
+        {
+          ...evidence,
+          id: "delivery",
+          kind: "in_kind",
+          securityLabel: "ALPHA",
+          quantityMicros: 7_000_000,
+          investorValueMinor: null,
+          receivedOn: "2026-08-10",
+          transfer: {
+            delivery: "pending",
+            basisMinor: null,
+            soldMicros: 0,
+            ticker: "ALPHA",
+            positionId: target.id,
+            tracking: {
+              policy: "stock-delivery-v1",
+              remainingOnly: true,
+              remainingSnapshotId: source.snapshotId,
+              remainingSelection: null,
+              receivedMicros: 0,
+              anchor: {
+                containerId: target.containerId,
+                snapshotId: target.snapshotId,
+                quantityMicros: target.quantityMicros,
+              },
+              mark: { priceMicros: 30_125_000, date: "2026-08-23" },
+            },
+          },
+        },
+      ],
+    });
+    source.reviewedInvestment!.distributionReview = review;
+    const snapshot = () =>
+      createPortfolioDashboardSnapshot(view, baselineFixture());
+    const prior = snapshot().knownPortfolioValueMinor;
+    projectTransfers(positions);
+    prove(
+      { task },
+      "Pending stock vanishes when basis is unknown",
+      "The wealth summary must include the priced shares outside spendable balances",
+      snapshot().knownPortfolioValueMinor - prior,
+      0,
+      (v) => {
+        expect(v).toBe(21088);
+      },
+    );
+    expect(snapshot().liquidity.at(-1)).toEqual({
+      key: "in_transit",
+      label: "In transit",
+      valueMinor: 21088,
+    });
+    target.quantityMicros = 5_000_000;
+    projectTransfers(positions);
+    expect(source.inTransit?.[0]).toMatchObject({
+      valueMinor: 12050,
+      quantityMicros: 4_000_000,
+      heldForReviewMicros: 3_000_000,
+      confirmedMicros: 0,
+    });
+    target.quantityMicros = 9_000_000;
+    projectTransfers(positions);
+    expect(snapshot().knownPortfolioValueMinor).toBe(prior);
+    expect(target.transferNeedsReview).toBe(true);
+    const e = review.events[0]!;
+    if (e.kind !== "in_kind") throw Error("Expected a stock release");
+    e.transfer!.tracking!.anchor!.quantityMicros = 9_000_000;
+    target.valueEffectiveDate = "2026-08-24";
+    target.valueSource = "provider";
+    target.valueMinor = 36_000;
+    projectTransfers(positions);
+    expect(source.inTransit?.[0]).toMatchObject({
+      priceDate: "2026-08-24",
+      valueMinor: 28000,
+    });
+    e.transfer!.tracking!.receivedMicros = 7_000_000;
+    e.transfer!.delivery = "received";
+    projectTransfers(positions);
+    expect(source.inTransit).toBeUndefined();
+    expect(target.basisEvidence).toBeUndefined();
+  });
   it("counts a linked release once while keeping the pending leg and private multiples separate", async ({
     task,
   }) => {
@@ -598,6 +703,32 @@ describe("current-holdings portfolio performance", () => {
     expect(source.pendingReleaseMinor).toBe(1000);
     expect(r.privateDpi.multiplePpm).toBe(250_000);
     expect(r.privateTvpi.multiplePpm).toBe(1_750_000);
+    const pending = source.reviewedInvestment!.distributionReview.events[1]!;
+    if (pending.kind !== "in_kind") throw Error("Expected stock");
+    pending.securityLabel = "ALPHA";
+    pending.transfer!.tracking = {
+      policy: "stock-delivery-v1",
+      remainingOnly: true,
+      remainingSnapshotId: source.snapshotId,
+      remainingSelection: null,
+      anchor: {
+        snapshotId: target.snapshotId,
+        containerId: target.containerId,
+        quantityMicros: 2000000,
+      },
+      receivedMicros: 0,
+      mark: { priceMicros: 5500000, date: "2026-08-23" },
+    };
+    projectTransfers(view.exposureView.positions);
+    const repriced = calculatePortfolioPerformance(view, "USD");
+    expect(repriced.holdingReturn).toMatchObject({
+      valueMinor: 39650,
+      distributionsMinor: 1000,
+      gainMinor: 28650,
+    });
+    expect(repriced.privateTvpi).toEqual(r.privateTvpi);
+    expect(repriced.privateDpi).toEqual(r.privateDpi);
+    delete pending.transfer!.tracking;
     const sale = source.reviewedInvestment!.distributionReview.events[0]!;
     if (sale.kind !== "in_kind") throw Error("Expected stock");
     sale.transfer!.soldMicros = 1_000_000;

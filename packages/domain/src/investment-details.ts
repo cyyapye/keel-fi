@@ -8,6 +8,35 @@ import {
 const money = z.number().int().safe().nonnegative();
 const rate = z.number().int().min(0).max(1_000_000);
 
+// A portal exit is evidence about the vehicle. It cannot confirm a broker deposit.
+export const TokenfolioHistorySchema = z.strictObject({
+  estimatedUnitsMicros: money.max(1_000_000_000_000).nullable(),
+  exits: z
+    .array(
+      z.strictObject({
+        date: z.iso.date(),
+        status: z.enum(["Completed", "Pending", "Processing", "Cancelled"]),
+        exitedPpm: rate,
+        priceMicros: money.max(1_000_000_000_000).nullable(),
+      }),
+    )
+    .max(20)
+    .nullable(),
+});
+export type TokenfolioHistory = z.infer<typeof TokenfolioHistorySchema>;
+
+export const TransitValueSchema = z.strictObject({
+  eventId: z.string().min(1),
+  ticker: z.string().min(1),
+  quantityMicros: money,
+  heldForReviewMicros: money,
+  reviewRemaining: z.boolean().optional(),
+  valueMinor: money.nullable(),
+  priceDate: z.iso.date().nullable(),
+  releasedMinor: money.nullable(),
+  confirmedMicros: money,
+});
+export type TransitValue = z.infer<typeof TransitValueSchema>;
 const distributionEvidence = {
   sourceLabel: z.string().trim().min(1).max(500),
   sourceUrl: z.url().max(2048).nullable(),
@@ -36,12 +65,37 @@ export const DistributionReviewSchema = z
               // Historical proceeds and transferred investment cost are independent.
               transfer: z
                 .strictObject({
-                  positionId: z.string().trim().min(1).max(200),
+                  positionId: z.string().trim().min(1).max(200).nullable(),
+                  // Only an explicit review that the source value excludes this
+                  // release authorizes the separate current asset. Legacy
+                  // transfers retain their historical performance treatment.
+                  tracking: z
+                    .strictObject({
+                      policy: z.literal("stock-delivery-v1"),
+                      remainingOnly: z.literal(true),
+                      remainingSnapshotId: z.string().min(1).max(200),
+                      remainingSelection: z.string().min(1).max(500).nullable(),
+                      anchor: z
+                        .strictObject({
+                          snapshotId: z.string().trim().min(1).max(200),
+                          containerId: z.string().trim().min(1).max(200),
+                          quantityMicros: money,
+                        })
+                        .nullable(),
+                      receivedMicros: money,
+                      mark: z
+                        .strictObject({
+                          priceMicros: money.positive().max(1_000_000_000_000),
+                          date: z.iso.date(),
+                        })
+                        .nullable(),
+                    })
+                    .optional(),
                   ticker: z
                     .string()
                     .trim()
                     .regex(/^[A-Z0-9.-]{1,32}$/u),
-                  basisMinor: money.positive(),
+                  basisMinor: money.positive().nullable(),
                   delivery: z.enum(["received", "pending"]),
                   soldMicros: money.max(1_000_000_000_000),
                 })
@@ -93,14 +147,37 @@ export const DistributionReviewSchema = z
         event.kind === "in_kind" &&
         event.transfer &&
         (!event.quantityMicros ||
-          event.investorValueMinor === null ||
+          (!event.transfer.tracking &&
+            (!event.transfer.positionId ||
+              !event.transfer.basisMinor ||
+              event.investorValueMinor === null)) ||
+          (event.transfer.tracking &&
+            (!!event.transfer.positionId !== !!event.transfer.tracking.anchor ||
+              (!event.transfer.positionId &&
+                event.transfer.tracking.receivedMicros > 0) ||
+              event.transfer.tracking.receivedMicros > event.quantityMicros ||
+              (event.transfer.tracking.anchor &&
+                event.transfer.tracking.receivedMicros -
+                  event.transfer.soldMicros >
+                  event.transfer.tracking.anchor.quantityMicros) ||
+              event.transfer.soldMicros >
+                event.transfer.tracking.receivedMicros ||
+              (event.transfer.tracking.receivedMicros ===
+                event.quantityMicros) !==
+                (event.transfer.delivery === "received") ||
+              event.securityLabel?.trim().toUpperCase() !==
+                event.transfer.ticker ||
+              (event.transfer.tracking.mark &&
+                event.transfer.tracking.mark.date < event.receivedOn))) ||
           (event.spvDebit &&
             event.transfer.ticker !== event.spvDebit.ticker.toUpperCase()) ||
           event.transfer.soldMicros > event.quantityMicros ||
-          (event.transfer.delivery === "pending" && event.transfer.soldMicros))
+          (!event.transfer.tracking &&
+            event.transfer.delivery === "pending" &&
+            event.transfer.soldMicros))
       )
         issue(
-          "Link a valued stock release with a positive share count. Sold shares must come from a received lot.",
+          "Check the release ticker, quantities, destination and price date. Sold shares must come from a received lot.",
           ["events"],
         );
       if (

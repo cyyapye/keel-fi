@@ -90,6 +90,14 @@ and replace the corresponding historical stock value with the market value of
 the shares still held. Private multiples retain the release at historical value.
 These estimates do not establish tax lots.
 
+Reviewed shares in transit contribute to wealth at their dated estimate or a
+newer supported price. Show the outstanding quantity separately from the
+remaining SPV value. Exclude possible overlap with brokerage inventory while
+delivery needs review. Unpriced shares remain visible. No in-transit balance is
+available for spending, sale previews or planning. A later receipt moves only
+the delivered quantity to the brokerage. Keep the original release price for
+private DPI and TVPI.
+
 TVPI and DPI prefer reviewed **cash paid**, including separately paid fees. Both
 can use a positive reported funded amount as estimated paid-in cash when
 reviewed cash is missing. A reviewed zero takes precedence. Received refunds

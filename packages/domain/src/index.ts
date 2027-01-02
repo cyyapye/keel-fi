@@ -1,3 +1,7 @@
+import {
+  TokenfolioHistorySchema,
+  TransitValueSchema,
+} from "./investment-details";
 import { ManualHoldingContextSchema } from "./manual-holdings";
 import {
   BasisEvidenceSchema,
@@ -399,6 +403,8 @@ export function createGoalPreview(
 }
 
 export const HoldingSchema = z.object({
+  tokenfolioHistory: TokenfolioHistorySchema.optional(),
+  inTransit: z.array(TransitValueSchema).optional(),
   manualContext: ManualHoldingContextSchema.nullable().optional(),
   hasLinkedRecords: z.boolean().optional(),
   linkedReportedValue: LinkedReportedValueSchema.nullable().optional(),
@@ -1747,6 +1753,7 @@ const Sha256Schema = z
   .regex(/^[0-9a-f]+$/u);
 
 export const PortfolioBaselinePositionSchema = z.object({
+  inTransitMinor: NonNegativeMoneyMinorSchema.optional(),
   id: z.string().min(1),
   positionName: z.string().min(1),
   ownerLabel: z.string().min(1),

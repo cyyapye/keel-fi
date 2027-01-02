@@ -1,3 +1,7 @@
+import {
+  TokenfolioHistorySchema,
+  type TokenfolioHistory,
+} from "../packages/domain/src/investment-details";
 import { localScannerForProviderOperation } from "./pdf-scanner-auto";
 import { spawn, spawnSync } from "node:child_process";
 import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -210,6 +214,7 @@ type CaptureRow = {
   identityKey: string;
   providerInvestmentId: string;
   sharePrices?: {
+    exitHistory?: TokenfolioHistory;
     shareBasis?: { key: string; unitsPerOriginal: number } | null;
     costMicros: number | null;
     markMicros: number | null;
@@ -1258,6 +1263,82 @@ async function waitForTokenfolioTabCount(activeTab: Locator): Promise<number> {
   throw new AgentFailure("page_not_supported");
 }
 
+// Read only the labelled exit section in the same verified investment drawer.
+// Missing or changed portal layouts leave the history unknown. Never treat
+// realized gain as proceeds or derive shares delivered from a percentage.
+function tokenfolioHistory(
+  units: string,
+  section: string | null,
+): TokenfolioHistory {
+  function micros(value: string) {
+    const match = /^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,6}))?$/u.exec(
+      value.trim(),
+    );
+    if (!match) return null;
+    const amount =
+      BigInt(match[1]!.replaceAll(",", "")) * 1_000_000n +
+      BigInt((match[2] ?? "").padEnd(6, "0"));
+    return amount <= 1_000_000_000_000n ? Number(amount) : null;
+  }
+  const estimatedUnitsMicros = micros(units);
+  const unknown = { estimatedUnitsMicros, exits: null };
+  if (!section || section.length > 12000) return unknown;
+  const lines = section.split(/\r?\n/u).map(normalizedText).filter(Boolean);
+  if (lines.shift() !== "Exit History") return unknown;
+  const count = lines.shift();
+  if (!count || !/^(?:[1-9]|1\d|20)$/u.test(count)) return unknown;
+  const exits = [];
+  while (lines.length) {
+    const percent = /^(\d{1,3})(?:\.(\d{1,18}))?\s*% exited$/u.exec(
+      lines.shift()!,
+    );
+    const dateLabel = lines.shift();
+    const status = lines.shift();
+    if (
+      !percent ||
+      !dateLabel ||
+      !status ||
+      !/^[A-Z][a-z]{2} \d{1,2}(?:st|nd|rd|th)?, \d{4}$/u.test(dateLabel)
+    )
+      return unknown;
+    let date;
+    try {
+      date = parseProviderDate(dateLabel);
+    } catch {
+      return unknown;
+    }
+    if (
+      new Date(date + "T00:00:00Z").toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      }) !== dateLabel.replace(/(\d)(st|nd|rd|th)/u, "$1")
+    )
+      return unknown;
+    const fraction = (percent[2] ?? "").padEnd(5, "0");
+    const exitedPpm =
+      Number(percent[1]) * 10000 +
+      Number(fraction.slice(0, 4)) +
+      (fraction[4]! >= "5" ? 1 : 0);
+    const price = /^Exit Price:\s*\$(.+)$/u.exec(lines[0] ?? "");
+    if (price) lines.shift();
+    if (lines[0]?.startsWith("Realized Gain/Loss:")) lines.shift();
+    exits.push({
+      date,
+      status,
+      exitedPpm,
+      priceMicros: price ? micros(price[1]!) : null,
+    });
+  }
+  if (exits.length !== Number(count)) return unknown;
+  const parsed = TokenfolioHistorySchema.safeParse({
+    estimatedUnitsMicros,
+    exits,
+  });
+  return parsed.success ? parsed.data : unknown;
+}
+
 function tokenfolioActiveHoldingStatus(value: string): boolean {
   // Active Holdings includes remaining shares after partial exits. Retain live
   // participation; this label does not establish investor cash or vehicle closure.
@@ -1538,8 +1619,35 @@ async function captureTokenfolio(
             )
           ? { key: "issuer-original", unitsPerOriginal: 10 }
           : null;
+    const exitLabel = dialog
+      .getByText("Exit History", { exact: true })
+      .filter({ visible: true });
+    const historySection =
+      (await exitLabel.count()) === 1
+        ? await exitLabel.locator("../..").innerText()
+        : null;
+    const unitCell = cells.nth(1).locator(":scope > span");
+    const exitHistory = tokenfolioHistory(
+      (await unitCell.count()) === 2 &&
+        /^(Estimated Units|Remaining Shares|Units|Shares):?$/iu.test(
+          (await unitCell.first().innerText()).trim(),
+        )
+        ? await unitCell.last().innerText()
+        : "",
+      historySection,
+    );
     const capturedRow: CaptureRow = {
-      sharePrices: { costMicros, markMicros, markDate, shareClass, shareBasis },
+      sharePrices: {
+        costMicros,
+        markMicros,
+        markDate,
+        shareClass,
+        shareBasis,
+        ...(historySection !== null ||
+        normalizedText(status).toLowerCase() === "partially exited"
+          ? { exitHistory }
+          : {}),
+      },
       investment: company,
       legalPosition: requiredText(`Tokenfolio position in ${company}`),
       positionType: "SPV",
@@ -2989,6 +3097,7 @@ export const __providerPortfolioMacAgentTest = {
   requireProviderPageReady,
   providerPaths,
   rowsToCsv,
+  tokenfolioHistory,
   tokenfolioActiveHoldingStatus,
   tokenfolioTabCount,
 };

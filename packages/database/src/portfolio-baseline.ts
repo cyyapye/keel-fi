@@ -25,7 +25,10 @@ import {
   type PortfolioBaselineState,
   type PortfolioBaselineSummary,
 } from "@keel/domain";
-import type { InvestmentExposureView } from "@keel/domain/exposure-read-model";
+import {
+  transitTotal,
+  type InvestmentExposureView,
+} from "@keel/domain/exposure-read-model";
 
 import type { AcceptedCashAccountHistoryRow } from "./cash-account-identity";
 import { D1InvestmentPositionViewRepository } from "./position-read-model";
@@ -41,6 +44,7 @@ type HouseholdIdentity = {
 };
 
 type SourcePositionRow = {
+  inTransitMinor?: number;
   position_id: string;
   container_id: string;
   snapshot_id: string;
@@ -247,6 +251,7 @@ async function sourceRevision(
           row.snapshot_fingerprint,
           row.provider,
           row.unrealized_value_minor ?? "unknown",
+          ...(row.inTransitMinor ? ["in-transit", row.inTransitMinor] : []),
           row.unrealized_value_state,
           row.observed_at,
           row.ticker ?? "",
@@ -350,6 +355,7 @@ function sourcePositions(
           ? "public_market"
           : "private_paper"),
       valueMinor: row.unrealized_value_minor,
+      ...(row.inTransitMinor ? { inTransitMinor: row.inTransitMinor } : {}),
       valueState: row.unrealized_value_state,
       observedAt: row.observed_at,
       ticker: row.ticker,
@@ -639,6 +645,10 @@ function sourcePositionRows(
     ) {
       return [];
     }
+    // Keep the pending component in the nonspendable baseline row so
+    // archived net worth survives delivery without changing liquid inputs.
+    const inTransitMinor =
+      provider === "plaid_investments" ? 0 : transitTotal(position);
     return [
       {
         position_id: position.id,
@@ -652,7 +662,13 @@ function sourcePositionRows(
         legal_vehicle_name: position.legalVehicleName,
         owner_label: position.containerLabel,
         exposure_label: position.reportedExposureName,
-        unrealized_value_minor: position.valueMinor,
+        ...(inTransitMinor && position.valueMinor !== null
+          ? { inTransitMinor }
+          : {}),
+        unrealized_value_minor:
+          position.valueMinor === null
+            ? null
+            : addMinorUnits(position.valueMinor, inTransitMinor),
         unrealized_value_state: position.valueState,
         observed_at: position.observedAt,
         ticker: position.ticker,

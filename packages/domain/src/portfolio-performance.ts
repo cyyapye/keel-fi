@@ -1,3 +1,4 @@
+import { transitTotal } from "./exposure-read-model";
 import {
   investedAmountFallback,
   type InvestmentExposurePosition,
@@ -225,7 +226,10 @@ export function calculatePortfolioPerformance<
       reason: null,
       account: position.containerLabel,
       transferredOutMinor: position.transferredOutMinor ?? 0,
-      pendingMinor: position.pendingReleaseMinor ?? 0,
+      pendingMinor: add(
+        position.pendingReleaseMinor ?? 0,
+        transitTotal(position),
+      ),
       transferNeedsReview: !!position.transferNeedsReview,
     };
     coverage.push(item);
@@ -514,6 +518,30 @@ export function calculatePortfolioPerformance<
   // Replace the overlapping release with current market value once. The
   // private multiples still measure the vehicle at its historical release.
   const byId = new Map(coverage.map((item) => [item.id, item]));
+  for (const p of holdings.exposureView.positions) {
+    if (!p.inTransit || p.currency !== currency) continue;
+    for (const v of p.inTransit) {
+      if (
+        v.valueMinor === null ||
+        v.releasedMinor === null ||
+        v.heldForReviewMicros
+      )
+        continue;
+      for (const totals of [strict, combined]) {
+        if (
+          totals === strict
+            ? !strictIds.has(p.id)
+            : !byId.get(p.id)?.holdingReturn
+        )
+          continue;
+        totals.valueMinor = add(totals.valueMinor, v.valueMinor);
+        totals.distributionsMinor = add(
+          totals.distributionsMinor,
+          -v.releasedMinor,
+        );
+      }
+    }
+  }
   for (const p of transfers) {
     const transfer = p.transfer!;
     const source = byId.get(transfer.sourceId),
