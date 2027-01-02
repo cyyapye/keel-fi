@@ -1030,11 +1030,13 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
       exceptions,
       [],
     );
+    const eligiblePositions = sourcePositions(selected.rows);
+    const eligibleCash = sourceCashAccounts(selected.cashRows);
     const automaticChanges = sourceChanges(
       selected.rows,
-      sourcePositions(selected.rows),
+      eligiblePositions,
       selected.cashRows,
-      sourceCashAccounts(selected.cashRows),
+      eligibleCash,
       baselineSources.positions,
       baselineSources.cashAccounts,
     );
@@ -1043,12 +1045,15 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
     );
     // A priced release can change independently of a missing SPV mark,
     // and an unpriced lot can change coverage without changing the total.
+    const eligibleSummary = exceptions.length
+      ? summarizePositions(eligiblePositions, eligibleCash)
+      : summary;
     const deliveryChange =
       latestBaseline &&
       !automaticChanges.positions.length &&
-      !exceptions.length &&
-      (summary.unknownValueCount !== latestBaseline.summary.unknownValueCount ||
-        summary.privatePaperValueMinor !==
+      (eligibleSummary.unknownValueCount !==
+        latestBaseline.summary.unknownValueCount ||
+        eligibleSummary.privatePaperValueMinor !==
           latestBaseline.summary.privatePaperValueMinor);
     const automaticUpdateCount =
       latestBaseline === null
