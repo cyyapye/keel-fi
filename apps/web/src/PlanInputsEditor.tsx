@@ -353,7 +353,7 @@ export function PlanInputsEditor({
         />
         <Stat
           variant="financial"
-          detail="From Goals"
+          detail={plan.legacyFiTarget ? "From cash plan" : "From Goals"}
           label="FI target"
           value={formatCompactMoney(plan.fiTargetMinor)}
         />

@@ -1,3 +1,5 @@
+import { estimateThresholdProbabilityPpm } from "@keel/domain";
+import { inputPlan } from "./fi-target";
 import {
   createPlanInputImpact,
   PlanInputSaveResultSchema,
@@ -24,6 +26,8 @@ type PlanningRow = {
   fi_eligible_liquid_minor: number;
   protected_cash_floor_minor: number;
   fi_target_minor: number;
+  prior_target: number;
+  goal_target: number | null;
   forecast_horizon_date: string;
 };
 
@@ -80,6 +84,7 @@ function stateFromPlanning(planning: PlanningRow): PlanInputState {
     values,
     fiEligibleLiquidMinor: planning.fi_eligible_liquid_minor,
     fiTargetMinor: planning.fi_target_minor,
+    ...(planning.goal_target === null ? { legacyFiTarget: true } : {}),
     forecastHorizonDate: planning.forecast_horizon_date,
     impact: createPlanInputImpact(values, planning.fi_eligible_liquid_minor),
   });
@@ -220,6 +225,7 @@ export class D1PlanInputsRepository implements PlanInputsRepository {
     const inputHash = await sha256(
       [
         "plan-inputs",
+        planning.fi_target_minor,
         input.baseCashFlowPlanId,
         input.baseForecastSnapshotId,
         forecastSnapshotVersion,
@@ -320,6 +326,16 @@ export class D1PlanInputsRepository implements PlanInputsRepository {
           ),
       );
     });
+    function available(percentile: number) {
+      const amount = outputs.find(
+        (o) =>
+          o.metric_key === "cumulative_liquidity" &&
+          o.percentile === percentile,
+      )?.value_minor;
+      if (amount == null)
+        throw new Error("Missing forecast liquidity percentile.");
+      return amount + planning.fi_eligible_liquid_minor;
+    }
     outputs.forEach((row) => {
       statements.push(
         this.db
@@ -338,7 +354,15 @@ export class D1PlanInputsRepository implements PlanInputsRepository {
             row.horizon_date,
             row.percentile,
             row.value_minor,
-            row.probability_ppm,
+            row.metric_key === "probability_crossing_fi" &&
+              planning.prior_target !== planning.fi_target_minor
+              ? estimateThresholdProbabilityPpm(
+                  planning.fi_target_minor,
+                  available(25),
+                  available(50),
+                  available(75),
+                )
+              : row.probability_ppm,
             createdAt,
           ),
       );
@@ -370,6 +394,7 @@ export class D1PlanInputsRepository implements PlanInputsRepository {
         values,
         fiEligibleLiquidMinor: planning.fi_eligible_liquid_minor,
         fiTargetMinor: planning.fi_target_minor,
+        ...(planning.goal_target === null ? { legacyFiTarget: true } : {}),
         forecastHorizonDate: planning.forecast_horizon_date,
         impact,
       },
@@ -401,44 +426,7 @@ export class D1PlanInputsRepository implements PlanInputsRepository {
   }
 
   private async getPlanningRow(householdId: string): Promise<PlanningRow> {
-    const row = await this.db
-      .prepare(
-        `SELECT scenario.id AS scenario_id,
-                plan.id AS cash_flow_plan_id,
-                snapshot.id AS forecast_snapshot_id,
-                snapshot.version AS forecast_snapshot_version,
-                plan.household_burn_monthly_minor,
-                plan.business_burn_monthly_minor,
-                plan.fi_eligible_liquid_minor,
-                plan.protected_cash_floor_minor,
-                plan.fi_target_minor,
-                p50.horizon_date AS forecast_horizon_date
-         FROM scenarios scenario
-         JOIN cash_flow_plans plan
-           ON plan.id = (
-             SELECT latest.id
-             FROM cash_flow_plans latest
-             WHERE latest.scenario_id = scenario.id
-             ORDER BY latest.effective_date DESC, latest.created_at DESC,
-                      latest.id DESC
-             LIMIT 1
-           )
-         JOIN forecast_snapshots snapshot
-           ON snapshot.scenario_id = scenario.id
-           AND snapshot.version = (
-             SELECT MAX(latest.version)
-             FROM forecast_snapshots latest
-             WHERE latest.scenario_id = scenario.id
-           )
-         JOIN forecast_outputs p50
-           ON p50.forecast_snapshot_id = snapshot.id
-           AND p50.metric_key = 'cumulative_liquidity'
-           AND p50.percentile = 50
-         WHERE scenario.household_id = ?
-           AND scenario.name = 'FI Underwriting'`,
-      )
-      .bind(householdId)
-      .first<PlanningRow>();
+    const row = await inputPlan(this.db, householdId).first<PlanningRow>();
     if (row === null) {
       throw new Error("Plan inputs require a complete FI forecast.");
     }

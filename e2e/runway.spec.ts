@@ -1,6 +1,11 @@
 import { PortfolioBaselineStateSchema } from "../packages/domain/src/index";
 import assert from "node:assert/strict";
-import { expect, test, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Page,
+  type APIRequestContext,
+} from "@playwright/test";
 import { prove } from "../scripts/test-support/prove";
 import { providerHoldingsTemplateCsv } from "../packages/connectors/src/provider-holdings-template-csv";
 import { runwayDetail, runwayList } from "../packages/domain/src/runway";
@@ -21,13 +26,8 @@ async function section(page: Page, label: string) {
     )
     .toBe(true);
 }
-test("delays an exit, reconciles a missed bill and reopens the isolated scenario", async ({
-  page,
-  request,
-  baseURL,
-}, info) => {
-  const origin = new URL(baseURL!).origin;
-  const title = "Northwind Fund";
+const title = "Northwind Fund";
+async function acceptBaseline(request: APIRequestContext, origin: string) {
   const csv =
     providerHoldingsTemplateCsv("wefunder") +
     [
@@ -78,9 +78,15 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
     });
     expect(confirmation.ok(), await confirmation.text()).toBe(true);
   }
-  const live = runwayList.parse(
-    await (await request.get("/api/v1/runway")).json(),
-  );
+  return runwayList.parse(await (await request.get("/api/v1/runway")).json());
+}
+test("delays an exit, reconciles a missed bill and reopens the isolated scenario", async ({
+  page,
+  request,
+  baseURL,
+}, info) => {
+  const origin = new URL(baseURL!).origin;
+  const live = await acceptBaseline(request, origin);
   const asset = live.source.assets.find((a) => a.name === title);
   expect(asset, JSON.stringify(live.source)).toMatchObject({
     value: 500000000,
@@ -118,7 +124,7 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
       alphaRequests.push(req.method());
   });
   await page.getByRole("link", { name: "Plan long-term runway" }).click();
-  await button("Use $125k example").click();
+  await button("Use $120k example").click();
   await section(page, "Spending");
   if (!live.source.debts.length)
     await page
@@ -130,7 +136,7 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   await page.getByRole("alert").first().scrollIntoViewIfNeeded();
   await capture("invalid");
   await input("Duration in months").fill("300");
-  await expect(input("First-year budget")).toHaveValue("125,000");
+  await expect(input("First-year budget")).toHaveValue("120,000");
   await section(page, "Companies");
   await button("Add hypothetical asset").click();
   await input("Asset name").fill("Bridge reserve");
@@ -138,7 +144,7 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   await button("Close").click();
   const row = page.locator(".record-row").filter({ hasText: title });
   await row.getByRole("button", { name: "Edit access" }).click();
-  const link = page.getByRole("link", { name: "View holding in a new tab" });
+  const link = page.getByRole("link", { name: "Open holding" });
   const [holding] = await Promise.all([
     page.waitForEvent("popup"),
     link.click(),
@@ -166,7 +172,8 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
         !a.excluded &&
         a.kind !== "cash" &&
         a.kind !== "treasury" &&
-        !a.treasuryEligible,
+        !a.treasuryEligible &&
+        !a.retirementCash,
     )
     .reduce((sum, a) => sum + BigInt(a.value ?? 0), 0n);
   const cents = remaining % 100n;
@@ -176,7 +183,7 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
       (cents ? "." + String(cents).padStart(2, "0") : ""),
   );
   await expect(unsold).toContainText(
-    "Excludes cash, Treasury funds and the diversified portfolio.",
+    "Excludes cash, Treasuries and diversified funds.",
   );
   const funding = page.getByRole("meter", {
     name: "Capital at diversification",
@@ -195,15 +202,15 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
     "A capped meter hides the capital above target",
     "The accessible comparison must retain both exact dollar amounts",
     await funding.getAttribute("aria-valuetext"),
-    "$2,985,007.98 available against a $2,985,007.98 target",
+    "$2,882,637.10 available against a $2,882,637.10 target",
     (value) => {
       assert.equal(
         value,
-        "$3,501,290.00 available against a $2,985,007.98 target",
+        "$3,508,160.00 available against a $2,882,637.10 target",
       );
     },
   );
-  await expect(page.getByText("$516,282.02 surplus")).toBeInViewport();
+  await expect(page.getByText("$625,522.90 surplus")).toBeInViewport();
   await expect(
     page.getByText("95% success target", { exact: true }),
   ).toBeVisible();
@@ -217,7 +224,7 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   await capture("unnamed");
   await input("Scenario name").fill("");
   await button("Simulation details").click();
-  await expect(page.getByText("99.1%", { exact: true })).toBeVisible();
+  await expect(page.getByText("99.4%", { exact: true })).toBeVisible();
   await expect(
     page.getByText(/Assumes bridge returns and on-time access/),
   ).toBeVisible();
@@ -236,20 +243,20 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   ).toHaveCount(0);
   await button("Preview runway").click();
   await expect(
-    page.getByText("$1,290.00", { exact: true }).first(),
+    page.getByText("$8,160.00", { exact: true }).first(),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "$9,735.00 unpaid on Mar 1, 2029" }),
+    page.getByRole("heading", { name: "$5,070.00 unpaid on Jan 1, 2029" }),
   ).toBeVisible();
   await expect(funding).toHaveAttribute(
     "aria-valuetext",
-    "$1,290.00 available against a $2,985,007.98 target",
+    "$8,160.00 available against a $2,882,637.10 target",
   );
-  await expect(page.getByText(/First cash payout.*Apr 1, 2029/)).toBeVisible();
+  await expect(page.getByText(/First cash payout.*Feb 1, 2029/)).toBeVisible();
   await capture("delayed");
   await button("Compare paths").click();
   await expect(page.getByRole("row", { name: /Pinned draft/ })).toContainText(
-    "$3,501,290.00",
+    "$3,508,160.00",
   );
   await expect(
     page.getByRole("columnheader", { name: "Keep concentrated" }),
@@ -262,11 +269,11 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
   await input("Months to diversify").fill("25");
   await button("Preview runway").click();
   await expect(
-    page.getByRole("heading", { name: /unpaid on Mar 1, 2029/ }),
+    page.getByRole("heading", { name: /unpaid on Jan 1, 2029/ }),
   ).toBeVisible();
   await button("Timeline & monthly ledger").click();
   await button("Year 3").click();
-  await button("2029-03").click();
+  await button("2029-01").click();
   await expect(
     page.getByRole("heading", { name: /monthly reconciliation/ }),
   ).toBeVisible();
@@ -274,7 +281,7 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
     .getByRole("heading", { name: /monthly reconciliation/ })
     .scrollIntoViewIfNeeded();
   await expect(
-    page.getByText("$19,901.96", { exact: true }).first(),
+    page.getByText("$14,618.10", { exact: true }).first(),
   ).toBeVisible();
   await capture("ledger");
   await input("Months to diversify").fill("24");
@@ -341,7 +348,7 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
     page.getByText(title + " · baseline " + live.source.observed),
   ).toBeVisible();
   await expect(
-    page.getByText("$3,501,290.00", { exact: true }).first(),
+    page.getByText("$3,508,160.00", { exact: true }).first(),
   ).toBeVisible();
   await capture("readback");
   await page.getByRole("button", { name: /Pinned baseline/ }).click();
@@ -362,16 +369,16 @@ test("delays an exit, reconciles a missed bill and reopens the isolated scenario
     .click();
   await expect(page.locator(".plan-inputs")).toBeVisible();
   await page.goBack();
-  await expect(button("Use $125k example")).toBeVisible();
+  await expect(button("Use $120k example")).toBeVisible();
   prove(
     info,
     "A saved exit uses the delayed draft",
     "The actual owner API persists only the recovered date",
     saved.snapshot.settings.rules.find((a) => a.id === asset?.id)
       ?.distributions[0]?.date,
-    "2029-04-01",
+    "2029-02-01",
     (v) => {
-      assert.equal(v, "2029-03-01");
+      assert.equal(v, "2029-01-01");
     },
   );
 });
@@ -383,9 +390,12 @@ test("pins refills, annual growth and itemized payments independently of display
 }, info) => {
   const { cashAsset, planDefaults, defaultRule } =
     await import("../packages/domain/src/runway");
-  const live = runwayList.parse(
+  const initial = runwayList.parse(
     await (await request.get("/api/v1/runway")).json(),
   );
+  const live = initial.source.baseline
+    ? initial
+    : await acceptBaseline(request, new URL(baseURL!).origin);
   const cash = cashAsset("draft-cash", "Reserve", 9_400_000);
   const stock = {
     ...cashAsset("draft-stock", "Northstar", 60_000_000),
@@ -560,6 +570,10 @@ test("pins refills, annual growth and itemized payments independently of display
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(
+    page.getByRole("combobox", { name: "Check reserve" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
     page.getByRole("combobox", { name: "Ledger year" }),
   ).toBeFocused();
   await page.keyboard.press("Tab");
@@ -676,4 +690,163 @@ test("pins refills, annual growth and itemized payments independently of display
   await expect(
     page.getByText(/Scenario saved and reopened/).first(),
   ).toBeVisible();
+  await section(page, "Spending");
+  await page
+    .getByRole("checkbox", { name: "Hold to end without diversification" })
+    .check();
+  if (!(await input("Monthly amount (JPY)").isVisible()))
+    await button("Edit Food").click();
+  await choose(page, "Payment timing", "Annual total split monthly");
+  await input("Annual amount (JPY)").fill("1680000");
+  await capture("timing");
+  await section(page, "Companies");
+  await page
+    .locator(".record-row")
+    .filter({ hasText: "Northstar" })
+    .getByRole("button", { name: "Edit access" })
+    .click();
+  await page.getByRole("checkbox", { name: "Decline and recover" }).check();
+  await input("Decline from opening price").fill("35");
+  await input("Low point in months").fill("24");
+  await input("Recovery in months").fill("120");
+  await input("Low point in months").evaluate((el) =>
+    el.scrollIntoView({ block: "center" }),
+  );
+  await capture("recovery");
+  await section(page, "Cash policy");
+  await choose(
+    page,
+    "Sale policy",
+    "Refill only to minimum below opening price",
+  );
+  await choose(page, "Check reserve", "Month-end only");
+  const salePolicy = page.getByRole("combobox", { name: "Sale policy" });
+  await expect(salePolicy).toContainText("below opening price");
+  await expect
+    .poll(() =>
+      salePolicy.evaluate((field) =>
+        [field, ...field.querySelectorAll("*")].every(
+          (el) => !el.clientWidth || el.scrollWidth <= el.clientWidth + 1,
+        ),
+      ),
+    )
+    .toBe(true);
+  await capture("policy");
+  await input("Scenario name").fill("Cycle test");
+  await button("Preview runway").click();
+  await expect(sale).toContainText("$6,000");
+  const commit = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/v1/runway") && r.request().method() === "POST",
+  );
+  await button("Save scenario").click();
+  const next = runwayDetail.parse(await (await commit).json());
+  const read = async (key: string) =>
+    runwayDetail.parse(
+      await (await request.get("/api/v1/runway/" + key)).json(),
+    ).snapshot.settings;
+  const saved = await read(next.id);
+  expect(saved.refill).toMatchObject({ policy: "minimum", monthEnd: true });
+  expect(saved.holdToEnd).toBe(true);
+  expect(saved.itemized?.expenses.find((e) => e.name === "Food")?.cadence).toBe(
+    "spread",
+  );
+  expect(saved.rules.find((r) => r.id === stock.id)?.recovery).toEqual({
+    decline: 350000,
+    troughMonth: 24,
+    recoveryMonth: 120,
+  });
+  expect((await read(originalSave)).refill?.policy).toBe("refill");
+  await page.reload();
+  await open("Cycle test");
+  await expect(sale).toContainText("$6,000");
+  await button("First sales by company").click();
+  const firstCompany = page
+    .locator(".runway-summary .record-row")
+    .filter({ hasText: "Northstar" });
+  await expect(firstCompany).toContainText("$6,000 net");
+  await firstCompany.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await capture("first-sales");
+  await button("Set as default").click();
+  await expect(button("Clear default")).toBeEnabled();
+  await page.reload();
+  await expect(
+    page.getByText("Default scenario", { exact: true }),
+  ).toBeVisible();
+  await expect(sale).toContainText("$6,000");
+  await capture("default");
+  await button("Edit scenario").click();
+  await expect(button("Save updated version")).toBeDisabled();
+  await input("Scenario name").fill("Cycle revision");
+  await button("Save updated version").evaluate((el) =>
+    el.scrollIntoView({ block: "center" }),
+  );
+  await capture("edit-version");
+  const updated = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/v1/runway") && r.request().method() === "POST",
+  );
+  await button("Save updated version").click();
+  const revision = runwayDetail.parse(await (await updated).json());
+  expect(revision.id).not.toBe(next.id);
+  expect(revision.snapshot).toMatchObject({
+    previousId: next.id,
+    version: 2,
+    source: next.snapshot.source,
+  });
+  await expect(button("Set as default")).toBeEnabled();
+  await capture("updated");
+  await page.reload();
+  await expect(input("Scenario name")).toHaveValue("Cycle test");
+  await expect(button("Clear default")).toBeEnabled();
+  const restored = runwayList.parse(
+    await (await request.get("/api/v1/runway")).json(),
+  );
+  prove(
+    info,
+    "An update advances the default without a choice",
+    "Reloading reads the explicit household pin",
+    restored.preferred?.id,
+    revision.id,
+    (actual) => {
+      assert.equal(actual, next.id);
+    },
+  );
+  await button("Compare baselines").click();
+  await page.getByRole("combobox", { name: "Compare with" }).click();
+  const options = page.getByRole("option").filter({ hasText: /saved/ });
+  await options.last().click();
+  const checks = page.getByText("Rebased draft", { exact: true });
+  await checks.scrollIntoViewIfNeeded();
+  await capture("baseline-comparison");
+  await button("Rebase as draft").click();
+  await expect(page.getByText("Unsaved draft", { exact: true })).toBeVisible();
+  await capture("rebase-draft");
+  await button("Preview runway").click();
+  await expect(button("Save updated version")).toBeEnabled();
+  const rebase = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/v1/runway") && r.request().method() === "POST",
+  );
+  await button("Save updated version").click();
+  const rebased = runwayDetail.parse(await (await rebase).json());
+  expect(rebased.snapshot.source.baseline).toBe(restored.baselines!.at(-1)!.id);
+  expect(rebased.snapshot.settings.assumeNoDebt).toBe(false);
+  expect((await read(next.id)).assumeNoDebt).toBe(true);
+  await page.reload();
+  await button("Clear default").click();
+  await expect(button("Set as default")).toBeEnabled();
+  await button("New scenario").click();
+  await expect(input("Scenario name")).toHaveValue("");
+  await expect(page.getByText("Unsaved draft", { exact: true })).toBeVisible();
+  await page
+    .getByRole("heading", { name: "Runway", exact: true })
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await capture("new-scenario");
+  await button("Discard draft").click();
+  await expect(input("Scenario name")).toHaveValue("Cycle test");
+  expect(
+    runwayList.parse(await (await request.get("/api/v1/runway")).json())
+      .preferred,
+  ).toBeNull();
 });

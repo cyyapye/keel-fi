@@ -1,3 +1,4 @@
+import { baselinePlan } from "./fi-target";
 import { D1CashAccountsRepository } from "./cash-accounts";
 import {
   publicSourceState,
@@ -1653,53 +1654,7 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
   }
 
   private async getPlanningRow(householdId: string): Promise<PlanningRow> {
-    const row = await this.db
-      .prepare(
-        `SELECT
-           scenario.id AS scenario_id,
-           snapshot.id AS forecast_snapshot_id,
-           snapshot.version AS forecast_snapshot_version,
-           plan.id AS cash_flow_plan_id,
-           plan.household_burn_monthly_minor,
-           plan.business_burn_monthly_minor,
-           plan.fi_eligible_liquid_minor,
-           plan.protected_cash_floor_minor,
-           plan.fi_target_minor,
-           p50.horizon_date AS forecast_horizon_date,
-           p25.value_minor AS p25_five_year_liquidity_minor,
-           p50.value_minor AS p50_five_year_liquidity_minor,
-           p75.value_minor AS p75_five_year_liquidity_minor
-         FROM scenarios scenario
-         JOIN forecast_snapshots snapshot
-           ON snapshot.scenario_id = scenario.id
-           AND snapshot.version = (
-             SELECT MAX(latest.version)
-             FROM forecast_snapshots latest
-             WHERE latest.scenario_id = scenario.id
-           )
-         JOIN cash_flow_plans plan
-           ON plan.scenario_id = scenario.id
-           AND plan.effective_date = (
-             SELECT MAX(latest.effective_date)
-             FROM cash_flow_plans latest
-             WHERE latest.scenario_id = scenario.id
-           )
-         JOIN forecast_outputs p25
-           ON p25.forecast_snapshot_id = snapshot.id
-           AND p25.metric_key = 'cumulative_liquidity'
-           AND p25.percentile = 25
-         JOIN forecast_outputs p50
-           ON p50.forecast_snapshot_id = snapshot.id
-           AND p50.metric_key = 'cumulative_liquidity'
-           AND p50.percentile = 50
-         JOIN forecast_outputs p75
-           ON p75.forecast_snapshot_id = snapshot.id
-           AND p75.metric_key = 'cumulative_liquidity'
-           AND p75.percentile = 75
-         WHERE scenario.household_id = ? AND scenario.name = 'FI Underwriting'`,
-      )
-      .bind(householdId)
-      .first<PlanningRow>();
+    const row = await baselinePlan(this.db, householdId).first<PlanningRow>();
     if (row === null) {
       throw new Error("Portfolio baseline requires a complete FI forecast.");
     }
@@ -1865,7 +1820,7 @@ export class D1PortfolioBaselineRepository implements PortfolioBaselineRepositor
            AND goal.template_key = 'financial_independence'
            AND goal.archived_at IS NULL
          GROUP BY goal.id
-         ORDER BY goal.is_primary DESC, goal.created_at
+         ORDER BY goal.is_primary DESC, goal.created_at, goal.id
          LIMIT 1`,
       )
       .bind(householdId)

@@ -631,12 +631,29 @@
       "histories": [12, 24],
       "maxRowsRead": 24,
       "maxRowsWritten": 24
+    },
+    {
+      "kind": "upgrade",
+      "id": "runway-defaults-v1",
+      "frontier": "0105_preview_job_receipts.sql",
+      "migrations": [
+        {
+          "name": "0106_runway_defaults.sql",
+          "sha256": "1315d2172ce83f646e96fc2f752052e5532e4541cbd125f0b2b52b65dbc18033"
+        }
+      ],
+      "fixture": "public-holding-history-v1",
+      "mainPositions": 120,
+      "unrelatedPositions": 120,
+      "histories": [12, 24],
+      "maxRowsRead": 24,
+      "maxRowsWritten": 24
     }
   ],
   "baseline": {
     "kind": "baseline",
-    "id": "preview-job-receipts-schema-v1",
-    "frontier": "0105_preview_job_receipts.sql",
+    "id": "runway-defaults-schema-v1",
+    "frontier": "0106_runway_defaults.sql",
     "pending": [],
     "fixture": "public-holding-history-v1",
     "mainPositions": 120,

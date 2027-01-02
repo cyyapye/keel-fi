@@ -11,6 +11,9 @@ import {
   previewRunway,
   runwayDetail,
   runwayList,
+  runwayPreference,
+  runwayHeader,
+  baselineLabel,
   runwayPreview,
   runwaySave,
   runwaySnapshot,
@@ -25,25 +28,53 @@ import { debtStatement } from "./read";
 import { parameters } from "./resource-routes";
 import { unpack } from "./resources";
 
-export async function readRunway(db: D1Database, hh: string, after?: string) {
+export async function readRunway(
+  db: D1Database,
+  hh: string,
+  after?: string,
+  baselineId?: string,
+  beforeBaseline?: string,
+) {
   const cursor = unpack(after, z.tuple([z.string(), z.uuid()]), ["", ""]);
-  const [base, investments, cash, expenses, decisions, history] =
-    await db.batch([
-      ...runwayBaselineStatements(db, hh),
-      db
-        .prepare(
-          `SELECT p.id,12*(p.household_burn_monthly_minor+p.business_burn_monthly_minor) annual,p.protected_cash_floor_minor reserve
+  const [
+    base,
+    investments,
+    cash,
+    expenses,
+    decisions,
+    history,
+    preferred,
+    baselines,
+  ] = await db.batch([
+    ...runwayBaselineStatements(db, hh, baselineId),
+    db
+      .prepare(
+        `SELECT p.id,12*(p.household_burn_monthly_minor+p.business_burn_monthly_minor) annual,p.protected_cash_floor_minor reserve
  FROM scenarios s JOIN cash_flow_plans p ON p.scenario_id=s.id AND p.household_id=s.household_id
  WHERE s.household_id=? AND s.name='FI Underwriting' AND s.archived_at IS NULL ORDER BY p.effective_date DESC LIMIT 1`,
-        )
-        .bind(hh),
-      debtStatement(db, hh),
-      db
-        .prepare(
-          `SELECT id,name,created_at createdAt FROM runway_scenarios WHERE household_id=? ${after === undefined ? "" : "AND (created_at,id)<(?,?)"} ORDER BY created_at DESC,id DESC LIMIT 31`,
-        )
-        .bind(hh, ...(after === undefined ? [] : cursor)),
-    ]);
+      )
+      .bind(hh),
+    debtStatement(db, hh),
+    db
+      .prepare(
+        `SELECT id,name,created_at createdAt FROM runway_scenarios WHERE household_id=? ${after === undefined ? "" : "AND (created_at,id)<(?,?)"} ORDER BY created_at DESC,id DESC LIMIT 31`,
+      )
+      .bind(hh, ...(after === undefined ? [] : cursor)),
+    db
+      .prepare(
+        `SELECT s.id,s.name,s.created_at createdAt FROM runway_defaults d
+       LEFT JOIN runway_scenarios s ON s.id=d.scenario_id AND s.household_id=d.household_id
+       WHERE d.household_id=? ORDER BY d.sequence DESC LIMIT 1`,
+      )
+      .bind(hh),
+    db
+      .prepare(
+        `SELECT id,created_at recorded,substr(source_observed_at,1,10) observed
+         FROM portfolio_baselines WHERE household_id=? ${beforeBaseline === undefined ? "" : "AND (created_at,rowid)<(SELECT created_at,rowid FROM portfolio_baselines WHERE household_id=? AND id=?)"}
+         ORDER BY created_at DESC,rowid DESC LIMIT 31`,
+      )
+      .bind(hh, ...(beforeBaseline === undefined ? [] : [hh, beforeBaseline])),
+  ]);
   const [head, prior] = z
     .array(
       z.object({
@@ -112,7 +143,17 @@ export async function readRunway(db: D1Database, hh: string, after?: string) {
     v.toString(16).padStart(2, "0"),
   ).join("");
   const last = runwayList.shape.saved.parse(history!.results)[29];
+  const choices = z.array(baselineLabel).parse(baselines!.results);
   return runwayList.parse({
+    preferred: z
+      .union([
+        runwayHeader,
+        z.object({ id: z.null() }).transform(() => null),
+        z.null(),
+      ])
+      .parse(preferred!.results[0] ?? null),
+    baselines: choices.slice(0, 30),
+    olderBaseline: choices.length > 30 ? choices[29]!.id : null,
     source,
     revision,
     saved: history!.results.slice(0, 30),
@@ -157,6 +198,31 @@ export async function saveRunway(
     ? saved
     : null;
 }
+// A stale tab cannot overwrite a newer preference. Scenario rows never change.
+export async function chooseRunway(
+  db: D1Database,
+  hh: string,
+  choice: z.infer<typeof runwayPreference>,
+) {
+  const result = await db
+    .prepare(
+      `INSERT INTO runway_defaults(household_id,scenario_id,created_at)
+    SELECT ?,?,? WHERE (? IS NULL OR EXISTS (SELECT 1 FROM runway_scenarios WHERE household_id=? AND id=?))
+    AND (SELECT scenario_id FROM runway_defaults WHERE household_id=? ORDER BY sequence DESC LIMIT 1) IS ?`,
+    )
+    .bind(
+      hh,
+      choice.id,
+      new Date().toISOString(),
+      choice.id,
+      hh,
+      choice.id,
+      hh,
+      choice.expected,
+    )
+    .run();
+  return result.meta.changes === 1;
+}
 export function registerRunway(app: Hono<AppEnvironment>) {
   const path = "/api/v1/runway",
     empty = z.strictObject({});
@@ -176,14 +242,52 @@ export function registerRunway(app: Hono<AppEnvironment>) {
       );
     }
   });
+  app.post(path + "/default", bodyLimit({ maxSize: 1024 }), async (c) => {
+    if (c.get("identity").kind !== "user" || c.get("appAccess"))
+      return c.json(
+        { code: "forbidden", error: "Owner session required." },
+        403,
+      );
+    parameters(c, empty);
+    const input = runwayPreference.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!input.success)
+      return c.json(
+        { code: "invalid_request", error: "Choose a saved scenario." },
+        400,
+      );
+    if (
+      !(await chooseRunway(c.env.DB, c.get("agentReadHousehold"), input.data))
+    )
+      return c.json(
+        {
+          code: "conflict",
+          error: "Default unavailable or changed. Reload Runway.",
+        },
+        409,
+      );
+    return c.json({ id: input.data.id });
+  });
   app.get(path, async (c) => {
     const q = parameters(
       c,
-      z.strictObject({ after: z.string().min(1).max(512).optional() }),
+      z.strictObject({
+        after: z.string().min(1).max(512).optional(),
+        baselineId: z.uuid().optional(),
+        beforeBaseline: z.uuid().optional(),
+      }),
     );
-    return c.json(
-      await readRunway(c.env.DB, c.get("agentReadHousehold"), q.after),
+    const result = await readRunway(
+      c.env.DB,
+      c.get("agentReadHousehold"),
+      q.after,
+      q.baselineId,
+      q.beforeBaseline,
     );
+    if (q.baselineId && !result.source.baseline)
+      return c.json({ code: "not_found", error: "Baseline unavailable." }, 404);
+    return c.json(result);
   });
   app.get(path + "/:id", async (c) => {
     parameters(c, empty);
@@ -226,6 +330,14 @@ export function registerRunway(app: Hono<AppEnvironment>) {
       const hh = c.get("agentReadHousehold"),
         db = c.env.DB,
         v = input.data;
+      if (v.savedId && v.baselineId)
+        return c.json(
+          {
+            code: "invalid_request",
+            error: "Choose a saved version or a historical baseline.",
+          },
+          400,
+        );
       const original = v.savedId ? await getRunway(db, hh, v.savedId) : null;
       if (v.savedId && !original)
         return c.json(
@@ -233,7 +345,13 @@ export function registerRunway(app: Hono<AppEnvironment>) {
           404,
         );
       const { source, revision } =
-        original?.snapshot ?? (await readRunway(db, hh));
+        original?.snapshot ??
+        (await readRunway(db, hh, undefined, v.baselineId));
+      if (v.baselineId && !source.baseline)
+        return c.json(
+          { code: "not_found", error: "Baseline unavailable." },
+          404,
+        );
       if (v.revision !== undefined && v.revision !== revision)
         return c.json(
           {
@@ -260,7 +378,26 @@ export function registerRunway(app: Hono<AppEnvironment>) {
             settings: p,
             report,
           });
+        const previous = v.previousId
+          ? original?.id === v.previousId
+            ? original
+            : await getRunway(db, hh, v.previousId)
+          : null;
+        if (
+          v.previousId &&
+          (!previous || (original && previous.id !== original.id))
+        )
+          return c.json(
+            { code: "invalid_request", error: "Previous version unavailable." },
+            400,
+          );
         const saved = await saveRunway(db, hh, v.id, v.name, {
+          ...(previous
+            ? {
+                previousId: previous.id,
+                version: (previous.snapshot.version ?? 1) + 1,
+              }
+            : {}),
           engine: ENGINE,
           source,
           revision,

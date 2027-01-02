@@ -366,9 +366,9 @@ export function RunwayResults({ r, p }: { r: Report; p: Settings }) {
         )
     : [];
   const sellers = [...new Set(sales.map((ev) => ev.name))].join(" + ");
-  const concentrated = p.rules.some(
-    (a) => a.shock || a.override !== null || a.annualRate != null,
-  );
+  const concentrated =
+    !p.publicPool &&
+    p.rules.some((a) => a.shock || a.override !== null || a.annualRate != null);
   const distribution = r.lines
     .flatMap((l) => l.events)
     .find((e) => e.kind === "Distribution" || e.kind === "Shares");
@@ -392,7 +392,9 @@ export function RunwayResults({ r, p }: { r: Report; p: Settings }) {
         r.incomplete
           ? "Incomplete estimate"
           : r.bridgeFailed
-            ? "Bridge failed"
+            ? p.holdToEnd
+              ? "Funding gap"
+              : "Bridge failed"
             : "Constant returns",
         conditional && "Hypothetical funding",
       ]
@@ -441,7 +443,7 @@ export function RunwayResults({ r, p }: { r: Report; p: Settings }) {
               variant="financial"
               label="Year 1 spending"
               value={display(r.yearOne)}
-              detail="Rent included"
+              detail={p.itemized || p.rent ? "Rent included" : undefined}
             />
             {last && last.positions.length > 0 && (
               <Stat
@@ -451,10 +453,10 @@ export function RunwayResults({ r, p }: { r: Report; p: Settings }) {
                   last.positions.reduce((sum, pos) => sum + pos.value, 0),
                 )}
                 detail={
-                  "Includes locked positions. Excludes cash" +
+                  "Includes locked assets. Excludes cash" +
                   (p.bridge < last.year * 12
-                    ? ", Treasury funds and the diversified portfolio."
-                    : " and Treasury funds.")
+                    ? ", Treasuries and diversified funds."
+                    : " and Treasuries.")
                 }
               />
             )}
@@ -468,19 +470,45 @@ export function RunwayResults({ r, p }: { r: Report; p: Settings }) {
               net{distribution.date > r.transition ? " (excluded)" : ""}
             </p>
           )}
-          {r.breach && <p>Below cash reserve on {formatDate(r.breach)}</p>}
+          {r.breach && (
+            <p>
+              Reserve breach · {formatDate(r.breach)}
+              {r.external?.date === r.breach &&
+                " · " + usd(r.external.amount) + " outside cash needed"}
+            </p>
+          )}
+          {r.external && r.external.date !== r.breach && (
+            <p>
+              Outside cash needed · {formatDate(r.external.date)} ·{" "}
+              {usd(r.external.amount)}
+            </p>
+          )}
+          {!!r.firstSales.length && (
+            <Fold label="First sales by company">
+              <RecordGroup>
+                {r.firstSales.map((e) => (
+                  <RecordRow
+                    key={e.company}
+                    title={e.name}
+                    detail={
+                      formatDate(e.date) +
+                      (e.account === e.name ? "" : " · " + e.account)
+                    }
+                    value={display(e.net) + " net"}
+                  />
+                ))}
+              </RecordGroup>
+            </Fold>
+          )}
         </div>
         {(p.bridge < p.months || p.terminal > 0) && <Funding r={r} p={p} />}
         {r.warnings.length > 0 && (
           <div>
-            {r.warnings.slice(0, 3).map((w) => (
-              <p key={w}>{w}</p>
+            {r.warnings.slice(0, 3).map((w, i) => (
+              <p key={i}>{w}</p>
             ))}
             {r.warnings.length > 3 && (
-              <p>
-                {r.warnings.length - 3} more coverage issues. Check funding
-                sources.
-              </p>
+              <p>{r.warnings.length - 3} more · See Companies.</p>
             )}
           </div>
         )}
@@ -506,6 +534,7 @@ export function RunwayAnalysis({
   const delta = r.available - r.required;
   const first = r.firstSale;
   const hasGroup = (plan: Settings) =>
+    !plan.publicPool &&
     plan.rules.some(
       (a) => a.shock || a.override !== null || a.annualRate != null,
     );
@@ -539,14 +568,16 @@ export function RunwayAnalysis({
             label="Sustainable first-year budget"
             value={money(r.sustainable)}
           />
-          <DataItem
-            label="Needed from selected holdings, net"
-            value={
-              r.bridgeFailed || r.incomplete
-                ? "Resolve funding first"
-                : usd(r.requiredFromGroup)
-            }
-          />
+          {!p.publicPool && (
+            <DataItem
+              label="Needed from selected holdings, net"
+              value={
+                r.bridgeFailed || r.incomplete
+                  ? "Resolve funding first"
+                  : usd(r.requiredFromGroup)
+              }
+            />
+          )}
           <DataItem
             label="Extra needed at diversification"
             value={
@@ -557,22 +588,24 @@ export function RunwayAnalysis({
                   : usd(Math.max(0, -delta))
             }
           />
-          <DataItem
-            label="Required group gain"
-            value={
-              r.breakEven === null
-                ? p.refill
-                  ? "Unavailable with refills"
-                  : r.incomplete
-                    ? "Insufficient data"
-                    : !p.rules.some((a) => a.shock && a.override === null)
-                      ? "Select a group"
-                      : "No solution up to +2,000%"
-                : r.breakEven === 0
-                  ? "Funded at flat returns"
-                  : percent(r.breakEven)
-            }
-          />
+          {!p.publicPool && (
+            <DataItem
+              label="Required group gain"
+              value={
+                r.breakEven === null
+                  ? p.refill
+                    ? "Unavailable with refills"
+                    : r.incomplete
+                      ? "Insufficient data"
+                      : !p.rules.some((a) => a.shock && a.override === null)
+                        ? "Select a group"
+                        : "No solution up to +2,000%"
+                  : r.breakEven === 0
+                    ? "Funded at flat returns"
+                    : percent(r.breakEven)
+              }
+            />
+          )}
           <DataItem label="90% transition target" value={usd(r.at90)} />
           <DataItem label="95% transition target" value={usd(r.at95)} />
           {Array.from(accounts, ([name, value]) => (
@@ -585,10 +618,10 @@ export function RunwayAnalysis({
         </DataList>
         <p>
           {p.refill
-            ? "Refills can change sale dates abruptly. The extra cash, sustainable budget and group gain estimates are unavailable."
+            ? "Refills prevent reliable break-even estimates."
             : p.itemized
-              ? "A sustainable lump-sum budget is unavailable for itemized expenses."
-              : "Extra cash earns the cash rate and is spent first. Only non-rent spending varies when solving the budget."}
+              ? "Budget estimate unavailable for itemized expenses."
+              : "Extra cash is spent first. Rent stays fixed."}
         </p>
       </Fold>
       <Fold label="Simulation details">
@@ -597,7 +630,7 @@ export function RunwayAnalysis({
             variant="financial"
             label="Diversified success"
             value={percent(r.success)}
-            detail="Assumes bridge returns and on-time access. Later exits and concentrated holdings are excluded."
+            detail="Assumes bridge returns and on-time access. Excludes later exits and concentrated holdings."
           />
         )}
         <DataList layout="rows">
@@ -662,8 +695,7 @@ export function RunwayAnalysis({
         </ActionGroup>
         {showGroup && (
           <p className="plan-inputs__copy">
-            Keep concentrated · selected holdings left after funding the plan,
-            net of costs.
+            Keep concentrated · after spending and costs.
           </p>
         )}
         <div
@@ -708,10 +740,10 @@ export function RunwayAnalysis({
           </table>
         </div>
         <p className="plan-inputs__copy">
-          Sale order applies until diversification. Rate comparisons replace
-          group changes with annual returns.
-          {!showGroup &&
-            " Select companies under Funding order & exits to compare concentration."}
+          Rate comparisons use annual returns instead of group changes.
+          {!p.publicPool &&
+            !showGroup &&
+            " Select companies to compare concentration."}
         </p>
       </Fold>
     </div>

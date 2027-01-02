@@ -34,6 +34,7 @@ const money = (n: number) => formatMoney(n).replace(/\.00$/, "");
 const policies = {
   refill: "Sell even in downturns",
   pause: "Skip stocks below opening price",
+  minimum: "Refill only to minimum below opening price",
   warn: "Warn only",
 };
 function CashChart({ report, minimum }: { report: Report; minimum: number }) {
@@ -60,10 +61,7 @@ function CashChart({ report, minimum }: { report: Report; minimum: number }) {
       .reduce((n, e) => n + e.net, 0),
     unpaid: m.shortfall,
   }));
-  if (!years.length)
-    return (
-      <p>Immediate diversification leaves no months under the cash policy.</p>
-    );
+  if (!years.length) return <p>Cash policy ends at diversification.</p>;
   const max = Math.max(minimum, 1, ...rows.map((m) => m.close));
   return (
     <div className="runway-stack">
@@ -71,8 +69,8 @@ function CashChart({ report, minimum }: { report: Report; minimum: number }) {
         <div>
           <strong>Month-end cash</strong>
           <p className="plan-inputs__copy">
-            Before diversification. Underlined months have sales.{" "}
-            {minimum > 0 && "Dashed line marks " + money(minimum) + "."}
+            Underlined months show sales.{" "}
+            {minimum > 0 && "Dashed line · " + money(minimum) + "."}
           </p>
         </div>
         <Choice
@@ -172,8 +170,7 @@ function CashChart({ report, minimum }: { report: Report; minimum: number }) {
       </div>
       <Fold label="Monthly ledger">
         <p className="plan-inputs__copy">
-          Closing cash includes eligible Treasury proceeds. See Timeline &
-          monthly ledger for transaction costs and dates.
+          Includes eligible Treasury proceeds.
         </p>
         <RecordGroup>
           {months.map((m, i) => (
@@ -235,14 +232,13 @@ export function Cash({
   const unmet = checks.find((c) => c.remaining > 0);
   const funds = source.assets.filter(
     (a) =>
-      a.treasuryEligible &&
-      a.kind === "taxable" &&
+      ((a.treasuryEligible && a.kind === "taxable") || a.retirementCash) &&
       !a.excluded &&
       a.value !== null,
   );
   return (
     <div className="runway-stack">
-      <div className="plan-inputs__fields">
+      <div className="plan-inputs__fields runway-policy">
         <Amount
           label="Minimum cash"
           value={p.reserve}
@@ -274,20 +270,35 @@ export function Cash({
               refill:
                 policy === "warn"
                   ? null
-                  : { policy, target: p.refill?.target ?? p.reserve },
+                  : {
+                      ...p.refill,
+                      policy,
+                      target: p.refill?.target ?? p.reserve,
+                    },
             })
           }
         />
+        {p.refill && (
+          <Choice
+            label="Check reserve"
+            value={p.refill.monthEnd ? "end" : "each"}
+            items={{
+              each: "After payments and at month-end",
+              end: "Month-end only",
+            }}
+            set={(when) =>
+              change({ refill: { ...p.refill!, monthEnd: when === "end" } })
+            }
+          />
+        )}
       </div>
       <p className="plan-inputs__copy">
-        Before diversification,{" "}
+        Simulated sales before diversification.{" "}
         {p.refill
-          ? "refill to the target when cash falls below the minimum. Bills come first. " +
-            (p.refill.policy === "pause"
-              ? "Skip holdings below their opening price only for refills."
-              : "Sell in the order set in Companies, including during declines.")
-          : "sell only to cover bills and warn below the minimum."}{" "}
-        All sales are simulated.
+          ? p.refill.policy === "pause"
+            ? "Bills can still trigger sales below opening price."
+            : "Cash first, then sale priority."
+          : "Bills only. No refills."}
       </p>
       {funds.map((a) => {
         const rule = p.rules.find((r) => r.id === a.id) ?? defaultRule(a);
@@ -295,18 +306,23 @@ export function Cash({
           <Checkbox
             key={a.id}
             label={
-              "Count SGOV as cash · " + a.account + " · " + money(a.value!)
+              (a.retirementCash
+                ? "Simulate retirement cash access · "
+                : "Count SGOV as cash · ") +
+              a.account +
+              " · " +
+              money(a.value!)
             }
             description={
               rule.cashEquivalent
                 ? rule.access && rule.terms.method !== "unknown"
-                  ? "Uses the cash return and net proceeds from " +
+                  ? "Cash return from " +
                     formatDate(
                       rule.access === "1900-01-01" ? p.start : rule.access,
                     ) +
-                    ". Edit settlement and costs in Companies."
-                  : "Set a settlement date and net proceeds in Companies."
-                : "Assume full value and immediate settlement from the plan start unless you set other terms in Companies."
+                    ". Edit costs in Companies."
+                  : "Set settlement and proceeds in Companies."
+                : "Defaults to full value at start."
             }
             checked={!!rule.cashEquivalent}
             disabled={busy}
@@ -385,13 +401,7 @@ export function Remaining({
   const [exact, setExact] = useState(false);
   const [page, setPage] = useState(0);
   const value = exact ? money : (n: number) => formatHoldingsAmount(n);
-  if (!report.checkpoints.length)
-    return (
-      <p>
-        Extend the duration to at least three years to compare remaining
-        holdings.
-      </p>
-    );
+  if (!report.checkpoints.length) return <p>Requires at least three years.</p>;
   const dates = report.checkpoints.map((c) => ({
     year: c.year,
     date: c.date.slice(0, 4),
@@ -405,13 +415,7 @@ export function Remaining({
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id)!.push(a);
   }
-  if (!groups.size)
-    return (
-      <p>
-        No supported investments. Cash and Treasury funds are excluded. Review
-        positions under Companies.
-      </p>
-    );
+  if (!groups.size) return <p>No investments to compare. Check Companies.</p>;
   const rules = new Map(p.rules.map((r) => [r.id, r]));
   const start = Math.min(page, Math.floor((groups.size - 1) / 12)) * 12;
   const rows = [...groups.entries()]

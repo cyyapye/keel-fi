@@ -63,7 +63,7 @@ const rules = source.assets.slice(1).map((a): Rule => ({
   },
   distributions:
     a.kind === "private"
-      ? [{ date: "2029-03-01", portion: 1000000, type: "cash" }]
+      ? [{ date: "2029-01-01", portion: 1000000, type: "cash" }]
       : [],
 }));
 const group = { ...p, rules };
@@ -79,20 +79,20 @@ describe("Runway", () => {
       "Counts the first rent twice",
       "The monthly calendar owns the upfront cash call",
       [need(12), need(24), need(36)],
-      [17976000, 30871000, 44173850],
+      [18000000, 30384000, 43164720],
       (a) => {
-        expect(a).toEqual([16976000, 29871000, 43173850]);
+        expect(a).toEqual([16800000, 29184000, 41964720]);
       },
     );
     expect(
       lines[0]!.events
         .filter((e) => e.date === p.start)
         .reduce((v, e) => v + e.net, 0),
-    ).toBe(5476000);
-    expect(need(36) - need(24)).toBe(13302850);
+    ).toBe(6000000);
+    expect(need(36) - need(24)).toBe(12780720);
     expect(inception).toBe(need(300));
-    expect(inception).toBe(471484714);
-    expect(lines[24]?.events.find((e) => e.name === "Rent")?.net).toBe(1102500);
+    expect(inception).toBe(455832645);
+    expect(lines[24]?.events.find((e) => e.name === "Rent")?.net).toBe(1323000);
     const debts: RunwaySource["debts"] = Array.from(
       { length: 512 },
       (_, i) => ({
@@ -112,10 +112,10 @@ describe("Runway", () => {
     const flat = { ...p, rent: 0, inflation: 0, setup: 0 };
     expect(
       previewRunway(
-        { ...empty, assets: [cashAsset("cash", "Cash", 312500000)] },
+        { ...empty, assets: [cashAsset("cash", "Cash", 300000000)] },
         flat,
       ),
-    ).toMatchObject({ inception: 312500000, extra: 0, sustainable: 12500000 });
+    ).toMatchObject({ inception: 300000000, extra: 0, sustainable: 12000000 });
   });
   it("preserves a missed bill even when the next distribution covers the target", ({
     task,
@@ -132,16 +132,16 @@ describe("Runway", () => {
       r.gap?.amount,
       0,
       (a) => {
-        expect(a).toBe(871000);
+        expect(a).toBe(184000);
       },
     );
     expect(r).toMatchObject({
-      gap: { date: "2029-02-28" },
+      gap: { date: "2028-12-31" },
       available: 231000000,
       success: null,
       breakEven: null,
       retainable: null,
-      extra: 871000,
+      extra: 184000,
     });
     const resolved = previewRunway(s, {
       ...p,
@@ -150,10 +150,10 @@ describe("Runway", () => {
       rules: rules.slice(2),
       events: [
         {
-          date: "2029-02-28",
+          date: "2028-12-31",
           name: "Contribution",
           type: "income",
-          amount: 871000,
+          amount: 184000,
         },
       ],
     });
@@ -171,18 +171,18 @@ describe("Runway", () => {
       "The first locked exit is counted both gross and net",
       "The bridge is priced before year three rent",
       run(0).available,
-      466129000,
+      466816000,
       (n) => {
-        expect(n).toBe(286129000);
+        expect(n).toBe(286816000);
       },
     );
     expect(run(500000)).toMatchObject({
-      available: 421629000,
+      available: 422316000,
       retainable: 60000000,
       requiredFromGroup: 0,
     });
     const solved = solveShock(source, group, 299000000)!;
-    expect(solved).toBe(47495);
+    expect(solved).toBe(44960);
     expect(run(solved - 1).available).toBeLessThan(299000000);
     const delayed = rules.map((r) =>
       r.id !== "second"
@@ -191,12 +191,12 @@ describe("Runway", () => {
             ...r,
             distributions: r.distributions.map((d) => ({
               ...d,
-              date: "2029-04-01",
+              date: "2029-02-01",
             })),
           },
     );
     const later = ledger(source, { ...p, rules: delayed }, flows, 299000000);
-    expect(later.available).toBe(181129000);
+    expect(later.available).toBe(181816000);
     for (const line of later.lines)
       expect(
         line.opening +
@@ -208,7 +208,7 @@ describe("Runway", () => {
           line.shortfall -
           line.costs,
       ).toBe(line.accessible + line.locked + line.retained);
-    expect(run(100000).lines[24]?.sales).toBe(44771000);
+    expect(run(100000).lines[24]?.sales).toBe(44084000);
     // All the private proceeds are cash. The $400k stock can remain invested
     // with only one month to fund, even when replacing shocks with flat rates.
     const short = previewRunway(source, {
@@ -219,7 +219,7 @@ describe("Runway", () => {
     expect(short.retainable).toBe(60000000);
     expect(
       short.alternatives.find((a) => a.name === "Zero growth"),
-    ).toMatchObject({ available: 286129000, retained: 40000000 });
+    ).toMatchObject({ available: 286816000, retained: 40000000 });
   });
   it("isolates inaccessible shares and resolves carry only with supported terms", ({
     task,
@@ -285,7 +285,7 @@ describe("Runway", () => {
           access: null,
           distributions: [
             { date: p.start, type: "shares" as const, portion: 500000 },
-            { date: "2029-03-01", type: "cash" as const, portion: 500000 },
+            { date: "2029-01-01", type: "cash" as const, portion: 500000 },
           ],
         },
       ],

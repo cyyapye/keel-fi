@@ -83,8 +83,8 @@ export const MigrationSafetyBaselineScenarioSchema = z
   .object({
     ...commonScenario,
     history: z.literal(24),
-    tablesPreserved: z.literal(169),
-    schemaObjectsPreserved: z.literal(847),
+    tablesPreserved: z.literal(170),
+    schemaObjectsPreserved: z.literal(853),
     validation: z.literal("applied-schema-preservation"),
     migrationMeasurement: z.literal("not-applicable-no-pending-sql"),
     inboundForeignKeyPlans: z.literal("observed-existing-index-and-scan-plans"),
@@ -340,6 +340,7 @@ export const IMPLEMENTED_BASELINE_TABLES: readonly string[] = [
   "public_source_observations",
   "retained_public_exposure_document_failures",
   "review_decisions",
+  "runway_defaults",
   "runway_scenarios",
   "scenario_assumptions",
   "scenarios",
@@ -355,7 +356,7 @@ const digest = (value: string | Uint8Array) =>
 const same = (left: unknown, right: unknown) =>
   JSON.stringify(left) === JSON.stringify(right);
 const baselineTableNamesDigest =
-  "3d9daf719ff669714a70d7708d62e7c36e9980f32dfb5f5e2fb0b513e85add48";
+  "a5dec299662132f565709007b51a86727e74f0b0a652a2d50bd937e4ebc4ffce";
 export const MIGRATION_SAFETY_SOURCES = Object.freeze([
   "package.json",
   "pnpm-lock.yaml",
@@ -461,15 +462,22 @@ export function readMigrationSafetyRegistry(root = process.cwd()) {
       "Baseline must cover the exact terminal checked-in migration frontier",
     );
   if (
-    registry.baseline.id !== "preview-job-receipts-schema-v1" ||
-    registry.baseline.frontier !== "0105_preview_job_receipts.sql" ||
+    registry.baseline.id !== "runway-defaults-schema-v1" ||
+    registry.baseline.frontier !== "0106_runway_defaults.sql" ||
     registry.baseline.fixture !== "public-holding-history-v1"
   )
     throw new Error(
       "New baseline frontier needs an implemented fixture and canonical runner, not a metadata-only approval",
     );
   if (
-    registry.cases.length !== 16 ||
+    registry.cases.length !== 17 ||
+    registry.cases[16]?.id !== "runway-defaults-v1" ||
+    registry.cases[16].frontier !== "0105_preview_job_receipts.sql" ||
+    registry.cases[16].fixture !== "public-holding-history-v1" ||
+    !same(
+      registry.cases[16].migrations.map((m) => m.name),
+      ["0106_runway_defaults.sql"],
+    ) ||
     registry.cases[15]?.id !== "preview-job-receipts-v1" ||
     registry.cases[15].frontier !== "0104_runway_scenarios.sql" ||
     registry.cases[15].fixture !== "public-holding-history-v1" ||
@@ -813,6 +821,11 @@ export function validateMigrationSafetyReceipt(
         "Market proxy migration needs enrolled positions and prior close history",
       );
     if (
+      review.id === "runway-defaults-v1" &&
+      actual.scenarios.some((s) => (s.tableRows.runway_scenarios ?? 0) < 240)
+    )
+      throw new Error("Runway upgrade requires populated saved scenarios");
+    if (
       actual.scenarios.some(
         (scenario) =>
           scenario.rowsRead > review.maxRowsRead ||
@@ -828,7 +841,8 @@ export function validateMigrationSafetyReceipt(
                     review.id === "public-inventory-v1" ||
                     review.id === "price-metadata-continuation-v1"
                   ? "indexed-current-head-backfill-no-parent-rebuild"
-                  : review.id === "runway-scenarios-v1" ||
+                  : review.id === "runway-defaults-v1" ||
+                      review.id === "runway-scenarios-v1" ||
                       review.id === "app-access-v1" ||
                       review.id === "observed-daily-closes-v1" ||
                       review.id === "exposure-closing-prices-v1" ||

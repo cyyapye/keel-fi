@@ -1,4 +1,5 @@
 import "../../apps/web/src/browser-validation";
+import { RunwayVersions } from "./runway-versions";
 import { isRunwayHash } from "./runway-sections";
 import { formatHoldingsAmount } from "@keel/ui/money";
 import { JourneyHeader } from "./journey-header";
@@ -1392,7 +1393,9 @@ function App() {
       pageTitle={title}
     >
       <Screen>
-        {journeyRoute ? (
+        {journeyRoute === "runway/versions" ? (
+          <RunwayVersions />
+        ) : journeyRoute ? (
           stepId !== "observed-burn" && <JourneyHeader route={journeyRoute} />
         ) : (
           <PageHeader
@@ -1400,7 +1403,7 @@ function App() {
             description={`Keel @keel/ui · ${CATALOGUE_REVISION} · synthetic browser fixtures`}
           />
         )}
-        {page === "journeys" ? (
+        {journeyRoute === "runway/versions" ? null : page === "journeys" ? (
           <>
             <Journeys
               key={

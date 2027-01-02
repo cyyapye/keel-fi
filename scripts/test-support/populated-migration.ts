@@ -426,7 +426,9 @@ async function buildFixture(
     target === "0102-budget" ||
     target === "0103" ||
     target === "0104" ||
-    target === "0105";
+    target === "0105" ||
+    target === "0105-runway" ||
+    target === "0106";
   const withRuns = target === "0101-runs" || target === "0102" || withBudgets;
   const withObservations =
     target === "0100-observations" || target === "0101" || withRuns;
@@ -816,7 +818,13 @@ async function buildFixture(
         if (captureOld) captureOld(snapshotFixture("0102"));
         seedDailyBudgets(db, history);
       }
-      if (target === "0103" || target === "0104" || target === "0105") {
+      if (
+        target === "0103" ||
+        target === "0104" ||
+        target === "0105" ||
+        target === "0105-runway" ||
+        target === "0106"
+      ) {
         if (captureOld) captureOld(snapshotFixture("0102-budget"));
         db.exec(
           readFileSync(
@@ -826,7 +834,12 @@ async function buildFixture(
         );
       }
     }
-    if (target === "0104" || target === "0105") {
+    if (
+      target === "0104" ||
+      target === "0105" ||
+      target === "0105-runway" ||
+      target === "0106"
+    ) {
       if (captureOld) captureOld(snapshotFixture("0103"));
       db.exec(
         readFileSync(
@@ -835,7 +848,7 @@ async function buildFixture(
         ),
       );
     }
-    if (target === "0105") {
+    if (target === "0105" || target === "0105-runway" || target === "0106") {
       if (captureOld) captureOld(snapshotFixture("0104"));
       db.exec(
         readFileSync(
@@ -843,6 +856,25 @@ async function buildFixture(
           "utf8",
         ),
       );
+    }
+    if (target === "0105-runway" || target === "0106") {
+      if (captureOld) captureOld(snapshotFixture("0105"));
+      db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<120)
+        INSERT INTO runway_scenarios(id,household_id,name,created_at,snapshot_json)
+        SELECT 'scenario-'||id||'-'||i,id,'Trial '||i,'2026-10-01',json_object('revision',i)
+        FROM households CROSS JOIN n;
+        WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<16)
+        INSERT INTO preview_job_receipts(slot,due_at,invoked_at,git_sha)
+        SELECT i,'2026-10-01','2026-10-01',lower(hex(zeroblob(20))) FROM n`);
+      if (target === "0106") {
+        if (captureOld) captureOld(snapshotFixture("0105-runway"));
+        db.exec(
+          readFileSync(
+            "packages/database/migrations/0106_runway_defaults.sql",
+            "utf8",
+          ),
+        );
+      }
     }
     return snapshotFixture(target);
   } finally {
@@ -896,6 +928,7 @@ async function buildFixture(
         .all()
         .filter(
           (row) =>
+            child === "runway_defaults" ||
             child === "runway_scenarios" ||
             child.startsWith("app_access_") ||
             child.startsWith("exposure_market_") ||
@@ -990,7 +1023,9 @@ function expandedLimit(frontier: Frontier) {
     (frontier === "0102-budget" ||
     frontier === "0103" ||
     frontier === "0104" ||
-    frontier === "0105"
+    frontier === "0105" ||
+    frontier === "0105-runway" ||
+    frontier === "0106"
       ? 512 * 1024
       : 0)
   );
@@ -1960,18 +1995,20 @@ if (
       "0103",
       "0104",
       "0105",
+      "0105-runway",
+      "0106",
       "both",
     ])
     .parse(process.argv[4]);
   if (frontier === "both") {
     const fixtures: Partial<Record<Frontier, string>> = {};
     let tables: Basis | undefined;
-    const terminal = await buildFixture(history, "0105", (fixture) => {
+    const terminal = await buildFixture(history, "0106", (fixture) => {
       fixtures[fixture.frontier] = packFixture(fixture, tables);
       if (fixture.frontier === basis) tables = indexTables(fixture);
     });
     console.log(
-      JSON.stringify({ ...fixtures, "0105": packFixture(terminal, tables) }),
+      JSON.stringify({ ...fixtures, "0106": packFixture(terminal, tables) }),
     );
   } else {
     console.log(JSON.stringify(await buildFixture(history, frontier)));

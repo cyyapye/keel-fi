@@ -47,8 +47,8 @@ export default {
     }
     try {
       const batches = JSON.parse(text);
-      // One ordered batch per schema migration through 0105, followed by the synthetic seed.
-      if (!Array.isArray(batches) || batches.length < 2 || batches.length > 106) {
+      // One ordered batch per schema migration through 0106, followed by the synthetic seed.
+      if (!Array.isArray(batches) || batches.length < 2 || batches.length > 107) {
         throw new Error("Invalid cost database bootstrap batches");
       }
       let statementCount = 0;
