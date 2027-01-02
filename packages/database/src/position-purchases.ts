@@ -10,6 +10,7 @@ import {
   type AcceptPurchases,
   type PurchaseReceipt,
   distributionHistoryChanged,
+  reviewedInvestmentFromReceipt,
   calculateValuationFromShares,
   assessValuationFromShares,
   valuationSharesKey,
@@ -226,6 +227,58 @@ export class D1PositionPurchaseRepository implements PositionPurchaseRepository 
         "Distribution history cannot be dated in the future.",
       );
     const details = prior?.details ?? { coversPosition: false, lots: [] };
+    const priorEvents = new Map(
+      details.distributionReview?.events.map((e) => [e.id, e]),
+    );
+    const transfers = input.distributionReview.events.flatMap((e) => {
+      if (e.kind !== "in_kind" || !e.transfer) return [];
+      const previous = priorEvents.get(e.id);
+      // A closed account can disappear from the active list. Only a previously
+      // received, unchanged lot may be closed without a new destination lookup.
+      if (
+        e.transfer.delivery === "received" &&
+        e.transfer.soldMicros === e.quantityMicros &&
+        previous?.kind === "in_kind" &&
+        previous.transfer?.delivery === "received" &&
+        previous.transfer.positionId === e.transfer.positionId &&
+        previous.transfer.ticker === e.transfer.ticker &&
+        previous.transfer.basisMinor === e.transfer.basisMinor &&
+        previous.quantityMicros === e.quantityMicros &&
+        previous.receivedOn === e.receivedOn
+      )
+        return [{ ...e.transfer, closed: true }];
+      return [{ ...e.transfer, closed: false }];
+    });
+    if (transfers.length) {
+      const capital = reviewedInvestmentFromReceipt(prior);
+      const net = capital?.netCapitalMinor ?? capital?.estimatedNetCapitalMinor;
+      if (
+        !net ||
+        transfers.reduce((sum, t) => sum + BigInt(t.basisMinor), 0n) >
+          BigInt(net)
+      )
+        throw new PositionPurchaseError(
+          "unsupported",
+          "Transferred cost cannot exceed the reviewed net investment.",
+        );
+      const valid = await this.db
+        .prepare(
+          `SELECT COUNT(*) matches FROM json_each(?) t
+        CROSS JOIN holding_positions src ON src.id=?
+        CROSS JOIN public_holding_active_positions a ON a.position_id=json_extract(t.value,'$.positionId') AND a.household_id=src.household_id
+        CROSS JOIN holding_import_application_heads h ON h.position_id=a.position_id
+        CROSS JOIN holding_position_snapshots s ON s.id=h.snapshot_id AND s.position_id=a.position_id
+        WHERE s.currency='USD' AND s.ticker=json_extract(t.value,'$.ticker') AND lower(trim(s.instrument_type))<>'cash'
+        AND NOT EXISTS (SELECT 1 FROM public_holding_source_heads r WHERE r.position_id=a.position_id AND r.decision='ignore')`,
+        )
+        .bind(JSON.stringify(transfers.filter((t) => !t.closed)), positionId)
+        .first<number>("matches");
+      if (valid !== transfers.filter((t) => !t.closed).length)
+        throw new PositionPurchaseError(
+          "unsupported",
+          "Choose a current brokerage holding for each release.",
+        );
+    }
     // Expire only the dependent answer. The previous append-only receipt
     // retains both the original valuation and the payouts it was reviewed with.
     const valuation = details.valuation && { ...details.valuation };

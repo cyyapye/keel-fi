@@ -55,6 +55,9 @@ export const portfolioPerformance = z.object({
     unknownCarryCount: count,
   }),
   privateDpi: multiple,
+  comparableDpi: multiple.describe(
+    "DPI for the exact TVPI holdings, using the same paid-in and historical distributions.",
+  ),
 });
 export async function readPerformance(db: D1Database, household: string) {
   const evaluatedAt = new Date().toISOString();

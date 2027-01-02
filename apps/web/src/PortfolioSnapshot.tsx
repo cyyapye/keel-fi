@@ -22,7 +22,13 @@ import {
   TextLink,
   type ChartConfig,
 } from "@keel/ui";
-import { type KeyboardEvent, useCallback, useEffect, useState } from "react";
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import {
   Bar,
   BarChart,
@@ -92,6 +98,47 @@ function formatMultiple(valuePpm: number | null): string {
   return `${hundredths / 100n}.${(hundredths % 100n).toString().padStart(2, "0")}×`;
 }
 
+const metrics = {
+  basis: "Cost basis",
+  holdingReturn: "Open holdings return",
+  tvpi: "Private TVPI",
+  dpi: "Private DPI",
+};
+type Metric = keyof typeof metrics;
+const basisLabels = {
+  broker: "Broker reported",
+  statement: "Verified statement",
+  activity: "Reconstructed from plan activity",
+  lots: "Reported lots",
+  transfer: "Estimated SPV transfer",
+  review: "Reviewed cost",
+  private: "Reviewed net capital",
+  estimate: "Estimated net capital",
+};
+function nextStep(reason: string | null) {
+  switch (reason) {
+    case "paid_in":
+      return "Check cash paid and funding records.";
+    case "basis":
+      return "Check the broker statement or link the SPV release.";
+    case "remaining":
+      return "Confirm the value excludes prior payouts.";
+    case "valuation":
+    case "missing_valuation_date":
+    case "valuation_predates_distribution":
+      return "Review the remaining value and its date.";
+    case "history_coverage":
+      return "Check distributions through the valuation date.";
+    case "unknown_refund_inclusion":
+      return "Confirm whether the provider included the refund.";
+    case "stale_review":
+    case "provider_binding_stale":
+      return "Review the latest provider report.";
+    default:
+      return "Check payout amounts and provider inclusion.";
+  }
+}
+
 export function PerformanceSummary({
   snapshot,
 }: {
@@ -99,6 +146,35 @@ export function PerformanceSummary({
 }) {
   const { costBasis, holdingReturn, strictReturn, privateTvpi, privateDpi } =
     snapshot.performance;
+  const [metric, setMetric] = useState<Metric | null>(null);
+  const [page, setPage] = useState(0);
+  const detailsId = useId();
+  const { coverage: items, comparableDpi } = snapshot.performance;
+  const participating = (item: (typeof items)[number]) =>
+    metric !== null && !!item[metric];
+  const rows = items
+    .filter(
+      (item) =>
+        item.private || metric === "basis" || metric === "holdingReturn",
+    )
+    .sort(
+      (a, b) =>
+        Number(participating(a)) - Number(participating(b)) ||
+        Number(
+          b.conflict ||
+            b.duplicate ||
+            b.transferNeedsReview ||
+            !!b.pendingMinor,
+        ) -
+          Number(
+            a.conflict ||
+              a.duplicate ||
+              a.transferNeedsReview ||
+              !!a.pendingMinor,
+          ) ||
+        a.name.localeCompare(b.name),
+    );
+  const offset = page * 10 < rows.length ? page * 10 : 0;
   const hasPerformance =
     holdingReturn.eligibleCount > 0 ||
     strictReturn.eligibleCount > 0 ||
@@ -115,6 +191,25 @@ export function PerformanceSummary({
         ? "No private holdings"
         : "No investment holdings"
       : `${count} of ${total}`;
+  const countLink = (key: Metric, text: string) =>
+    (key === "dpi" || key === "tvpi"
+      ? privateTvpi.totalCount
+      : holdingReturn.totalCount) === 0 ? (
+      text
+    ) : (
+      <TextLink
+        className="portfolio-coverage-link"
+        aria-label={metrics[key] + " coverage, " + text}
+        aria-controls={detailsId}
+        aria-expanded={metric === key}
+        onClick={() => {
+          setMetric(metric === key ? null : key);
+          setPage(0);
+        }}
+      >
+        {text}
+      </TextLink>
+    );
   return (
     <>
       <DataList className="portfolio-snapshot__metrics">
@@ -125,7 +220,11 @@ export function PerformanceSummary({
               <span>{money(snapshot.knownPortfolioValueMinor)}</span>
               <small>
                 {costBasis.eligibleCount === 0 ? (
-                  "Cost basis unavailable"
+                  holdingReturn.totalCount ? (
+                    countLink("basis", "Cost basis unavailable")
+                  ) : (
+                    "Cost basis unavailable"
+                  )
                 ) : (
                   <>
                     {costBasis.estimatedCount
@@ -133,12 +232,10 @@ export function PerformanceSummary({
                       : "Cost basis"}{" "}
                     {money(costBasis.basisMinor)}{" "}
                     <span className="portfolio-snapshot__basis-count">
-                      for{" "}
-                      {coverage(
-                        costBasis.eligibleCount,
-                        holdingReturn.totalCount,
-                      )}{" "}
-                      holdings
+                      {countLink(
+                        "basis",
+                        `for ${coverage(costBasis.eligibleCount, holdingReturn.totalCount)} holdings`,
+                      )}
                     </span>
                   </>
                 )}
@@ -162,9 +259,12 @@ export function PerformanceSummary({
               </small>
               <small>
                 {holdingReturn.estimatedCount > 0 ? "Estimated · " : ""}
-                {coverage(
-                  holdingReturn.eligibleCount,
-                  holdingReturn.totalCount,
+                {countLink(
+                  "holdingReturn",
+                  coverage(
+                    holdingReturn.eligibleCount,
+                    holdingReturn.totalCount,
+                  ),
                 )}
               </small>
             </>
@@ -178,10 +278,13 @@ export function PerformanceSummary({
               <small>Total value / paid in</small>
               <small>
                 {privateTvpi.estimatedCount > 0 ? "Estimated · " : ""}
-                {coverage(
-                  privateTvpi.eligibleCount,
-                  privateTvpi.totalCount,
-                  true,
+                {countLink(
+                  "tvpi",
+                  coverage(
+                    privateTvpi.eligibleCount,
+                    privateTvpi.totalCount,
+                    true,
+                  ),
                 )}
               </small>
             </>
@@ -192,18 +295,117 @@ export function PerformanceSummary({
           value={
             <>
               <span>{formatMultiple(privateDpi.multiplePpm)}</span>
-              <small>Cash returned / paid in</small>
+              <small>Distributions / paid in</small>
               <small>
-                {coverage(
-                  privateDpi.eligibleCount,
-                  privateDpi.totalCount,
-                  true,
+                {privateDpi.estimatedCount > 0 ? "Estimated · " : ""}
+                {countLink(
+                  "dpi",
+                  coverage(
+                    privateDpi.eligibleCount,
+                    privateDpi.totalCount,
+                    true,
+                  ),
                 )}
               </small>
             </>
           }
         />
       </DataList>
+      <div id={detailsId} hidden={!metric}>
+        {metric && (
+          <section
+            className="portfolio-coverage"
+            aria-label={metrics[metric] + " holdings"}
+          >
+            <strong>
+              {metrics[metric]} ·{" "}
+              {metric === "dpi" || metric === "tvpi"
+                ? "Private holdings only"
+                : "Public and private holdings"}
+            </strong>
+            <p>
+              {metric === "basis"
+                ? "Private capital excludes fees and refunds. Transfers count once."
+                : metric === "holdingReturn"
+                  ? "Public holdings need cost and value. Private holdings use TVPI inputs."
+                  : metric === "tvpi"
+                    ? "Paid-in capital, distributions and remaining value are required."
+                    : "Paid-in capital and distributions are required. Stock counts at release value."}
+            </p>
+            <ul>
+              {rows.slice(offset, offset + 10).map((item) => (
+                <li key={item.id}>
+                  <strong>
+                    <TextLink
+                      href={"/holdings?position=" + encodeURIComponent(item.id)}
+                    >
+                      {item.name}
+                    </TextLink>
+                    {!item.private && " · " + item.account}
+                  </strong>
+                  <span>
+                    {!participating(item) ? (
+                      <>
+                        Excluded ·{" "}
+                        {nextStep(
+                          metric === "basis"
+                            ? item.private
+                              ? "paid_in"
+                              : "basis"
+                            : item.reason,
+                        )}
+                      </>
+                    ) : metric === "basis" &&
+                      item.basis &&
+                      item.basisMinor !== null ? (
+                      <>
+                        {exact(item.basisMinor)} · {basisLabels[item.basis]}
+                        {item.asOf &&
+                          item.basis !== "broker" &&
+                          " · " + item.asOf}
+                      </>
+                    ) : (
+                      "Included"
+                    )}
+                    {item.transferredOutMinor > 0 && (
+                      <> · {exact(item.transferredOutMinor)} transferred out</>
+                    )}
+                    {item.duplicate && (
+                      <> · Possible duplicate. Compare accounts in Sources.</>
+                    )}
+                    {item.conflict && (
+                      <> · Basis differs. Check the broker report.</>
+                    )}
+                    {item.transferNeedsReview && (
+                      <> · Check delivery and sales against broker shares.</>
+                    )}
+                    {item.pendingMinor > 0 && (
+                      <> · {exact(item.pendingMinor)} in transit</>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {rows.length > 10 && (
+              <div className="portfolio-coverage__pages">
+                <TextLink disabled={!offset} onClick={() => setPage(page - 1)}>
+                  Previous
+                </TextLink>
+                <span aria-live="polite">
+                  {offset + 1}–{Math.min(offset + 10, rows.length)} of{" "}
+                  {rows.length}
+                </span>
+                <TextLink
+                  disabled={offset + 10 >= rows.length}
+                  onClick={() => setPage(page + 1)}
+                >
+                  Next
+                </TextLink>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
       <p className="portfolio-snapshot__performance-scope">
         Cash counts toward portfolio value. Return since purchase uses public
         cost and private cash paid.
@@ -313,6 +515,13 @@ export function PerformanceSummary({
                     <>
                       {exact(privateDpi.distributionsMinor)} returned ÷{" "}
                       {exact(privateDpi.paidInMinor)} paid in
+                      {privateTvpi.eligibleCount !== privateDpi.eligibleCount &&
+                        comparableDpi.eligibleCount > 0 && (
+                          <small>
+                            For the {comparableDpi.eligibleCount} TVPI holdings,
+                            DPI is {formatMultiple(comparableDpi.multiplePpm)}.
+                          </small>
+                        )}
                     </>
                   }
                 />
@@ -334,19 +543,18 @@ export function PerformanceSummary({
               privateTvpi.fundedAmountCount > 0) && (
               <p>
                 {privateTvpi.fundedAmountCount > 0
-                  ? "DPI requires reviewed paid-in cash and can cover different holdings from TVPI."
+                  ? "TVPI and DPI both use reported funding when reviewed cash paid is missing."
                   : "DPI needs no valuation, so coverage can differ."}
               </p>
             )}
           </div>
         </CollapsibleContent>
       </Collapsible>
-      {(snapshot.unknownValueCount > 0 || snapshot.otherCurrencyCount > 0) && (
+      {snapshot.otherCurrencyCount > 0 && (
         <p className="portfolio-snapshot__trust">
-          {snapshot.unknownValueCount > 0 &&
-            `${snapshot.unknownValueCount} ${snapshot.unknownValueCount === 1 ? "value is" : "values are"} unavailable and excluded.`}{" "}
-          {snapshot.otherCurrencyCount > 0 &&
-            `${snapshot.otherCurrencyCount} other ${snapshot.otherCurrencyCount === 1 ? "currency is" : "currencies are"} shown separately in Holdings.`}
+          {snapshot.otherCurrencyCount} other{" "}
+          {snapshot.otherCurrencyCount === 1 ? "currency is" : "currencies are"}{" "}
+          shown separately in Holdings.
         </p>
       )}
     </>

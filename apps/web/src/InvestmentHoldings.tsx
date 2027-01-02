@@ -508,6 +508,7 @@ function exposurePositionPerformance(position: InvestmentExposurePosition) {
       position.valueSource !== "invested_amount",
     realizedValueMinor: position.realizedValueMinor,
     providerCostBasisMinor: position.providerCostBasisMinor,
+    investmentBasisMinor: position.basisEvidence?.amountMinor,
     fundedMinor: position.investedMinor,
     economicsContext:
       position.positionKind === "spv_interest" &&
@@ -550,6 +551,7 @@ function exposurePerformanceLabel(
   const positionById = new Map(
     positions.map((position) => [position.id, position]),
   );
+  const included = new Set(group.contributions.map((c) => c.positionId));
   const currencies = new Set<string>();
   const allocatedBases: number[] = [];
   const allocatedValues: number[] = [];
@@ -568,14 +570,27 @@ function exposurePerformanceLabel(
       return null;
     }
     currencies.add(position.currency);
-    allocatedBases.push(performance.costBasisMinor);
+    const linked =
+      position.transfer && included.has(position.transfer.sourceId)
+        ? position.transfer
+        : null;
+    allocatedBases.push(
+      addMinorUnits(performance.costBasisMinor, -(linked?.originalMinor ?? 0)),
+    );
     if (
+      position.transferNeedsReview ||
+      (linked && linked.originalMinor !== performance.costBasisMinor) ||
       performance.totalValueMinor === null ||
       performance.totalReturnPpm === null
     ) {
       returnAvailable = false;
     } else {
-      allocatedValues.push(performance.totalValueMinor);
+      allocatedValues.push(
+        addMinorUnits(
+          performance.totalValueMinor,
+          -(linked?.releasedMinor ?? 0),
+        ),
+      );
     }
   }
   if (currencies.size !== 1) {
@@ -587,7 +602,14 @@ function exposurePerformanceLabel(
     0,
   );
   const basisLabel = formatHoldingsAmount(basisMinor, currency);
-  const basis = `Basis\u00a0${basisLabel}`;
+  const estimated = positions.some(
+    (p) =>
+      included.has(p.id) &&
+      p.providerCostBasisMinor === null &&
+      p.basisEvidence &&
+      !["statement", "lots"].includes(p.basisEvidence.source),
+  );
+  const basis = `${estimated ? "Est. basis" : "Basis"}\u00a0${basisLabel}`;
   if (!returnAvailable || allocatedValues.length !== allocatedBases.length) {
     return basis;
   }

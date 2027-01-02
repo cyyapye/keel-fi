@@ -179,7 +179,11 @@ export type InvestmentHistoryCapture = {
     objectKey: string;
     lotReportSha256?: string;
     source?:
-      "retained_activity" | "activity_csv" | "lots_csv" | "netbenefits_csv";
+      | "retained_activity"
+      | "activity_csv"
+      | "lots_csv"
+      | "netbenefits_csv"
+      | "reviewed_basis";
     parent?: string;
     appliedAt?: string;
   }[];
@@ -192,6 +196,15 @@ export type InvestmentHistoryCapture = {
     lots: InvestmentTaxLot[];
     lotsAvailable: boolean;
     estimate?: NetBenefitsEstimate;
+    reviewedBasis?: {
+      decision: "accept_investment_basis";
+      ticker: string;
+      asOf: string;
+      quantityMicros: number;
+      amountMinor: number;
+      sourceLabel: string;
+      evidenceId: string;
+    };
     retainedReportAt?: string;
     lotsComplete?: boolean;
     lotsUnavailableReason?: "not_provided" | "invalid_evidence";
@@ -702,6 +715,17 @@ export class D1InvestmentHistoryRepository {
         )
       )
         throw new Error("Lot scope mismatch.");
+      if (
+        p.reviewedBasis &&
+        (!maintenance ||
+          p.estimate ||
+          lots.length ||
+          p.lotsAvailable ||
+          input.evidence[0]?.source !== "reviewed_basis" ||
+          p.reviewedBasis.evidenceId !== input.id ||
+          p.reviewedBasis.quantityMicros !== p.quantityMicros)
+      )
+        throw new Error("Invalid reviewed basis scope.");
       const estimate = p.estimate && NetBenefitsEstimate.parse(p.estimate);
       if (
         estimate &&
@@ -745,6 +769,8 @@ export class D1InvestmentHistoryRepository {
       SELECT ?,json_extract(value,'$.id'),json_extract(value,'$.containerId'),json_extract(value,'$.snapshotId'),
         json_extract(value,'$.reconciliation'),
         CASE WHEN json_extract(value,'$.decided') THEN json_extract(value,'$.coverage')
+          WHEN json_type(old.lot_coverage_json,'$.reviewedBasis')='object' AND json_type(value,'$.coverage') IS NOT NULL
+          THEN json_set(json_extract(value,'$.coverage'),'$.reviewedBasis',json_extract(old.lot_coverage_json,'$.reviewedBasis'))
           WHEN json_type(old.lot_coverage_json,'$.estimate')='object'
             AND json_type(old.lot_coverage_json,'$.estimate.refresh') IS NULL
           THEN json_set(json_extract(value,'$.coverage'),'$.estimate',json_extract(old.lot_coverage_json,'$.estimate'))
@@ -770,8 +796,11 @@ export class D1InvestmentHistoryRepository {
               }),
               coverage: JSON.stringify({
                 ...p.coverage,
+                lotsCapture: p.lots.length ? input.id : undefined,
+                lotsAsOf: p.lots.length ? input.providerUpdatedAt : undefined,
                 estimate: p.decision?.estimate ?? p.estimate,
                 estimateStatus: p.decision?.estimateStatus,
+                reviewedBasis: p.reviewedBasis,
                 plan: p.decision?.plan,
                 retainedReportAt: p.retainedReportAt,
                 lotPages: pageCount(p.lots.length),

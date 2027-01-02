@@ -1,5 +1,5 @@
-import { useHoldingServices } from "./holding-services";
-import { useLayoutEffect, useRef, useState } from "react";
+import { BrokerageDestinations, useHoldingServices } from "./holding-services";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import type { Holding } from "@keel/domain";
 import { PurchaseReceiptSchema } from "@keel/domain/position-purchases";
 import { z } from "zod";
@@ -53,6 +53,7 @@ export function HoldingDistributions({
   onReadbackPendingChange: (pending: boolean) => void;
 }) {
   const { request: fetch } = useHoldingServices();
+  const destinations = useContext(BrokerageDestinations);
   const context = holding.purchaseContext!;
   const review = context.receipt?.details.distributionReview;
   const closeQuote = context.receipt?.publicClose;
@@ -314,7 +315,11 @@ export function HoldingDistributions({
                     }
                   />
                   <HoldingDate
-                    label="Received on"
+                    label={
+                      event.kind === "in_kind" && event.transfer
+                        ? "Release date"
+                        : "Received on"
+                    }
                     value={event.receivedOn}
                     onChange={(receivedOn) =>
                       updateEvent(event.id, { ...event, receivedOn })
@@ -323,7 +328,11 @@ export function HoldingDistributions({
                   {event.kind === "in_kind" && (
                     <>
                       <HoldingInput
-                        label="Security received"
+                        label={
+                          event.transfer
+                            ? "Security released"
+                            : "Security received"
+                        }
                         value={event.security}
                         description="Optional when the security is unknown."
                         onChange={(security) =>
@@ -331,10 +340,18 @@ export function HoldingDistributions({
                         }
                       />
                       <HoldingInput
-                        label="Shares received"
+                        label={
+                          event.transfer
+                            ? "Shares released to you"
+                            : "Shares received"
+                        }
                         value={event.quantity}
                         numeric
-                        description="Optional when the quantity is unknown."
+                        description={
+                          event.transfer
+                            ? "Enter the net shares after carry, before any sales."
+                            : "Optional when the quantity is unknown."
+                        }
                         onChange={(quantity) =>
                           updateEvent(event.id, { ...event, quantity })
                         }
@@ -370,7 +387,11 @@ export function HoldingDistributions({
                     }
                     value={event.amount}
                     numeric
-                    description="After advisor carry. Leave blank if unknown."
+                    description={
+                      event.kind === "in_kind" && event.transfer
+                        ? "Enter the value at release after advisor carry."
+                        : "After advisor carry. Leave blank if unknown."
+                    }
                     error={
                       event.amount.trim() &&
                       !Number.isSafeInteger(scaled(event.amount, 2))
@@ -381,6 +402,112 @@ export function HoldingDistributions({
                       updateEvent(event.id, { ...event, amount })
                     }
                   />
+                  {event.kind === "in_kind" &&
+                    (destinations.length > 0 || event.transfer) && (
+                      <>
+                        <HoldingSelect
+                          label="Brokerage holding"
+                          description="Link shares only when you know the receiving account."
+                          value={event.transfer?.positionId ?? "unlinked"}
+                          options={[
+                            { value: "unlinked", label: "Not linked" },
+                            ...destinations.map((p) => ({
+                              value: p.id,
+                              label: p.label,
+                            })),
+                            ...(event.transfer &&
+                            !destinations.some(
+                              (p) => p.id === event.transfer?.positionId,
+                            )
+                              ? [
+                                  {
+                                    value: event.transfer.positionId,
+                                    label:
+                                      event.transfer.ticker + " · unavailable",
+                                  },
+                                ]
+                              : []),
+                          ]}
+                          onChange={(id) => {
+                            const destination = destinations.find(
+                              (p) => p.id === id,
+                            );
+                            updateEvent(event.id, {
+                              ...event,
+                              transfer: destination
+                                ? {
+                                    positionId: id,
+                                    ticker: destination.ticker,
+                                    delivery: "pending",
+                                    basis: "",
+                                    sold: "",
+                                  }
+                                : undefined,
+                            });
+                          }}
+                        />
+                        {event.transfer && (
+                          <>
+                            <HoldingSelect
+                              label="Broker delivery"
+                              value={event.transfer.delivery}
+                              options={[
+                                { value: "pending", label: "In transit" },
+                                { value: "received", label: "Received" },
+                              ]}
+                              onChange={(delivery) =>
+                                updateEvent(event.id, {
+                                  ...event,
+                                  transfer: {
+                                    ...event.transfer!,
+                                    delivery:
+                                      delivery === "received"
+                                        ? "received"
+                                        : "pending",
+                                  },
+                                })
+                              }
+                            />
+                            <HoldingInput
+                              label="Transferred cost basis · $"
+                              numeric
+                              value={event.transfer.basis}
+                              description="Original cost of the released shares. Keel treats this as an investment estimate."
+                              onChange={(basis) =>
+                                updateEvent(event.id, {
+                                  ...event,
+                                  transfer: { ...event.transfer!, basis },
+                                })
+                              }
+                            />
+                            {event.transfer.delivery === "received" && (
+                              <HoldingInput
+                                label="Shares sold"
+                                numeric
+                                value={event.transfer.sold}
+                                error={
+                                  event.transfer.sold.trim() &&
+                                  (!Number.isSafeInteger(
+                                    scaled(event.transfer.sold, 6),
+                                  ) ||
+                                    (scaled(event.transfer.sold, 6) ?? 0) >
+                                      (scaled(event.quantity, 6) ?? 0))
+                                    ? "Enter a valid sale up to the shares released to you."
+                                    : undefined
+                                }
+                                description="Enter sales from this release only. Leave blank if you still hold every share."
+                                onChange={(sold) =>
+                                  updateEvent(event.id, {
+                                    ...event,
+                                    transfer: { ...event.transfer!, sold },
+                                  })
+                                }
+                              />
+                            )}
+                          </>
+                        )}
+                      </>
+                    )}
                   <HoldingInput
                     label="Evidence"
                     value={event.evidence}
@@ -391,8 +518,9 @@ export function HoldingDistributions({
                 </div>
                 {event.kind === "in_kind" && (
                   <p className="holding-metadata">
-                    Record the historical value on the received date. Today's
-                    stock price does not change this distribution.
+                    {event.transfer
+                      ? "Use the release date and value. In-transit shares count toward SPV distributions. Brokerage basis requires a matching delivery."
+                      : "Record the historical value on the received date. Today's stock price does not change this distribution."}
                   </p>
                 )}
               </section>
@@ -571,7 +699,26 @@ export function HoldingDistributions({
                           : formatMoney(event.investorValueMinor)}
                       </strong>
                       {event.kind === "in_kind" && (
-                        <p className="holding-metadata">Net value at receipt</p>
+                        <p className="holding-metadata">
+                          {event.transfer ? (
+                            <>
+                              {event.transfer.ticker} ·{" "}
+                              {event.transfer.delivery === "received"
+                                ? "Received"
+                                : "In transit"}{" "}
+                              · {formatMoney(event.transfer.basisMinor)}{" "}
+                              estimated cost
+                              {event.transfer.soldMicros > 0 && (
+                                <>
+                                  {" "}
+                                  · {decimal(event.transfer.soldMicros, 6)} sold
+                                </>
+                              )}
+                            </>
+                          ) : (
+                            "Net value at receipt"
+                          )}
+                        </p>
                       )}
                     </div>
                   </RecordItem>

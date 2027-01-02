@@ -565,6 +565,46 @@ h1,
   line-height: 1.5;
 }
 
+.portfolio-snapshot .portfolio-coverage-link {
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 3px;
+}
+
+.portfolio-coverage {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.portfolio-coverage strong {
+  color: var(--ink);
+}
+.portfolio-coverage p,
+.portfolio-coverage ul {
+  margin: 0;
+  padding: 0;
+}
+.portfolio-coverage li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 16px;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.portfolio-coverage__pages {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
 .portfolio-snapshot__performance-scope,
 .portfolio-snapshot__exposure-context {
   margin: 0 0 12px;

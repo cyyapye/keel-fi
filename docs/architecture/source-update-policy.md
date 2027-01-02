@@ -969,5 +969,13 @@ The capture stores the original evidence key and checked transaction
 fingerprints for recovery and rolling-window comparison. The batch checks the
 same parent, accepted snapshot and household source version before commit. A
 newer verified statement can replace a refreshed opening. Activity stays at
-account scope. The estimate cannot supply reported cost on a new snapshot,
-change sale eligibility, performance, cash, planning or any manual decision.
+account scope. A successful reconstruction can supply an estimated investment
+basis on the reconciled snapshot. It cannot supply reported cost on a new
+snapshot or change sale eligibility, cash, planning or a manual decision.
+
+Only the leased AngelList export can attach setup costs. Validate the unique
+export key, row, date and investment amount before recording a policy decision
+on an accepted position. Keep the deduction separate from reported funding. Only
+a matching review without conflicting terms or manual economics can use the
+amount as an estimate. Skip ambiguous or missing detail. Re-evaluate a retained
+setup cost on subsequent imports against date and funding.

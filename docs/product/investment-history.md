@@ -163,8 +163,18 @@ Tax lots tab shows the dated Fidelity totals above the estimated lots. Each row
 shows approximate remaining shares and basis per share. Expand it for the lot
 basis and acquisition type, then open Source for the method and evidence.
 Sorting uses the unrounded ratios or acquisition order within the same report.
-The holding summary still uses the brokerage feed for performance. Estimated
-lots do not count toward broker coverage or sale previews.
+The holding summary prefers broker cost. A matching statement or a complete
+activity reconstruction can supply investment cost when the broker omits it.
+Estimated lots do not count toward broker coverage or sale previews.
+
+### Reviewed cost
+
+For a missing USD broker basis with no reported lots or plan evidence, use
+`reviewed_basis` with the same account, position and snapshot selectors and a
+private JSON file. Record `decision` as `accept_investment_basis`, the `ticker`,
+an ISO `asOf` date, `quantityMicros`, `amountMinor` and `sourceLabel`. Review
+the evidence and full quantity before submitting. The decision applies to the
+matching snapshot only. It creates neither a reported basis nor lots.
 
 ### Refresh from Plaid
 

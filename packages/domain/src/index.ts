@@ -1,5 +1,8 @@
 import { ManualHoldingContextSchema } from "./manual-holdings";
-import { LinkedReportedValueSchema } from "./position-read-model";
+import {
+  BasisEvidenceSchema,
+  LinkedReportedValueSchema,
+} from "./position-read-model";
 import {
   PurchaseContextSchema,
   ShareValueEstimateSchema,
@@ -429,6 +432,8 @@ export const HoldingSchema = z.object({
     .nullable()
     .default(null),
   costBasisMinor: NonNegativeMoneyMinorSchema.nullable().default(null),
+  basisEvidence: BasisEvidenceSchema.optional(),
+  setupCostMinor: NonNegativeMoneyMinorSchema.optional(),
   investedMinor: NonNegativeMoneyMinorSchema.nullable().optional(),
   committedMinor: NonNegativeMoneyMinorSchema.nullable().optional(),
   realizedValueMinor: NonNegativeMoneyMinorSchema.nullable().optional(),

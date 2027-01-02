@@ -1,3 +1,4 @@
+import { prove } from "../scripts/test-support/prove";
 import { waitForView } from "./stateful-view";
 import { expectStableCapture } from "./stable-capture";
 import { resolve } from "node:path";
@@ -956,4 +957,117 @@ test("reconciles a complete brokerage inventory automatically and keeps historic
     "scrollWidth",
     await page.locator("body").evaluate((element) => element.clientWidth),
   );
+});
+
+test("links reviewed stock to one account only after confirmed receipt", async ({
+  page,
+  publicSourceFixture,
+}, info) => {
+  const { strict: assert } = await import("node:assert");
+  const { prepareCarryPosition, carryOrigin } =
+    await import("./carry-fixtures");
+  const label = "Synthetic transfer " + info.project.name;
+  const destination = await publicSourceFixture(label, true);
+  const source = await prepareCarryPosition(page.request, {
+    providerRealizedValueMinor: 900000,
+    carryStatus: "after_carry",
+  });
+  const endpoint =
+    "/api/investment-positions/" +
+    encodeURIComponent(source.positionId) +
+    "/distributions";
+  const evidence = {
+    sourceLabel: "Synthetic transfer statement",
+    sourceUrl: null,
+    note: "",
+  };
+  const result = await page.request.post(endpoint, {
+    headers: { Origin: carryOrigin() },
+    data: {
+      expectedSnapshotId: source.snapshotId,
+      expectedReceiptId: source.receipt.id,
+      distributionReview: {
+        ...evidence,
+        method: "capital_return_first_v1",
+        coverage: { status: "complete", throughDate: "2026-10-01" },
+        priorCarry: { status: "known", amountMinor: 0 },
+        provider: {
+          inclusion: "all",
+          sourceSnapshotId: source.snapshotId,
+          realizedValueMinor: 900000,
+        },
+        events: [
+          {
+            ...evidence,
+            kind: "in_kind",
+            id: "stock",
+            securityLabel: "S1",
+            receivedOn: "2026-06-01",
+            investorValueMinor: 900000,
+            quantityMicros: 1000000,
+          },
+        ],
+      },
+    },
+  });
+  expect(result.status(), await result.text()).toBe(201);
+  const read = async () => {
+    const response = await page.request.get("/api/holdings-page");
+    const data = HoldingsPageSchema.parse(await response.json());
+    const target = data.investmentHoldings.exposureView.positions.find(
+      (p) => p.connectionId === destination.connectionId && p.ticker === "S1",
+    );
+    if (!target) throw new Error("Missing brokerage destination");
+    return target;
+  };
+  const save = async () => {
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith(endpoint) && r.request().method() === "POST",
+    );
+    await page
+      .getByRole("button", { name: "Save distributions", exact: true })
+      .click();
+    const response = await saved;
+    expect(response.status(), await response.text()).toBe(201);
+    await expect(
+      page.getByRole("button", { name: "Edit distributions" }),
+    ).toBeVisible();
+  };
+  const edit = page.getByRole("button", { name: "Edit distributions" });
+  await page.goto(
+    "/holdings?position=" + encodeURIComponent(source.positionId),
+  );
+  await edit.click();
+  await page.getByRole("combobox", { name: "Brokerage holding" }).click();
+  await page
+    .getByRole("option", { name: "S1 · " + label + " brokerage", exact: true })
+    .click();
+  const cost = page.getByRole("textbox", {
+    name: "Transferred cost basis · $",
+  });
+  await cost.fill("1600");
+  await save();
+  await page.reload();
+  await expect(page.getByText(/S1 · In transit/u)).toBeVisible();
+  expect((await read()).basisEvidence).toBeUndefined();
+  await edit.click();
+  await expect(cost).toHaveValue("1600");
+  await page.getByRole("combobox", { name: "Broker delivery" }).click();
+  await page.getByRole("option", { name: "Received", exact: true }).click();
+  await page.getByRole("textbox", { name: "Shares sold" }).fill("2");
+  await expect(page.getByText(/Sold shares cannot exceed/u)).toBeVisible();
+  await page.getByRole("textbox", { name: "Shares sold" }).fill("");
+  await save();
+  const target = await read();
+  prove(
+    info,
+    "Distribution fair value replaces original cost",
+    "A real browser save and isolated D1 readback verify the transferred amount",
+    target.basisEvidence?.amountMinor,
+    900000,
+    (v) => assert.equal(v, 160000),
+  );
+  expect(target.providerCostBasisMinor).toBeNull();
+  await page.goto("/holdings?position=" + encodeURIComponent(target.id));
+  await expect(page.getByText(/Transferred SPV cost/u)).toBeVisible();
 });

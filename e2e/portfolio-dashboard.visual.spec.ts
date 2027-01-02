@@ -1,3 +1,4 @@
+import { prove } from "../scripts/test-support/prove";
 import { waitForView } from "./stateful-view";
 import {
   wealthRange,
@@ -341,7 +342,7 @@ test.beforeEach(async ({ page }) => {
 test(
   "shows a two-color portfolio snapshot on Overview",
   { tag: "@desktop-only" },
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     await page.route("**/api/investment-holdings", async (route) => {
       holdingsRequestCount += 1;
       await route.fulfill({ json: performanceHoldingsView() });
@@ -372,7 +373,15 @@ test(
     await expect(snapshot).toContainText("$3.6M");
     await expect(snapshot).toContainText("$3.0M");
     await expect(snapshot).toContainText("61.8%");
-    await expect(snapshot).toContainText("1 value is unavailable and excluded");
+    const { strict: assert } = await import("node:assert");
+    prove(
+      testInfo,
+      "An unpriced holding adds a separate exclusion notice to Overview",
+      "Only the rendered snapshot shows whether the notice appears alongside metric coverage",
+      await snapshot.innerText(),
+      "2 values are unavailable and excluded.",
+      (text) => assert.doesNotMatch(text, /unavailable and excluded/u),
+    );
     await expect(snapshot).not.toContainText("Reviewed values as of");
     await expect(
       snapshot.getByRole("heading", { name: "Top 10 holdings" }),
@@ -458,7 +467,7 @@ test(
 test(
   "keeps empty performance unavailable and recovers from a snapshot failure",
   { tag: "@mobile-only" },
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     const recovered = performanceHoldingsView(unchangedHoldingsView);
     for (const position of recovered.exposureView.positions) {
       const review = position.reviewedInvestment?.terms.reportedValueReview;
@@ -523,7 +532,29 @@ test(
     await expect(snapshot).toContainText("1 at cost");
     await expect(snapshot).toContainText("Carry unknown for 5");
     await expect(snapshot).toContainText("Cost basis covers 11 of 12 holdings");
-    await expect(snapshot).toContainText("DPI requires reviewed paid-in cash");
+    await expect(snapshot).toContainText(
+      "TVPI and DPI both use reported funding",
+    );
+    await snapshot
+      .getByRole("button", { name: /Private DPI coverage/u })
+      .click();
+    const detail = snapshot.getByRole("region", {
+      name: "Private DPI holdings",
+    });
+    await expect(detail).toBeVisible();
+    const { strict: assert } = await import("node:assert");
+    prove(
+      testInfo,
+      "A private coverage count opens the wrong group",
+      "The rendered count must disclose only eligible and excluded private rows",
+      await detail.getByRole("listitem").count(),
+      12,
+      (n) => assert.equal(n, 7),
+    );
+    await expect(detail).toContainText("Excluded");
+    await snapshot
+      .getByRole("button", { name: /Private DPI coverage/u })
+      .click();
     await expect(snapshot).toContainText("Missing inputs limit coverage.");
     await expect(snapshot).toContainText(
       "reported funded amount for 1 holding",

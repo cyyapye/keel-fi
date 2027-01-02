@@ -6,6 +6,10 @@ import {
   downloadLegalEntityDocument,
 } from "./api";
 
+export const BrokerageDestinations = createContext<
+  readonly { id: string; ticker: string; label: string }[]
+>([]);
+
 type HoldingServices = {
   positionHref?: string;
   request: (path: string, init: RequestInit) => Promise<Response>;

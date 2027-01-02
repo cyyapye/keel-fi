@@ -1,4 +1,5 @@
 import { prove } from "./test-support/prove";
+import { D1InvestmentPositionViewRepository } from "../packages/database/src/position-read-model";
 import { readSources } from "../apps/api/src/agent-api/portfolio";
 import { expect, it } from "vitest";
 import { build } from "esbuild";
@@ -176,6 +177,37 @@ it("bounds history discovery in the real sync path, retains lots and last succes
           total: 319,
           complete: 120,
         });
+        const measured = measureD1(bounded.database);
+        const projected = await new D1InvestmentPositionViewRepository(
+          measured.database,
+        ).listForHousehold(
+          "hh_demo",
+          new Date().toISOString(),
+          false,
+          "current",
+        );
+        const lots = projected.connections
+          .flatMap((c) => c.containers.flatMap((a) => a.positions))
+          .filter((p) => p.basisEvidence?.source === "lots");
+        expect(lots).toHaveLength(120);
+        expect(measured.cost.rowsWritten).toBe(0);
+        expect(measured.cost.roundTrips).toBeLessThanOrEqual(9);
+        expect(measured.cost.rowsRead).toBeLessThan(24000);
+        const sql = [...measured.queries].find((q) =>
+          q.includes("investment_history_positions"),
+        )!;
+        const plan = await bounded.database
+          .prepare("EXPLAIN QUERY PLAN " + sql)
+          .bind("hh_demo")
+          .all<{ detail: string }>();
+        expect(
+          plan.results.filter((r) =>
+            /SCAN (?:basis|investment_history)/u.test(r.detail),
+          ),
+        ).toEqual([]);
+        console.info(
+          JSON.stringify({ portfolioBasis: measured.cost, retiredAccounts }),
+        );
         expect(maximum.retiredAccountHistoryCount).toBe(0);
         expect(maximum.emptyAccountHistoryCaptured).toBe(true);
         expect(maximum.accountLookupCost.calls).toBe(1);
@@ -1058,6 +1090,49 @@ it("reconciles plan statements separately from broker coverage and retains estim
   }
 }, 45000);
 
+async function projectedBasis(db: D1Database, positionId: string) {
+  const view = await new D1InvestmentPositionViewRepository(
+    db,
+  ).listForHousehold("hh_demo", new Date().toISOString(), false, "current");
+  return view.connections
+    .flatMap((c) => c.containers.flatMap((a) => a.positions))
+    .find((p) => p.id === positionId)?.basisEvidence;
+}
+it("retains manual investment evidence separately from an empty broker report", async ({
+  task,
+}) => {
+  const fixture = await createCostDatabase(await bundle);
+  try {
+    const response = await fixture.dispatchFetch(
+      "https://synthetic-history-sync.invalid",
+      { method: "POST", body: JSON.stringify({ mode: "reviewed-basis" }) },
+    );
+    const result = z
+      .object({
+        applied: z.literal("applied"),
+        rejected: z.literal(true),
+        positionId: z.string(),
+      })
+      .parse(await response.json());
+    const evidence = await projectedBasis(fixture.database, result.positionId);
+    prove(
+      { task },
+      "Manual investment cost lost in the account head",
+      "Actual D1 capture and the current position read must agree without inventing tax lots",
+      evidence?.amountMinor,
+      undefined,
+      (n) => {
+        expect(n).toBe(6850);
+      },
+    );
+    const preview = await new D1InvestmentHistoryRepository(
+      fixture.database,
+    ).lotsForPreview("hh_demo", { positionId: result.positionId });
+    expect(preview?.items).toEqual([]);
+  } finally {
+    await fixture.close();
+  }
+}, 45000);
 it("replays a verified retirement statement on price changes and withholds ambiguous or incomplete refreshes", async ({
   task,
 }) => {
@@ -1138,6 +1213,9 @@ it("replays a verified retirement statement on price changes and withholds ambig
         expect(retained.context.lastAttemptStatus).toBe("failed");
         expect(retained.estimate).toEqual(initial.estimate);
         expect(retained.coverage.estimateStatus).toBe("incomplete_activity");
+        expect(
+          await projectedBasis(db.database, initial.context.positionId!),
+        ).toMatchObject({ source: "statement", amountMinor: 9876 });
         const owner = await currentPosition(
           db.database,
           "hh_demo",
@@ -1192,6 +1270,17 @@ it("replays a verified retirement statement on price changes and withholds ambig
         initial.context.positionId!,
       );
       expect(owner?.estimatedBasis).toEqual(grown.estimate?.refresh);
+      if (mode === "plan-price") {
+        const basis = await projectedBasis(
+          db.database,
+          initial.context.positionId!,
+        );
+        expect(basis).toMatchObject({
+          source: "activity",
+          amountMinor: 735876,
+          quantityMicros: 130000000,
+        });
+      }
       expect(owner?.basisSupplement).toBeUndefined();
       expect(owner?.costBasisMinor).toBeNull();
       const preview = await new D1InvestmentHistoryRepository(

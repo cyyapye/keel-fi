@@ -4,9 +4,9 @@ Keel uses a dedicated Chrome profile on macOS or an always-on Linux worker to
 request AngelList's investments CSV. The update computer keeps the AngelList
 session; neither browser cookies nor credentials are uploaded to Keel. A
 one-time Cloudflare Access sign-in authorizes a target-scoped machine
-credential. Daily checks use it to send only the CSV to Keel's dedicated agent
-API, where clear positions update automatically and exceptions remain for
-review.
+credential. Daily checks send the CSV and optional setup charges to Keel's
+dedicated agent API, where clear positions update automatically and exceptions
+remain for review.
 
 Cloudflare Browser Run is retired for this workflow. The API Worker no longer
 needs a Browser Rendering binding, AngelList KV namespace, cron trigger, stored
@@ -26,9 +26,13 @@ browser session, or AngelList-specific deployment secret.
   stored only beside that origin's Chrome profile as `config.json`, with
   owner-only permissions. It is not uploaded to Keel or checked into the
   repository.
-- The agent uploads only a bounded AngelList CSV to the dedicated agent API. It
-  does not need a Keel browser session after setup. The API validates the file
-  again before private R2 storage and D1 staging.
+- The agent uploads a bounded AngelList CSV and up to eight matched setup
+  charges to the dedicated agent API. Within the same lease it samples a
+  rotating group of live rows for up to 24 seconds. It checks the exact fund,
+  investment date and amount and omits ambiguous matches. No page text or
+  browser session is uploaded. Missing charges stay unknown. The agent does not
+  need a Keel browser session after setup. The API validates the file again
+  before private R2 storage and D1 staging.
 - The supported export's `Carry` percentage is normalized as position evidence.
   The export does not report a management fee, so that field stays unavailable;
   neither term affects position economics until the user reviews the complete
