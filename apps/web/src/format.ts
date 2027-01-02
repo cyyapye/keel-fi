@@ -5,6 +5,21 @@ const integerFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 });
 
+export function formatQuantityMicros(value: number | null): string {
+  if (value === null) {
+    return "Not reported";
+  }
+  const micros = BigInt(value);
+  const whole = micros / 1_000_000n;
+  const fraction = (micros % 1_000_000n)
+    .toString()
+    .padStart(6, "0")
+    .replace(/0+$/u, "");
+  return fraction.length === 0
+    ? whole.toLocaleString("en-US")
+    : `${whole.toLocaleString("en-US")}.${fraction}`;
+}
+
 export function formatMoney(minorUnits: number | bigint): string {
   const amount = BigInt(minorUnits);
   const sign = amount < 0 ? "-" : "";

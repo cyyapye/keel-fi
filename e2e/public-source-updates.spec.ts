@@ -1071,3 +1071,116 @@ test("links reviewed stock to one account only after confirmed receipt", async (
   await page.goto("/holdings?position=" + encodeURIComponent(target.id));
   await expect(page.getByText(/Transferred SPV cost/u)).toBeVisible();
 });
+
+test("excludes only the older duplicate and restores that report after reload", async ({
+  page,
+  publicSourceFixture,
+}, info) => {
+  const { strict: assert } = await import("node:assert");
+  const label = "Summit " + info.project.name + crypto.randomUUID();
+  const first = await publicSourceFixture(label, false, false, false, "older");
+  const last = await publicSourceFixture(label, false, false, false, "current");
+  const read = async () =>
+    HoldingsPageSchema.parse(
+      await (await page.request.get("/api/holdings-page")).json(),
+    );
+  const before = await read();
+  const id = (connection: string) =>
+    before.investmentHoldings.exposureView.positions.find(
+      (item) =>
+        item.connectionId === connection && item.ticker?.startsWith("IDX"),
+    )!.id;
+  const older = id(first.connectionId);
+  const retained = id(last.connectionId);
+  const comparison = before.investmentHoldings.positionView.duplicates?.find(
+    (d) => d.older.positionId === older,
+  );
+  expect(comparison?.retained?.positionId).toBe(retained);
+  const endpoint = "/api/brokerage-duplicates";
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const capture = async (state: string) => {
+    const root = process.env.KEEL_SOURCE_REVIEW_DIR;
+    if (root)
+      await page.screenshot({
+        path: resolve(root, `duplicate-${state}-${info.project.name}.png`),
+        animations: "disabled",
+        scale: "css",
+      });
+  };
+  const route = (position: string) =>
+    "/holdings?position=" + encodeURIComponent(position);
+  await page.goto(route(older));
+  await expect(button("Exclude duplicate")).toBeVisible();
+  await capture("holding");
+  await button("Exclude duplicate").click();
+  const review = page.getByRole("region", { name: "Possible duplicate" });
+  await expect(review).toContainText("Current brokerage");
+  await expect(review).toContainText("Reported Nov 8, 2026");
+  await expect(review).toContainText("$1,700.00");
+  await expect(review).toContainText("$1,350.00");
+  await capture("confirm");
+  await button("Cancel").click();
+  await button("Exclude duplicate").click();
+  await page.route(
+    "**" + endpoint,
+    async (request) => {
+      const data = request.request().postDataJSON();
+      data.comparison.retained.snapshotId = "superseded";
+      await request.continue({ postData: JSON.stringify(data) });
+    },
+    { times: 1 },
+  );
+  await button("Confirm exclusion").click();
+  await expect(review).toContainText("The account comparison changed");
+  await capture("stale");
+  await button("Reload comparison").click();
+  await button("Exclude duplicate").click();
+  await page.route(
+    "**/api/portfolio-baseline/refresh",
+    (route) => route.fulfill({ status: 503 }),
+    { times: 1 },
+  );
+  await button("Confirm exclusion").click();
+  await expect(review).toContainText("Decision saved");
+  await capture("readback");
+  await button("Refresh holdings").click();
+  await expect(button("Restore holding")).toBeVisible();
+  await page.reload();
+  await expect(button("Restore holding")).toBeVisible();
+  await capture("excluded");
+  const after = await read();
+  const pair = (data: typeof after) =>
+    data.investmentHoldings.exposureView.positions
+      .filter((p) => p.id === older || p.id === retained)
+      .map((p) => p.id);
+  prove(
+    info,
+    "Excluding the stale report leaves both accounts counted",
+    "Real D1 and browser readback cover both the decision and current exposure projection",
+    pair(after),
+    [retained, older],
+    (v) => assert.deepEqual(v, [retained]),
+  );
+  expect(after.holdings.some((h) => h.id === older)).toBe(false);
+  const replay = await page.request.post(endpoint, {
+    headers: { Origin: new URL(info.project.use.baseURL!).origin },
+    data: { decision: "exclude", comparison },
+  });
+  expect(replay.status()).toBe(409);
+  await page.goto("/holdings/sources");
+  await expect(
+    page.getByText("Excluded duplicate · " + comparison!.older.ticker, {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await capture("sources");
+  await page.goto(route(retained));
+  await button("Restore holding").click();
+  await capture("restore");
+  await button("Confirm restore").click();
+  await expect(button("Confirm restore")).toHaveCount(0);
+  await page.reload();
+  await expect(button("Restore holding")).toHaveCount(0);
+  expect(pair(await read()).sort()).toEqual([older, retained].sort());
+});

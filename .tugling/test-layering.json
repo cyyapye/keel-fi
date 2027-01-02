@@ -45,6 +45,8 @@
     "e2e/provider-legal-documents.spec.ts :: chromium :: tokenfolio: follows the provider popup, captures original bytes and never persists signed URLs",
     "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: sydecar: follows the provider popup, captures original bytes and never persists signed URLs",
     "e2e/provider-legal-documents.spec.ts :: mobile-chromium :: tokenfolio: follows the provider popup, captures original bytes and never persists signed URLs",
+    "e2e/public-source-updates.spec.ts :: chromium :: excludes only the older duplicate and restores that report after reload",
+    "e2e/public-source-updates.spec.ts :: mobile-chromium :: excludes only the older duplicate and restores that report after reload",
     "e2e/purchase-details.visual.spec.ts :: chromium :: custom price share bases save, reload and preserve equivalent valuations",
     "e2e/purchase-details.visual.spec.ts :: chromium :: custom quantity share bases save, reload and preserve equivalent proxy values",
     "e2e/purchase-details.visual.spec.ts :: mobile-chromium :: custom price share bases save, reload and preserve equivalent valuations",

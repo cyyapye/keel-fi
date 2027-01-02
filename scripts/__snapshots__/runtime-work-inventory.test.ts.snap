@@ -182,6 +182,7 @@ exports[`accounts for every runtime timer, network and queue call in the entrypo
   "apps/web/src/api.ts | requestLink | network | fetch | 8fd50544fe65b340",
   "apps/web/src/api.ts | requestProviderPortfolioUpdate | network | fetch | 134a35a47f7388d1",
   "apps/web/src/api.ts | resolveInvestmentReviews | network | fetch | 09d0d104453a5f97",
+  "apps/web/src/api.ts | reviewBrokerageDuplicate | network | fetch | c2a2948683671292",
   "apps/web/src/api.ts | reviewCashAccountIdentity | network | fetch | 503f34de061dc6ec",
   "apps/web/src/api.ts | reviewCashFlow | network | fetch | aa2d31e5765bf3cd",
   "apps/web/src/api.ts | reviewLegalEntitySource | network | fetch | d476af3ab4b923e7",
