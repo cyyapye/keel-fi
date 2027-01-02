@@ -77,7 +77,7 @@ function AssetEditor({
           target="_blank"
           rel="noopener noreferrer"
         >
-          View holding in a new tab
+          Open holding
         </TextLink>
       )}
       {a.id.startsWith("draft-") && (
@@ -151,7 +151,10 @@ function AssetEditor({
         </>
       )}
       {a.excluded || a.value === null ? (
-        <p>{a.excluded ?? "Missing value"} · excluded</p>
+        <p>
+          {a.excluded ?? "Missing value"} · Excluded. Review in Holdings, then
+          compare baselines.
+        </p>
       ) : (
         <>
           <div className="plan-inputs__fields">
@@ -234,9 +237,11 @@ function AssetEditor({
                 />
               </>
             )}
-            {a.kind !== "cash" &&
+            {!p.publicPool &&
+              a.kind !== "cash" &&
               a.kind !== "treasury" &&
               !a.treasuryEligible &&
+              !a.retirementCash &&
               r.annualRate == null && (
                 <Amount
                   label="Company cumulative change"
@@ -248,13 +253,11 @@ function AssetEditor({
               )}
           </div>
           <p className="plan-inputs__copy">
-            Lowest number sells first. A blank access date keeps{" "}
-            {privateAsset ? "distributed shares" : "this asset"} locked.{" "}
-            {privateAsset ? "Date each payout. Costs apply once." : ""}{" "}
+            Lowest sells first. No date means locked.{" "}
             {a.mark === "net"
               ? "Carry already deducted."
               : a.mark === "unknown"
-                ? "Unknown carry treatment requires all-in retention."
+                ? "Unknown carry. Use all-in retention."
                 : ""}{" "}
             {r.annualRate == null &&
               "Blank change uses the group or annual rate."}
@@ -372,12 +375,19 @@ function Assets(props: Edit) {
     >
       <div className="runway-stack">
         <p className="plan-inputs__copy">
-          Annual growth compounds monthly on unsold holdings, including locked
-          shares. Linked positions share a rate. Leave it blank to use the
-          annual equity return. At diversification, Keel sells only what it
-          needs from companies with a rate or group change.
+          One growth path per company. Access varies by account. Blank rates use
+          the equity return.
         </p>
-        {grouped.length > 0 && (
+        {p.publicPool && (
+          <p>
+            Public benchmark · {p.publicPool.length} positions plus eligible
+            cash. Company paths off.{" "}
+            <Button tone="quiet" onClick={() => change({ publicPool: null })}>
+              Leave benchmark
+            </Button>
+          </p>
+        )}
+        {!p.publicPool && grouped.length > 0 && (
           <p>
             <strong>With a growth rate or cumulative change</strong> ·{" "}
             {matched.size} {matched.size === 1 ? "company" : "companies"} ·{" "}
@@ -436,8 +446,10 @@ function Assets(props: Edit) {
                   x.id === a.id ||
                   ((patch.shock !== undefined ||
                     patch.override !== undefined ||
-                    patch.annualRate !== undefined) &&
+                    patch.annualRate !== undefined ||
+                    "recovery" in patch) &&
                     !x.treasuryEligible &&
+                    !x.retirementCash &&
                     x.kind !== "treasury" &&
                     x.kind !== "cash" &&
                     a.company &&
@@ -462,6 +474,7 @@ function Assets(props: Edit) {
               a.kind !== "cash" &&
               a.kind !== "treasury" &&
               !a.treasuryEligible &&
+              !a.retirementCash &&
               !a.excluded &&
               a.value !== null;
             const hypothetical = a.id.startsWith("draft-");
@@ -496,7 +509,11 @@ function Assets(props: Edit) {
                 : null;
             return (
               <div role="listitem" key={a.id} className="runway-stack">
-                <div className={growth ? "runway-company" : undefined}>
+                <div
+                  className={
+                    growth && !p.publicPool ? "runway-company" : undefined
+                  }
+                >
                   <RecordRow
                     title={
                       (a.name || "New asset") +
@@ -515,10 +532,32 @@ function Assets(props: Edit) {
                           .filter(Boolean)
                           .join(" · ")}
                         <br />
-                        {a.excluded ??
-                          [access, a.valuation, dated]
-                            .filter(Boolean)
-                            .join(" · ")}
+                        {[
+                          a.excluded
+                            ? "Excluded · " + a.excluded
+                            : a.value === null
+                              ? "Excluded · missing value"
+                              : a.kind === "restricted"
+                                ? r.access
+                                  ? "Simulated access · " + access
+                                  : "Retirement access locked"
+                                : access,
+                          a.valuation,
+                          dated,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                        {a.latestMark && (
+                          <>
+                            <br />
+                            Latest report · {formatDate(
+                              a.latestMark.date,
+                            )} ·{" "}
+                            {a.latestMark.value === null
+                              ? "Value unknown"
+                              : formatMoney(a.latestMark.value)}
+                          </>
+                        )}
                       </>
                     }
                     action={
@@ -531,6 +570,7 @@ function Assets(props: Edit) {
                     }
                   />
                   {growth &&
+                    !p.publicPool &&
                     (r.override != null || r.shock ? (
                       <p>
                         {r.override != null
@@ -559,6 +599,7 @@ function Assets(props: Edit) {
                         set={(v) =>
                           update({
                             annualRate: v === Infinity ? null : v,
+                            ...(v === Infinity ? { recovery: undefined } : {}),
                             shock: false,
                             override: null,
                           })
@@ -568,17 +609,91 @@ function Assets(props: Edit) {
                 </div>
                 {open && (
                   <>
-                    {a.kind !== "cash" &&
+                    {growth && !hypothetical && a.kind !== "private" && (
+                      <Checkbox
+                        label="Include in public benchmark"
+                        checked={!!p.publicPool?.includes(a.id)}
+                        description="Uses the equity return. Set access and proceeds separately."
+                        onCheckedChange={(on) => {
+                          const ids = (p.publicPool ?? []).filter(
+                            (id) => id !== a.id,
+                          );
+                          if (on) ids.push(a.id);
+                          change({ publicPool: ids.length ? ids : null });
+                        }}
+                      />
+                    )}
+                    {!p.publicPool &&
+                      a.kind !== "cash" &&
                       a.kind !== "treasury" &&
-                      !a.treasuryEligible && (
+                      !a.treasuryEligible &&
+                      !a.retirementCash && (
                         <Checkbox
                           label="Include company in common shock"
                           checked={r.shock}
                           onCheckedChange={(shock) =>
-                            update({ shock, annualRate: null })
+                            update({
+                              shock,
+                              annualRate: null,
+                              recovery: undefined,
+                            })
                           }
                         />
                       )}
+                    {!p.publicPool && growth && r.annualRate != null && (
+                      <>
+                        <Checkbox
+                          label="Decline and recover"
+                          description="Rejoins the steady path at recovery."
+                          checked={!!r.recovery}
+                          onCheckedChange={(on) =>
+                            update({
+                              recovery: on
+                                ? {
+                                    decline: 200000,
+                                    troughMonth: 12,
+                                    recoveryMonth: 60,
+                                  }
+                                : undefined,
+                            })
+                          }
+                        />
+                        {r.recovery && (
+                          <div className="plan-inputs__fields">
+                            <Amount
+                              label="Decline from opening price"
+                              unit="%"
+                              value={r.recovery.decline}
+                              set={(decline) =>
+                                update({
+                                  recovery: { ...r.recovery!, decline },
+                                })
+                              }
+                            />
+                            <Amount
+                              label="Low point in months"
+                              unit=""
+                              value={r.recovery.troughMonth}
+                              set={(troughMonth) =>
+                                update({
+                                  recovery: { ...r.recovery!, troughMonth },
+                                })
+                              }
+                            />
+                            <Amount
+                              label="Recovery in months"
+                              unit=""
+                              value={r.recovery.recoveryMonth}
+                              set={(recoveryMonth) =>
+                                update({
+                                  recovery: { ...r.recovery!, recoveryMonth },
+                                })
+                              }
+                            />
+                          </div>
+                        )}
+                      </>
+                    )}
                     <AssetEditor {...props} a={a} r={r} update={update} />
                   </>
                 )}
@@ -626,7 +741,12 @@ export function RunwayInputs(
         value={p[key]}
         label={label}
         unit={unit}
-        set={(v) => change({ [key]: v })}
+        set={(v) =>
+          change({
+            [key]: v,
+            ...(key === "months" && p.holdToEnd ? { bridge: v } : {}),
+          })
+        }
       />
     );
   }
@@ -654,17 +774,37 @@ export function RunwayInputs(
                 set={(s) => change({ start: s.slice(0, 7) + "-01" })}
               />
               {field("months", "Duration in months", "")}
-              {field("bridge", "Months to diversify", "")}
+              {!p.holdToEnd && field("bridge", "Months to diversify", "")}
+              {source.observed && (
+                <Choice
+                  label="Equity growth begins"
+                  value={p.growthFrom ?? "start"}
+                  items={{
+                    start: "Projection start",
+                    valuation:
+                      "Valuation month end · " + source.observed.slice(0, 7),
+                  }}
+                  set={(growthFrom) => change({ growthFrom })}
+                />
+              )}
             </div>
+            <Checkbox
+              label="Hold to end without diversification"
+              checked={!!p.holdToEnd}
+              onCheckedChange={(holdToEnd) =>
+                change({
+                  holdToEnd,
+                  ...(holdToEnd ? { bridge: p.months } : {}),
+                })
+              }
+            />
             <p className="plan-inputs__copy">
-              Rent starts on the first of the month and repeats annually.
-              Include ordinary taxes in spending. Setup and exit costs are
-              extra.
+              Prepay rent yearly. Include taxes. Setup and exits cost extra.
             </p>
             {!source.debts.length && (
               <Checkbox
                 label="Assume no additional debt payments"
-                description="No reviewed obligations are available."
+                description="No reviewed debts."
                 checked={p.assumeNoDebt}
                 onCheckedChange={(assumeNoDebt) => change({ assumeNoDebt })}
               />
@@ -707,8 +847,7 @@ export function RunwayInputs(
                 {field("terminal", "Required end balance")}
               </div>
               <p>
-                Add only payments outside the budget, on their actual dates. No
-                growth before the start.
+                Outside the budget only. Cash earns interest from the start.
               </p>
               {p.events.map((e, i) => {
                 const set = (patch: Partial<typeof e>) =>
@@ -782,26 +921,29 @@ export function RunwayInputs(
           <Panel title="Investment assumptions">
             <div className="runway-stack">
               <div className="plan-inputs__fields">
-                {field("shock", "Cumulative group change", "%")}
-                <Choice
-                  label="Bridge path"
-                  items={{
-                    smooth: "Linear change",
-                    early: "Change in month one",
-                    late: "Change in last month",
-                    recovery: "Early 50% fall, then recovery",
-                  }}
-                  value={p.path}
-                  set={(path) => change({ path })}
-                />
+                {!p.publicPool && (
+                  <>
+                    {field("shock", "Cumulative group change", "%")}
+                    <Choice
+                      label="Bridge path"
+                      items={{
+                        smooth: "Linear change",
+                        early: "Change in month one",
+                        late: "Change in last month",
+                        recovery: "Early 50% fall, then recovery",
+                      }}
+                      value={p.path}
+                      set={(path) => change({ path })}
+                    />
+                  </>
+                )}
                 {field("confidence", "Target success", "%")}
                 {field("cashRate", "Annual cash return", "%")}
                 {field("equityRate", "Annual equity return", "%")}
               </div>
               <Fold label="Diversified returns & simulation">
                 <p>
-                  Set return and risk separately from weights. The remaining
-                  allocation goes to cash.
+                  Return and risk are independent of weights. Remainder in cash.
                 </p>
                 <div className="plan-inputs__fields">
                   {field("stocks", "Stocks", "%")}
@@ -820,7 +962,7 @@ export function RunwayInputs(
           {props.result ? (
             <Remaining {...props} report={props.result} />
           ) : (
-            <p>Preview runway to see the remaining holdings.</p>
+            <p>Preview to see holdings.</p>
           )}
         </TabsContent>
       </Tabs>

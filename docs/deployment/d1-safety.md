@@ -31,6 +31,18 @@ migration proof.
 The applied-schema baseline uses 24 captures, which retains the complete record
 families and conservative per-table envelope of the former two-baseline proof.
 
+The 0106 upgrade adds an append-only Runway default selection with household and
+scenario guards. From populated 0105, six statements measure five reads and
+seven writes at both sizes. The upgrade preserves 169 tables and 847 schema
+objects, including 240 saved scenarios across two households. The result has 170
+tables and 853 objects with no foreign-key violations. At 120 positions,
+initial, refreshed, historical and paged reads measure 1,208, 1,214, 1,212 and
+1,215 rows in one eight-statement batch with no writes. Selecting a default
+measures three reads and three writes. Stale and cross-household selections
+write nothing. Require the verified encrypted pre-migration backup. Leave the
+table in place on rollback, keep new snapshots intact and roll forward with a
+compatible reader before reopening Runway.
+
 The 0105 upgrade adds one standalone table for
 [bounded Preview receipts](preview-job-evidence.md). No existing trigger, index,
 foreign key or application row changes. From populated 0104, the one statement

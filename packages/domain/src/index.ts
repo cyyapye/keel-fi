@@ -2630,6 +2630,7 @@ export const PlanInputStateSchema = z.object({
   values: PlanInputValuesSchema,
   fiEligibleLiquidMinor: NonNegativeMoneyMinorSchema,
   fiTargetMinor: NonNegativeMoneyMinorSchema,
+  legacyFiTarget: z.boolean().optional(),
   forecastHorizonDate: IsoDateSchema,
   impact: PlanInputImpactSchema,
 });

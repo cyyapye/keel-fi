@@ -40,6 +40,7 @@ export function solveShock(source: RunwaySource, p: Settings, target: number) {
     return !r.bridgeFailed && r.available >= target;
   };
   if (
+    p.publicPool ||
     p.refill ||
     !p.bridge ||
     !p.rules.some((r) => r.shock && r.override === null)
@@ -48,6 +49,7 @@ export function solveShock(source: RunwaySource, p: Settings, target: number) {
   return first(funded, 20 * PPM);
 }
 const movement = z.object({
+  company: z.string().nullable().optional(),
   date: z.string(),
   name: z.string(),
   account: z.string(),
@@ -90,6 +92,11 @@ export const runwayReport = z.object({
   breakEven: z.int().nullable(),
   alternatives: z.array(comparison),
   firstSale: movement.nullable(),
+  firstSales: z.array(movement),
+  external: gap,
+  openingCapital: z.array(
+    z.object({ id: z.string(), value: z.int(), net: z.int().nullable() }),
+  ),
   yearOne: z.int(),
   checkpoints: z.array(
     z.object({
@@ -139,24 +146,24 @@ function coverage(source: RunwaySource, p: Settings) {
   const missing = source.problems.slice(),
     warnings: string[] = [];
   if (!source.baseline && !p.additions.length && !source.assets.length)
-    missing.push(
-      "No opening balances. Add a hypothetical asset or accept a baseline in Holdings.",
-    );
-  if (!(p.itemized ? spending(p.itemized) : p.budget))
-    warnings.push("The recurring budget is zero. Check your spending.");
+    missing.push("No opening balances. Review Holdings.");
+  if (!(p.itemized ? spending(p.itemized, p.start) : p.budget))
+    warnings.push("Zero recurring spending.");
   if (source.observed && source.observed > p.start)
-    warnings.push(
-      "The baseline is newer than the start date. Opening balances are hypothetical.",
-    );
+    warnings.push("Baseline after start. Opening balances are hypothetical.");
   if (!source.debts.length && !p.assumeNoDebt)
-    missing.push(
-      "No reviewed obligations. Confirm the debt assumption under Spending.",
-    );
+    missing.push("Confirm debt under Spending.");
   const byId = new Map(p.rules.map((r) => [r.id, r]));
   for (const a of [...source.assets, ...p.additions]) {
     const r = byId.get(a.id) ?? defaultRule(a);
     if (a.excluded || a.value === null)
-      warnings.push(a.name + " excluded · " + (a.excluded ?? "missing value"));
+      warnings.push(
+        a.name +
+          " excluded · " +
+          (a.excluded ?? "missing value") +
+          " · " +
+          a.account,
+      );
     else if (
       (r.access || r.distributions.length) &&
       !proceeds(
@@ -220,7 +227,11 @@ export function previewRunway(input: RunwaySource, plan: Settings): Report {
       market(longer, flows.months, p.paths, false).required,
     );
   }
-  compare("Hold to end", { ...p, bridge: p.months }, p.terminal);
+  compare(
+    "Hold to end",
+    { ...p, bridge: p.months, holdToEnd: true },
+    p.terminal,
+  );
   compare("No distributions", {
     ...p,
     rules: p.rules.map((a) => ({ ...a, distributions: [] })),
@@ -234,7 +245,7 @@ export function previewRunway(input: RunwaySource, plan: Settings): Report {
       cashRate: 35000,
       equityRate: rate * 10000,
     });
-  if (p.rules.some((a) => a.shock && a.override === null)) {
+  if (!p.publicPool && p.rules.some((a) => a.shock && a.override === null)) {
     for (const shock of [-50, -30, 0, 25, 50, 100, 200])
       compare("Group " + (shock > 0 ? "+" : "") + shock + "%", {
         ...p,
@@ -274,16 +285,33 @@ export function previewRunway(input: RunwaySource, plan: Settings): Report {
     }
     if (affordable(low)) sustainable = p.rent + low;
   }
+  const firstSales = new Map<
+    string,
+    (typeof r.lines)[number]["events"][number]
+  >();
+  for (const row of r.lines)
+    for (const e of row.events) {
+      if (
+        e.company &&
+        (e.kind === "Sale" || e.kind === "Refill") &&
+        !firstSales.has(e.company)
+      )
+        firstSales.set(e.company, e);
+    }
   return runwayReport.parse({
+    firstSales: [...firstSales.values()],
     ...r,
     engine: ENGINE,
-    yearOne: p.itemized ? spending(p.itemized) : p.budget,
+    yearOne: p.itemized ? spending(p.itemized, p.start) : p.budget,
     alternatives,
     required: m.required,
     at90: m.at90,
     at95: m.at95,
     inception: m.start,
-    warnings: [...new Set([...c.warnings, ...r.warnings])],
+    warnings: [
+      ...c.warnings,
+      ...r.warnings.filter((w) => !c.warnings.includes(w)),
+    ],
     incomplete: c.incomplete,
     firstSale:
       r.lines

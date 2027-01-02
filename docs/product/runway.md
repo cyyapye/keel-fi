@@ -13,9 +13,27 @@ The [Runway walkthrough](ui-library.md#runway-in-journeys) starts with an
 example scenario. Its rates are illustrative and its saved copies disappear when
 you leave the walkthrough.
 
+## Saved versions
+
+**Set as default** pins one version. Runway reloads its settings and original
+inventory, then recalculates. **Clear default** restores the current plan view.
+**Edit scenario** saves a new version. **Duplicate** and **New scenario** start
+independent plans. None of these actions move the default.
+
+In **Compare baselines**, select a valuation. Read the first reserve breach and
+unpaid bill after each change to the original plan. The valuation date moves the
+growth clock. Updated marks use original access for comparison only. The rebased
+draft locks new and changed sources and resets debt choices. Review exclusions
+before saving. If every benchmark position changed, select eligible holdings
+again or leave the benchmark.
+
+The owner approved scenario versions proposal 1 on January 2, 2027 UTC with
+shorter copy. The desktop and mobile Journey uses the same workspace with
+temporary examples.
+
 ## Try a decision
 
-1. Review the dated baseline, spending and obligations. **Use $125k example**
+1. Review the dated baseline, spending and obligations. **Use $120k example**
    sets an illustrative budget, calendar and market assumptions. It keeps your
    funding sources, dated payments and debt choices. It supplies no portfolio or
    forecast of a company's exit. Confirm the no-debt assumption only if
@@ -24,15 +42,16 @@ you leave the walkthrough.
    reserve of $300,000. For a
    standalone exercise use a hypothetical $5
    million private position and no other spendable assets. Set all-in retention
-   to 70% and add one full cash distribution on March 1, 2029. Preview. Before
-   the third rent payment the available amount is $3,501,290. Pin this result in
+   to 70% and add one full cash distribution on January 1, 2029. Preview. Before
+   the third rent payment the available amount is $3,508,160. Pin this result in
    **Compare paths**.
-3. Delay the distribution a month and preview. Only $1,290 remains for $11,025
-   rent on March 1. The first unpaid amount is $9,735. Inspect year three and
-   March in **Timeline & monthly ledger**. The table gives exact monthly values
-   and event descriptions. The monthly unpaid total also includes the month-end
-   payment. Moving diversification to April changes the target but leaves the
-   March bill unpaid. Try increasing opening cash or lowering spending.
+3. Delay the distribution a month and preview. Only $8,160 remains for $13,230
+   rent on January 1. The first unpaid amount is $5,070. Inspect year three and
+   January in **Timeline & monthly ledger**. The table gives exact monthly
+   values and event descriptions. The monthly unpaid total also includes the
+   month-end payment. Moving diversification to February changes the target but
+   leaves the January bill unpaid. Try increasing opening cash or lowering
+   spending.
 4. Change a company path or its distribution terms and compare with the pin. The
    pin survives edits in this workspace. It is temporary. **Save scenario**
    stores a named copy. Reopen it from Saved scenarios, duplicate it or check
@@ -59,6 +78,15 @@ holdings and net proceeds limit each sale. A missed refill and an unpaid bill
 are separate outcomes. **Skip stocks below opening price** skips those holdings
 for optional refills. They can still pay bills.
 
+**Refill only to minimum below opening price** caps the refill when selling a
+position below its initial reference price. Above or at that price the target
+applies. Choose **Month-end only** to test the minimum after all monthly
+spending. A bill that falls due earlier still requires payment on its own date.
+The first outside cash requirement measures the amount missing at the first
+failed check, including any unpaid bill then due. The ledger adds no imaginary
+deposit. **First sales by company** identifies the first account sold for each
+linked company.
+
 An eligible taxable SGOV holding can count as cash. Selecting it assumes
 immediate access at full value unless you set other terms in **Companies**.
 Runway counts the accessible net proceeds once, applies the cash return and
@@ -70,8 +98,12 @@ ledger separates sales for bills from sales for refills.
 
 Use **Annual budget** for one total including rent. **Itemized expenses**
 replaces that total with one annual rent payment and up to eleven monthly
-expenses. The first breakdown rounds the non-rent share to the nearest monthly
-cent. Review the new year-one total. Each category increases on the plan
+categories. For a dated category set its first payment month. Use an annual
+total split monthly to preserve every cent or pay upfront every one or more
+years. A multi-year replacement escalates annually from its first purchase.
+Choose either replacement savings or scheduled purchases. Including both blocks
+the preview. The first breakdown rounds the non-rent share to the nearest
+monthly cent. Review the new year-one total. Each category increases on its own
 anniversary at its own inflation rate in the original currency.
 
 Expenses start in USD. Edit a payment and select another currency to see the
@@ -98,6 +130,20 @@ distribution. Linked positions share the assumption and retain their own costs
 and access dates. A blank rate uses the general equity assumption. **Use annual
 growth** replaces a cumulative change or common shock.
 
+**Decline and recover** compounds from the initial price to the specified low
+point, then compounds to the corresponding steady price in the recovery month.
+For annual growth `g`, decline fraction `d` and recovery month `R`, the low is
+`1 − d` and the recovery target is `(1 + g)^(R/12)` times the original price.
+The annual rate continues thereafter. A sale reduces shares without resetting
+the price path.
+
+Choose **Include in public benchmark** for each eligible public security to
+apply the general equity rate once per position. Cash and selected cash
+equivalents fund spending first under an active refill policy. Unselected
+equities and private assets stay outside the benchmark. Explicitly review access
+and net proceeds for retirement holdings. Simulated retirement cash access has
+no effect on the accepted account.
+
 **Holdings left** compares unsold market value and shares at the close of plan
 years 3, 5, 7 and 10 within the selected horizon. The close precedes any
 diversification on the following day. It includes locked positions and excludes
@@ -114,14 +160,18 @@ non-overlapping amounts explicitly. Check dates on individual items. The 90-day
 notice compares a mark with the scenario start. A newer mark applied to a
 historical start is hypothetical. Missing values, possible duplicates,
 superseded positions, changed snapshot heads and unresolved public ownership are
-excluded. Review these in Holdings. An asset with a known value but no spendable
-proceeds stays locked. The same brokerage investment reported by multiple
-sources uses the visible holding and its reviewed company link. For a partially
-distributed investment, a cumulative or unresolved total cannot fund another
-payout. Confirm the remaining mark in Holdings first. An approved closing-price
-proxy values the shares left after delivery. Check the valuation date,
-especially for at-cost and proxy estimates. A baseline estimate without a
-verified mark date shows **Date unknown**.
+excluded. Age alone is a warning. Review changes in Holdings, reconcile
+ownership and accept a replacement baseline there. In Runway check for a newer
+baseline and compare values before refreshing the draft. New and changed
+positions, including bank cash, require a fresh access decision. Check linked
+growth assumptions and obligations before saving a new copy. An asset with a
+known value but no spendable proceeds stays locked. The same brokerage
+investment reported by multiple sources uses the visible holding and its
+reviewed company link. For a partially distributed investment, a cumulative or
+unresolved total cannot fund another payout. Confirm the remaining mark in
+Holdings first. An approved closing-price proxy values the shares left after
+delivery. Check the valuation date, especially for at-cost and proxy estimates.
+A baseline estimate without a verified mark date shows **Date unknown**.
 
 - Reviewed cash and explicitly entered short Treasuries start with full access.
   Verify maturity and settlement dates. Other securities, including retirement
@@ -162,13 +212,17 @@ verified mark date shows **Date unknown**.
 ## How the engine reconciles the plan
 
 The [engine](../../packages/domain/src/runway.ts) uses USD cents and rates and
-probabilities in parts per million. The start is the first day of a month.
-Before that date balances earn nothing. Enter planned net contributions once
-after the opening observation. The first ledger row includes these pre-start
-flows. Exact duplicate dated payments are rejected. Rent is payable immediately
-and on anniversaries. In annual budget mode, other spending is split into twelve
-month-end amounts with the remainder assigned one cent at a time to the first
-months. Escalate each category on its anniversary, rounding to the nearest cent.
+probabilities in parts per million. The start is the first day of a month. By
+default all growth starts then. With **Equity growth begins** set to the
+valuation month end, equity growth includes completed months between that close
+and the projection start. Cash still starts earning at projection start. The
+baseline disclosure separates opening marks, net proceeds and pre-start totals.
+Enter planned net contributions once after the opening observation. The first
+ledger row includes these pre-start flows. Exact duplicate dated payments are
+rejected. Rent is payable immediately and on anniversaries. In annual budget
+mode, other spending is split into twelve month-end amounts with the remainder
+assigned one cent at a time to the first months. Escalate each category on its
+anniversary, rounding to the nearest cent.
 
 On a date, settle private distributions, then measure capital if this is the
 transition. That measurement precedes recurring and dated cash flows for the new
@@ -186,11 +240,12 @@ At transition, invest available non-group proceeds first, then sell only enough
 of the selected group to reach the target, if possible. Retention is shown in
 after-cost equivalents. Already distributed cash is outside the remaining
 company stake. Later unlocks, later exits and retained positions stay outside
-the funded pool. Move the transition to consider them. A full-horizon hold
-prices the terminal target at the following month boundary. The no-distribution
-case and deterministic return comparisons use the same starting snapshot. The
-36-month comparison changes the bridge duration. Compare alternative reserve
-floors by pinning a preview.
+the funded pool. Move the transition to consider them. **Hold to end without
+diversification** keeps the portfolio through the last close, with no terminal
+forced sale. A legacy bridge set to the plan duration still uses the following
+month boundary. The no-distribution case and deterministic return comparisons
+use the same starting snapshot. The 36-month comparison changes the bridge
+duration. Compare alternative reserve floors by pinning a preview.
 
 **Spending & capital needed** reports the fully diversified starting amount and
 additional opening cash needed with this particular bridge. Extra cash earns the
@@ -240,35 +295,35 @@ liquidity freezes. Stress those separately.
 
 | Case                                               | Expected result                          |
 | -------------------------------------------------- | ---------------------------------------- |
-| March 2027 setup and first rent                    | $54,760                                  |
-| No growth after 12, 24 and 36 months               | $169,760, $298,710 and $431,738.50 spent |
-| Third year                                         | $133,028.50 including $11,025 rent       |
-| $290,000 available, all else locked                | $8,710 unpaid on February 28, 2029       |
-| $125,000 flat for 25 years with no setup or growth | $3,125,000                               |
-| Escalating example with setup and no growth        | $4,714,847.14                            |
-| Group fixture, flat and +50%                       | $2,861,290 and $4,216,290 at transition  |
-| Group fixture, fixed $2,990,000 target             | +4.7495% at whole-ppm precision          |
-| Delay the second private exit in the flat fixture  | $1,811,290 at transition                 |
+| January 2027 setup and first rent                  | $60,000                                  |
+| No growth after 12, 24 and 36 months               | $168,000, $291,840 and $419,647.20 spent |
+| Third year                                         | $127,807.20 including $13,230 rent       |
+| $290,000 available, all else locked                | $1,840 unpaid on December 31, 2028       |
+| $120,000 flat for 25 years with no setup or growth | $3,000,000                               |
+| Escalating example with setup and no growth        | $4,558,326.45                            |
+| Group fixture, flat and +50%                       | $2,868,160 and $4,223,160 at transition  |
+| Group fixture, fixed $2,990,000 target             | +4.4960% at whole-ppm precision          |
+| Delay the second private exit in the flat fixture  | $1,818,160 at transition                 |
 
 The [independent fixture checks](../../packages/domain/src/runway.test.ts) use
 $300,000 cash, $150,000 of other eligible assets, $400,000 public stock
 and $1.8
 million and
 $1.5 million private marks with 70% retention. With
-zero other growth, the first two years leave $151,290
+zero other growth, the first two years leave $158,160
 outside the group. The group contributes $2,710,000 times one plus its
 cumulative return.
 
 Run `node_modules/.bin/tsx scripts/runway-benchmark.ts` offline. Engine
 `runway-1`, seed 1729 and 300,000 paths give
-$3,048,840.97 at inception
-and $2,988,170.31 at month 24 for 95% modeled success.
+$2,947,853.30 at inception
+and $2,885,933.50 at month 24 for 95% modeled success.
 The 90% transition target is
-$2,782,599.77. Three binomial standard errors around the 95th
+$2,687,368.10. Three binomial standard errors around the 95th
 percentile rank span about 359 ranks each way. The resulting intervals
-are $3,042,238.92–$3,055,654.74 and $2,981,292.11–$2,995,148.50.
+are $2,941,709.86–$2,954,409.22 and $2,879,432.31–$2,892,881.84.
 Allow $15,000
-around the approximate $3.05 million and $2.99 million checks for sampling
+around the approximate $2.95 million and $2.89 million checks for sampling
 variation and rounding the reference to $10,000. This measures sampling error
 only. Interactive previews use 100–4,096 paths, initially 1,000. Their quantiles
 will differ.

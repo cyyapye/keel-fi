@@ -1,3 +1,5 @@
+import { BaselinePicker, RunwayComparison } from "./RunwayComparison";
+import { RunwayOpening } from "./RunwayOpening";
 import { RunwayRequests } from "./runway-request";
 import { useContext, useEffect, useEffectEvent, useState, useRef } from "react";
 import {
@@ -36,16 +38,31 @@ import { RunwayInputs, Fold, type RunwayNavigation } from "./RunwayInputs";
 import { RunwayAnalysis, RunwayResults } from "./RunwayResults";
 import "./runway.css";
 
+const preference = z.object({ id: z.uuid().nullable() });
 const preview = z.object({ saved: z.literal(false), report: runwayReport });
 export function Runway() {
   const { request } = useContext(RunwayRequests);
+  const [opened, setOpened] = useState<{
+    scenario: RunwayDetail;
+    report: Report;
+  }>();
   const [data, setData] = useState<RunwayList | null>(null),
     [error, fail] = useState(false),
     [retry, reload] = useState(0);
   useEffect(() => {
     let active = true;
     void request("", runwayList)
-      .then((v) => {
+      .then(async (v) => {
+        if (!active) return;
+        if (v.preferred) {
+          const savedId = v.preferred.id;
+          const [scenario, replay] = await Promise.all([
+            request("/" + savedId, runwayDetail),
+            request("/preview", preview, { savedId }),
+          ]);
+          if (!active) return;
+          setOpened({ scenario, report: replay.report });
+        }
         if (active) setData(v);
       })
       .catch(() => {
@@ -70,7 +87,7 @@ export function Runway() {
     ) : (
       <LoadingStatus>Loading runway…</LoadingStatus>
     );
-  return <RunwayWorkspace initial={data} />;
+  return <RunwayWorkspace initial={data} {...(opened ? { opened } : {})} />;
 }
 const savingLabel = "Saving…";
 export function RunwayWorkspace({
@@ -102,20 +119,42 @@ export function RunwayWorkspace({
     r: Report;
     p: Settings;
   } | null>(null);
+  const [mode, edit] = useState<"new" | "copy" | "update" | "rebase" | null>(
+    null,
+  );
+  const [parentId, setParentId] = useState<string | null>(null);
+  const [touched, touch] = useState(false);
+  const [origin, back] = useState<string | null>(null);
+  const [historical, selectBaseline] = useState<string | null>(null);
+  const [preferred, prefer] = useState(initial.preferred ?? null);
   const [refresh, offer] = useState<RunwayList | null>(null),
     [epoch, reset] = useState(0);
   const id = useRef(crypto.randomUUID());
   const source = saved?.snapshot.source ?? live.source;
   const revision = saved?.snapshot.revision ?? live.revision;
   const budgetError = p.itemized ? budgetProblem(p.itemized) : null;
-  const dirty =
+  const changed =
     !saved ||
     JSON.stringify(saved.snapshot.settings) !== JSON.stringify(p) ||
     saved.name !== name;
-  const binding = { revision, ...(saved ? { savedId: saved.id } : {}) };
+  const dirty = !!mode || changed;
+  const discard = dirty && (touched || !!mode);
+  const binding = {
+    revision,
+    ...(saved
+      ? { savedId: saved.id }
+      : historical
+        ? { baselineId: historical }
+        : {}),
+  };
+  const isDefault = !!saved && preferred?.id === saved.id;
+  const previousId =
+    mode === "update" ? saved?.id : mode === "rebase" ? parentId : null;
   function change(v: Partial<Settings>) {
+    touch(true);
     set((current) => ({ ...current, ...v }));
     show(null);
+    offer(null);
     status("");
     fail(null);
     id.current = crypto.randomUUID();
@@ -133,19 +172,23 @@ export function RunwayWorkspace({
     status("");
     fail(null);
     void fn()
-      .catch((e: unknown) =>
+      .catch((e: unknown) => {
+        if (label !== savingLabel) window.scrollTo(0, 0);
         fail({
           message:
             e instanceof Error
               ? e.message
               : "Unable to finish. Your draft is unchanged.",
           saving: label === savingLabel,
-        }),
-      )
+        });
+      })
       .finally(() => wait(""));
   }
   function check() {
     if (budgetError) throw new Error(budgetError);
+    if (p.publicPool?.length === 0) checkPlan(source, p);
+    if (p.months < 1)
+      throw new Error("Enter at least one month under Spending.");
     const parsed = settings.safeParse(p);
     if (!parsed.success) {
       const issue = parsed.error.issues[0]!;
@@ -174,6 +217,10 @@ export function RunwayWorkspace({
       const v = await request("/" + key, runwayDetail);
       const replay = await request("/preview", preview, { savedId: key });
       open(v);
+      edit(null);
+      touch(false);
+      back(null);
+      selectBaseline(null);
       replace(v.snapshot.settings);
       rename(v.name);
       show(replay.report);
@@ -187,22 +234,95 @@ export function RunwayWorkspace({
       if (!name.trim()) throw new Error("Name the scenario before saving.");
       const v = await request("", runwayDetail, {
         ...binding,
+        ...(previousId ? { previousId } : {}),
         id: id.current,
         name: name.trim(),
         settings: p,
       });
       const read = await request("/" + v.id, runwayDetail);
       open(read);
+      edit(null);
+      touch(false);
+      back(null);
+      selectBaseline(null);
+      offer(null);
       rename(read.name);
       set(read.snapshot.settings);
       id.current = crypto.randomUUID();
       setLive({
         ...live,
-        saved: [read, ...live.saved.filter((x) => x.id !== read.id)],
+        saved: [
+          { id: read.id, name: read.name, createdAt: read.createdAt },
+          ...live.saved.filter((x) => x.id !== read.id),
+        ],
       });
-      status("Scenario saved and reopened. Your active plan is unchanged.");
+      status("Scenario saved and reopened.");
       window.scrollTo(0, 0);
     });
+  }
+  function startNew() {
+    work("Loading…", async () => {
+      const now = await request("", runwayList);
+      back(saved?.id ?? null);
+      edit("new");
+      open(null);
+      selectBaseline(null);
+      setLive(now);
+      prefer(now.preferred ?? null);
+      rename("");
+      replace(planDefaults(now.source, dateAt(new Date().toISOString(), 1)));
+    });
+  }
+  function setDefault() {
+    if (!saved || dirty) return;
+    work("Saving default…", async () => {
+      const choice = await request("/default", preference, {
+        id: isDefault ? null : saved.id,
+        expected: preferred?.id ?? null,
+      });
+      prefer(
+        choice.id
+          ? { id: saved.id, name: saved.name, createdAt: saved.createdAt }
+          : null,
+      );
+      status(choice.id ? "Default saved." : "Default cleared.");
+    });
+  }
+  function compare(id: string) {
+    if (!id) {
+      offer(null);
+      return;
+    }
+    work("Comparing…", async () => {
+      const now = await request(
+        "?baselineId=" + encodeURIComponent(id),
+        runwayList,
+      );
+      offer(now);
+    });
+  }
+  function rebase(q: Settings) {
+    if (!refresh) return;
+    back(saved?.id ?? origin);
+    setParentId(
+      mode === "rebase"
+        ? parentId
+        : mode === "copy"
+          ? null
+          : (saved?.id ?? null),
+    );
+    edit("rebase");
+    selectBaseline(refresh.source.baseline);
+    replace(q);
+    setLive(refresh);
+    open(null);
+    rename(
+      (name.trim() + " · " + (refresh.source.observed ?? "Rebased"))
+        .replace(/^ · /, "")
+        .slice(0, 100),
+    );
+    status("Rebased draft. Review access and debt.");
+    window.scrollTo(0, 0);
   }
   const actions = (
     <ActionGroup wrap>
@@ -219,6 +339,9 @@ export function RunwayWorkspace({
         onClick={() => {
           change({
             ...examplePlan(source),
+            publicPool: p.publicPool ?? null,
+            holdToEnd: false,
+            growthFrom: "start",
             itemized: null,
             refill: null,
             rules: p.rules,
@@ -228,23 +351,11 @@ export function RunwayWorkspace({
             assumeNoDebt: p.assumeNoDebt,
           });
           reset(epoch + 1);
-          status("Example loaded. Check payment and exit dates.");
+          status("Example loaded. Check dates.");
         }}
       >
-        Use $125k example
+        Use $120k example
       </Button>
-      {saved && (
-        <Button
-          onClick={() => {
-            rename(saved.name.slice(0, 95) + " copy");
-            fail(null);
-            id.current = crypto.randomUUID();
-            status("Copy ready. Save under a new name.");
-          }}
-        >
-          Duplicate
-        </Button>
-      )}
     </ActionGroup>
   );
   const previewStatus = (
@@ -260,24 +371,43 @@ export function RunwayWorkspace({
         eyebrow={<TextLink href={scenariosHref}>Scenarios</TextLink>}
         description={
           saved
-            ? (dirty ? "Editing a copy of " : "") +
+            ? (mode === "copy" ? "Copy of " : dirty ? "Editing " : "") +
               saved.name +
               " · baseline " +
-              (source.observed ?? "unavailable")
-            : result
-              ? formatDate(p.start) +
-                " · " +
-                p.months +
-                " months" +
-                (p.setup
-                  ? " + " + formatMoney(p.setup).replace(/\.00$/, "") + " setup"
-                  : "")
-              : undefined
+              (source.observed ?? "undated") +
+              " · v" +
+              (saved.snapshot.version ?? 1)
+            : historical
+              ? "Valuation " +
+                (source.observed ?? "undated") +
+                " · Start " +
+                formatDate(p.start)
+              : result
+                ? formatDate(p.start) +
+                  " · " +
+                  p.months +
+                  " months" +
+                  (p.setup
+                    ? " + " +
+                      formatMoney(p.setup).replace(/\.00$/, "") +
+                      " setup"
+                    : "")
+                : mode === "new"
+                  ? "New scenario · baseline " + (source.observed ?? "undated")
+                  : undefined
         }
-        actions={<Badge>{dirty ? "Unsaved draft" : "Saved scenario"}</Badge>}
+        actions={
+          <Badge>
+            {dirty
+              ? "Unsaved draft"
+              : isDefault
+                ? "Default scenario"
+                : "Saved scenario"}
+          </Badge>
+        }
       />
       <div className="runway-stack">
-        {previewStatus}
+        {!error?.saving && busy !== savingLabel && previewStatus}
         {message && <FormMessage role="status">{message}</FormMessage>}
         {result ? (
           <RunwayResults r={result} p={p} />
@@ -289,43 +419,79 @@ export function RunwayWorkspace({
               {budgetError
                 ? "Spending · " + budgetError
                 : !source.baseline && !p.additions.length
-                  ? "No accepted baseline yet. Add a hypothetical asset in Companies or review your holdings."
-                  : "Preview to update results."}
+                  ? "No baseline. Review Holdings or add a hypothetical asset."
+                  : "Preview for results."}
             </p>
           )
         )}
       </div>
       <fieldset disabled={!!busy} className="runway-work">
-        <RunwayInputs
-          navigation={navigation}
-          result={result}
-          busy={!!busy}
-          key={epoch}
-          p={p}
-          source={source}
-          change={change}
-        />
-        {result && (
-          <RunwayAnalysis
-            r={result}
-            p={p}
-            previous={previous}
-            pin={() => pin({ r: result, p, name: name || "Pinned draft" })}
-          />
-        )}
         <div className="runway-stack">
-          {actions}
+          <ActionGroup wrap>
+            {saved && !dirty && (
+              <>
+                <Button
+                  tone="primary"
+                  onClick={() => {
+                    edit("update");
+                    back(saved.id);
+                    status("");
+                  }}
+                >
+                  Edit scenario
+                </Button>
+                <Button
+                  onClick={() => {
+                    edit("copy");
+                    back(saved.id);
+                    rename(saved.name.slice(0, 95) + " copy");
+                    fail(null);
+                    status("");
+                    id.current = crypto.randomUUID();
+                  }}
+                >
+                  Duplicate
+                </Button>
+                <Button onClick={setDefault}>
+                  {isDefault ? "Clear default" : "Set as default"}
+                </Button>
+              </>
+            )}
+            {!mode && (
+              <Button onClick={startNew}>
+                {discard ? "Discard & start new" : "New scenario"}
+              </Button>
+            )}
+            {dirty && (origin || saved) && (
+              <Button onClick={() => reopen(origin ?? saved!.id)}>
+                Discard draft
+              </Button>
+            )}
+          </ActionGroup>
+          {preferred && !isDefault && (
+            <p>
+              Default · {preferred.name} ·{" "}
+              {new Date(preferred.createdAt).toLocaleString()}
+            </p>
+          )}
           <Fold label={"Saved scenarios (" + live.saved.length + ")"}>
             {!live.saved.length ? (
-              <p>Save a named preview to reopen it here.</p>
+              <p>No saved scenarios.</p>
             ) : (
               <RecordGroup>
                 {live.saved.map((v) => (
                   <RecordRow
                     key={v.id}
                     title={v.name}
-                    detail={new Date(v.createdAt).toLocaleString()}
-                    action={<Button onClick={() => reopen(v.id)}>Open</Button>}
+                    detail={
+                      (v.id === preferred?.id ? "Default · " : "") +
+                      new Date(v.createdAt).toLocaleString()
+                    }
+                    action={
+                      <Button onClick={() => reopen(v.id)}>
+                        {discard ? "Discard & open" : "Open"}
+                      </Button>
+                    }
                   />
                 ))}
               </RecordGroup>
@@ -350,9 +516,67 @@ export function RunwayWorkspace({
               </Button>
             )}
           </Fold>
+
+          {initial.baselines?.length || live.baselines?.length ? (
+            <Fold label="Compare baselines">
+              <BaselinePicker
+                key={revision}
+                initial={live}
+                value={refresh?.source.baseline ?? ""}
+                select={compare}
+                load={(id, done) =>
+                  work("Loading…", async () =>
+                    done(
+                      await request(
+                        "?beforeBaseline=" + encodeURIComponent(id),
+                        runwayList,
+                      ),
+                    ),
+                  )
+                }
+              />
+              {refresh && !result && <p>Preview to compare.</p>}
+              {refresh && result && (
+                <RunwayComparison
+                  key={"comparison-" + refresh.revision}
+                  source={source}
+                  other={refresh}
+                  p={p}
+                  result={result}
+                  rebase={rebase}
+                />
+              )}
+            </Fold>
+          ) : null}
+        </div>
+      </fieldset>
+      <fieldset disabled={!!busy} className="runway-work">
+        <RunwayInputs
+          navigation={navigation}
+          result={result}
+          busy={!!busy}
+          key={epoch}
+          p={p}
+          source={source}
+          change={change}
+        />
+        {result && (
+          <RunwayAnalysis
+            r={result}
+            p={p}
+            previous={previous}
+            pin={() => pin({ r: result, p, name: name || "Pinned draft" })}
+          />
+        )}
+        <div className="runway-stack">
+          {actions}
           <Fold
             label={
-              (saved ? "Pinned baseline" : "Current baseline") +
+              (saved
+                ? "Pinned baseline"
+                : historical
+                  ? "Historical baseline"
+                  : "Current baseline") +
               " · " +
               (source.observed ?? "not available")
             }
@@ -365,15 +589,9 @@ export function RunwayWorkspace({
                 : formatMoney(source.annual) + " annualized plan spending"}
               .
             </p>
-            {source.baseline ? (
-              <p>
-                Revision {source.baseline} · recorded {source.recorded}
-              </p>
-            ) : (
-              <p>
-                No accepted baseline. Add hypothetical balances or review
-                Holdings first.
-              </p>
+            {result && <RunwayOpening result={result} p={p} source={source} />}
+            {source.recorded && (
+              <p>Recorded {new Date(source.recorded).toLocaleString()}</p>
             )}
             <ActionGroup>
               <Button
@@ -383,94 +601,21 @@ export function RunwayWorkspace({
                     if (now.revision === revision) {
                       offer(null);
                       status("This baseline is current.");
-                    } else offer(now);
+                    } else {
+                      offer(now);
+                      status(
+                        "New baseline available. Compare baselines above.",
+                      );
+                    }
                   })
                 }
               >
                 Check for newer baseline
               </Button>
             </ActionGroup>
-            {refresh && (
-              <>
-                <p>
-                  {refresh.source.observed ?? "Unknown date"} ·{" "}
-                  {source.assets.length} → {refresh.source.assets.length} assets
-                  · {source.debts.length} → {refresh.source.debts.length}{" "}
-                  obligations. Annualized spending{" "}
-                  {source.annual === null
-                    ? "unknown"
-                    : formatMoney(source.annual)}{" "}
-                  →{" "}
-                  {refresh.source.annual === null
-                    ? "unknown"
-                    : formatMoney(refresh.source.annual)}
-                  . Keep draft spending and hypothetical assets. Review changed
-                  access rules and debt treatments again.
-                </p>
-                <RecordGroup>
-                  {[
-                    ...new Set(
-                      [...source.assets, ...refresh.source.assets].map(
-                        (a) => a.id,
-                      ),
-                    ),
-                  ].map((key) => {
-                    const before = source.assets.find((a) => a.id === key),
-                      after = refresh.source.assets.find((a) => a.id === key);
-                    if (JSON.stringify(before) === JSON.stringify(after))
-                      return null;
-                    const label = (a: typeof before) =>
-                      !a
-                        ? "Absent"
-                        : (a.excluded ??
-                          (a.value === null
-                            ? "Unknown"
-                            : formatMoney(a.value)));
-                    return (
-                      <RecordRow
-                        key={key}
-                        title={(after ?? before)!.name}
-                        detail={label(before) + " → " + label(after)}
-                      />
-                    );
-                  })}
-                </RecordGroup>
-                <Button
-                  onClick={() => {
-                    const unchanged = new Set(
-                      [
-                        ...p.additions,
-                        ...refresh.source.assets.filter(
-                          (a) =>
-                            source.assets.find((b) => b.id === a.id)
-                              ?.revision === a.revision &&
-                            JSON.stringify(a) ===
-                              JSON.stringify(
-                                source.assets.find((b) => b.id === a.id),
-                              ),
-                        ),
-                      ].map((a) => a.id),
-                    );
-                    replace({
-                      ...p,
-                      rules: p.rules.filter((r) => unchanged.has(r.id)),
-                      includedDebts: [],
-                      assumeNoDebt: false,
-                    });
-                    setLive(refresh);
-                    open(null);
-                    status(
-                      "New baseline loaded into a draft. Review eligibility and preview again.",
-                    );
-                  }}
-                >
-                  Refresh draft
-                </Button>
-              </>
-            )}
           </Fold>
         </div>
-        <Panel title="Save a new scenario">
+        <Panel title={previousId ? "Update scenario" : "Save a new scenario"}>
           <div className="runway-stack">
             <Field label="Scenario name" variant="filled">
               {(control) => (
@@ -479,6 +624,7 @@ export function RunwayWorkspace({
                   maxLength={100}
                   value={name}
                   onChange={(e) => {
+                    touch(true);
                     rename(e.target.value);
                     if (error?.saving) fail(null);
                     id.current = crypto.randomUUID();
@@ -487,20 +633,36 @@ export function RunwayWorkspace({
               )}
             </Field>
             <p className="plan-inputs__copy">
-              {result
-                ? "Saves a copy. Your holdings, goals and plan stay unchanged."
-                : "Preview your changes above before saving a copy."}
+              {previousId
+                ? preferred
+                  ? "Original and default unchanged."
+                  : "Original unchanged."
+                : !result
+                  ? "Preview before saving."
+                  : live.saved.length
+                    ? "Saves a separate copy."
+                    : "Set a default after saving."}
             </p>
             <ActionGroup wrap>
               <Button
                 tone="primary"
-                disabled={!result || !name.trim() || !dirty || !!busy}
+                disabled={
+                  !result ||
+                  !name.trim() ||
+                  !dirty ||
+                  (mode === "update" && !changed) ||
+                  !!busy
+                }
                 onClick={save}
               >
-                {error?.saving ? "Retry save" : "Save scenario"}
+                {error?.saving
+                  ? "Retry save"
+                  : previousId
+                    ? "Save updated version"
+                    : "Save scenario"}
               </Button>
             </ActionGroup>
-            {previewStatus}
+            {(error?.saving || busy === savingLabel) && previewStatus}
           </div>
         </Panel>
       </fieldset>

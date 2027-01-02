@@ -29,6 +29,10 @@ const asset = z.strictObject({
   shareBasis: z.string().min(1).max(8192).optional(),
   estimatedShares: z.boolean().optional(),
   treasuryEligible: z.boolean().optional(),
+  retirementCash: z.boolean().optional(),
+  latestMark: z
+    .strictObject({ date: day, value: amount.nullable() })
+    .optional(),
   basis: amount.nullable(),
   mark: z.enum(["gross", "net", "unknown"]),
   kind: z.enum(["cash", "treasury", "taxable", "restricted", "private"]),
@@ -83,6 +87,13 @@ export const rule = z.strictObject({
   shock: z.boolean(),
   override: change.nullable(),
   annualRate: annual.nullable().optional(),
+  recovery: z
+    .strictObject({
+      decline: fraction.positive().max(PPM - 1),
+      troughMonth: z.int().min(1).max(599),
+      recoveryMonth: z.int().min(2).max(600),
+    })
+    .optional(),
   cashEquivalent: z.boolean().optional(),
   cashDefaults: z
     .strictObject({ access: z.boolean(), terms: z.boolean() })
@@ -109,6 +120,9 @@ export const settings = z.strictObject({
   start: day.regex(/-01$/),
   months: z.int().min(1).max(600),
   bridge: z.int().min(0).max(600),
+  growthFrom: z.enum(["valuation", "start"]).optional(),
+  holdToEnd: z.boolean().optional(),
+  publicPool: z.array(id).min(1).max(600).nullable().optional(),
   budget: amount,
   rent: amount,
   setup: amount,
@@ -117,7 +131,11 @@ export const settings = z.strictObject({
   terminal: amount,
   reserve: amount,
   refill: z
-    .strictObject({ policy: z.enum(["refill", "pause"]), target: amount })
+    .strictObject({
+      policy: z.enum(["refill", "pause", "minimum"]),
+      target: amount,
+      monthEnd: z.boolean().optional(),
+    })
     .nullable()
     .optional(),
   itemized: itemizedBudget.nullable().optional(),
@@ -142,14 +160,21 @@ export const settings = z.strictObject({
 export type Settings = z.infer<typeof settings>;
 export const runwayPreview = z.strictObject({
   savedId: z.uuid().optional(),
+  baselineId: z.uuid().optional(),
   revision: z.string().optional(),
   changes: settings.partial().optional(),
 });
+export const runwayPreference = z.strictObject({
+  id: z.uuid().nullable(),
+  expected: z.uuid().nullable(),
+});
 export const runwaySave = z.strictObject({
+  previousId: z.uuid().optional(),
   id: z.uuid(),
   name: z.string().trim().min(1).max(100),
   revision: z.string(),
   savedId: z.uuid().optional(),
+  baselineId: z.uuid().optional(),
   settings,
 });
 export const runwayHeader = z.object({
@@ -157,13 +182,23 @@ export const runwayHeader = z.object({
   name: id,
   createdAt: z.string(),
 });
+export const baselineLabel = z.object({
+  id: z.uuid(),
+  observed: z.string(),
+  recorded: z.string(),
+});
 export const runwayList = z.object({
+  preferred: runwayHeader.nullable().optional(),
+  baselines: z.array(baselineLabel).optional(),
+  olderBaseline: z.uuid().nullable().optional(),
   source: runwaySource,
   revision: z.string(),
   saved: z.array(runwayHeader),
   next: z.string().nullable(),
 });
 export const runwaySnapshot = z.strictObject({
+  previousId: z.uuid().optional(),
+  version: z.int().positive().optional(),
   engine: z.literal(ENGINE),
   source: runwaySource,
   revision: z.string(),
@@ -282,10 +317,10 @@ export function planDefaults(source: RunwaySource, start: string): Settings {
 // Opt-in spending and market assumptions only. Never substitute sample holdings.
 export function examplePlan(source: RunwaySource): Settings {
   return {
-    ...planDefaults(source, "2027-03-01"),
-    budget: 12500000,
-    rent: 1000000,
-    setup: 4476000,
+    ...planDefaults(source, "2027-01-01"),
+    budget: 12000000,
+    rent: 1200000,
+    setup: 4800000,
     inflation: 30000,
     rentInflation: 50000,
     reserve: 0,
@@ -299,6 +334,17 @@ export function checkPlan(source: RunwaySource, p: Settings) {
   const ids = new Set(assets.map((a) => a.id));
   if (p.start < "1900-01-01" || p.start > "9900-01-01")
     throw new RangeError("Use a start from 1900 through 9900.");
+  if (p.holdToEnd && p.bridge !== p.months)
+    throw new RangeError("Hold to end requires the full plan term.");
+  if (
+    p.growthFrom === "valuation" &&
+    (!source.observed ||
+      source.observed > p.start ||
+      source.observed < dateAt(p.start, -600))
+  )
+    throw new RangeError(
+      "Use a valuation date up to 50 years before the start.",
+    );
   if (p.bridge > p.months)
     throw new RangeError(
       "The bridge is " +
@@ -312,6 +358,14 @@ export function checkPlan(source: RunwaySource, p: Settings) {
       "Set a positive minimum cash balance and a refill target at least as high.",
     );
   if (p.itemized) {
+    if (
+      p.itemized.expenses.some(
+        (e) =>
+          e.start &&
+          (e.start < p.start || e.start >= dateAt(p.start, p.months)),
+      )
+    )
+      throw new RangeError("Expense start dates must fall within the plan.");
     const issue = budgetProblem(p.itemized);
     if (issue) throw new RangeError(issue);
     if (
@@ -340,13 +394,58 @@ export function checkPlan(source: RunwaySource, p: Settings) {
       "Each source must appear once. Review the asset list.",
     );
   const rules = new Map(p.rules.map((r) => [r.id, r]));
-  const rates = new Map<string, number | null>();
+  const rates = new Map<string, string>();
+  if (p.publicPool?.length === 0)
+    throw new RangeError(
+      "Select holdings or leave the public benchmark under Companies.",
+    );
+  const pool = new Set(p.publicPool);
+  if (
+    p.publicPool &&
+    (pool.size !== p.publicPool.length ||
+      p.additions.length ||
+      p.publicPool.some((id) => !ids.has(id)))
+  )
+    throw new RangeError(
+      "Select each accepted pool holding once and remove hypothetical assets first.",
+    );
   for (const a of assets) {
     const r = rules.get(a.id);
     if (
+      pool.has(a.id) &&
+      (a.excluded ||
+        a.value === null ||
+        !a.positionId ||
+        (a.kind !== "taxable" && a.kind !== "restricted") ||
+        r?.cashEquivalent ||
+        a.treasuryEligible ||
+        a.retirementCash ||
+        !r?.access ||
+        r.terms.method === "unknown")
+    )
+      throw new RangeError(
+        "Review access and net proceeds for each public equity in the pool.",
+      );
+    if (
+      !p.publicPool &&
+      p.growthFrom === "valuation" &&
+      (r?.override != null || r?.shock)
+    )
+      throw new RangeError("Use annual growth for a valuation-based path.");
+    if (
+      r?.recovery &&
+      (r.annualRate == null ||
+        r.recovery.troughMonth >= r.recovery.recoveryMonth)
+    )
+      throw new RangeError(
+        "Set annual growth and a recovery month after the low point.",
+      );
+    if (
       r?.cashEquivalent &&
-      (a.kind !== "taxable" ||
-        !a.treasuryEligible ||
+      (!(
+        (a.kind === "taxable" && a.treasuryEligible) ||
+        (a.kind === "restricted" && a.retirementCash)
+      ) ||
         !a.positionId ||
         a.excluded ||
         a.value === null ||
@@ -365,7 +464,8 @@ export function checkPlan(source: RunwaySource, p: Settings) {
         r.override !== null ||
         a.kind === "cash" ||
         a.kind === "treasury" ||
-        a.treasuryEligible)
+        a.treasuryEligible ||
+        a.retirementCash)
     )
       throw new RangeError(
         "Choose annual growth or a cumulative change for " + a.name + ".",
@@ -376,10 +476,11 @@ export function checkPlan(source: RunwaySource, p: Settings) {
       a.value === null ||
       a.kind === "cash" ||
       a.kind === "treasury" ||
-      a.treasuryEligible
+      a.treasuryEligible ||
+      a.retirementCash
     )
       continue;
-    const rate = r?.annualRate ?? null;
+    const rate = JSON.stringify([r?.annualRate ?? null, r?.recovery ?? null]);
     if (rates.has(a.company) && rates.get(a.company) !== rate)
       throw new RangeError(
         "Use the same annual growth rate for linked positions in " +
@@ -423,4 +524,56 @@ export function checkPlan(source: RunwaySource, p: Settings) {
     );
   if (p.rules.reduce((n, r) => n + r.distributions.length, 0) > 120)
     throw new RangeError("Use at most 120 distributions.");
+}
+
+// Rebase only a draft. Missing rules normally grant cash access, so dropping
+// the old rules alone could silently unlock a changed or newly imported account.
+export function rebaseSettings(
+  before: RunwaySource,
+  after: RunwaySource,
+  p: Settings,
+): Settings {
+  const prior = new Map(before.assets.map((a) => [a.id, JSON.stringify(a)]));
+  const unchanged = new Set([
+    ...p.additions.map((a) => a.id),
+    ...after.assets
+      .filter((a) => prior.get(a.id) === JSON.stringify(a))
+      .map((a) => a.id),
+  ]);
+  const groups = new Set(
+    after.assets
+      .filter((a) => !unchanged.has(a.id) && a.company)
+      .map((a) => a.company),
+  );
+  const assets = new Map(
+    [...after.assets, ...p.additions].map((a) => [a.id, a]),
+  );
+  const rules = p.rules
+    .filter((r) => unchanged.has(r.id))
+    .map((r) => {
+      if (!groups.has(assets.get(r.id)?.company ?? null)) return r;
+      return {
+        ...r,
+        shock: false,
+        override: null,
+        annualRate: null,
+        recovery: undefined,
+      };
+    });
+  for (const a of after.assets)
+    if (!unchanged.has(a.id) && (a.kind === "cash" || a.kind === "treasury"))
+      rules.push({
+        ...defaultRule(a),
+        access: null,
+        terms: { method: "unknown" },
+      });
+  return {
+    ...p,
+    rules,
+    assumeNoDebt: false,
+    includedDebts: [],
+    ...(p.publicPool
+      ? { publicPool: p.publicPool.filter((id) => unchanged.has(id)) }
+      : {}),
+  };
 }

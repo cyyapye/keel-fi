@@ -623,65 +623,77 @@ describe("populated OLD-schema D1 migration safety", () => {
         task,
       }) => {
         if (
+          review.id === "runway-defaults-v1" ||
           review.id === "preview-job-receipts-v1" ||
           review.id === "runway-scenarios-v1" ||
           review.id === "app-access-v1" ||
           review.id === "investment-history-v1" ||
           review.id === "exposure-closing-prices-v1"
         ) {
+          const defaults = review.id === "runway-defaults-v1";
           const operations = review.id === "preview-job-receipts-v1";
           const runway = review.id === "runway-scenarios-v1";
           const market = review.id === "exposure-closing-prices-v1";
           const investment = review.id === "investment-history-v1";
           const createdTable = (name: string) =>
-            runway
-              ? name === "runway_scenarios"
+            defaults
+              ? name === "runway_defaults"
+              : runway
+                ? name === "runway_scenarios"
+                : market
+                  ? name.startsWith("exposure_market_")
+                  : investment
+                    ? /^investment_(?:history_|transaction_|tax_lots$)/u.test(
+                        name,
+                      )
+                    : operations
+                      ? name === "preview_job_receipts"
+                      : name.startsWith("app_access_");
+          const oldFrontier = defaults
+            ? "0105-runway"
+            : runway
+              ? "0103"
               : market
-                ? name.startsWith("exposure_market_")
+                ? "0097"
                 : investment
-                  ? /^investment_(?:history_|transaction_|tax_lots$)/u.test(
-                      name,
-                    )
+                  ? "0094"
                   : operations
-                    ? name === "preview_job_receipts"
-                    : name.startsWith("app_access_");
-          const oldFrontier = runway
-            ? "0103"
-            : market
-              ? "0097"
-              : investment
-                ? "0094"
-                : operations
-                  ? "0104"
-                  : "0093";
-          const newFrontier = runway
-            ? "0104"
-            : market
-              ? "0098"
-              : investment
-                ? "0095"
-                : operations
-                  ? "0105"
-                  : "0094";
-          const newMigration = runway
-            ? "0104_runway_scenarios.sql"
-            : market
-              ? "0098_exposure_closing_prices.sql"
-              : investment
-                ? "0095_investment_history.sql"
-                : operations
-                  ? "0105_preview_job_receipts.sql"
-                  : "0094_app_access.sql";
+                    ? "0104"
+                    : "0093";
+          const newFrontier = defaults
+            ? "0106"
+            : runway
+              ? "0104"
+              : market
+                ? "0098"
+                : investment
+                  ? "0095"
+                  : operations
+                    ? "0105"
+                    : "0094";
+          const newMigration = defaults
+            ? "0106_runway_defaults.sql"
+            : runway
+              ? "0104_runway_scenarios.sql"
+              : market
+                ? "0098_exposure_closing_prices.sql"
+                : investment
+                  ? "0095_investment_history.sql"
+                  : operations
+                    ? "0105_preview_job_receipts.sql"
+                    : "0094_app_access.sql";
           expect(review.frontier).toBe(
-            runway
-              ? "0103_history_and_watch_budgets.sql"
-              : market
-                ? "0097_price_metadata_continuation.sql"
-                : investment
-                  ? "0094_app_access.sql"
-                  : operations
-                    ? "0104_runway_scenarios.sql"
-                    : "0093_gp_reported_total_refresh.sql",
+            defaults
+              ? "0105_preview_job_receipts.sql"
+              : runway
+                ? "0103_history_and_watch_budgets.sql"
+                : market
+                  ? "0097_price_metadata_continuation.sql"
+                  : investment
+                    ? "0094_app_access.sql"
+                    : operations
+                      ? "0104_runway_scenarios.sql"
+                      : "0093_gp_reported_total_refresh.sql",
           );
           expect(review.migrations.map((m) => m.name)).toEqual([newMigration]);
           const fixture = await populatedMigrationFixture(history, oldFrontier);
@@ -1476,14 +1488,14 @@ describe("populated OLD-schema D1 migration safety", () => {
     }) => {
       if (
         registry.baseline.fixture !== "public-holding-history-v1" ||
-        registry.baseline.frontier !== "0105_preview_job_receipts.sql" ||
-        registry.cases.length !== 16 ||
+        registry.baseline.frontier !== "0106_runway_defaults.sql" ||
+        registry.cases.length !== 17 ||
         registry.cases[0]?.id !== "distribution-reviews-v1"
       )
         throw new Error(
           "New frontier needs an implemented baseline and OLD-schema upgrade runner, not a metadata-only approval",
         );
-      const fixture = await populatedMigrationFixture(history, "0105");
+      const fixture = await populatedMigrationFixture(history, "0106");
       const runtime = await openOldSchema(fixture);
       let scenario: MigrationSafetyBaselineScenario;
       try {
@@ -1600,14 +1612,14 @@ describe("populated OLD-schema D1 migration safety", () => {
           "Terminal baseline omits new tables",
           "The current populated schema must preserve every table",
           preservation.tablesPreserved,
-          168,
+          169,
           (n) => {
-            expect(n).toBe(169);
+            expect(n).toBe(170);
           },
         );
         expect(preservation).toEqual({
-          tablesPreserved: 169,
-          schemaObjectsPreserved: 847,
+          tablesPreserved: 170,
+          schemaObjectsPreserved: 853,
           foreignKeyViolations: 0,
         });
         scenario = MigrationSafetyBaselineScenarioSchema.parse({

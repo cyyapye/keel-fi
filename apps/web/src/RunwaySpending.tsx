@@ -20,7 +20,7 @@ import {
   type Budget,
   type Expense,
 } from "@keel/domain/runway";
-import { Amount, Choice, type Edit } from "./RunwayFields";
+import { Amount, Choice, Day, type Edit } from "./RunwayFields";
 import { formatMoney, formatDate } from "./format";
 import { RunwayRequests } from "./runway-request";
 import type { z } from "zod";
@@ -35,12 +35,14 @@ const currencies = Intl.supportedValuesOf("currency").map((value) => ({
 type Rates = z.infer<typeof runwayRates>;
 
 type Editor = {
+  start: string;
   p: Budget;
   change: (patch: Partial<Budget>) => void;
   valid: boolean;
 };
 
 function Exchange({
+  start,
   currency,
   p,
   change,
@@ -107,10 +109,13 @@ function Exchange({
   let cost: number | undefined;
   if (valid && weaker > 0 && weaker < quote) {
     try {
-      cost = spending({
-        ...p,
-        quotes: { ...p.quotes, [currency]: { rate: weaker } },
-      });
+      cost = spending(
+        {
+          ...p,
+          quotes: { ...p.quotes, [currency]: { rate: weaker } },
+        },
+        start,
+      );
     } catch {
       /* The sensitivity exceeds the supported amount. */
     }
@@ -152,11 +157,11 @@ function Exchange({
               ? "Checking the " + rateLabel + "…"
               : quote > 0
                 ? "Custom rate"
-                : "No reference available. Enter your own rate."}
+                : "Enter a rate."}
           </p>
         )}
         <p className="plan-inputs__copy">
-          One fixed rate for all {currency} expenses.{" "}
+          Fixed across {currency} expenses.{" "}
           {cost !== undefined && (
             <>
               If $1 buys about 10% less ({decimal(weaker, 6)} {currency}), year
@@ -186,15 +191,14 @@ function paymentLabel(
   return original + " ≈ " + equivalent;
 }
 
-function Items({ p, change, valid, month }: Editor & { month: string }) {
+function Items({ p, change, valid, month, start }: Editor & { month: string }) {
   const tableRef = useRef<Promise<Rates> | null>(null);
   const [open, edit] = useState("");
   const priorAmounts = useRef(new Map<string, number>());
   return (
     <div className="runway-stack">
       <p className="plan-inputs__copy">
-        The annual budget includes all expenses below. Inflation applies each{" "}
-        {month}.
+        Inflation starts after 12 months per expense.
       </p>
       <RecordGroup>
         {p.expenses.map((e) => {
@@ -217,14 +221,23 @@ function Items({ p, change, valid, month }: Editor & { month: string }) {
                 detail={
                   filled
                     ? paymentLabel(e, p.quotes, valid) +
-                      (rent ? " each " + month : " monthly") +
+                      (rent
+                        ? " each " + month
+                        : e.cadence === "spread"
+                          ? " per year, paid monthly"
+                          : e.cadence === "prepay"
+                            ? " every " + (e.everyYears ?? 1) + " yr"
+                            : " monthly") +
+                      (e.start ? " from " + e.start.slice(0, 7) : "") +
                       " · " +
                       e.inflation / 10000 +
                       "%\u00a0inflation"
                     : "Check amount and inflation"
                 }
                 value={
-                  valid ? money(annualCost(e, p.quotes)) + " / yr" : undefined
+                  valid && !e.everyYears
+                    ? money(annualCost(e, p.quotes)) + " / yr"
+                    : undefined
                 }
                 action={
                   <Button
@@ -275,7 +288,13 @@ function Items({ p, change, valid, month }: Editor & { month: string }) {
                       unit=""
                       key={e.currency}
                       label={
-                        (rent ? "Annual rent" : "Monthly amount") +
+                        (rent
+                          ? "Annual rent"
+                          : e.cadence === "prepay"
+                            ? "Payment"
+                            : e.cadence === "spread"
+                              ? "Annual amount"
+                              : "Monthly amount") +
                         " (" +
                         e.currency +
                         ")"
@@ -291,9 +310,64 @@ function Items({ p, change, valid, month }: Editor & { month: string }) {
                       value={e.inflation}
                       set={(inflation) => update({ inflation })}
                     />
+                    {!rent && (
+                      <>
+                        <Day
+                          label="First payment month"
+                          value={e.start ?? ""}
+                          set={(v) =>
+                            update({
+                              start: v ? v.slice(0, 7) + "-01" : undefined,
+                            })
+                          }
+                        />
+                        <Choice
+                          label="Payment timing"
+                          value={e.cadence ?? "monthly"}
+                          items={{
+                            monthly: "Monthly amount",
+                            spread: "Annual total split monthly",
+                            prepay: "Pay upfront",
+                          }}
+                          set={(cadence) =>
+                            update({
+                              cadence,
+                              everyYears: undefined,
+                              replacement: undefined,
+                            })
+                          }
+                        />
+                        {e.cadence === "prepay" && (
+                          <Amount
+                            unit=""
+                            label="Repeat every (years)"
+                            value={e.everyYears ?? 1}
+                            set={(everyYears) => update({ everyYears })}
+                          />
+                        )}
+                        <Choice
+                          label="Replacement costs"
+                          value={e.replacement ?? "none"}
+                          items={{
+                            none: "Ordinary expense",
+                            saving: "Replacement savings",
+                            purchase: "Replacement purchase",
+                          }}
+                          set={(mode) =>
+                            update({
+                              replacement: mode === "none" ? undefined : mode,
+                              ...(mode === "purchase"
+                                ? { cadence: "prepay" as const }
+                                : {}),
+                            })
+                          }
+                        />
+                      </>
+                    )}
                   </div>
                   {e.currency !== "USD" && (
                     <Exchange
+                      start={start}
                       key={e.currency}
                       p={p}
                       valid={valid}
@@ -409,7 +483,7 @@ export function Spending({ p, change }: Edit) {
             <FormMessage tone="error">{issue}</FormMessage>
           ) : (
             <p>
-              Year 1 spending · <strong>{money(spending(b))}</strong>
+              Year 1 spending · <strong>{money(spending(b, p.start))}</strong>
             </p>
           )
         ) : (
@@ -441,6 +515,7 @@ export function Spending({ p, change }: Edit) {
       </div>
       {b ? (
         <Items
+          start={p.start}
           p={b}
           change={update}
           valid={!issue}
@@ -455,9 +530,8 @@ export function Spending({ p, change }: Edit) {
         />
       ) : (
         <p className="plan-inputs__copy">
-          Choose itemized expenses for monthly categories, currencies and
-          separate inflation. The first breakdown rounds non-rent spending to
-          the nearest monthly cent. Only the selected budget applies.
+          Itemizing rounds monthly spending to cents. Only the selected budget
+          applies.
         </p>
       )}
     </>

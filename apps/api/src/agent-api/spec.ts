@@ -302,9 +302,21 @@ export function openApi() {
       "/runway": {
         get: readOperation(
           "listRunway",
-          "Read accepted Runway assets, obligations and saved scenarios. Use next for after. Unknown access or proceeds cannot fund bills.",
+          "Read accepted Runway assets, obligations and saved scenarios. Use next for after. Use olderBaseline for beforeBaseline. Select a historical inventory with baselineId. Current ownership, source exclusions and debt checks apply. Unknown access or proceeds cannot fund bills.",
           "RunwayList",
-          [{ in: "query", name: "after", schema: { type: "string" } }],
+          [
+            { in: "query", name: "after", schema: { type: "string" } },
+            {
+              in: "query",
+              name: "baselineId",
+              schema: { type: "string", format: "uuid" },
+            },
+            {
+              in: "query",
+              name: "beforeBaseline",
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
         ),
       },
       "/runway/{id}": {

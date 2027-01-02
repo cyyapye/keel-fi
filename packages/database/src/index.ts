@@ -1,4 +1,6 @@
 import type { SetupEvidence } from "@keel/domain/automatic-investment-review";
+import { estimateThresholdProbabilityPpm } from "@keel/domain";
+import { dashboardPlan } from "./fi-target";
 import { OUTLOOK_GOAL_SOURCE } from "@keel/domain";
 import { PurchaseFeeSchema } from "@keel/domain/position-economics";
 import {
@@ -102,6 +104,7 @@ type DashboardRow = {
   household_burn_monthly_minor: number;
   business_burn_monthly_minor: number;
   fi_target_minor: number;
+  prior_target: number;
   fi_gap_minor: number;
   p25_five_year_liquidity_minor: number;
   p50_five_year_liquidity_minor: number;
@@ -2719,74 +2722,7 @@ export class D1AlphaRepository implements AlphaRepository {
   }
 
   private async getDashboard(householdId: string) {
-    const row = await this.db
-      .prepare(
-        `SELECT
-          substr(plan.effective_date, 1, 10) AS as_of_date,
-          p50.horizon_date AS forecast_horizon_date,
-          household.name AS household_name,
-          plan.fi_eligible_liquid_minor,
-          CASE
-            WHEN plan.household_burn_monthly_minor
-                   + plan.business_burn_monthly_minor = 0
-              THEN 0
-            ELSE CAST(
-              MAX(
-                plan.fi_eligible_liquid_minor
-                  - plan.protected_cash_floor_minor,
-                0
-              ) / (
-                plan.household_burn_monthly_minor
-                  + plan.business_burn_monthly_minor
-              ) AS INTEGER
-            )
-          END AS protected_runway_months,
-          plan.protected_cash_floor_minor,
-          plan.household_burn_monthly_minor,
-          plan.business_burn_monthly_minor,
-          plan.fi_target_minor,
-          MAX(plan.fi_target_minor - plan.fi_eligible_liquid_minor, 0) AS fi_gap_minor,
-          p25.value_minor AS p25_five_year_liquidity_minor,
-          p50.value_minor AS p50_five_year_liquidity_minor,
-          p75.value_minor AS p75_five_year_liquidity_minor,
-          crossing.probability_ppm AS probability_crossing_fi_ppm
-        FROM households household
-        JOIN scenarios scenario
-          ON scenario.household_id = household.id
-          AND scenario.name = 'FI Underwriting'
-        JOIN cash_flow_plans plan
-          ON plan.scenario_id = scenario.id
-          AND plan.effective_date = (
-            SELECT MAX(newest.effective_date)
-            FROM cash_flow_plans newest
-            WHERE newest.scenario_id = scenario.id
-          )
-        JOIN forecast_snapshots snapshot
-          ON snapshot.scenario_id = scenario.id
-          AND snapshot.version = (
-            SELECT MAX(newest.version)
-            FROM forecast_snapshots newest
-            WHERE newest.scenario_id = scenario.id
-          )
-        JOIN forecast_outputs p25
-          ON p25.forecast_snapshot_id = snapshot.id
-          AND p25.metric_key = 'cumulative_liquidity'
-          AND p25.percentile = 25
-        JOIN forecast_outputs p50
-          ON p50.forecast_snapshot_id = snapshot.id
-          AND p50.metric_key = 'cumulative_liquidity'
-          AND p50.percentile = 50
-        JOIN forecast_outputs p75
-          ON p75.forecast_snapshot_id = snapshot.id
-          AND p75.metric_key = 'cumulative_liquidity'
-          AND p75.percentile = 75
-        JOIN forecast_outputs crossing
-          ON crossing.forecast_snapshot_id = snapshot.id
-          AND crossing.metric_key = 'probability_crossing_fi'
-        WHERE household.id = ?`,
-      )
-      .bind(householdId)
-      .first<DashboardRow>();
+    const row = await dashboardPlan(this.db, householdId).first<DashboardRow>();
 
     if (row === null) {
       throw new Error("The household does not have a complete FI forecast.");
@@ -2806,7 +2742,15 @@ export class D1AlphaRepository implements AlphaRepository {
       p25FiveYearLiquidityMinor: row.p25_five_year_liquidity_minor,
       p50FiveYearLiquidityMinor: row.p50_five_year_liquidity_minor,
       p75FiveYearLiquidityMinor: row.p75_five_year_liquidity_minor,
-      probabilityCrossingFiPpm: row.probability_crossing_fi_ppm,
+      probabilityCrossingFiPpm:
+        row.fi_target_minor === row.prior_target
+          ? row.probability_crossing_fi_ppm
+          : estimateThresholdProbabilityPpm(
+              row.fi_target_minor,
+              row.fi_eligible_liquid_minor + row.p25_five_year_liquidity_minor,
+              row.fi_eligible_liquid_minor + row.p50_five_year_liquidity_minor,
+              row.fi_eligible_liquid_minor + row.p75_five_year_liquidity_minor,
+            ),
     };
   }
 

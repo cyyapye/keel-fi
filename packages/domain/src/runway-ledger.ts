@@ -9,7 +9,13 @@ import {
   defaultRule,
   dateAt,
 } from "./runway-model";
-import { factor, grow, meanRate, type calendar } from "./runway-market";
+import {
+  factor,
+  grow,
+  meanRate,
+  monthDistance,
+  type calendar,
+} from "./runway-market";
 
 export function proceeds(
   mark: Asset["mark"],
@@ -42,6 +48,7 @@ export function proceeds(
   };
 }
 const movement = {
+  company: null as string | null,
   date: "",
   name: "",
   account: "",
@@ -121,6 +128,24 @@ function fractionOfPath(path: Settings["path"], t: number, shock: number) {
   if (path === "recovery") return Math.round(500000 + (500000 + shock) * t);
   return Math.round(PPM + shock * t);
 }
+// Dimensionless price relative to the valuation mark. The last segment
+// rejoins the paired steady path exactly, including after partial sales.
+export function priceFactor(
+  rate: number,
+  path: Rule["recovery"],
+  months: number,
+) {
+  const steady = 1 + rate / PPM;
+  if (!path || months >= path.recoveryMonth) return steady ** (months / 12);
+  const low = 1 - path.decline / PPM;
+  if (months <= path.troughMonth) return low ** (months / path.troughMonth);
+  const end = steady ** (path.recoveryMonth / 12);
+  return (
+    low *
+    (end / low) **
+      ((months - path.troughMonth) / (path.recoveryMonth - path.troughMonth))
+  );
+}
 export function ledger(
   source: RunwaySource,
   p: Settings & { bridgeGrowth?: "annual" },
@@ -130,9 +155,28 @@ export function ledger(
   extra = 0,
 ) {
   const rules = new Map(p.rules.map((r) => [r.id, r]));
+  const selected = p.publicPool ? new Set(p.publicPool) : null;
   const accounts = [...source.assets, ...p.additions]
     .filter((a) => !a.excluded && a.value !== null)
-    .map((a) => book(a, rules.get(a.id) ?? defaultRule(a)))
+    .filter(
+      (a) =>
+        !selected ||
+        selected.has(a.id) ||
+        a.kind === "cash" ||
+        a.kind === "treasury" ||
+        rules.get(a.id)?.cashEquivalent,
+    )
+    .map((a) => {
+      const r = rules.get(a.id) ?? defaultRule(a);
+      if (!selected?.has(a.id)) return book(a, r);
+      return book(a, {
+        ...r,
+        recovery: undefined,
+        annualRate: null,
+        override: null,
+        shock: false,
+      });
+    })
     .sort((a, b) => a.r.priority - b.r.priority);
   const warnings = new Set<string>();
   const lines: LedgerLine[] = [];
@@ -152,12 +196,16 @@ export function ledger(
     switched = false,
     bridgeFailed = false;
   let gap: { date: string; amount: number } | null = null,
-    breach: string | null = null;
+    breach: string | null = null,
+    external: { date: string; amount: number } | null = null;
   const cashLike = (b: Book) =>
     !b.shares &&
     (b.a.kind === "cash" ||
       b.a.kind === "treasury" ||
       b.r.cashEquivalent === true);
+  // A locked retirement cash balance earns cash returns without becoming
+  // available to pay bills. Access is controlled separately by the rule.
+  const cashRate = (b: Book) => cashLike(b) || b.a.retirementCash === true;
   const group = (b: Book) =>
     b.r.shock || b.r.override !== null || b.r.annualRate != null;
   const eligible = (b: Book, date: string) =>
@@ -274,6 +322,7 @@ export function ledger(
       row.events.push({
         date,
         name: b.a.name,
+        company: b.a.company ?? b.a.id,
         account: b.a.account,
         kind,
         ...result,
@@ -303,24 +352,47 @@ export function ledger(
     );
   }
   function warn(date: string) {
-    if (!switched && !breach && p.reserve && liquid(date) < p.reserve)
+    if (switched || !p.reserve || (breach && breach !== date)) return;
+    const balance = liquid(date);
+    if (balance < p.reserve) {
       breach = date;
+      // Refresh an opening warning after every bill on the same date.
+      if (!external || external.date === date)
+        external = {
+          date,
+          amount: safe(
+            p.reserve - balance + (gap?.date === date ? gap.amount : 0),
+          ),
+        };
+    }
   }
   function replenish(date: string) {
     if (switched || !p.refill) return;
     const afterBills = liquid(date);
     if (afterBills >= p.reserve) return;
     const before = cash;
+    let aim = p.refill.target;
     for (const b of accounts) {
-      const want = p.refill.target - afterBills - (cash - before);
-      if (want <= 0) break;
+      if (afterBills + cash - before >= aim) break;
       if (cashLike(b) || (p.refill.policy === "pause" && b.relativePrice < 1))
         continue;
-      draw(b, date, want, true);
+      if (
+        p.refill.policy === "minimum" &&
+        b.relativePrice < 1 &&
+        quote(b, date)?.net
+      )
+        aim = p.reserve;
+      draw(b, date, aim - afterBills - (cash - before), true);
     }
     const raised = cash - before;
-    const remaining = p.refill.target - afterBills - raised;
-    if (afterBills + raised < p.reserve) breach ??= date;
+    const remaining = Math.max(0, aim - afterBills - raised);
+    if (afterBills + raised < p.reserve) {
+      breach ??= date;
+      const amount = p.reserve - afterBills - raised;
+      if (!external) external = { date, amount };
+      else if (external.date === date)
+        external.amount = safe(amount + (gap?.date === date ? gap.amount : 0));
+    }
     if (detail) row.reserveChecks.push({ date, afterBills, raised, remaining });
   }
   function pay(date: string, amount: number) {
@@ -345,10 +417,13 @@ export function ledger(
       if (!gap) gap = { date, amount: due };
       else if (gap.date === date) gap.amount += due;
       if (!switched) bridgeFailed = true;
+      if (!external) external = { date, amount: due };
+      else if (external.date === date)
+        external.amount = safe(external.amount + due);
       row.shortfall += due;
     }
     if (p.refill) {
-      if (amount || date === p.start) replenish(date);
+      if (!p.refill.monthEnd && (amount || date === p.start)) replenish(date);
     } else if (amount) warn(date);
   }
   function receipts(date: string) {
@@ -366,17 +441,20 @@ export function ledger(
       );
     }
   }
-  function diversify() {
+  function measureCapital(date: string) {
     let base = cash,
       concentrated = 0;
     for (const b of accounts) {
-      const net = quote(b, transition)?.net ?? 0;
+      const net = quote(b, date)?.net ?? 0;
       if (group(b)) concentrated += net;
       else base += net;
     }
     available = safe(base + concentrated);
     requiredFromGroup = Math.max(0, target - base);
     retainable = Math.max(0, concentrated - requiredFromGroup);
+  }
+  function diversify() {
+    measureCapital(transition);
     switched = true;
     if (!detail) return;
     for (const b of accounts)
@@ -385,9 +463,46 @@ export function ledger(
     pool = cash;
     cash = 0;
   }
-  // Pre-start flows are dated, with no implicit earnings between observation and start.
+  // Equity marks are month-end observations. The month before the first
+  // spending month is the last pre-start close. Cash has its own return clock.
+  const offset =
+    p.growthFrom === "valuation" && source.observed
+      ? Math.max(0, monthDistance(source.observed, p.start) - 1)
+      : 0;
+  function priceAt(b: Book, month: number) {
+    return priceFactor(
+      p.bridgeGrowth === "annual"
+        ? p.equityRate
+        : (b.r.annualRate ?? p.equityRate),
+      p.bridgeGrowth === "annual" ? undefined : b.r.recovery,
+      month,
+    );
+  }
+  function reprice(b: Book, month: number) {
+    const relative = priceAt(b, month);
+    b.value = grow(b.value, factor(relative / b.relativePrice));
+    b.relativePrice = relative;
+  }
   const opening = balances(flows.pre[0]?.date ?? p.start);
+  let elapsed = 0;
+  function beforeStart(through: number) {
+    if (through <= elapsed) return;
+    for (const b of accounts) {
+      if (
+        !b.value ||
+        cashRate(b) ||
+        (p.bridgeGrowth !== "annual" && (b.r.shock || b.r.override !== null))
+      )
+        continue;
+      const previous = b.value;
+      reprice(b, through);
+      row.growth += b.value - previous;
+    }
+    elapsed = through;
+  }
   for (const date of new Set(flows.pre.map((e) => e.date))) {
+    if (offset && source.observed)
+      beforeStart(monthDistance(source.observed, date) - 1);
     let due = 0;
     for (const e of flows.pre.filter((e) => e.date === date)) {
       if (e.type === "income") {
@@ -405,6 +520,14 @@ export function ledger(
     }
     pay(date, safe(due));
   }
+  beforeStart(offset);
+  const openingCapital = detail
+    ? accounts.map((b) => ({
+        id: b.a.id,
+        value: b.value,
+        net: quote(b, p.start)?.net ?? null,
+      }))
+    : [];
   const cashFactor = (1 + p.cashRate / PPM) ** (1 / 12),
     equityFactor = (1 + p.equityRate / PPM) ** (1 / 12);
   for (let i = 0; i < flows.months.length; i++) {
@@ -450,7 +573,9 @@ export function ledger(
       for (const b of accounts) {
         if (!b.value) continue;
         const before = b.value;
-        if (b.r.annualRate != null && p.bridgeGrowth !== "annual") {
+        if (b.r.recovery && p.bridgeGrowth !== "annual") {
+          reprice(b, offset + i + until / m.days);
+        } else if (b.r.annualRate != null && p.bridgeGrowth !== "annual") {
           const growth = (1 + b.r.annualRate / PPM) ** (part / 12);
           b.value = grow(b.value, factor(growth));
           b.relativePrice *= growth;
@@ -468,7 +593,7 @@ export function ledger(
           !group(b) ||
           b.a.kind !== "private"
         ) {
-          b.value = grow(b.value, cashLike(b) ? c : e);
+          b.value = grow(b.value, cashRate(b) ? c : e);
           b.relativePrice *= equityFactor ** part;
         }
         row.growth += b.value - before;
@@ -476,7 +601,7 @@ export function ledger(
     }
     if (switched && !detail) break;
     pay(m.last, m.end);
-    if (!m.end) replenish(m.last);
+    if (!m.end || p.refill?.monthEnd) replenish(m.last);
     if (detail) {
       row.events.push(
         ...[...m.rows, ...m.monthly].map((e) => ({
@@ -508,7 +633,7 @@ export function ledger(
           { id: string; value: number; shares: number | null }
         >();
         for (const b of accounts) {
-          if (cashLike(b) || b.a.treasuryEligible) continue;
+          if (cashRate(b) || b.a.treasuryEligible) continue;
           const id = b.a.id;
           const pos = positions.get(id) ?? { id, value: 0, shares: 0 };
           pos.value = safe(pos.value + b.value);
@@ -528,13 +653,17 @@ export function ledger(
       lines.push(row);
     }
   }
-  if (!switched) {
+  if (!switched && p.holdToEnd && p.bridge === p.months) {
+    measureCapital(flows.months.at(-1)!.last);
+  } else if (!switched) {
     receipts(transition);
     diversify();
     if (detail) Object.assign(row, balances(transition));
   }
   return {
     lines,
+    openingCapital,
+    external: external as { date: string; amount: number } | null,
     checkpoints,
     transition,
     bridgeFailed,
@@ -544,6 +673,6 @@ export function ledger(
     gap: gap as { date: string; amount: number } | null,
     breach: breach as string | null,
     warnings: [...warnings],
-    terminal: pool,
+    terminal: p.holdToEnd && !switched ? available : pool,
   };
 }

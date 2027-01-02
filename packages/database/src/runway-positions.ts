@@ -15,12 +15,24 @@ import {
 } from "@keel/domain/position-purchases";
 const baselineQuery = `SELECT id,created_at recorded,source_revision revision,substr(source_observed_at,1,10) observed
  FROM portfolio_baselines WHERE household_id=? ORDER BY created_at DESC,rowid DESC`;
-const latestRunwayBaseline = baselineQuery + " LIMIT 1";
-// All items come from the same accepted financing baseline. Newer source heads
-// can disqualify an item, but cannot silently change its pinned amount.
-const runwayPositions = `WITH b AS MATERIALIZED (${latestRunwayBaseline})
+const specificBaseline = `SELECT id,created_at recorded,source_revision revision,substr(source_observed_at,1,10) observed
+ FROM portfolio_baselines WHERE household_id=? AND id=?`;
+export function runwayBaselineStatements(
+  db: D1Database,
+  hh: string,
+  baselineId?: string,
+) {
+  const latestRunwayBaseline =
+    baselineId === undefined ? baselineQuery + " LIMIT 1" : specificBaseline;
+  const args = baselineId === undefined ? [hh] : [hh, baselineId];
+  // All items come from the same accepted financing baseline. Newer source heads
+  // can disqualify an item, but cannot silently change its pinned amount.
+  const runwayPositions = `WITH b AS MATERIALIZED (${latestRunwayBaseline})
  SELECT p.id,p.legal_vehicle_name name,i.value_minor value,substr(i.observed_at,1,10) observed,i.snapshot_id revision,
  COALESCE(cv.display_label,p.owner_label) account,s.cost_basis_minor basis,pr.receipt_json receipt,
+ CASE WHEN (cv.container_kind IN ('retirement','ira') OR cv.tax_treatment IN ('tax_deferred','tax_exempt'))
+ AND (upper(s.ticker)='SGOV' OR lower(s.instrument_type) IN ('cash','money market')) THEN 1 ELSE 0 END retirementCash,
+ substr(latest.observed_at,1,10) latestDate,latest.unrealized_value_minor latestValue,
  CASE WHEN cv.tax_treatment='taxable' AND upper(s.ticker)='SGOV' THEN 1 ELSE 0 END treasury,
  p.provider='plaid_investments' brokerage, s.realized_value_minor realized,s.invested_minor invested,
  s.unrealized_value_minor reported,s.unrealized_value_state reportState,
@@ -50,6 +62,8 @@ const runwayPositions = `WITH b AS MATERIALIZED (${latestRunwayBaseline})
  ELSE NULL END excluded
  FROM b CROSS JOIN portfolio_baseline_items i CROSS JOIN holding_positions p CROSS JOIN holding_position_snapshots s
  LEFT JOIN holding_import_application_heads h ON h.position_id=p.id
+ LEFT JOIN holding_position_snapshots latest ON latest.id=h.snapshot_id AND h.snapshot_id<>i.snapshot_id
+ AND latest.household_id=i.household_id AND latest.position_id=i.position_id
  LEFT JOIN public_holding_security_heads k ON k.position_id=p.id AND k.household_id=i.household_id
  LEFT JOIN public_holding_active_positions a ON a.position_id=p.id AND a.household_id=i.household_id
  LEFT JOIN holding_position_ownerships o ON o.id=(SELECT id FROM holding_position_ownerships WHERE position_id=p.id ORDER BY version DESC LIMIT 1)
@@ -59,10 +73,15 @@ const runwayPositions = `WITH b AS MATERIALIZED (${latestRunwayBaseline})
  LEFT JOIN holding_purchase_reviews pr ON pr.id=ph.review_id AND pr.household_id=i.household_id
  WHERE i.baseline_id=b.id AND i.household_id=? AND p.id=i.position_id AND p.household_id=i.household_id
  AND s.id=i.snapshot_id AND s.household_id=i.household_id ORDER BY i.position_id LIMIT 501`;
-export function runwayBaselineStatements(db: D1Database, hh: string) {
   return [
-    db.prepare(baselineQuery + " LIMIT 2").bind(hh),
-    db.prepare(runwayPositions).bind(hh, hh),
+    db
+      .prepare(
+        baselineId === undefined
+          ? baselineQuery + " LIMIT 2"
+          : specificBaseline,
+      )
+      .bind(...args),
+    db.prepare(runwayPositions).bind(...args, hh),
     db
       .prepare(
         `WITH b AS MATERIALIZED (${latestRunwayBaseline}) SELECT i.natural_key_sha256 id,i.review_decision_id revision,i.value_minor value,
@@ -70,7 +89,7 @@ export function runwayBaselineStatements(db: D1Database, hh: string) {
  FROM b CROSS JOIN portfolio_baseline_cash_items i CROSS JOIN cash_balance_proposal_rows r
  WHERE i.baseline_id=b.id AND i.household_id=? AND r.id=i.proposal_row_id ORDER BY i.natural_key_sha256 LIMIT 101`,
       )
-      .bind(hh, hh),
+      .bind(...args, hh),
   ] as const;
 }
 const val = z.string().nullable();
@@ -82,6 +101,9 @@ const position = z.object({
   company: val,
   receipt: val,
   marketQuote: val,
+  retirementCash: z.literal([0, 1]).optional(),
+  latestDate: z.iso.date().nullable().optional(),
+  latestValue: z.int().nullable().optional(),
   treasury: z.literal([0, 1]).optional(),
   brokerage: z.union([z.literal(0), z.literal(1)]),
   realized: z.int().nullable(),
@@ -100,6 +122,9 @@ function holding({
   marketQuote,
   brokerage,
   treasury,
+  retirementCash,
+  latestDate,
+  latestValue,
   realized,
   invested,
   reported,
@@ -108,6 +133,16 @@ function holding({
   ...a
 }: z.infer<typeof position>): Asset {
   const asset: Asset = { ...a, positionId: a.id, mark: "gross" };
+  if (a.excluded === "snapshot changed" && latestDate)
+    asset.latestMark = { date: latestDate, value: latestValue ?? null };
+  if (
+    brokerage &&
+    retirementCash &&
+    a.kind === "restricted" &&
+    !a.excluded &&
+    a.value !== null
+  )
+    asset.retirementCash = true;
   if (brokerage || a.kind !== "private") {
     if (
       brokerage &&

@@ -14,6 +14,13 @@ export type Payment = {
   amount: number;
   type: "income" | "expense";
 };
+export function monthDistance(from: string, to: string) {
+  return (
+    (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 +
+    Number(to.slice(5, 7)) -
+    Number(from.slice(5, 7))
+  );
+}
 export function calendar(source: RunwaySource, p: Settings) {
   let variable = p.budget - p.rent,
     rent = p.rent;
@@ -54,20 +61,37 @@ export function calendar(source: RunwaySource, p: Settings) {
       rent = scale(rent, PPM + p.rentInflation);
     }
     const monthly: Payment[] = [];
+    const rows = byMonth.get(start.slice(0, 7)) ?? [];
     if (items && p.itemized) {
       for (const e of items) {
-        if (i && !index) e.amount = scale(e.amount, PPM + e.inflation);
-        const amount = usdCents(e, p.itemized.quotes);
-        if (e.id === "rent") rent = amount;
-        else
+        const first = e.start ?? p.start;
+        if (start < first) continue;
+        const elapsed = monthDistance(first, start);
+        const offset = elapsed % 12;
+        if (elapsed && !offset) e.amount = scale(e.amount, PPM + e.inflation);
+        const total = usdCents(e, p.itemized.quotes);
+        if (e.id === "rent" || e.cadence === "prepay") {
+          if (elapsed % (12 * (e.everyYears ?? 1)) === 0 && total)
+            rows.push({
+              date: start,
+              name: e.name,
+              type: "expense",
+              amount: total,
+            });
+        } else {
+          const amount =
+            e.cadence === "spread"
+              ? Number(BigInt(total) / 12n) +
+                (offset < Number(BigInt(total) % 12n) ? 1 : 0)
+              : total;
           monthly.push({ date: last, name: e.name, type: "expense", amount });
+        }
       }
     }
     const end = items
       ? safe(monthly.reduce((n, e) => n + e.amount, 0))
       : Number(BigInt(variable) / 12n) +
         (index < Number(BigInt(variable) % 12n) ? 1 : 0);
-    const rows = byMonth.get(start.slice(0, 7)) ?? [];
     // Same-day payments share a ledger entry. The pinned debts retain the breakdown.
     if (monthlyDebt)
       rows.push({

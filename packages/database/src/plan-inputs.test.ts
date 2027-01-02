@@ -1,3 +1,4 @@
+import { prove } from "../../../scripts/test-support/prove";
 import { createSqliteFixture } from "../../../scripts/test-support/sqlite-fixture";
 import { readdirSync } from "node:fs";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
@@ -75,6 +76,61 @@ describe("plan input persistence", () => {
 
   afterEach(() => {
     sqlite.close();
+  });
+
+  it("uses the latest FI goal even when a months goal is primary and the cash plan is older", async ({
+    task,
+  }) => {
+    const alpha = new D1AlphaRepository(database);
+    const subject = "synthetic-access-subject";
+    sqlite.exec(
+      "UPDATE goals SET is_primary=0 WHERE is_primary=1; UPDATE goals SET is_primary=1 WHERE id='goal_runway'",
+    );
+    await alpha.saveGoal(subject, {
+      goalId: "goal_fi",
+      templateKey: "financial_independence",
+      name: "Long term",
+      metricKey: "fi_eligible_liquid",
+      metricLabel: "Liquid assets",
+      targetUnit: "minor_units",
+      targetValueInteger: 419_000_017,
+      targetDate: null,
+      currentValueInteger: 182_500_000,
+      makePrimary: false,
+      changeNote: "Change only the savings target",
+    });
+    const view = await repository.getState(subject);
+    prove(
+      { task },
+      "The cash plan masks a later goal target",
+      "Real goal and plan histories must remain independent",
+      view.fiTargetMinor,
+      325_000_000,
+      (n) => {
+        expect(n).toBe(419_000_017);
+      },
+    );
+    expect((await alpha.getAlphaData(subject)).dashboard).toMatchObject({
+      fiTargetMinor: 419_000_017,
+      fiGapMinor: 236_500_017,
+    });
+    const next = await repository.save(subject, {
+      ...view,
+      ...view.values,
+      householdBurnMonthlyMinor: 2_000_000,
+      changeNote: "Change the budget",
+    });
+    expect(next.plan.fiTargetMinor).toBe(view.fiTargetMinor);
+    expect(
+      sqlite
+        .prepare(
+          "SELECT fi_target_minor FROM cash_flow_plans WHERE id IN ('cf_fi',?) ORDER BY effective_date",
+        )
+        .all(next.plan.baseCashFlowPlanId),
+    ).toEqual([
+      { fi_target_minor: 325_000_000 },
+      { fi_target_minor: 419_000_017 },
+    ]);
   });
 
   it("loads the accepted FI plan and appends a matching forecast version", async () => {

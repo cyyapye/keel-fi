@@ -1219,6 +1219,56 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "preferred": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 640
+                  },
+                  "createdAt": { "type": "string" }
+                },
+                "required": ["id", "name", "createdAt"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "baselines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "observed": { "type": "string" },
+                "recorded": { "type": "string" }
+              },
+              "required": ["id", "observed", "recorded"],
+              "additionalProperties": false
+            }
+          },
+          "olderBaseline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          },
           "source": {
             "type": "object",
             "properties": {
@@ -1365,6 +1415,29 @@
                     },
                     "estimatedShares": { "type": "boolean" },
                     "treasuryEligible": { "type": "boolean" },
+                    "retirementCash": { "type": "boolean" },
+                    "latestMark": {
+                      "type": "object",
+                      "properties": {
+                        "date": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10000000000000
+                            },
+                            { "type": "null" }
+                          ]
+                        }
+                      },
+                      "required": ["date", "value"],
+                      "additionalProperties": false
+                    },
                     "basis": {
                       "anyOf": [
                         {
@@ -1527,6 +1600,16 @@
           "snapshot": {
             "type": "object",
             "properties": {
+              "previousId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
               "engine": { "type": "string", "const": "runway-1" },
               "source": {
                 "type": "object",
@@ -1686,6 +1769,29 @@
                         },
                         "estimatedShares": { "type": "boolean" },
                         "treasuryEligible": { "type": "boolean" },
+                        "retirementCash": { "type": "boolean" },
+                        "latestMark": {
+                          "type": "object",
+                          "properties": {
+                            "date": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000000000000
+                                },
+                                { "type": "null" }
+                              ]
+                            }
+                          },
+                          "required": ["date", "value"],
+                          "additionalProperties": false
+                        },
                         "basis": {
                           "anyOf": [
                             {
@@ -1826,6 +1932,26 @@
                   },
                   "months": { "type": "integer", "minimum": 1, "maximum": 600 },
                   "bridge": { "type": "integer", "minimum": 0, "maximum": 600 },
+                  "growthFrom": {
+                    "type": "string",
+                    "enum": ["valuation", "start"]
+                  },
+                  "holdToEnd": { "type": "boolean" },
+                  "publicPool": {
+                    "anyOf": [
+                      {
+                        "minItems": 1,
+                        "maxItems": 600,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 640
+                        }
+                      },
+                      { "type": "null" }
+                    ]
+                  },
                   "budget": {
                     "type": "integer",
                     "minimum": 0,
@@ -1868,13 +1994,14 @@
                         "properties": {
                           "policy": {
                             "type": "string",
-                            "enum": ["refill", "pause"]
+                            "enum": ["refill", "pause", "minimum"]
                           },
                           "target": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10000000000000
-                          }
+                          },
+                          "monthEnd": { "type": "boolean" }
                         },
                         "required": ["policy", "target"],
                         "additionalProperties": false
@@ -1907,6 +2034,28 @@
                                 "currency": {
                                   "type": "string",
                                   "pattern": "^[A-Z]{3}$"
+                                },
+                                "start": {
+                                  "type": "string",
+                                  "allOf": [
+                                    {
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                    },
+                                    { "pattern": "-01$" }
+                                  ]
+                                },
+                                "cadence": {
+                                  "type": "string",
+                                  "enum": ["monthly", "spread", "prepay"]
+                                },
+                                "everyYears": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 50
+                                },
+                                "replacement": {
+                                  "type": "string",
+                                  "enum": ["saving", "purchase"]
                                 },
                                 "amount": {
                                   "type": "integer",
@@ -2103,6 +2252,32 @@
                             },
                             { "type": "null" }
                           ]
+                        },
+                        "recovery": {
+                          "type": "object",
+                          "properties": {
+                            "decline": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 999999
+                            },
+                            "troughMonth": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 599
+                            },
+                            "recoveryMonth": {
+                              "type": "integer",
+                              "minimum": 2,
+                              "maximum": 600
+                            }
+                          },
+                          "required": [
+                            "decline",
+                            "troughMonth",
+                            "recoveryMonth"
+                          ],
+                          "additionalProperties": false
                         },
                         "cashEquivalent": { "type": "boolean" },
                         "cashDefaults": {
@@ -2328,6 +2503,29 @@
                         },
                         "estimatedShares": { "type": "boolean" },
                         "treasuryEligible": { "type": "boolean" },
+                        "retirementCash": { "type": "boolean" },
+                        "latestMark": {
+                          "type": "object",
+                          "properties": {
+                            "date": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000000000000
+                                },
+                                { "type": "null" }
+                              ]
+                            }
+                          },
+                          "required": ["date", "value"],
+                          "additionalProperties": false
+                        },
                         "basis": {
                           "anyOf": [
                             {
@@ -2430,6 +2628,11 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "baselineId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
           "revision": { "type": "string" },
           "changes": {
             "type": "object",
@@ -2445,6 +2648,26 @@
               },
               "months": { "type": "integer", "minimum": 1, "maximum": 600 },
               "bridge": { "type": "integer", "minimum": 0, "maximum": 600 },
+              "growthFrom": {
+                "type": "string",
+                "enum": ["valuation", "start"]
+              },
+              "holdToEnd": { "type": "boolean" },
+              "publicPool": {
+                "anyOf": [
+                  {
+                    "minItems": 1,
+                    "maxItems": 600,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    }
+                  },
+                  { "type": "null" }
+                ]
+              },
               "budget": {
                 "type": "integer",
                 "minimum": 0,
@@ -2487,13 +2710,14 @@
                     "properties": {
                       "policy": {
                         "type": "string",
-                        "enum": ["refill", "pause"]
+                        "enum": ["refill", "pause", "minimum"]
                       },
                       "target": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 10000000000000
-                      }
+                      },
+                      "monthEnd": { "type": "boolean" }
                     },
                     "required": ["policy", "target"],
                     "additionalProperties": false
@@ -2526,6 +2750,28 @@
                             "currency": {
                               "type": "string",
                               "pattern": "^[A-Z]{3}$"
+                            },
+                            "start": {
+                              "type": "string",
+                              "allOf": [
+                                {
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                },
+                                { "pattern": "-01$" }
+                              ]
+                            },
+                            "cadence": {
+                              "type": "string",
+                              "enum": ["monthly", "spread", "prepay"]
+                            },
+                            "everyYears": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 50
+                            },
+                            "replacement": {
+                              "type": "string",
+                              "enum": ["saving", "purchase"]
                             },
                             "amount": {
                               "type": "integer",
@@ -2707,6 +2953,28 @@
                         },
                         { "type": "null" }
                       ]
+                    },
+                    "recovery": {
+                      "type": "object",
+                      "properties": {
+                        "decline": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 999999
+                        },
+                        "troughMonth": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 599
+                        },
+                        "recoveryMonth": {
+                          "type": "integer",
+                          "minimum": 2,
+                          "maximum": 600
+                        }
+                      },
+                      "required": ["decline", "troughMonth", "recoveryMonth"],
+                      "additionalProperties": false
                     },
                     "cashEquivalent": { "type": "boolean" },
                     "cashDefaults": {
@@ -2914,6 +3182,29 @@
                     },
                     "estimatedShares": { "type": "boolean" },
                     "treasuryEligible": { "type": "boolean" },
+                    "retirementCash": { "type": "boolean" },
+                    "latestMark": {
+                      "type": "object",
+                      "properties": {
+                        "date": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10000000000000
+                            },
+                            { "type": "null" }
+                          ]
+                        }
+                      },
+                      "required": ["date", "value"],
+                      "additionalProperties": false
+                    },
                     "basis": {
                       "anyOf": [
                         {
@@ -2990,6 +3281,26 @@
               },
               "months": { "type": "integer", "minimum": 1, "maximum": 600 },
               "bridge": { "type": "integer", "minimum": 0, "maximum": 600 },
+              "growthFrom": {
+                "type": "string",
+                "enum": ["valuation", "start"]
+              },
+              "holdToEnd": { "type": "boolean" },
+              "publicPool": {
+                "anyOf": [
+                  {
+                    "minItems": 1,
+                    "maxItems": 600,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 640
+                    }
+                  },
+                  { "type": "null" }
+                ]
+              },
               "budget": {
                 "type": "integer",
                 "minimum": 0,
@@ -3032,13 +3343,14 @@
                     "properties": {
                       "policy": {
                         "type": "string",
-                        "enum": ["refill", "pause"]
+                        "enum": ["refill", "pause", "minimum"]
                       },
                       "target": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 10000000000000
-                      }
+                      },
+                      "monthEnd": { "type": "boolean" }
                     },
                     "required": ["policy", "target"],
                     "additionalProperties": false
@@ -3071,6 +3383,28 @@
                             "currency": {
                               "type": "string",
                               "pattern": "^[A-Z]{3}$"
+                            },
+                            "start": {
+                              "type": "string",
+                              "allOf": [
+                                {
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                },
+                                { "pattern": "-01$" }
+                              ]
+                            },
+                            "cadence": {
+                              "type": "string",
+                              "enum": ["monthly", "spread", "prepay"]
+                            },
+                            "everyYears": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 50
+                            },
+                            "replacement": {
+                              "type": "string",
+                              "enum": ["saving", "purchase"]
                             },
                             "amount": {
                               "type": "integer",
@@ -3252,6 +3586,28 @@
                         },
                         { "type": "null" }
                       ]
+                    },
+                    "recovery": {
+                      "type": "object",
+                      "properties": {
+                        "decline": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 999999
+                        },
+                        "troughMonth": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 599
+                        },
+                        "recoveryMonth": {
+                          "type": "integer",
+                          "minimum": 2,
+                          "maximum": 600
+                        }
+                      },
+                      "required": ["decline", "troughMonth", "recoveryMonth"],
+                      "additionalProperties": false
                     },
                     "cashEquivalent": { "type": "boolean" },
                     "cashDefaults": {
@@ -3459,6 +3815,29 @@
                     },
                     "estimatedShares": { "type": "boolean" },
                     "treasuryEligible": { "type": "boolean" },
+                    "retirementCash": { "type": "boolean" },
+                    "latestMark": {
+                      "type": "object",
+                      "properties": {
+                        "date": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10000000000000
+                            },
+                            { "type": "null" }
+                          ]
+                        }
+                      },
+                      "required": ["date", "value"],
+                      "additionalProperties": false
+                    },
                     "basis": {
                       "anyOf": [
                         {
@@ -3718,6 +4097,7 @@
                   {
                     "type": "object",
                     "properties": {
+                      "company": { "type": ["string", "null"] },
                       "date": { "type": "string" },
                       "name": { "type": "string" },
                       "account": { "type": "string" },
@@ -3769,6 +4149,106 @@
                   },
                   { "type": "null" }
                 ]
+              },
+              "firstSales": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "company": { "type": ["string", "null"] },
+                    "date": { "type": "string" },
+                    "name": { "type": "string" },
+                    "account": { "type": "string" },
+                    "kind": { "type": "string" },
+                    "gross": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "net": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "tax": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "carry": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "fee": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "withheld": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "date",
+                    "name",
+                    "account",
+                    "kind",
+                    "gross",
+                    "net",
+                    "tax",
+                    "carry",
+                    "fee",
+                    "withheld"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "external": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "date": { "type": "string" },
+                      "amount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["date", "amount"],
+                    "additionalProperties": false
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "openingCapital": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "value": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "net": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        { "type": "null" }
+                      ]
+                    }
+                  },
+                  "required": ["id", "value", "net"],
+                  "additionalProperties": false
+                }
               },
               "yearOne": {
                 "type": "integer",
@@ -3947,6 +4427,7 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "company": { "type": ["string", "null"] },
                           "date": { "type": "string" },
                           "name": { "type": "string" },
                           "account": { "type": "string" },
@@ -4044,6 +4525,9 @@
               "breakEven",
               "alternatives",
               "firstSale",
+              "firstSales",
+              "external",
+              "openingCapital",
               "yearOne",
               "checkpoints",
               "lines"
@@ -7756,13 +8240,23 @@
     "/runway": {
       "get": {
         "operationId": "listRunway",
-        "summary": "Read accepted Runway assets, obligations and saved scenarios. Use next for after. Unknown access or proceeds cannot fund bills.",
+        "summary": "Read accepted Runway assets, obligations and saved scenarios. Use next for after. Use olderBaseline for beforeBaseline. Select a historical inventory with baselineId. Current ownership, source exclusions and debt checks apply. Unknown access or proceeds cannot fund bills.",
         "parameters": [
-          { "in": "query", "name": "after", "schema": { "type": "string" } }
+          { "in": "query", "name": "after", "schema": { "type": "string" } },
+          {
+            "in": "query",
+            "name": "baselineId",
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "in": "query",
+            "name": "beforeBaseline",
+            "schema": { "type": "string", "format": "uuid" }
+          }
         ],
         "responses": {
           "200": {
-            "description": "Read accepted Runway assets, obligations and saved scenarios. Use next for after. Unknown access or proceeds cannot fund bills.",
+            "description": "Read accepted Runway assets, obligations and saved scenarios. Use next for after. Use olderBaseline for beforeBaseline. Select a historical inventory with baselineId. Current ownership, source exclusions and debt checks apply. Unknown access or proceeds cannot fund bills.",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/RunwayList" }

@@ -36,8 +36,8 @@ console.log({
   inceptionBand,
   transitionBand,
 });
-for (const v of inceptionBand) assert.ok(Math.abs(v - 305000000) < 1500000);
-for (const v of transitionBand) assert.ok(Math.abs(v - 299000000) < 1500000);
+for (const v of inceptionBand) assert.ok(Math.abs(v - 295000000) < 1500000);
+for (const v of transitionBand) assert.ok(Math.abs(v - 289000000) < 1500000);
 assert.ok(
-  Math.abs(start - 305000000) < 1500000 && Math.abs(at95 - 299000000) < 1500000,
+  Math.abs(start - 295000000) < 1500000 && Math.abs(at95 - 289000000) < 1500000,
 );

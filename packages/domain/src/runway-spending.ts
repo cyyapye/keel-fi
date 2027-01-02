@@ -13,6 +13,10 @@ export const itemizedBudget = z.strictObject({
         id: z.string().min(1).max(64),
         name: z.string().trim().min(1).max(60),
         currency,
+        start: z.iso.date().regex(/-01$/).optional(),
+        cadence: z.enum(["monthly", "spread", "prepay"]).optional(),
+        everyYears: z.int().min(1).max(50).optional(),
+        replacement: z.enum(["saving", "purchase"]).optional(),
         amount: z.int().min(0).max(10_000_000_000_000),
         inflation: z.int().min(-500_000).max(500_000),
       }),
@@ -61,14 +65,32 @@ export function usdCents(e: Expense, quotes: Budget["quotes"]) {
 }
 export function annualCost(e: Expense, quotes: Budget["quotes"]) {
   const total = Number(
-    BigInt(usdCents(e, quotes)) * (e.id === "rent" ? 1n : 12n),
+    BigInt(usdCents(e, quotes)) *
+      (e.id === "rent" || (e.cadence && e.cadence !== "monthly") ? 1n : 12n),
   );
   if (!Number.isSafeInteger(total))
     throw new RangeError("Check the annual cost of " + e.name + ".");
   return total;
 }
-export function spending({ expenses, quotes }: Budget) {
-  const total = expenses.reduce((sum, e) => sum + annualCost(e, quotes), 0);
+export function spending({ expenses, quotes }: Budget, start?: string) {
+  const total = expenses.reduce((sum, e) => {
+    if (!start || !e.start || e.start <= start)
+      return sum + annualCost(e, quotes);
+    const offset =
+      (Number(e.start.slice(0, 4)) - Number(start.slice(0, 4))) * 12 +
+      Number(e.start.slice(5, 7)) -
+      Number(start.slice(5, 7));
+    if (offset >= 12) return sum;
+    const amount = usdCents(e, quotes);
+    if (e.id === "rent" || e.cadence === "prepay") return sum + amount;
+    const months = 12 - offset;
+    return (
+      sum +
+      (e.cadence === "spread"
+        ? Number(BigInt(amount) / 12n) * months + Math.min(months, amount % 12)
+        : amount * months)
+    );
+  }, 0);
   if (!Number.isSafeInteger(total) || total > 10_000_000_000_000)
     throw new RangeError("Reduce the annual spending total.");
   return total;
@@ -79,7 +101,19 @@ export function budgetProblem(b: Budget) {
     new Set(b.expenses.map((e) => e.id)).size !== b.expenses.length
   )
     return "Include one annual rent and unique monthly expenses.";
+  if (
+    b.expenses.some((e) => e.replacement === "saving") &&
+    b.expenses.some((e) => e.replacement === "purchase")
+  )
+    return "Choose replacement savings or purchases, not both.";
   for (const e of b.expenses) {
+    if (e.id === "rent" && (e.cadence || e.everyYears || e.replacement))
+      return "Keep rent as an annual payment.";
+    if (
+      (e.everyYears || e.replacement === "purchase") &&
+      e.cadence !== "prepay"
+    )
+      return "Use annual prepayment for scheduled purchases.";
     const name = e.name.trim();
     if (!name) return "Name each expense.";
     if (

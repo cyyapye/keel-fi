@@ -1,3 +1,4 @@
+import { liabilityPlan } from "./fi-target";
 import type { NormalizedLiabilities } from "@keel/connectors";
 import {
   addMinorUnits,
@@ -1429,34 +1430,13 @@ export class D1LiabilitiesRepository implements LiabilitiesRepository {
   }
 
   private async planningContext(householdId: string): Promise<PlanningContext> {
-    const row = await this.db
-      .prepare(
-        `SELECT plan.fi_eligible_liquid_minor,
-                plan.protected_cash_floor_minor,
-                plan.household_burn_monthly_minor,
-                plan.business_burn_monthly_minor,
-                plan.fi_target_minor
-         FROM scenarios scenario
-         JOIN cash_flow_plans plan
-           ON plan.id = (
-             SELECT latest.id
-             FROM cash_flow_plans latest
-             WHERE latest.scenario_id = scenario.id
-             ORDER BY latest.effective_date DESC, latest.created_at DESC,
-                      latest.id DESC
-             LIMIT 1
-           )
-         WHERE scenario.household_id = ?
-           AND scenario.name = 'FI Underwriting'`,
-      )
-      .bind(householdId)
-      .first<{
-        fi_eligible_liquid_minor: number;
-        protected_cash_floor_minor: number;
-        household_burn_monthly_minor: number;
-        business_burn_monthly_minor: number;
-        fi_target_minor: number;
-      }>();
+    const row = await liabilityPlan(this.db, householdId).first<{
+      fi_eligible_liquid_minor: number;
+      protected_cash_floor_minor: number;
+      household_burn_monthly_minor: number;
+      business_burn_monthly_minor: number;
+      fi_target_minor: number;
+    }>();
     if (row === null) {
       throw new Error("Liabilities require a complete FI plan.");
     }
