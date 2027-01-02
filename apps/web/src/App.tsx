@@ -170,6 +170,7 @@ import {
   loadAngelListAutomationOverview,
   loadAlphaData,
   loadHoldingsPage,
+  loadPrivateHolding,
   loadLegacyAngelListAutomationOverview,
   loadCashAccounts,
   loadPortfolioBaseline,
@@ -3116,6 +3117,7 @@ function HoldingDetailWorkspace({
   onManualNavigationLockChange,
   companyGroupingAction,
   onValueAccepted,
+  onPositionSaved,
   related = [],
 }: {
   holding: Holding;
@@ -3126,6 +3128,7 @@ function HoldingDetailWorkspace({
   onManualNavigationLockChange?: ((locked: boolean) => void) | undefined;
   companyGroupingAction?: ReactNode;
   onValueAccepted: () => Promise<void>;
+  onPositionSaved: () => Promise<void>;
   related?: RelatedPosition[];
 }) {
   return holding.purchaseContext ? (
@@ -3137,6 +3140,7 @@ function HoldingDetailWorkspace({
       onManualNavigationLockChange={onManualNavigationLockChange}
       companyGroupingAction={companyGroupingAction}
       onAccepted={onValueAccepted}
+      onPositionSaved={onPositionSaved}
       related={related}
     />
   ) : (
@@ -6988,10 +6992,12 @@ const HOLDINGS_EXPOSURE_PAGE_SIZE = 12;
 
 function Holdings({
   data,
+  collectionStatus,
   navigationVersion,
   onBaselineConfirmed,
   onCashAccepted,
   onExposureResolved,
+  onPositionSaved,
   onManualSaved,
   onApplyImport,
   onImportRouteChange,
@@ -7007,10 +7013,12 @@ function Holdings({
   requestedView,
 }: {
   data: HoldingsPage;
+  collectionStatus: ReactNode;
   navigationVersion: number;
   onBaselineConfirmed: () => Promise<void>;
   onCashAccepted: () => Promise<void>;
   onExposureResolved: () => Promise<void>;
+  onPositionSaved: (id: string) => Promise<void>;
   onManualSaved: () => Promise<void>;
   onApplyImport: (
     importId: string,
@@ -7321,8 +7329,24 @@ function Holdings({
     [onPositionRouteChange],
   );
 
+  const closingPosition = useRef<string | null>(null);
   const closeHoldingDetail = () => {
-    const returnFocusId = selectedHoldingId;
+    if (publicPositionExposure !== undefined) {
+      setExposureOpen(
+        publicCompanyLink?.companyExposureId ??
+          publicPositionExposure.exposure.id,
+        true,
+      );
+    }
+    closingPosition.current = selectedHoldingId;
+    onPositionRouteChange(null);
+  };
+
+  useEffect(() => {
+    if (collectionStatus || selectedHoldingId || !closingPosition.current)
+      return;
+    const returnFocusId = closingPosition.current;
+    closingPosition.current = null;
     const view = data.investmentHoldings.exposureView;
     const position = view.positions.find((item) => item.id === returnFocusId);
     if (position && !isCashPosition(position) && openExposureIds.size === 0) {
@@ -7339,14 +7363,6 @@ function Holdings({
         }
       }
     }
-    if (publicPositionExposure !== undefined) {
-      setExposureOpen(
-        publicCompanyLink?.companyExposureId ??
-          publicPositionExposure.exposure.id,
-        true,
-      );
-    }
-    onPositionRouteChange(null);
     if (returnFocusId !== null) {
       let attempts = 0;
       const restoreFocus = () => {
@@ -7371,8 +7387,16 @@ function Holdings({
       };
       window.requestAnimationFrame(restoreFocus);
     }
-  };
+  }, [
+    collectionStatus,
+    selectedHoldingId,
+    data.investmentHoldings.exposureView,
+    openExposureIds,
+    activeExposureTab,
+    setExposureOpen,
+  ]);
 
+  if (collectionStatus) return collectionStatus;
   if (requestedManualEntry) {
     return (
       <ScreenLayout className="holdings-screen">
@@ -7494,9 +7518,8 @@ function Holdings({
           onManualNavigationLockChange={onManualNavigationLockChange}
           companyGroupingAction={companyGroupingAction}
           related={relatedPositions}
-          onValueAccepted={
-            selectedHolding.manualContext ? onManualSaved : onExposureResolved
-          }
+          onValueAccepted={onExposureResolved}
+          onPositionSaved={() => onPositionSaved(selectedHolding.id)}
         />
       ) : importerVisible ? (
         requestedImportId !== null &&
@@ -8519,6 +8542,21 @@ export function App() {
     useState<EvidenceInboxItem | null>(null);
   const alphaRequestRef = useRef<Promise<AlphaData> | null>(null);
   const holdingsRequestRef = useRef<Promise<HoldingsPage> | null>(null);
+  // Keep the open editor mounted during readback. The cached aggregate
+  // views must not be displayed again until they have been refreshed.
+  const [dirtyPosition, setDirtyPosition] = useState<{
+    editorId: string | null;
+  } | null>(null);
+  const needsCollection =
+    dirtyPosition !== null &&
+    (!dirtyPosition.editorId ||
+      activeScreen !== "holdings" ||
+      dirtyPosition.editorId !== holdingPositionId);
+  // After leaving an editor its local saved/retry notice is gone. Even
+  // Back to the same id must wait for a fresh collection before rendering.
+  if (needsCollection && dirtyPosition?.editorId)
+    setDirtyPosition({ editorId: null });
+  const detailRequestRef = useRef<Promise<Holding> | null>(null);
 
   const refreshAlphaData = useCallback(
     async (force = false): Promise<AlphaData> => {
@@ -8553,15 +8591,17 @@ export function App() {
   );
 
   const refreshHoldingsPage = useCallback(
-    async (force = false): Promise<HoldingsPage> => {
+    async (force = false, visibility = false): Promise<HoldingsPage> => {
       let request = holdingsRequestRef.current;
       if (request === null || force) {
-        request = loadHoldingsPage();
+        request = loadHoldingsPage(undefined, visibility);
         holdingsRequestRef.current = request;
       }
       try {
         const next = await request;
         if (holdingsRequestRef.current === request) {
+          detailRequestRef.current = null;
+          setDirtyPosition(null);
           setHoldingsPageData(next);
           setHoldingsLoadError(null);
         }
@@ -8750,6 +8790,12 @@ export function App() {
   }, [needsHoldingsData, refreshHoldingsPage]);
 
   useEffect(() => {
+    if (needsHoldingsData && needsCollection) {
+      void refreshHoldingsPage().catch(() => undefined);
+    }
+  }, [needsCollection, needsHoldingsData, refreshHoldingsPage]);
+
+  useEffect(() => {
     if (needsAlpha && data === null) {
       void refreshAlphaData().catch(() => undefined);
     }
@@ -8777,12 +8823,14 @@ export function App() {
       activeScreen !== "holdings" ||
       holdingPositionId ||
       holdingManualEntry ||
-      holdingsView !== "overview"
+      holdingsView !== "overview" ||
+      !holdingsPageData ||
+      needsCollection
     )
       return;
     const refresh = () => {
       if (document.visibilityState === "visible")
-        void refreshHoldingsPage(true).catch(() => undefined);
+        void refreshHoldingsPage(false, true).catch(() => undefined);
     };
     document.addEventListener("visibilitychange", refresh);
     return () => document.removeEventListener("visibilitychange", refresh);
@@ -8791,6 +8839,8 @@ export function App() {
     holdingPositionId,
     holdingManualEntry,
     holdingsView,
+    holdingsPageData,
+    needsCollection,
     refreshHoldingsPage,
   ]);
 
@@ -8811,16 +8861,15 @@ export function App() {
             <LegalEntities navigationVersion={holdingsNavigationVersion} />
           </ScreenLayout>
         );
-      if (holdingsPageData === null) {
-        return (
-          <HoldingsRouteStatus
-            error={holdingsLoadError}
-            onRetry={() => {
-              void refreshHoldingsPage(true).catch(() => undefined);
-            }}
-          />
-        );
-      }
+      const collectionStatus = (
+        <HoldingsRouteStatus
+          error={holdingsLoadError}
+          onRetry={() => {
+            void refreshHoldingsPage(true).catch(() => undefined);
+          }}
+        />
+      );
+      if (holdingsPageData === null) return collectionStatus;
       const refreshReviewedHoldings = async () => {
         // Accepted changes invalidate other screens even if this readback fails.
         alphaRequestRef.current = null;
@@ -8831,6 +8880,7 @@ export function App() {
       return (
         <Holdings
           data={holdingsPageData}
+          collectionStatus={needsCollection ? collectionStatus : null}
           navigationVersion={holdingsNavigationVersion}
           onBaselineConfirmed={async () => {
             // Never reuse a forecast from before the accepted decision.
@@ -8845,6 +8895,26 @@ export function App() {
             ]);
           }}
           onExposureResolved={refreshReviewedHoldings}
+          onPositionSaved={async (id) => {
+            alphaRequestRef.current = null;
+            setData(null);
+            setLoadError(null);
+            holdingsRequestRef.current = null;
+            setDirtyPosition({ editorId: id });
+            const request = loadPrivateHolding(id);
+            detailRequestRef.current = request;
+            const fresh = await request;
+            if (detailRequestRef.current !== request) return;
+            setHoldingsPageData(
+              (current) =>
+                current && {
+                  ...current,
+                  holdings: current.holdings.map((item) =>
+                    item.id === id ? fresh : item,
+                  ),
+                },
+            );
+          }}
           onManualSaved={async () => {
             await refreshHoldingsPage(true);
             setData(null);
@@ -9040,6 +9110,7 @@ export function App() {
     holdingsLoadError,
     holdingsNavigationVersion,
     holdingsPageData,
+    needsCollection,
     holdingsView,
     navigateToHoldingImport,
     navigateToGoal,

@@ -278,7 +278,9 @@ export function HoldingInvestment({
   disabled: boolean;
   onAccepted: () => Promise<void>;
   onEditingChange: (editing: boolean) => void;
-  onReadbackPendingChange: (pending: boolean) => void;
+  onReadbackPendingChange: (
+    pending: "investment" | "distributions" | null,
+  ) => void;
   editorRef?: Ref<HoldingInvestmentHandle>;
   omitCashPaid?: boolean;
 }) {
@@ -302,6 +304,7 @@ export function HoldingInvestment({
   const [coverage, setCoverage] = useState(false);
   const [cashCoverage, setCashCoverage] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [savedPending, setSavedPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [initial, setInitial] = useState("");
   const addAcquisition = useRef<HTMLButtonElement>(null);
@@ -407,8 +410,26 @@ export function HoldingInvestment({
     draft !== null &&
     ((holding.manualContext !== undefined && holding.manualContext !== null) ||
       draft.every((d) => d.cash.trim()));
+  const refreshSaved = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onAccepted();
+      setSavedPending(false);
+      onReadbackPendingChange(null);
+      close();
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "The saved investment could not be refreshed.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
   const save = async () => {
-    if (!ready || busy || !parsed.success) return;
+    if (savedPending || !ready || busy || !parsed.success) return;
     setBusy(true);
     setError(null);
     try {
@@ -428,8 +449,9 @@ export function HoldingInvestment({
             : "Investment could not be saved.",
         );
       PurchaseReceiptSchema.parse(body);
-      await onAccepted();
-      close();
+      setSavedPending(true);
+      onReadbackPendingChange("investment");
+      await refreshSaved();
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Investment could not be saved.",
@@ -445,6 +467,19 @@ export function HoldingInvestment({
     !holdingInvestmentHasReadbackFacts(holding, omitCashPaid)
   )
     return null;
+  if (savedPending)
+    return (
+      <Notice>
+        {busy ? (
+          "Refreshing investment…"
+        ) : (
+          <Button tone="quiet" onClick={() => void refreshSaved()}>
+            Reload saved investment
+          </Button>
+        )}
+        {error && <p>{error}</p>}
+      </Notice>
+    );
   const investment = (
     <section className="holding-investment" aria-label="Investment">
       <SectionHeader
@@ -860,7 +895,9 @@ export function HoldingInvestment({
         holding={holding}
         disabled={disabled || draft !== null}
         onAccepted={onAccepted}
-        onReadbackPendingChange={onReadbackPendingChange}
+        onReadbackPendingChange={(pending) =>
+          onReadbackPendingChange(pending ? "distributions" : null)
+        }
         onEditingChange={(editing) => {
           setDistributionsEditing(editing);
           onEditingChange(editing);

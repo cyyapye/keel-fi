@@ -1,3 +1,4 @@
+import { prove } from "./test-support/prove";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { D1AlphaRepository } from "../packages/database/src/index";
 import { D1CashAccountsRepository } from "../packages/database/src/cash-accounts";
@@ -14,6 +15,7 @@ import { measureD1 } from "./test-support/d1-cost";
 import {
   COST_SUBJECT,
   COST_TIME,
+  seedCostHoldings,
   syntheticDigest,
 } from "./test-support/cost-fixtures";
 
@@ -168,6 +170,72 @@ describe("real D1 reads at collection scale", () => {
     );
   });
 
+  it("keeps review and edit readbacks bounded across accepted import history", async ({
+    task,
+  }) => {
+    const local = await createCostFixtureDatabase();
+    try {
+      const meter = measureD1(local.database);
+      const imports = new D1HoldingImportRepository(meter.database);
+      const pages = new D1HoldingsPageRepository(meter.database);
+      const readPending = async () => {
+        meter.reset();
+        const result = await imports.listPendingHoldingImports(COST_SUBJECT);
+        expect(meter.cost.roundTrips).toBeLessThanOrEqual(2);
+        expect(meter.cost.rowsWritten).toBe(0);
+        return result.map((entry) => entry.id);
+      };
+      let initial = 0;
+      for (let revision = 1; revision <= 4; revision++) {
+        await local.setup({ operation: "holdings", revision });
+        if (revision === 1) {
+          expect(await readPending()).toEqual([]);
+          initial = meter.cost.rowsRead;
+        }
+      }
+      expect(await readPending()).toEqual([]);
+      prove(
+        { task },
+        "Empty review loads recheck every historical row",
+        "D1 measures work hidden by empty SQL output and fixed query counts",
+        meter.cost.rowsRead,
+        initial + 360,
+        (value) => {
+          expect(value).toBeLessThanOrEqual(initial + 12);
+        },
+      );
+      await local.execute(`
+        INSERT INTO users VALUES ('scope-owner','scope-subject','scope@example.invalid','Synthetic owner','${COST_TIME}');
+        INSERT INTO households VALUES ('scope-home','scope-owner','Synthetic household','USD','${COST_TIME}');
+      `);
+      await local.setup({ operation: "holdings", subject: "scope-subject" });
+      const page = await pages.getPage(COST_SUBJECT, "available");
+      expect(page.holdings).toHaveLength(120);
+      const expected = page.holdings[0]!;
+      for (const subject of [COST_SUBJECT, "scope-subject"]) {
+        meter.reset();
+        const result = await pages.getPrivateHolding(subject, expected.id);
+        expect(result).toEqual(subject === COST_SUBJECT ? expected : null);
+        expect(meter.cost.roundTrips).toBeLessThanOrEqual(8);
+        expect(meter.cost.rowsWritten).toBe(0);
+        expect(meter.cost.rowsRead).toBeLessThanOrEqual(
+          subject === COST_SUBJECT ? 150 : 20,
+        );
+      }
+      const pending = await seedCostHoldings(
+        local.database,
+        COST_SUBJECT,
+        5,
+        false,
+        { stageOnly: true },
+      );
+      expect(await readPending()).toEqual([pending]);
+      expect(meter.cost.rowsRead).toBeLessThanOrEqual(30);
+    } finally {
+      await local.close();
+    }
+  }, 60000);
+
   it("selects at most 30 jobs from 120 watch targets without bootstrap writes", async () => {
     const watch = new D1PortfolioWatchRepository(measured.database);
     measured.reset();
@@ -236,7 +304,9 @@ describe("real D1 reads at collection scale", () => {
     expect(total?.count).toBe(50);
   });
 
-  it("bounds forty source discoveries and observations and makes replay read-only", async () => {
+  it("bounds forty source discoveries and observations and makes replay read-only", async ({
+    task,
+  }) => {
     const watch = new D1PortfolioWatchRepository(measured.database);
     const row = await fixture.database
       .prepare(
@@ -288,12 +358,40 @@ describe("real D1 reads at collection scale", () => {
       financingFacts: null,
       fingerprint: syntheticDigest(90_100 + index),
     }));
+    // A position in another company must not read discovery history or
+    // count the household's pending evidence on each edit.
+    const pages = new D1HoldingsPageRepository(measured.database);
+    const other = (
+      await pages.getPage(COST_SUBJECT, "available")
+    ).holdings.find((holding) => holding.companyId === "cost-company-1")!;
+    expect(other).toBeDefined();
+    measured.reset();
+    expect(await pages.getPrivateHolding(COST_SUBJECT, other.id)).toEqual(
+      other,
+    );
+    const unrelatedBaseline = measured.cost.rowsRead;
     measured.reset();
     expect(await watch.recordObservations(observations)).toBe(40);
     expect(measured.cost.roundTrips).toBeLessThanOrEqual(4);
     expect(measured.cost.rowsRead).toBeLessThanOrEqual(2_000);
     expect(measured.cost.rowsWritten).toBeLessThanOrEqual(1_000);
     console.info(JSON.stringify({ syntheticObservationBatch: measured.cost }));
+    measured.reset();
+    expect(await pages.getPrivateHolding(COST_SUBJECT, other.id)).toEqual(
+      other,
+    );
+    prove(
+      { task },
+      "Unrelated source history inflates private edit reads",
+      "D1 counters include filtered observations and evidence counts",
+      measured.cost.rowsRead - unrelatedBaseline,
+      41,
+      (growth) => {
+        expect(growth).toBe(0);
+      },
+    );
+    expect(measured.cost.rowsWritten).toBe(0);
+    expect(measured.cost.roundTrips).toBeLessThanOrEqual(8);
     expect(
       await readWithin(
         "observation replay",

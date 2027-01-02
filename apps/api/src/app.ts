@@ -152,6 +152,7 @@ import {
   PublicHoldingReviewInputSchema,
   LiabilitiesErrorCodeSchema,
   LiabilityApplyInputSchema,
+  HoldingSchema,
   LiabilityExchangeInputSchema,
   MacAgentApiOriginSchema,
   MacAgentAuthorizationSchema,
@@ -2481,6 +2482,25 @@ export function createApp(options: AppOptions = {}) {
 
   app.get("/api/holdings-page", async (context) => {
     try {
+      const requested = context.req.queries("position");
+      if (requested !== undefined) {
+        const parsed = z
+          .tuple([z.string().min(1).max(256)])
+          .safeParse(requested);
+        const headers = { "Cache-Control": "private, no-store" };
+        if (!parsed.success)
+          return context.json({ error: "Choose one holding." }, 400, headers);
+        const holding = await new D1HoldingsPageRepository(
+          context.env.DB,
+        ).getPrivateHolding(context.get("identity").subject, parsed.data[0]);
+        if (!holding)
+          return context.json(
+            { error: "This position is unavailable." },
+            404,
+            headers,
+          );
+        return context.json(HoldingSchema.parse(holding), 200, headers);
+      }
       const page = await holdingsPageRepositoryFor(context.env).getPage(
         context.get("identity").subject,
         !investmentsConfiguredFor(context.env)

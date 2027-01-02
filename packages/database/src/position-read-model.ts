@@ -475,8 +475,56 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
     asOf = new Date().toISOString(),
     includeLinked = false,
     history: "current" | "withPrior" = "withPrior",
+    privatePositionId?: string,
   ): Promise<InvestmentPositionView> {
     InvestmentPositionViewSchema.shape.asOf.parse(asOf);
+    // A private valuation can depend on another position in the same
+    // company. Include those anchors without loading unrelated investments.
+    const scope =
+      privatePositionId === undefined
+        ? undefined
+        : await all<{
+            position_id: string;
+            container_id: string;
+            connection_id: string;
+          }>(
+            this.db
+              .prepare(
+                `
+      WITH selected(position_id) AS (
+        SELECT id FROM holding_positions WHERE id=? AND household_id=?
+          AND provider IN ('angellist','sydecar','tokenfolio','wefunder','manual')
+        UNION
+        SELECT peer.position_id FROM holding_position_exposure_heads target
+        CROSS JOIN canonical_exposures exposure ON exposure.id=target.exposure_id
+          AND exposure.household_id=target.household_id AND exposure.exposure_kind='private_company'
+        CROSS JOIN holding_position_exposure_heads peer
+          ON peer.household_id=target.household_id AND peer.exposure_id=target.exposure_id AND peer.status='active'
+        WHERE target.position_id=? AND target.household_id=? AND target.status='active'
+      )
+      SELECT p.id position_id, o.container_id, c.connection_id
+      FROM selected s CROSS JOIN holding_positions p ON p.id=s.position_id AND p.household_id=?
+      CROSS JOIN holding_position_ownerships o ON o.id=(
+        SELECT id FROM holding_position_ownerships latest
+        WHERE latest.position_id=p.id ORDER BY version DESC LIMIT 1)
+      CROSS JOIN ownership_containers c ON c.id=o.container_id AND c.household_id=p.household_id
+      WHERE p.provider IN ('angellist','sydecar','tokenfolio','wefunder','manual')
+    `,
+              )
+              .bind(
+                privatePositionId,
+                householdId,
+                privatePositionId,
+                householdId,
+                householdId,
+              ),
+          );
+    const selected = (
+      field: "position_id" | "connection_id" | "container_id",
+    ) =>
+      scope === undefined
+        ? []
+        : [JSON.stringify([...new Set(scope.map((row) => row[field]))])];
     const [connectionRows, containerRows, positionRows] = await Promise.all([
       all<InvestmentConnectionRow>(
         this.db
@@ -487,7 +535,7 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
              connection_version.institution_key,
              connection_version.institution_label,
              connection_version.lifecycle_state
-           FROM investment_connections connection
+           FROM ${privatePositionId === undefined ? "investment_connections connection" : "json_each(?) chosen CROSS JOIN investment_connections connection ON connection.id=chosen.value"}
            JOIN investment_connection_versions connection_version
              ON connection_version.id = (
                SELECT id FROM investment_connection_versions latest
@@ -497,7 +545,7 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
            WHERE connection.household_id = ?
            ORDER BY lower(connection_version.institution_label), connection.id`,
           )
-          .bind(householdId),
+          .bind(...selected("connection_id"), householdId),
       ),
       all<InvestmentContainerRow>(
         this.db
@@ -510,7 +558,7 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
              container_version.tax_treatment,
              coverage.completeness AS coverage_completeness,
              coverage.observed_at AS coverage_observed_at
-           FROM ownership_containers container
+           FROM ${privatePositionId === undefined ? "ownership_containers container" : "json_each(?) chosen CROSS JOIN ownership_containers container ON container.id=chosen.value"}
            JOIN ownership_container_versions container_version
              ON container_version.id = (
                SELECT id FROM ownership_container_versions latest
@@ -533,14 +581,19 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
                     lower(container_version.display_label),
                     container.id`,
           )
-          .bind(householdId),
+          .bind(...selected("container_id"), householdId),
       ),
       all<InvestmentPositionRow>(
         this.db
           .prepare(
             `WITH scope AS (SELECT ? household_id), current_positions AS (
-               SELECT * FROM holding_positions WHERE household_id=(SELECT household_id FROM scope) AND provider IN('angellist','sydecar','tokenfolio','wefunder','manual')
-               UNION ALL SELECT p.* FROM public_holding_active_positions active CROSS JOIN holding_positions p ON p.id=active.position_id WHERE active.household_id=(SELECT household_id FROM scope)
+               ${
+                 privatePositionId === undefined
+                   ? `SELECT * FROM holding_positions WHERE household_id=(SELECT household_id FROM scope) AND provider IN('angellist','sydecar','tokenfolio','wefunder','manual')
+               UNION ALL SELECT p.* FROM public_holding_active_positions active CROSS JOIN holding_positions p ON p.id=active.position_id WHERE active.household_id=(SELECT household_id FROM scope)`
+                   : `SELECT p.* FROM json_each(?) chosen CROSS JOIN holding_positions p ON p.id=chosen.value
+                  WHERE p.household_id=(SELECT household_id FROM scope) AND p.provider IN ('angellist','sydecar','tokenfolio','wefunder','manual')`
+               }
              ) SELECT
              (SELECT json_object('priceMicros',gp.price_micros,'priceDate',gp.price_date,'sourceLabel',gp.source_label)
                FROM exposure_market_members member JOIN holding_price_current_quotes gp_head ON gp_head.source_position_id=member.position_id
@@ -847,7 +900,7 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
                     lower(position.legal_vehicle_name),
                     position.id`,
           )
-          .bind(householdId),
+          .bind(householdId, ...selected("position_id")),
       ),
     ]);
     const publicConnections = new Set(
@@ -896,9 +949,7 @@ export class D1InvestmentPositionViewRepository implements InvestmentPositionVie
     );
   }
 
-  private async findIdentity(
-    accessSubject: string,
-  ): Promise<HouseholdIdentity> {
+  public async findIdentity(accessSubject: string): Promise<HouseholdIdentity> {
     const identity = await this.db
       .prepare(
         `SELECT household.id AS household_id

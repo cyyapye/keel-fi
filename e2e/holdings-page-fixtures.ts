@@ -34,4 +34,11 @@ export async function routeHoldingsPage(
     const input = typeof fixture === "function" ? fixture() : fixture;
     await route.fulfill({ json: holdingsPageFixture(input) });
   });
+  await page.route(/\/api\/holdings-page\?position=[^&]+$/u, async (route) => {
+    const input = typeof fixture === "function" ? fixture() : fixture;
+    const id = new URL(route.request().url()).searchParams.get("position");
+    const holding = input.holdings.find((item) => item.id === id);
+    if (!holding) return route.fulfill({ status: 404 });
+    await route.fulfill({ json: holding });
+  });
 }

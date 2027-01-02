@@ -883,6 +883,20 @@ test("stock distribution recalculates carry and persists correction, other edits
   await page
     .getByRole("textbox", { name: "Quantity share basis", exact: true })
     .fill("5");
+  let purchasePosts = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/purchases"))
+      purchasePosts++;
+  });
+  await page.route(
+    "**/api/holdings-page*",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: "Synthetic investment readback failure" },
+      }),
+    { times: 1 },
+  );
   const purchaseResponse = page.waitForResponse(
     (response) =>
       response
@@ -897,6 +911,22 @@ test("stock distribution recalculates carry and persists correction, other edits
   const changedPurchase = await purchaseResponse;
   expect(changedPurchase.status(), await changedPurchase.text()).toBe(201);
   const preserved = PurchaseReceiptSchema.parse(await changedPurchase.json());
+  const retry = page.getByRole("button", {
+    name: "Reload saved investment",
+    exact: true,
+  });
+  await expect(retry).toBeVisible();
+  await expect(workspace(page)).toContainText("Investment was saved.");
+  await expect(
+    workspace(page).getByRole("button", { name: "Save", exact: true }),
+  ).toHaveCount(0);
+  await capture(page, "investment-refresh-failed");
+  await retry.click();
+  await expect(
+    page.getByRole("button", { name: "Edit investment", exact: true }),
+  ).toBeVisible();
+  expect(purchasePosts).toBe(1);
+  await capture(page, "investment-readback");
   expect(preserved.details.distributionReview).toEqual(
     corrected.details.distributionReview,
   );
@@ -1248,7 +1278,9 @@ test("an accepted write retries only readback when the holding refresh fails", a
       posts++;
   });
   let failReadback = true;
+  const readbacks: Array<string | null> = [];
   await page.route("**/api/holdings-page*", async (route) => {
+    readbacks.push(new URL(route.request().url()).searchParams.get("position"));
     if (failReadback) {
       failReadback = false;
       await route.fulfill({
@@ -1310,6 +1342,7 @@ test("an accepted write retries only readback when the holding refresh fails", a
       assert.equal(value, 1);
     },
   );
+  expect(readbacks).toEqual([prepared.positionId, prepared.positionId]);
   expect(await history(page, prepared.positionId)).toHaveLength(
     before.length + 1,
   );

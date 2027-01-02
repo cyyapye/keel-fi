@@ -530,9 +530,15 @@ two-query cost envelope.
 
 Investment and valuation each submit one request per explicit Save. The pending
 form disables duplicate submissions; failures preserve the draft and have no
-automatic retry. A successful save refreshes the existing holdings projection.
-These interactions add zero idle-day or unattended failure-day network requests.
-The link-copy confirmation uses one cancellable 1.6-second local timer after a
+automatic retry. After an individual private investment edit, read the saved
+position with the same-company positions needed for estimates. A failed readback
+retries only the GET. Invalidate the aggregate on acceptance and reload it once
+when leaving the detail for the collection. The real D1 test covers 120
+positions, repeated imports, an unrelated household and empty review results.
+The selected readback uses at most eight statements in that fixture. The
+pending-import check tests document status before inspecting child rows. These
+interactions add zero idle-day or unattended failure-day network requests. The
+link-copy confirmation uses one cancellable 1.6-second local timer after a
 successful copy, with zero network or storage operations.
 
 Accepted quote writes maintain the source's current price pointer and metadata
@@ -542,6 +548,30 @@ calls can advance later candidates across multiple owned households. It adds no
 temporary source cache, timer, request, retry or provider call. Holdings GETs
 retain the passive price view and join metadata by household/source keys, so
 enrichment does not materialize an unscoped shared price view.
+
+### Daily browser protection
+
+The Holdings browser reserves attempts under one exclusive Web Lock per origin
+before network dispatch. Its local storage record contains the UTC day and three
+counters only. Reserve 60 page loads (including preloads, retries and returns
+from detail), 12 visibility refreshes and 400 private position readbacks per
+browser profile per UTC day. Visibility shares in-flight reads. An exhausted
+allowance or unavailable storage stops that request. Failed and cancelled
+attempts stay charged. No periodic timer, automatic save replay, provider call,
+D1 write or remote reservation is added. With no activity this costs zero.
+Failure and recovery share the same ceilings as successful reads.
+
+For one browser this allows at most 472 Holdings GETs, up to 944 Worker
+invocations through the two-hop web proxy. At the collection fixture ceiling of
+35,000 reads and 150 reads per isolated investment readback this models
+2,580,000 reads. The combined recurring envelope above reserves another
+1,430,000 reads, leaving 990,000 for other operations in that scenario.
+Same-company groups, history and deployment sizes can increase per-call cost.
+The guard limits attempts. It has no account usage feed, and other profiles,
+cleared site data, API callers, other routes, jobs and releases are outside it.
+The
+[shared capacity prerequisites](../deployment/d1-safety.md#deferred-quota-activation)
+still apply before enabling account-wide enforcement.
 
 ## Explicit connection recovery
 

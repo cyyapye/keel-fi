@@ -11,6 +11,7 @@
     "./agreement-economics": "./src/agreement-economics.ts",
     "./automatic-investment-review": "./src/automatic-investment-review.ts",
     "./exposure-read-model": "./src/exposure-read-model.ts",
+    "./holdings-budget": "./src/holdings-budget.ts",
     "./holdings-page": "./src/holdings-page.ts",
     "./investment-holdings-view": "./src/investment-holdings-view.ts",
     "./investment-events": "./src/investment-events.ts",

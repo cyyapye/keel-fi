@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { savingReviewImages } from "./stable-capture";
+import { prove } from "../scripts/test-support/prove";
 import { expect, test, type Page, type Response } from "@playwright/test";
 
 async function waitForCompletedRead(page: Page, pathname: string) {
@@ -216,3 +219,61 @@ test(
     ).toBeVisible();
   },
 );
+
+test("shares the last daily Holdings read across tabs and resumes at UTC midnight", async ({
+  page,
+  context,
+}) => {
+  const second = await context.newPage();
+  const today = new Date("2026-11-01T23:59:00Z");
+  await page.clock.setFixedTime(today);
+  await page.goto("/holdings");
+  const search = { name: "Search holdings", exact: true };
+  await expect(page.getByRole("searchbox", search)).toBeVisible();
+  // Start one request below the independent browser budget. Both pages must
+  // use the real admission boundary before their speculative first read.
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "keel.holdings.reads.v1",
+      JSON.stringify({
+        day: Math.floor(Date.now() / 86400000),
+        page: 59,
+        position: 0,
+        visibility: 12,
+      }),
+    );
+  });
+  let calls = 0;
+  context.on("request", (req) => {
+    if (new URL(req.url()).pathname === "/api/holdings-page") calls++;
+  });
+  await Promise.all([page.reload(), second.goto("/holdings")]);
+  const message =
+    "This browser reached its daily Holdings refresh limit. Try again after midnight UTC.";
+  for (const tab of [page, second]) {
+    await expect(
+      tab.getByRole("searchbox", search).or(tab.getByText(message)),
+    ).toBeVisible();
+  }
+  prove(
+    test.info(),
+    "Two tabs overspend the last daily read",
+    "Real preload requests race across independent documents in one browser",
+    calls,
+    2,
+    (value) => assert.equal(value, 1),
+  );
+  const paused = (await page.getByText(message).isVisible()) ? page : second;
+  await expect(paused.getByText(message)).toBeVisible();
+  await expectNoHorizontalOverflow(paused);
+  if (savingReviewImages())
+    await paused.screenshot({
+      path: test.info().outputPath("holdings-limit.png"),
+      animations: "disabled",
+      scale: "css",
+    });
+  await page.clock.setFixedTime(new Date("2026-11-02T00:00:01Z"));
+  await paused.getByRole("button", { name: "Try again" }).click();
+  await expect(paused.getByRole("searchbox", search)).toBeVisible();
+  expect(calls).toBe(2);
+});

@@ -810,8 +810,10 @@ export class D1HoldingImportRepository {
              AND import.provider IN (
                'angellist', 'tokenfolio', 'sydecar', 'wefunder', 'plaid_investments'
              )
-             AND document.review_status = 'pending_review'
-             AND (import.provider<>'plaid_investments' OR EXISTS(
+             -- Gate the correlated row/decision checks on document status.
+             -- A plain AND lets SQLite visit every past import's children first.
+             AND CASE WHEN document.review_status = 'pending_review' THEN
+             (import.provider<>'plaid_investments' OR EXISTS(
                SELECT 1 FROM public_holding_import_heads latest WHERE latest.import_id=import.id))
              AND (EXISTS(SELECT 1 FROM holding_import_rows pending
                LEFT JOIN holding_import_row_decisions decision ON decision.import_row_id=pending.id
@@ -819,6 +821,7 @@ export class D1HoldingImportRepository {
                  AND NOT EXISTS(SELECT 1 FROM public_holding_source_heads ignored
                    WHERE ignored.review_key='report:'||pending.id AND ignored.decision='ignore'))
                OR EXISTS(SELECT 1 FROM holding_import_coverages coverage WHERE coverage.import_id=import.id AND coverage.completeness<>'complete'))
+             ELSE 0 END
            ORDER BY import.created_at DESC
            LIMIT 20`,
         )

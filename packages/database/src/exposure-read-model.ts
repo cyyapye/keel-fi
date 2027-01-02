@@ -365,6 +365,7 @@ export class D1InvestmentExposureViewRepository implements InvestmentExposureVie
     asOf: string,
     suppliedPositionView:
       InvestmentPositionView | Promise<InvestmentPositionView>,
+    privatePositionId?: string,
   ): Promise<InvestmentExposureView> {
     const positionViewInput = await suppliedPositionView;
     const sourceState = publicSourceStateFor(positionViewInput);
@@ -440,7 +441,18 @@ export class D1InvestmentExposureViewRepository implements InvestmentExposureVie
                observation.source_title,
                observation.source_url,
                claim.claim_value_json
-             FROM public_source_observations observation
+             FROM ${
+               privatePositionId === undefined
+                 ? "public_source_observations observation"
+                 : `(SELECT DISTINCT exposure.company_id
+                  FROM holding_position_exposure_heads head
+                  CROSS JOIN canonical_exposures exposure ON exposure.id=head.exposure_id
+                    AND exposure.household_id=head.household_id AND exposure.exposure_kind='private_company'
+                  WHERE head.position_id=? AND head.household_id=? AND head.status='active'
+                ) selected
+                CROSS JOIN public_source_observations observation INDEXED BY public_source_observations_company_idx
+                  ON observation.company_id=selected.company_id`
+             }
              JOIN evidence_events event
                ON event.id = observation.evidence_event_id
               AND event.household_id = observation.household_id
@@ -453,7 +465,12 @@ export class D1InvestmentExposureViewRepository implements InvestmentExposureVie
              ORDER BY observation.company_id, event.effective_date,
                       event.id`,
             )
-            .bind(householdId),
+            .bind(
+              ...(privatePositionId === undefined
+                ? []
+                : [privatePositionId, householdId]),
+              householdId,
+            ),
         ),
       ]);
     const positionView = InvestmentPositionViewSchema.parse(positionViewInput);
