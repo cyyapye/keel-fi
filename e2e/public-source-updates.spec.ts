@@ -1046,6 +1046,11 @@ test("links reviewed stock to one account only after confirmed receipt", async (
     name: "Transferred cost basis · $",
   });
   await cost.fill("1600");
+  await expect(
+    page.getByRole("button", { name: "Save distributions", exact: true }),
+  ).toBeDisabled();
+  await page.getByRole("combobox", { name: "SPV value after release" }).click();
+  await page.getByRole("option", { name: "Excludes these shares" }).click();
   await save();
   await page.reload();
   await expect(page.getByText(/S1 · In transit/u)).toBeVisible();
