@@ -1399,11 +1399,12 @@ export function ExposureView({
   function valuationLink(position: InvestmentExposurePosition) {
     const holding = holdingById.get(position.id);
     if (!holding?.purchaseContext) return null;
+    const hasDelivery = !!position.inTransit?.length;
     const closePath = followedCloseReviewPath(holding);
     if (closePath)
       return (
         <ButtonLink tone="quiet" href={closePath}>
-          Change source
+          {hasDelivery ? "Change SPV source" : "Change source"}
         </ButtonLink>
       );
     return (
@@ -1415,7 +1416,13 @@ export function ExposureView({
         data-valuation-link=""
         onClick={(event) => openPosition(event, position.id, true)}
       >
-        {position.valueMinor === null ? "Add valuation" : "Change valuation"}
+        {position.valueMinor === null
+          ? hasDelivery
+            ? "Add SPV valuation"
+            : "Add valuation"
+          : hasDelivery
+            ? "Change SPV valuation"
+            : "Change valuation"}
       </ButtonLink>
     );
   }

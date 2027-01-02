@@ -644,6 +644,7 @@ export function HoldingDistributions({
                                     }
                                   />
                                   <HoldingDate
+                                    anchorToField
                                     label="Share price date"
                                     value={event.transfer.tracking.date}
                                     onChange={(date) =>
@@ -848,8 +849,9 @@ export function HoldingDistributions({
                 </FormMessage>
               ) : needsRemainingValue(preview?.distributionScope) ? (
                 <p className="distribution-result-limit">
-                  After saving, edit the valuation to confirm whether the total
-                  excludes earlier distributions.
+                  {editor.draft.events.some((e) => e.transfer?.tracking)
+                    ? "For total return, edit the SPV valuation after saving to confirm whether it excludes all past distributions."
+                    : "After saving, edit the valuation to confirm whether the total excludes earlier distributions."}
                 </p>
               ) : preview?.after ? (
                 <StatGroup className="distribution-preview-values">
@@ -941,7 +943,8 @@ export function HoldingDistributions({
                         <p className="holding-metadata">
                           {event.transfer ? (
                             <>
-                              {event.transfer.ticker} ·{" "}
+                              {event.securityLabel !== event.transfer.ticker &&
+                                event.transfer.ticker + " · "}
                               {event.transfer.delivery === "received"
                                 ? "Received"
                                 : "In transit"}{" "}

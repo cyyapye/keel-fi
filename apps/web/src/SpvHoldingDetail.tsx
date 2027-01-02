@@ -631,7 +631,9 @@ export function SpvHoldingDetail({
         <p className="distribution-result-limit">
           {distributionScope === "includes_distributions"
             ? "Edit the valuation to enter only what remains."
-            : "Edit the valuation to confirm whether the total excludes earlier distributions."}
+            : holding.inTransit?.length
+              ? "For total return, edit the SPV valuation to confirm whether it excludes all past distributions."
+              : "Edit the valuation to confirm whether the total excludes earlier distributions."}
         </p>
       )}
       {kind !== "calculated" && followsClose && closeQuote && (

@@ -1053,7 +1053,10 @@ test("links reviewed stock to one account only after confirmed receipt", async (
   await page.getByRole("option", { name: "Excludes these shares" }).click();
   await save();
   await page.reload();
-  await expect(page.getByText(/S1 · In transit/u)).toBeVisible();
+  const release = page.locator(".distribution-summary").filter({
+    has: page.getByRole("heading", { name: "1 S1", exact: true }),
+  });
+  await expect(release.getByText(/^In transit/u)).toBeVisible();
   expect((await read()).basisEvidence).toBeUndefined();
   await edit.click();
   await expect(cost).toHaveValue("1600");

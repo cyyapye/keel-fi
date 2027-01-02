@@ -766,6 +766,22 @@ test("tracks released shares at a dated price separately from SPV proceeds", asy
     name: "Share price date calendar",
   });
   await expect(calendar).toBeInViewport({ ratio: 1 });
+  const priceLabel = page.getByText("Share price date", { exact: true });
+  await expect(priceLabel).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(async () => {
+      const label = await priceLabel.boundingBox();
+      const popup = await calendar.boundingBox();
+      return (
+        !!label &&
+        !!popup &&
+        (label.y + label.height <= popup.y ||
+          popup.y + popup.height <= label.y ||
+          label.x + label.width <= popup.x ||
+          popup.x + popup.width <= label.x)
+      );
+    })
+    .toBe(true);
   if (savingReviewImages())
     await page.screenshot({
       path: info.outputPath("stock-release-calendar.png"),
@@ -816,6 +832,9 @@ test("tracks released shares at a dated price separately from SPV proceeds", asy
   await group.click();
   await expect(
     page.getByText("DEMO in transit", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Change SPV valuation", exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(
