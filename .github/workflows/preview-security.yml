@@ -1,7 +1,6 @@
 name: Keel Preview security
 
 on:
-  workflow_call:
   workflow_dispatch:
   schedule:
     - cron: "23 16 * * 1"
@@ -18,8 +17,7 @@ jobs:
     if: >-
       github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main'
       && github.event.repository.visibility == 'public' && (github.event_name ==
-      'push' || github.event_name == 'workflow_dispatch' || github.event_name ==
-      'schedule')
+      'workflow_dispatch' || github.event_name == 'schedule')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment:
@@ -73,8 +71,8 @@ jobs:
           scripts/preview-security.ts verify
       - name: Check the reader renewal deadline
         if:
-          github.event.schedule == '37 3 * * *' || (github.event_name ==
-          'workflow_dispatch' && github.workflow == 'Keel Preview security')
+          github.event.schedule == '37 3 * * *' || github.event_name ==
+          'workflow_dispatch'
         env:
           KEEL_PREVIEW_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KEEL_PREVIEW_SECURITY_READ_TOKEN:

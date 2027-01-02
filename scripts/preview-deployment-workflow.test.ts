@@ -366,6 +366,7 @@ describe("post-merge preview deployment workflow", () => {
       KEEL_PREVIEW_URL: [
         "Validate preview environment and generate private configuration",
         "Run protected post-deploy smokes",
+        "Compare live Preview settings with the approved baseline",
       ],
       KEEL_PREVIEW_BACKUP_PASSPHRASE: [
         "Export and encrypt D1 before migration",
@@ -695,7 +696,6 @@ describe("post-merge preview deployment workflow", () => {
         "secret-scan",
         "tugling-contract",
         "deploy-preview",
-        "preview-security",
       ],
       "preview-backup-storage-check.yml": ["check"],
       "preview-daily-prices.yml": ["refresh"],
@@ -957,23 +957,15 @@ describe("post-merge preview deployment workflow", () => {
         env: { SLOT: "${{ inputs.scheduled_day }}" },
         run: 'test "$SLOT" = "$(date -u +%F)"',
       };
-      if (name === "post-merge.yml") {
-        expect(workflow.jobs["preview-security"]).toEqual({
-          needs: "deploy-preview",
-          permissions: { contents: "read" },
-          uses: "./.github/workflows/preview-security.yml",
-        });
-      }
       if (name === "preview-security.yml") {
         expect(workflow.on).toEqual({
           workflow_dispatch: null,
-          workflow_call: null,
           schedule: [{ cron: "23 16 * * 1" }, { cron: "37 3 * * *" }],
         });
         expect(workflow.permissions).toEqual({ contents: "read" });
         const check = workflow.jobs.check;
         expect(check).toMatchObject({
-          if: "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')",
+          if: "github.repository == 'cyyapye/keel-fi' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')",
           environment: { name: "preview", deployment: false },
           concurrency: { group: "keel-preview-security", queue: "max" },
           "timeout-minutes": 5,
@@ -996,6 +988,37 @@ describe("post-merge preview deployment workflow", () => {
         const compare = "github.event.schedule != '37 3 * * *'";
         const reader = "${{ secrets.KEEL_PREVIEW_SECURITY_READ_TOKEN }}";
         const account = "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}";
+        const release = deploymentSteps(
+          await readFile(".github/workflows/post-merge.yml", "utf8"),
+        );
+        const releaseChecks = release.filter((step) =>
+          step.run?.includes("scripts/preview-security.ts"),
+        );
+        const receipt = release.findIndex(
+          (step) => step.name === "Retain preview release evidence",
+        );
+        expect(receipt).toBeGreaterThan(-1);
+        expect(release.slice(receipt + 1, receipt + 3)).toEqual(releaseChecks);
+        expect(releaseChecks).toEqual(
+          privileged.slice(0, 2).map((step) => ({
+            name: step.run?.endsWith(" domains")
+              ? "Read only the two Preview domain inventories"
+              : "Compare live Preview settings with the approved baseline",
+            "timeout-minutes": 1,
+            env: {
+              ...step.env,
+              NODE_OPTIONS:
+                "--import=${{ github.workspace }}/scripts/require-hybrid-tls.ts",
+            },
+            run: step.run?.replace(
+              " --import ./scripts/require-hybrid-tls.ts",
+              "",
+            ),
+          })),
+        );
+        expect(release.at(-1)?.run).toContain(
+          '"$RUNNER_TEMP/preview-domains.json"',
+        );
         expect(privileged).toEqual([
           {
             if: compare,
@@ -1021,7 +1044,7 @@ describe("post-merge preview deployment workflow", () => {
             },
           },
           {
-            if: "github.event.schedule == '37 3 * * *' || (github.event_name == 'workflow_dispatch' && github.workflow == 'Keel Preview security')",
+            if: "github.event.schedule == '37 3 * * *' || github.event_name == 'workflow_dispatch'",
             run: runner + "expiry",
             env: {
               KEEL_PREVIEW_ACCOUNT_ID: account,
