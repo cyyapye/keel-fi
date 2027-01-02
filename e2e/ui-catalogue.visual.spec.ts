@@ -1,3 +1,4 @@
+import { strictEqual as checkName } from "node:assert";
 import { clickInView, pressVisible } from "./stateful-view";
 import { prove } from "../scripts/test-support/prove";
 import { saveReviewImage } from "./stable-capture";
@@ -3642,4 +3643,142 @@ test("Runway journey carries a draft across sections and reopens isolated copies
   await button("Restart walkthrough").click();
   await expect(button("Saved scenarios (1)")).toBeVisible();
   await expect(stats).toContainText("$46,000");
+});
+
+test("keeps the default pin through a failed update and a simulated rebase", async ({
+  page,
+}, info) => {
+  const { savingReviewImages } = await import("./stable-capture");
+  async function choose(name: string, option: string) {
+    await page.getByRole("combobox", { name, exact: true }).click();
+    await page.getByRole("option", { name: new RegExp("^" + option) }).click();
+  }
+  async function spending() {
+    const tab = page.getByRole("tab", { name: "Spending", exact: true });
+    if (await tab.isVisible()) await tab.click();
+    else await choose("Runway section", "Spending");
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      )
+      .toBe(true);
+  }
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const image = async (state: string) => {
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      )
+      .toBe(true);
+    if (savingReviewImages()) {
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({
+        path: info.outputPath("versions-" + state + ".png"),
+        scale: "css",
+        animations: "disabled",
+      });
+    }
+  };
+  await page.goto("/ui/#journeys/runway/versions");
+  await expect(button("Set as default")).toBeEnabled();
+  await image("initial");
+  await button("Set as default").click();
+  await expect(
+    page.getByText("Default scenario", { exact: true }),
+  ).toBeVisible();
+  await button("Compare baselines").click();
+  await choose("Compare with", "2031-01-28");
+  await expect(page.getByText("Updated marks")).toBeVisible();
+  await page
+    .getByText("Updated marks")
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await image("marks");
+  await choose("Compare with", "2031-02-28");
+  await expect(page.getByText("Updated marks")).toHaveCount(0);
+  await page
+    .getByText("Rebased draft")
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await expect(page.getByText(/snapshot changed/).first()).toBeVisible();
+  await image("compare");
+  await button("Rebase as draft").click();
+  await expect(page.getByText("Unsaved draft", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Valuation 2031-02-28/)).toBeVisible();
+  await nameDraftIntoView();
+  await image("rebase");
+  async function nameDraftIntoView() {
+    await page
+      .getByRole("textbox", { name: "Scenario name" })
+      .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  }
+  await button("Discard draft").click();
+  await button("Edit scenario").click();
+  const name = page.getByRole("textbox", { name: "Scenario name" });
+  await name.fill("Revised growth");
+  await choose("Simulate save", "Connection failure");
+  await button("Save updated version").click();
+  await expect(page.getByText(/Save failed/)).toBeVisible();
+  await expect(name).toHaveValue("Revised growth");
+  await nameDraftIntoView();
+  await image("failure");
+  await choose("Simulate save", "Pause while saving");
+  await button("Retry save").click();
+  await expect(name).toBeDisabled();
+  await expect(page.getByText(/Save failed/)).toHaveCount(0);
+  await nameDraftIntoView();
+  await image("pending");
+  await button("Finish simulated save").click();
+  await expect(page.getByText(/Revised growth · baseline/)).toBeVisible();
+  await image("updated");
+  await button("Reopen Runway").click();
+  const heading = page.getByText(/Steady growth · baseline/);
+  await expect(heading).toBeVisible();
+  prove(
+    info,
+    "A draft replaces the pinned default",
+    "The user-facing walkthrough must reopen the selected version",
+    await name.inputValue(),
+    "Revised growth",
+    (text) => {
+      checkName(text, "Steady growth");
+    },
+  );
+  await button("Duplicate").click();
+  await expect(name).toHaveValue("Steady growth copy");
+  await spending();
+  await page
+    .getByRole("checkbox", { name: "Hold to end without diversification" })
+    .click();
+  await page.getByRole("textbox", { name: "Months to diversify" }).fill("0");
+  await button("Preview runway").click();
+  await button("Compare baselines").click();
+  await choose("Compare with", "2031-01-28");
+  // Savings plus net proceeds cover 63 full payments, then fall short in July.
+  await expect(
+    page.locator(".record-row").filter({ hasText: "Valuation date" }),
+  ).toContainText("Jul 31, 2036");
+  await button("Rebase as draft").click();
+  await expect(button("Save scenario")).toBeVisible();
+  await expect(button("Save updated version")).toHaveCount(0);
+  await button("Discard draft").click();
+  await button("Empty example").click();
+  await expect(name).toHaveValue("");
+  await expect(
+    page.getByRole("button", { name: "Saved scenarios (0)" }),
+  ).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await image("empty");
+  await spending();
+  await page.getByRole("textbox", { name: "Duration in months" }).fill("0");
+  await button("Preview runway").click();
+  await expect(
+    page.getByText("Enter at least one month under Spending."),
+  ).toBeVisible();
+  await page
+    .getByText("Enter at least one month under Spending.")
+    .scrollIntoViewIfNeeded();
+  await page
+    .getByRole("heading", { name: "Runway", exact: true })
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await image("invalid");
 });
