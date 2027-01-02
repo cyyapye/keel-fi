@@ -829,6 +829,7 @@ test("tracks released shares at a dated price separately from SPV proceeds", asy
     name: /Includes shares in transit/i,
   });
   await expect(group).toBeVisible();
+  await expect(group).toContainText("1 estimate");
   await group.click();
   await expect(
     page.getByText("DEMO in transit", { exact: true }),
@@ -841,13 +842,15 @@ test("tracks released shares at a dated price separately from SPV proceeds", asy
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  if (savingReviewImages())
+  if (savingReviewImages()) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await page.screenshot({
       path: info.outputPath("stock-release-exposure.png"),
       fullPage: true,
       animations: "disabled",
       scale: "css",
     });
+  }
 });
 
 test("stock distribution recalculates carry and persists correction, other edits and removal", async ({

@@ -1812,7 +1812,6 @@ export function ExposureView({
             heldAtVehicle && onlyPosition
               ? positionDisplayName(onlyPosition)
               : exposureDisplayName(group, positions);
-          const estimateCount = positions.filter(isExposureEstimate).length;
           const currentSharePrice = exposureSharePricePresentation(
             group,
             positions,
@@ -1857,6 +1856,11 @@ export function ExposureView({
           const deliveries = positions.flatMap((p) =>
             showsDelivery(p) ? (p.inTransit ?? []) : [],
           );
+          const estimateCount =
+            positions.filter(isExposureEstimate).length +
+            deliveries.filter(
+              (t) => t.quantityMicros > 0 && t.valueMinor !== null,
+            ).length;
           const performanceLabel = deliveries.length
             ? deliveries.some((t) => t.heldForReviewMicros)
               ? deliveries.some((t) => t.reviewRemaining)
@@ -1967,7 +1971,7 @@ export function ExposureView({
                       )}
                     </span>
                   )}
-                  {unavailableValueCount === 0 &&
+                  {(unavailableValueCount === 0 || deliveries.length > 0) &&
                     summaryMetaLabel.length > 0 && (
                       <small
                         className={`exposure-group__performance${
